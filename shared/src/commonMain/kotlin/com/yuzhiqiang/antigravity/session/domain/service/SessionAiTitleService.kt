@@ -20,6 +20,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 import java.io.File
@@ -35,14 +36,66 @@ import java.util.concurrent.TimeUnit
  * 5. 多源首尾双向提取上下文（初始诉求 + 最终收尾指令 + 解决成果摘要）；
  * 6. 离线/无网络/超时/无账号时，平滑降级为本地增强语义提炼引擎（动宾重组、类名提取、结构清洗），绝不返回原句或报错中断。
  */
+/**
+ * 会话 SQLite 步骤数据提取器抽象接口（解耦 Domain 层与底层 JDBC 数据库驱动）
+ */
+fun interface SessionDbStepReader {
+    fun readStepContents(dbFile: File, stepType: Int): List<String>
+}
+
+/**
+ * 默认 SQLite 步骤读取器实现
+ */
+class DefaultSessionDbStepReader : SessionDbStepReader {
+    override fun readStepContents(dbFile: File, stepType: Int): List<String> {
+        if (!dbFile.exists()) return emptyList()
+        val results = mutableListOf<String>()
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+                conn.createStatement().use { stmt ->
+                    stmt.queryTimeout = 3
+                    stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
+                    stmt.executeQuery("SELECT content FROM steps WHERE step_type = $stepType ORDER BY idx").use { rs ->
+                        while (rs.next()) {
+                            val c = rs.getString("content")
+                            if (!c.isNullOrBlank()) {
+                                results.add(c)
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (_: Throwable) {}
+        return results
+    }
+}
+
 class SessionAiTitleService(
     private val accountStore: AccountStore? = null,
     private val googleAuthService: GoogleAuthService? = null,
-    private val configStore: ConfigStore? = null
+    private val configStore: ConfigStore? = null,
+    private val httpClient: HttpClient = createDefaultHttpClient(),
+    private val sessionDbStepReader: SessionDbStepReader = DefaultSessionDbStepReader()
 ) {
     companion object {
         private const val TAG = "SessionAiTitleService"
         private const val DEFAULT_PROJECT_ID = "cloudaicompanion-enterprise"
+
+        fun createDefaultHttpClient(): HttpClient {
+            return HttpClient(OkHttp) {
+                engine {
+                    config {
+                        proxySelector(PlatformNetworkConfig.createSmartProxySelector())
+                        connectTimeout(5, TimeUnit.SECONDS)
+                        readTimeout(8, TimeUnit.SECONDS)
+                    }
+                }
+                install(HttpTimeout) {
+                    connectTimeoutMillis = 5_000L
+                    requestTimeoutMillis = 8_000L
+                }
+            }
+        }
 
         // 真实 Cloud Code streamGenerateContent 接口端点（对齐 Cockpit STREAM_GENERATE_ENDPOINTS）
         private val STREAM_GENERATE_ENDPOINTS = listOf(
@@ -94,22 +147,6 @@ Quality Contrast Examples:
         isLenient = true
     }
 
-    private val httpClient by lazy {
-        HttpClient(OkHttp) {
-            engine {
-                config {
-                    proxySelector(PlatformNetworkConfig.createSmartProxySelector())
-                    connectTimeout(5, TimeUnit.SECONDS)
-                    readTimeout(8, TimeUnit.SECONDS)
-                }
-            }
-            install(HttpTimeout) {
-                connectTimeoutMillis = 5_000L
-                requestTimeoutMillis = 8_000L
-            }
-        }
-    }
-
     /**
      * 针对指定会话，执行 AI 智能提炼，永远保证 100% 成功返回优质标题。
      * 根据当前语言环境 (zh-CN 或 en-US) 自适应生成中文或英文标题。
@@ -123,7 +160,7 @@ Quality Contrast Examples:
         cliHistoryFile: File?,
         language: AppLanguage = I18nManager.currentLanguage
     ): String {
-        return runCatching {
+        return try {
             // 1. 抽取会话代表性文本上下文（首条提问 + 最终目标）
             val contextText = extractConversationContext(transcriptFile, taskFile, dbFile, cliHistoryFile, sessionId)
 
@@ -132,12 +169,14 @@ Quality Contrast Examples:
                 tryGenerateWithLlm(contextText, currentTitle, language)
             }
             if (!llmTitle.isNullOrBlank() && !llmTitle.equals(currentTitle?.trim(), ignoreCase = true)) {
-                return@runCatching llmTitle
+                return llmTitle
             }
 
             // 3. 降级走本地高阶语义提炼引擎（结构化清洗、动宾提取、智能重组）
             localSemanticRefine(contextText, currentTitle, sessionId, language)
-        }.getOrElse { error ->
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (error: Throwable) {
             AppLog.w(TAG, error) { "AI 提炼会话标题发生异常，使用本地增强语义引擎兜底: ${error.message}" }
             localSemanticRefine("", currentTitle, sessionId, language)
         }
@@ -170,6 +209,8 @@ Quality Contrast Examples:
                         accountStore?.updateTokens(account.email, newTokens)
                     }
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Throwable) {
                 AppLog.w(TAG, e) { "刷新 Access Token 失败: ${e.message}" }
             }
@@ -230,6 +271,8 @@ Quality Contrast Examples:
                         // 凭据无效，不再做无谓重试
                         return null
                     }
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (e: Throwable) {
                     AppLog.d(TAG) { "尝试模型 $model 失败: ${e.message}" }
                 }
@@ -435,23 +478,11 @@ Quality Contrast Examples:
 
         // 2. 如果 transcript 没有提取到内容，从 SQLite .db 中的 steps 表兜底提取
         if (userInputs.isEmpty() && dbFile != null && dbFile.exists()) {
-            try {
-                DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
-                    conn.createStatement().use { stmt ->
-                        stmt.queryTimeout = 3
-                        stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
-                        stmt.executeQuery("SELECT content FROM steps WHERE step_type = 14 ORDER BY idx").use { rs ->
-                            while (rs.next()) {
-                                val c = rs.getString("content")
-                                if (!c.isNullOrBlank()) {
-                                    val cleaned = SessionTitleGenerator.cleanRawPrompt(c)
-                                    if (cleaned.isNotBlank()) userInputs.add(cleaned)
-                                }
-                            }
-                        }
-                    }
-                }
-            } catch (_: Throwable) {}
+            val stepContents = sessionDbStepReader.readStepContents(dbFile, 14)
+            for (c in stepContents) {
+                val cleaned = SessionTitleGenerator.cleanRawPrompt(c)
+                if (cleaned.isNotBlank()) userInputs.add(cleaned)
+            }
         }
 
         // 3. 尝试从 task.md 提取

@@ -58,6 +58,7 @@ class UsageRepository(
     private val scanMutex = Mutex()
 
     private val _conversations = MutableStateFlow<List<ConversationUsageData>>(emptyList())
+    val conversations: StateFlow<List<ConversationUsageData>> = _conversations.asStateFlow()
     private val sourceMtimes = mutableMapOf<String, Long>()
 
     private val _usageStats = MutableStateFlow(DeepUsageStats())

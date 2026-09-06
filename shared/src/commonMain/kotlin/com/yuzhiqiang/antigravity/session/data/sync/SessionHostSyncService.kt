@@ -620,13 +620,32 @@ object SessionHostSyncService {
         val appDataDir: String = ""
     )
 
+    private fun runProcessWithTimeout(
+        command: List<String>,
+        timeoutMs: Long = 3000L
+    ): List<String> {
+        return try {
+            val process = ProcessBuilder(command)
+                .redirectErrorStream(true) // 合并 stderr 至 stdout，杜绝缓冲区堵塞死锁
+                .start()
+            val completed = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+            if (completed) {
+                process.inputStream.bufferedReader().readLines()
+            } else {
+                process.destroyForcibly()
+                emptyList()
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
     fun discoverRunningLanguageServers(): List<LsProcessCandidate> {
         val results = mutableListOf<LsProcessCandidate>()
         val osName = System.getProperty("os.name", "").lowercase()
         if (osName.contains("mac") || osName.contains("linux")) {
             try {
-                val process = ProcessBuilder("ps", "-A", "-ww", "-o", "pid=,args=").start()
-                val lines = process.inputStream.bufferedReader().readLines()
+                val lines = runProcessWithTimeout(listOf("ps", "-A", "-ww", "-o", "pid=,args="), timeoutMs = 3000L)
                 for (line in lines) {
                     if (line.contains("language_server") && line.contains("--csrf_token")) {
                         val pid = line.trim().substringBefore(' ').trim()
@@ -650,8 +669,7 @@ object SessionHostSyncService {
         if (osName.contains("mac") || osName.contains("linux")) {
             try {
                 val lsofBin = listOf("/usr/sbin/lsof", "/usr/bin/lsof", "lsof").firstOrNull { File(it).exists() } ?: "lsof"
-                val process = ProcessBuilder(lsofBin, "-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-p", pid).start()
-                val lines = process.inputStream.bufferedReader().readLines()
+                val lines = runProcessWithTimeout(listOf(lsofBin, "-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-p", pid), timeoutMs = 3000L)
                 for (line in lines) {
                     val match = Regex(""":(\d+)\s+\(LISTEN\)""").find(line)
                     if (match != null) {
