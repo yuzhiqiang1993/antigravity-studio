@@ -1,6 +1,54 @@
 package com.yuzhiqiang.antigravity.session.ui.components
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import com.yuzhiqiang.antigravity.session.data.source.SessionTitleGenerator
+import com.yuzhiqiang.antigravity.ui.utils.formatLastRefreshedText
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+
+/**
+ * 全局共享时间驱动器：单例共享热流驱动相对时间（每 30 秒广播一次），
+ * 仅在存在活跃订阅时运行，彻底消除冷流多协程死循环与不可变根状态时间戳污染。
+ */
+object TimeTickerProvider {
+    private val tickerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val tickerFlow: SharedFlow<Long> = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(30_000L)
+        }
+    }.shareIn(
+        scope = tickerScope,
+        started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5000L),
+        replay = 1
+    )
+}
+
+/**
+ * 局部相对时间文本组件：仅自身订阅时间心跳重组，不引发卡片整体及上层列表重绘。
+ */
+@Composable
+fun SessionRelativeTimeText(
+    updatedAtEpochMillis: Long,
+    modifier: Modifier = Modifier
+) {
+    val currentTime by produceState(initialValue = System.currentTimeMillis()) {
+        TimeTickerProvider.tickerFlow.collect { value = it }
+    }
+    Text(
+        text = formatLastRefreshedText(updatedAtEpochMillis, now = currentTime),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+        maxLines = 1,
+        modifier = modifier
+    )
+}
 
 /**
  * 格式化字节数大小为紧凑人类可读字符串 (B / KB / MB / GB)

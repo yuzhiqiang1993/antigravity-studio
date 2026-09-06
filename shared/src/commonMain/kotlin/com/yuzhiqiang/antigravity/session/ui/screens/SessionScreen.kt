@@ -54,17 +54,25 @@ fun SessionScreen(
     var moveWorkspaceTargetSessions by remember { mutableStateOf<List<SessionSummary>?>(null) }
     var showCleanupRuleDialog by remember { mutableStateOf(false) }
 
-    val currentSourceCount = when (state.activeSourceTab) {
-        null -> state.sessions.size
-        SessionSourceType.IDE -> state.ideCount
-        SessionSourceType.STANDALONE_APP -> state.appCount
-        SessionSourceType.CLI -> state.cliCount
-    }
-
-    val countBadge = if (state.filteredSessions.size != currentSourceCount) {
-        "${state.filteredSessions.size} / $currentSourceCount"
-    } else {
-        "$currentSourceCount"
+    val countBadge = remember(
+        state.activeSourceTab,
+        state.sessions.size,
+        state.filteredSessions.size,
+        state.ideCount,
+        state.appCount,
+        state.cliCount
+    ) {
+        val currentSourceCount = when (state.activeSourceTab) {
+            null -> state.sessions.size
+            SessionSourceType.IDE -> state.ideCount
+            SessionSourceType.STANDALONE_APP -> state.appCount
+            SessionSourceType.CLI -> state.cliCount
+        }
+        if (state.filteredSessions.size != currentSourceCount) {
+            "${state.filteredSessions.size} / $currentSourceCount"
+        } else {
+            "$currentSourceCount"
+        }
     }
 
     val workspaceSessionCounts = remember(state.sessions, state.activeSourceTab) {

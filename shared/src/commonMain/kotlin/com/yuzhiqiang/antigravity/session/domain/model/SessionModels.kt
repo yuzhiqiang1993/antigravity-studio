@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.session.domain.model
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
 /** 会话所属客户端来源类型 */
@@ -65,6 +66,7 @@ enum class StepType(val rawCode: Int) {
 }
 
 /** 会话元数据轻量模型（L1 常驻内存与列表呈现） */
+@Immutable
 @Serializable
 data class SessionSummary(
     val id: String,
@@ -84,6 +86,7 @@ data class SessionSummary(
 )
 
 /** 按路径分组的模型 */
+@Immutable
 data class SessionGroup(
     val groupKey: String,
     val label: String,
@@ -102,6 +105,7 @@ enum class MessageRole {
 }
 
 /** 单条会话交互消息或执行步骤明细 */
+@Immutable
 @Serializable
 data class SessionMessage(
     val id: String,
@@ -119,6 +123,7 @@ data class SessionMessage(
 )
 
 /** 完整会话详情 */
+@Immutable
 data class SessionDetail(
     val summary: SessionSummary,
     val messages: List<SessionMessage>,
@@ -127,6 +132,7 @@ data class SessionDetail(
 )
 
 /** 列表筛选与多维条件（已移除仅插件生效的当前项目范围，支持独立项目过滤） */
+@Immutable
 data class SessionFilter(
     val query: String = "",
     val sourceType: SessionSourceType? = null,
@@ -137,6 +143,7 @@ data class SessionFilter(
 )
 
 /** 全文搜索匹配结果 */
+@Immutable
 data class SearchMatch(
     val sessionId: String,
     val sessionTitle: String,

@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
+import com.yuzhiqiang.antigravity.ui.theme.isDark
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
@@ -77,7 +78,7 @@ fun SessionMasterList(
     modifier: Modifier = Modifier
 ) {
     val s = strings()
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = MaterialTheme.isDark
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val listFocusRequester = remember { FocusRequester() }
@@ -684,7 +685,13 @@ fun SessionMasterList(
                                         if (nextIndex != currentIndex) {
                                             val target = visibleSessions[nextIndex]
                                             onIntent(SessionIntent.SelectSession(target.id))
-                                            coroutineScope.launch { listState.animateScrollToItem(nextIndex) }
+                                            val scrollIndex = calculateScrollItemIndex(
+                                                sessionId = target.id,
+                                                groupByPath = state.currentFilter.groupByPath,
+                                                groups = state.groups,
+                                                filteredSessions = state.filteredSessions
+                                            )
+                                            coroutineScope.launch { listState.animateScrollToItem(scrollIndex) }
                                         }
                                     }
                                     true
@@ -697,7 +704,13 @@ fun SessionMasterList(
                                         if (prevIndex != currentIndex) {
                                             val target = visibleSessions[prevIndex]
                                             onIntent(SessionIntent.SelectSession(target.id))
-                                            coroutineScope.launch { listState.animateScrollToItem(prevIndex) }
+                                            val scrollIndex = calculateScrollItemIndex(
+                                                sessionId = target.id,
+                                                groupByPath = state.currentFilter.groupByPath,
+                                                groups = state.groups,
+                                                filteredSessions = state.filteredSessions
+                                            )
+                                            coroutineScope.launch { listState.animateScrollToItem(scrollIndex) }
                                         }
                                     }
                                     true
@@ -819,7 +832,7 @@ private fun QuickWorkspaceChip(
     trailingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     onClick: () -> Unit
 ) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = MaterialTheme.isDark
     val chipBg = if (isSelected) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.45f else 0.85f)
     } else {
@@ -891,7 +904,7 @@ private fun WorkspaceFilterDropdown(
     onSelectWorkspace: (String?) -> Unit
 ) {
     val s = strings()
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = MaterialTheme.isDark
     val bg = if (isDark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow
     val borderClr = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.45f else 0.70f)
     var searchQuery by remember(expanded) { mutableStateOf("") }
@@ -1079,7 +1092,7 @@ private fun WorkspaceMenuItemRow(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = MaterialTheme.isDark
 
     val itemBg = when {
         isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.70f)
@@ -1183,7 +1196,7 @@ private fun SessionGroupHeader(
     modifier: Modifier = Modifier
 ) {
     val s = strings()
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = MaterialTheme.isDark
     val rotation by animateFloatAsState(
         targetValue = if (group.isExpanded) 90f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
@@ -1323,7 +1336,7 @@ private fun FacetDimensionLabel(
     text: String,
     modifier: Modifier = Modifier
 ) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = MaterialTheme.isDark
     Surface(
         shape = RoundedCornerShape(7.dp),
         color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.14f else 0.08f),
@@ -1356,5 +1369,38 @@ private fun FacetDimensionLabel(
         }
     }
 }
+
+/**
+ * 精确计算指定会话在 LazyColumn 中的真实 Item 绝对索引。
+ * 在分组模式下，LazyColumn 包含了各分组的 stickyHeader 与折叠展开状态下的 items 及 group_spacer，
+ * 本函数确保键盘导航上下滚动视口能够精准对齐到真实卡片位置，消除漂移。
+ */
+private fun calculateScrollItemIndex(
+    sessionId: String,
+    groupByPath: Boolean,
+    groups: List<SessionGroup>,
+    filteredSessions: List<SessionSummary>
+): Int {
+    if (!groupByPath) {
+        val idx = filteredSessions.indexOfFirst { it.id == sessionId }
+        return if (idx >= 0) idx else 0
+    }
+    var itemIndex = 0
+    for (group in groups) {
+        // stickyHeader(key = "group_${group.groupKey}") 占据 1 个 item 位置
+        itemIndex++
+        if (group.isExpanded) {
+            val sessionIndexInGroup = group.items.indexOfFirst { it.id == sessionId }
+            if (sessionIndexInGroup != -1) {
+                return itemIndex + sessionIndexInGroup
+            }
+            itemIndex += group.items.size
+            // item(key = "group_spacer_${group.groupKey}") 占据 1 个 item 位置
+            itemIndex++
+        }
+    }
+    return 0
+}
+
 
 

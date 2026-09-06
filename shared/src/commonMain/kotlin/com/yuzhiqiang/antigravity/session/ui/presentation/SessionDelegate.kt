@@ -16,8 +16,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -38,13 +40,11 @@ class SessionDelegate(
     private var detailLoadingJob: Job? = null
     private var refreshJob: Job? = null
     private var autoRefreshJob: Job? = null
-    private var timeTickerJob: Job? = null
     private val refreshSequence = AtomicInteger(0)
     private val sessionGeneration = AtomicInteger(0)
     private val searchQueryFlow = MutableStateFlow("")
 
     init {
-        startTimeTicker()
         startAutoRefresh(_uiState.value.autoRefreshIntervalSeconds)
 
         scope.launch(dispatchers.default) {
@@ -137,16 +137,6 @@ class SessionDelegate(
             is SessionIntent.SuggestAiTitle -> suggestAiTitle(intent.sessionId)
             is SessionIntent.TogglePin -> togglePin(intent.sessionId)
             is SessionIntent.FixConversations -> fixConversations()
-        }
-    }
-
-    private fun startTimeTicker() {
-        timeTickerJob?.cancel()
-        timeTickerJob = scope.launch(dispatchers.default) {
-            while (isActive) {
-                delay(15_000L)
-                _uiState.update { it.copy(currentTimeEpochMillis = System.currentTimeMillis()) }
-            }
         }
     }
 
@@ -416,22 +406,30 @@ class SessionDelegate(
         }
 
         detailLoadingJob = scope.launch(dispatchers.io) {
-            if (currentGen != sessionGeneration.get() || !isActive) return@launch
-            val detailResult = sessionRepository.getSessionDetail(sessionId)
-            if (currentGen != sessionGeneration.get() || !isActive) return@launch
+            try {
+                if (currentGen != sessionGeneration.get() || !isActive) return@launch
+                val detailResult = sessionRepository.getSessionDetail(sessionId)
+                if (currentGen != sessionGeneration.get() || !isActive) return@launch
 
-            detailResult.onSuccess { detail ->
-                _uiState.update {
-                    it.copy(
-                        activeSession = detail.summary,
-                        activeSessionDetail = detail,
-                        isDetailLoading = false,
-                        hasMoreMessages = detail.hasMoreSteps
-                    )
+                detailResult.onSuccess { detail ->
+                    _uiState.update {
+                        it.copy(
+                            activeSession = detail.summary,
+                            activeSessionDetail = detail,
+                            isDetailLoading = false,
+                            hasMoreMessages = detail.hasMoreSteps
+                        )
+                    }
+                }.onFailure { error ->
+                    if (error is CancellationException) return@onFailure
+                    _uiState.update { it.copy(isDetailLoading = false, errorMessage = error.message) }
                 }
-            }.onFailure { error ->
-                if (error is CancellationException) return@onFailure
-                _uiState.update { it.copy(isDetailLoading = false, errorMessage = error.message) }
+            } finally {
+                withContext(NonCancellable) {
+                    if (currentGen == sessionGeneration.get()) {
+                        _uiState.update { if (it.isDetailLoading) it.copy(isDetailLoading = false) else it }
+                    }
+                }
             }
         }
     }
@@ -501,10 +499,14 @@ class SessionDelegate(
             val s = currentStrings()
             val deleteResult = sessionRepository.deleteSessions(sessionIds)
             deleteResult.onSuccess { deleted ->
-                showNotice(s.sessionsDeleteSuccess(deleted.size), NoticeKind.INFO)
-                clearSelection()
-                if (_uiState.value.activeSession?.id in deleted) {
-                    selectSession(null)
+                if (deleted.isNotEmpty()) {
+                    showNotice(s.sessionsDeleteSuccess(deleted.size), NoticeKind.INFO)
+                    clearSelection()
+                    if (_uiState.value.activeSession?.id in deleted) {
+                        selectSession(null)
+                    }
+                } else {
+                    showNotice(s.sessionsDeleteFailed(s.sessionsUnknownError), NoticeKind.ERROR)
                 }
             }.onFailure {
                 showNotice(s.sessionsDeleteFailed(it.message ?: ""), NoticeKind.ERROR)
@@ -579,21 +581,31 @@ class SessionDelegate(
         }
         scope.launch(dispatchers.io) {
             val s = currentStrings()
-            val result = sessionRepository.suggestAiTitle(sessionId)
-            val newTitle = result.getOrNull()
-            _uiState.update {
-                it.copy(
-                    isGeneratingTitleId = if (it.isGeneratingTitleId == sessionId) null else it.isGeneratingTitleId,
-                    generatingTitleSessionIds = it.generatingTitleSessionIds - sessionId,
-                    suggestedTitles = if (!newTitle.isNullOrBlank()) {
-                        it.suggestedTitles + (sessionId to newTitle)
-                    } else it.suggestedTitles
-                )
-            }
-            if (!newTitle.isNullOrBlank()) {
-                showNotice(s.sessionsAiTitleSuccess(newTitle), NoticeKind.SUCCESS)
-            } else {
-                showNotice(s.sessionsAiTitleFailed(result.exceptionOrNull()?.message ?: s.sessionsUnknownError), NoticeKind.ERROR)
+            try {
+                val result = sessionRepository.suggestAiTitle(sessionId)
+                val newTitle = result.getOrNull()
+                if (!newTitle.isNullOrBlank()) {
+                    _uiState.update {
+                        it.copy(suggestedTitles = it.suggestedTitles + (sessionId to newTitle))
+                    }
+                    showNotice(s.sessionsAiTitleSuccess(newTitle), NoticeKind.SUCCESS)
+                } else {
+                    val ex = result.exceptionOrNull()
+                    if (ex !is CancellationException) {
+                        showNotice(s.sessionsAiTitleFailed(ex?.message ?: s.sessionsUnknownError), NoticeKind.ERROR)
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } finally {
+                withContext(NonCancellable) {
+                    _uiState.update {
+                        it.copy(
+                            isGeneratingTitleId = if (it.isGeneratingTitleId == sessionId) null else it.isGeneratingTitleId,
+                            generatingTitleSessionIds = it.generatingTitleSessionIds - sessionId
+                        )
+                    }
+                }
             }
         }
     }

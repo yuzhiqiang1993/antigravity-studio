@@ -28,6 +28,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import com.yuzhiqiang.antigravity.ui.theme.isDark
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
@@ -75,7 +76,7 @@ fun CompactSessionCard(
     modifier: Modifier = Modifier
 ) {
     val s = strings()
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = MaterialTheme.isDark
 
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
@@ -320,14 +321,8 @@ fun CompactSessionCard(
                                     modifier = Modifier.size(12.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                                 )
-                                Text(
-                                    text = formatLastRefreshedText(
-                                        session.updatedAtEpochMillis,
-                                        now = if (currentTimeEpochMillis > 0L) currentTimeEpochMillis else System.currentTimeMillis()
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                                    maxLines = 1
+                                SessionRelativeTimeText(
+                                    updatedAtEpochMillis = session.updatedAtEpochMillis
                                 )
                             }
 
@@ -398,7 +393,7 @@ private fun CardActionIconButton(
     isDestructive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = MaterialTheme.isDark
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 

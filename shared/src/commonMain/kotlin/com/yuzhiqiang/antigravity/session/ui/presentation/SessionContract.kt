@@ -1,10 +1,12 @@
 package com.yuzhiqiang.antigravity.session.ui.presentation
 
+import androidx.compose.runtime.Immutable
 import com.yuzhiqiang.antigravity.session.domain.model.*
 
 /**
  * UI 响应式状态机模型（Single Immutable State）
  */
+@Immutable
 data class SessionUiState(
     val isScanning: Boolean = false,
     val isDetailLoading: Boolean = false,
