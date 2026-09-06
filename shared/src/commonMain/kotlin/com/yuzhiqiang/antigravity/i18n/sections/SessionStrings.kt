@@ -58,6 +58,8 @@ interface SessionStrings {
     val sessionsAutoRefreshOff: String
     fun sessionsAutoRefreshSeconds(seconds: Int): String
     val sessionsOpenWorkspace: String
+    val sessionsExpandAll: String
+    val sessionsCollapseAll: String
 }
 
 object SessionStringsZh : SessionStrings {
@@ -118,6 +120,8 @@ object SessionStringsZh : SessionStrings {
     override val sessionsAutoRefreshOff = "关闭自动刷新"
     override fun sessionsAutoRefreshSeconds(seconds: Int) = "${seconds}秒"
     override val sessionsOpenWorkspace = "打开所属项目目录"
+    override val sessionsExpandAll = "全部展开"
+    override val sessionsCollapseAll = "全部折叠"
 }
 
 object SessionStringsEn : SessionStrings {
@@ -178,4 +182,6 @@ object SessionStringsEn : SessionStrings {
     override val sessionsAutoRefreshOff = "Auto-refresh Off"
     override fun sessionsAutoRefreshSeconds(seconds: Int) = "${seconds}s"
     override val sessionsOpenWorkspace = "Open Project Directory"
+    override val sessionsExpandAll = "Expand All"
+    override val sessionsCollapseAll = "Collapse All"
 }

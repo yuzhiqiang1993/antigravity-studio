@@ -497,6 +497,17 @@ fun SessionMasterList(
                     }
                 }
             }
+
+            // 2.3 一键展开/折叠工程分组入口
+            ExpandCollapseAllButton(
+                isGrouped = state.currentFilter.groupByPath,
+                allExpanded = state.groups.isNotEmpty() && state.groups.all { it.isExpanded },
+                onToggleGroupByPath = { onIntent(SessionIntent.ToggleGroupByPath) },
+                onToggleAllExpanded = { onIntent(SessionIntent.ToggleAllGroupsExpanded) },
+                expandAllText = s.sessionsExpandAll,
+                collapseAllText = s.sessionsCollapseAll,
+                groupByPathText = s.sessionsGroupByPath
+            )
         }
 
         // 3. 激活筛选条件提示栏
@@ -1299,6 +1310,92 @@ private fun SessionGroupHeader(
                     text = formatBytes(group.totalSizeBytes),
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 一键展开 / 折叠工程分组按钮 (ExpandCollapseAllButton)
+ */
+@Composable
+private fun ExpandCollapseAllButton(
+    isGrouped: Boolean,
+    allExpanded: Boolean,
+    onToggleGroupByPath: () -> Unit,
+    onToggleAllExpanded: () -> Unit,
+    expandAllText: String,
+    collapseAllText: String,
+    groupByPathText: String,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
+    val text = when {
+        !isGrouped -> groupByPathText
+        allExpanded -> collapseAllText
+        else -> expandAllText
+    }
+
+    val icon = when {
+        !isGrouped -> Icons.Outlined.FolderCopy
+        allExpanded -> Icons.Outlined.KeyboardArrowUp
+        else -> Icons.Outlined.KeyboardArrowDown
+    }
+
+    val tooltipText = when {
+        !isGrouped -> "开启按工程路径分组展示"
+        allExpanded -> "一键折叠所有工程分组"
+        else -> "一键展开所有工程分组"
+    }
+
+    StudioTooltip(text = tooltipText) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = if (isGrouped) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.65f)
+            } else {
+                StudioGlassTokens.innerPanelBackgroundColor(isDark)
+            },
+            border = BorderStroke(
+                1.dp,
+                if (isGrouped) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                else StudioGlassTokens.cleanBorderColor(isDark, isHovered)
+            ),
+            modifier = modifier
+                .height(34.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable {
+                    if (!isGrouped) {
+                        onToggleGroupByPath()
+                    } else {
+                        onToggleAllExpanded()
+                    }
+                }
+                .hoverable(interactionSource)
+                .pointerHoverIcon(PointerIcon.Hand)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                    tint = if (isGrouped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 12.sp,
+                        fontWeight = if (isGrouped) FontWeight.SemiBold else FontWeight.Medium
+                    ),
+                    color = if (isGrouped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                 )
             }
         }

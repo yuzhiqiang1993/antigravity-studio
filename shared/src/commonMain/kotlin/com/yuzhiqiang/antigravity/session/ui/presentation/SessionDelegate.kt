@@ -116,6 +116,7 @@ class SessionDelegate(
             is SessionIntent.SwitchSourceTab -> switchSourceTab(intent.sourceType)
             is SessionIntent.SetWorkspaceFilter -> setWorkspaceFilter(intent.workspacePath)
             is SessionIntent.ToggleGroupByPath -> toggleGroupByPath()
+            is SessionIntent.ToggleAllGroupsExpanded -> toggleAllGroupsExpanded()
             is SessionIntent.ToggleGroupExpanded -> toggleGroupExpanded(intent.groupKey)
             is SessionIntent.ToggleSelectGroup -> toggleSelectGroup(intent.groupKey)
             is SessionIntent.SetSortOrder -> setSortOrder(intent.sortOrder)
@@ -276,6 +277,27 @@ class SessionDelegate(
             }
             state.copy(
                 collapsedGroupKeys = updated,
+                expandedGroupKeys = newGroups.filter { it.isExpanded }.map { it.groupKey }.toSet(),
+                groups = newGroups
+            )
+        }
+    }
+
+    private fun toggleAllGroupsExpanded() {
+        _uiState.update { state ->
+            if (state.groups.isEmpty()) return@update state
+            val allExpanded = state.groups.all { it.isExpanded }
+            val newCollapsed = if (allExpanded) {
+                state.groups.map { it.groupKey }.toSet()
+            } else {
+                emptySet()
+            }
+            val isSearching = state.currentFilter.query.isNotBlank()
+            val newGroups = state.groups.map {
+                it.copy(isExpanded = isSearching || (it.groupKey !in newCollapsed))
+            }
+            state.copy(
+                collapsedGroupKeys = newCollapsed,
                 expandedGroupKeys = newGroups.filter { it.isExpanded }.map { it.groupKey }.toSet(),
                 groups = newGroups
             )

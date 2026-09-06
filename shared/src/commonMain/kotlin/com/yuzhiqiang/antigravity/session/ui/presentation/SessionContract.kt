@@ -45,6 +45,7 @@ sealed interface SessionIntent {
     data class SwitchSourceTab(val sourceType: SessionSourceType?) : SessionIntent
     data class SetWorkspaceFilter(val workspacePath: String?) : SessionIntent
     data object ToggleGroupByPath : SessionIntent
+    data object ToggleAllGroupsExpanded : SessionIntent
     data class ToggleGroupExpanded(val groupKey: String) : SessionIntent
     data class ToggleSelectGroup(val groupKey: String) : SessionIntent
     data class SetSortOrder(val sortOrder: SessionSortOrder) : SessionIntent
