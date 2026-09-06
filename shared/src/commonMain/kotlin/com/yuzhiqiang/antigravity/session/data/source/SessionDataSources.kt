@@ -545,6 +545,7 @@ class SessionDataSource(
     }
 
     fun moveSessionWorkspace(sessionId: String, newWorkspacePath: String): Boolean {
+        val cleanPath = WorkspacePathUtils.sanitizeWorkspacePath(newWorkspacePath)
         val sessionBrainDir = File(brainDir, sessionId)
         if (!sessionBrainDir.exists()) sessionBrainDir.mkdirs()
         val customMetaFile = File(sessionBrainDir, "custom-meta.json")
@@ -554,7 +555,7 @@ class SessionDataSource(
                 (Json.parseToJsonElement(cleaned) as? JsonObject)?.toMutableMap() ?: mutableMapOf()
             } else mutableMapOf()
 
-            existing["workspacePath"] = JsonPrimitive(newWorkspacePath)
+            existing["workspacePath"] = JsonPrimitive(cleanPath)
             existing["updatedAt"] = JsonPrimitive(System.currentTimeMillis())
 
             val metaSuccess = AtomicFileWriter.writeText(customMetaFile, JsonObject(existing).toString()).isSuccess
@@ -562,7 +563,7 @@ class SessionDataSource(
             // 对齐 Cockpit：若存在物理 SQLite 库，同步原位更新 trajectory_metadata_blob (field 7)，确保外部 VS Code 无缝感知
             val dbFile = File(conversationsDir, "$sessionId.db")
             if (dbFile.exists()) {
-                updateWorkspaceInDb(dbFile, newWorkspacePath)
+                updateWorkspaceInDb(dbFile, cleanPath)
             }
 
             metaSuccess

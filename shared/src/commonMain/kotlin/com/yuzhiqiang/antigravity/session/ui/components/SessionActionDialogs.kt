@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,6 +26,7 @@ import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
 import com.yuzhiqiang.antigravity.ui.components.StudioButton
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogScaffold
 import com.yuzhiqiang.antigravity.ui.components.StudioOutlinedButton
+import com.yuzhiqiang.antigravity.ui.components.StudioTextField
 import com.yuzhiqiang.antigravity.ui.components.StudioTonalButton
 import com.yuzhiqiang.antigravity.ui.dialogs.ConfirmDialog
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
@@ -43,6 +45,12 @@ import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenu
 import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import com.yuzhiqiang.antigravity.ui.screens.models.AiTitleModelOption
+import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
+import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import java.io.File
 import com.yuzhiqiang.antigravity.ui.screens.models.DEFAULT_OFFICIAL_GEMINI_TITLE_OPTIONS
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 
@@ -414,22 +422,91 @@ fun SessionRenameDialog(
 }
 
 /**
- * 3. 迁移所属工作区对话框
+ * 3. 迁移所属工作区对话框 (极速精准选择与统一检索)
  */
 @Composable
 fun SessionMoveWorkspaceDialog(
-    targetSession: SessionSummary,
+    targetSessions: List<SessionSummary>,
     availableWorkspaces: List<String>,
+    workspaceSessionCounts: Map<String, Int> = emptyMap(),
     onDismiss: () -> Unit,
     onConfirmMove: (String) -> Unit
 ) {
     val s = strings()
-    var moveWorkspacePathText by remember { mutableStateOf(targetSession.workspacePath) }
+    val isMultiple = targetSessions.size > 1
+    val singleSession = targetSessions.firstOrNull()
+    val originalClean = remember(singleSession) {
+        singleSession?.workspacePath?.let { WorkspacePathUtils.sanitizeWorkspacePath(it) }.orEmpty()
+    }
+    val currentProjectName = remember(singleSession, originalClean) {
+        singleSession?.workspaceName?.ifBlank { File(originalClean).name.ifBlank { originalClean } } ?: originalClean
+    }
+
+    // 用户已选中的目标工程绝对路径
+    var selectedTargetWorkspace by remember { mutableStateOf<String?>(null) }
+    // 搜索过滤与直接路径输入
+    var searchQuery by remember { mutableStateOf("") }
+
+    // 格式化展示路径（将系统用户目录 /Users/xxx 智能简化为 ~）
+    val userHome = remember { System.getProperty("user.home").orEmpty() }
+    fun formatDisplayPath(path: String): String {
+        if (path.isBlank()) return ""
+        return if (userHome.isNotBlank() && path.startsWith(userHome)) {
+            "~" + path.removePrefix(userHome)
+        } else {
+            path
+        }
+    }
+
+    // 候选工程去重归一化与排序：当前工程排在首位以供对照，其余按会话数倒序
+    val processedWorkspaces = remember(availableWorkspaces, workspaceSessionCounts, originalClean, isMultiple) {
+        availableWorkspaces
+            .map { WorkspacePathUtils.sanitizeWorkspacePath(it) }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sortedWith(
+                compareByDescending<String> { ws ->
+                    if (!isMultiple && ws.equals(originalClean, ignoreCase = true)) 1 else 0
+                }.thenByDescending { ws ->
+                    workspaceSessionCounts[ws] ?: 0
+                }.thenBy { ws ->
+                    File(ws).name.lowercase()
+                }
+            )
+    }
+
+    // 实时搜索过滤
+    val queryTrimmed = searchQuery.trim()
+    val filteredCandidates = remember(processedWorkspaces, queryTrimmed) {
+        if (queryTrimmed.isBlank()) processedWorkspaces
+        else {
+            val q = queryTrimmed.lowercase()
+            processedWorkspaces.filter { ws ->
+                File(ws).name.lowercase().contains(q) || ws.lowercase().contains(q)
+            }
+        }
+    }
+
+    // 判断用户当前输入的文本是否是一个不在列表中的自定义绝对路径
+    val sanitizedCustomInput = remember(queryTrimmed) {
+        WorkspacePathUtils.sanitizeWorkspacePath(queryTrimmed)
+    }
+    val isCustomPathInput = remember(sanitizedCustomInput, processedWorkspaces) {
+        sanitizedCustomInput.isNotBlank() &&
+                (sanitizedCustomInput.startsWith("/") || sanitizedCustomInput.startsWith("~")) &&
+                processedWorkspaces.none { it.equals(sanitizedCustomInput, ignoreCase = true) }
+    }
+
+    // 确认按钮是否可用
+    val canConfirm = selectedTargetWorkspace != null &&
+            selectedTargetWorkspace!!.isNotBlank() &&
+            (isMultiple || !selectedTargetWorkspace.equals(originalClean, ignoreCase = true))
 
     StudioDialogScaffold(
-        title = s.sessionsMoveWorkspaceTitle,
-        subtitle = "更新该会话与工作区的归属绑定",
-        icon = Icons.Outlined.DriveFileMove,
+        title = if (isMultiple) "批量迁移工作区" else "迁移工作区",
+        subtitle = if (isMultiple) "已选 ${targetSessions.size} 个会话统一重定向" else "当前所属工程: $currentProjectName",
+        icon = Icons.AutoMirrored.Outlined.DriveFileMove,
+        maxWidth = 520.dp,
         onDismiss = onDismiss,
         actions = {
             StudioOutlinedButton(
@@ -438,78 +515,329 @@ fun SessionMoveWorkspaceDialog(
             )
             Spacer(Modifier.width(8.dp))
             StudioButton(
-                text = s.commonConfirm,
-                enabled = moveWorkspacePathText.isNotBlank(),
+                text = if (isMultiple) "确认迁移 (${targetSessions.size})" else s.commonConfirm,
+                enabled = canConfirm,
                 onClick = {
-                    if (moveWorkspacePathText.isNotBlank()) {
-                        onConfirmMove(moveWorkspacePathText.trim())
+                    val target = selectedTargetWorkspace
+                    if (target != null && canConfirm) {
+                        onConfirmMove(target)
                     }
                 }
             )
         }
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(
-                text = "选择或输入目标工程目录，确认后将更新该会话的所属工程绑定：",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            OutlinedTextField(
-                value = moveWorkspacePathText,
-                onValueChange = { moveWorkspacePathText = it },
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // 1. 统一检索与工程路径快捷输入栏（遵循 App 统一 StudioTextField 紧凑规范）
+            StudioTextField(
+                value = searchQuery,
+                onValueChange = { input ->
+                    searchQuery = input
+                    val sanitized = WorkspacePathUtils.sanitizeWorkspacePath(input)
+                    if (sanitized.startsWith("/") && File(sanitized).isDirectory) {
+                        selectedTargetWorkspace = sanitized
+                    }
+                },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("目标工程绝对路径") },
+                placeholder = "搜索工程名称，或输入/粘贴新目录路径...",
                 singleLine = true,
-                shape = RoundedCornerShape(AppTokens.Radius.small),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                )
+                leadingIcon = {
+                    Icon(
+                        Icons.Outlined.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                trailingIcon = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        if (searchQuery.isNotBlank()) {
+                            IconButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Close,
+                                    contentDescription = "清空",
+                                    modifier = Modifier.size(13.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        StudioTooltip(text = "浏览本地其他工程目录...") {
+                            IconButton(
+                                onClick = {
+                                    val picked = DesktopPlatformService.pickPath(
+                                        title = "选择目标工程工作区目录",
+                                        forDirectory = true
+                                    )
+                                    if (picked != null) {
+                                        val path = WorkspacePathUtils.sanitizeWorkspacePath(picked.absolutePath)
+                                        selectedTargetWorkspace = path
+                                        searchQuery = path
+                                    }
+                                },
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.FolderOpen,
+                                    contentDescription = "选择文件夹",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
             )
 
-            if (availableWorkspaces.isNotEmpty()) {
+            // 2. 状态小标头：指示选中目标或结果统计
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (selectedTargetWorkspace != null && !selectedTargetWorkspace.equals(originalClean, ignoreCase = true)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "已选目标:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = File(selectedTargetWorkspace!!).name.ifBlank { selectedTargetWorkspace!! },
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "选择要迁入的目标工程：",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
                 Text(
-                    text = "已发现的候选工程工作区：",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "共 ${filteredCandidates.size} 个候选",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    availableWorkspaces.take(6).forEach { ws ->
-                        val isSelected = moveWorkspacePathText == ws
+            }
+
+            // 3. 候选工程工作区核心列表区
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 260.dp, max = 340.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // 自定义新路径提示项
+                if (isCustomPathInput) {
+                    val isCustomSelected = selectedTargetWorkspace?.equals(sanitizedCustomInput, ignoreCase = true) == true
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isCustomSelected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                        },
+                        border = BorderStroke(
+                            if (isCustomSelected) 1.5.dp else 1.dp,
+                            if (isCustomSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { selectedTargetWorkspace = sanitizedCustomInput }
+                            .pointerHoverIcon(PointerIcon.Hand)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.CreateNewFolder,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = File(sanitizedCustomInput).name.ifBlank { sanitizedCustomInput },
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                                    ) {
+                                        Text(
+                                            text = "自定义工程",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = formatDisplayPath(sanitizedCustomInput),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (isCustomSelected) {
+                                Icon(
+                                    Icons.Outlined.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (filteredCandidates.isEmpty() && !isCustomPathInput) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "未找到匹配的工程，可尝试在上方输入新绝对路径",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                        )
+                    }
+                } else {
+                    filteredCandidates.forEach { ws ->
+                        val isCurrent = !isMultiple && ws.equals(originalClean, ignoreCase = true)
+                        val isSelected = selectedTargetWorkspace?.equals(ws, ignoreCase = true) == true
+                        val folderName = File(ws).name.ifBlank { ws }
+                        val displayPath = formatDisplayPath(ws)
+                        val count = workspaceSessionCounts[ws]
+
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(
-                                alpha = 0.45f
-                            ),
+                            color = when {
+                                isSelected -> MaterialTheme.colorScheme.primaryContainer
+                                isCurrent -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.20f)
+                                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f)
+                            },
                             border = BorderStroke(
-                                1.dp,
-                                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(
-                                    alpha = 0.4f
-                                )
+                                if (isSelected) 1.5.dp else 1.dp,
+                                when {
+                                    isSelected -> MaterialTheme.colorScheme.primary
+                                    isCurrent -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                                    else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                }
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { moveWorkspacePathText = ws }
+                                .then(
+                                    if (isCurrent) {
+                                        Modifier
+                                    } else {
+                                        Modifier
+                                            .clickable { selectedTargetWorkspace = ws }
+                                            .pointerHoverIcon(PointerIcon.Hand)
+                                    }
+                                )
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Icon(
                                     Icons.Outlined.Folder,
                                     contentDescription = null,
-                                    modifier = Modifier.size(15.dp),
-                                    tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    modifier = Modifier.size(17.dp),
+                                    tint = when {
+                                        isSelected -> MaterialTheme.colorScheme.primary
+                                        isCurrent -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
                                 )
-                                Text(
-                                    text = ws,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = folderName,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+                                            ),
+                                            color = when {
+                                                isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
+                                                isCurrent -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                                                else -> MaterialTheme.colorScheme.onSurface
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (isCurrent) {
+                                            Surface(
+                                                shape = RoundedCornerShape(4.dp),
+                                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                            ) {
+                                                Text(
+                                                    text = "当前工程",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(1.dp))
+                                    Text(
+                                        text = displayPath,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                        color = when {
+                                            isSelected -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.80f)
+                                            isCurrent -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (isSelected) {
+                                    Icon(
+                                        Icons.Outlined.Check,
+                                        contentDescription = "已选择",
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                } else if (count != null && count > 0) {
+                                    Text(
+                                        text = "$count 个会话",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isCurrent) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f)
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -518,6 +846,24 @@ fun SessionMoveWorkspaceDialog(
         }
     }
 }
+
+/**
+ * 3.1 兼容单会话调用重载
+ */
+@Composable
+fun SessionMoveWorkspaceDialog(
+    targetSession: SessionSummary,
+    availableWorkspaces: List<String>,
+    workspaceSessionCounts: Map<String, Int> = emptyMap(),
+    onDismiss: () -> Unit,
+    onConfirmMove: (String) -> Unit
+) = SessionMoveWorkspaceDialog(
+    targetSessions = listOf(targetSession),
+    availableWorkspaces = availableWorkspaces,
+    workspaceSessionCounts = workspaceSessionCounts,
+    onDismiss = onDismiss,
+    onConfirmMove = onConfirmMove
+)
 
 /**
  * 4. 自定义高级清理规则对话框

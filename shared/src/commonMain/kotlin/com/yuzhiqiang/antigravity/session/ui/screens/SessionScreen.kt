@@ -51,7 +51,7 @@ fun SessionScreen(
     // 局部交互对话框状态持有
     var showDeleteConfirmIds by remember { mutableStateOf<List<String>?>(null) }
     var renameTargetSession by remember { mutableStateOf<SessionSummary?>(null) }
-    var moveWorkspaceTargetSession by remember { mutableStateOf<SessionSummary?>(null) }
+    var moveWorkspaceTargetSessions by remember { mutableStateOf<List<SessionSummary>?>(null) }
     var showCleanupRuleDialog by remember { mutableStateOf(false) }
 
     val currentSourceCount = when (state.activeSourceTab) {
@@ -65,6 +65,20 @@ fun SessionScreen(
         "${state.filteredSessions.size} / $currentSourceCount"
     } else {
         "$currentSourceCount"
+    }
+
+    val workspaceSessionCounts = remember(state.sessions, state.activeSourceTab) {
+        val targetSessions = if (state.activeSourceTab != null) {
+            state.sessions.filter { it.sourceType == state.activeSourceTab }
+        } else {
+            state.sessions
+        }
+        targetSessions
+            .flatMap { it.workspacePaths.ifEmpty { listOf(it.workspacePath) } }
+            .map { com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils.sanitizeWorkspacePath(it) }
+            .filter { it.isNotBlank() }
+            .groupingBy { it }
+            .eachCount()
     }
 
     Column(
@@ -85,7 +99,8 @@ fun SessionScreen(
             state = state,
             onIntent = viewModel::onSessionIntent,
             onOpenRenameDialog = { renameTargetSession = it },
-            onOpenMoveWorkspaceDialog = { moveWorkspaceTargetSession = it },
+            onOpenMoveWorkspaceDialog = { moveWorkspaceTargetSessions = listOf(it) },
+            onOpenBatchMoveWorkspaceDialog = { moveWorkspaceTargetSessions = it },
             onOpenDeleteConfirmDialog = { showDeleteConfirmIds = it },
             onOpenCleanupRuleDialog = { showCleanupRuleDialog = true },
             modifier = Modifier
@@ -118,14 +133,19 @@ fun SessionScreen(
         )
     }
 
-    moveWorkspaceTargetSession?.let { targetSession ->
+    moveWorkspaceTargetSessions?.let { targetSessions ->
         SessionMoveWorkspaceDialog(
-            targetSession = targetSession,
+            targetSessions = targetSessions,
             availableWorkspaces = state.availableWorkspaces,
-            onDismiss = { moveWorkspaceTargetSession = null },
+            workspaceSessionCounts = workspaceSessionCounts,
+            onDismiss = { moveWorkspaceTargetSessions = null },
             onConfirmMove = { newWorkspacePath ->
-                viewModel.onSessionIntent(SessionIntent.MoveWorkspace(targetSession.id, newWorkspacePath))
-                moveWorkspaceTargetSession = null
+                if (targetSessions.size == 1) {
+                    viewModel.onSessionIntent(SessionIntent.MoveWorkspace(targetSessions.first().id, newWorkspacePath))
+                } else {
+                    viewModel.onSessionIntent(SessionIntent.BatchMoveWorkspace(targetSessions.map { it.id }, newWorkspacePath))
+                }
+                moveWorkspaceTargetSessions = null
             }
         )
     }

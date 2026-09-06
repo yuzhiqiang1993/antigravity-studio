@@ -132,6 +132,7 @@ class SessionDelegate(
             is SessionIntent.ConfirmDeleteSessions -> confirmDeleteSessions(intent.sessionIds)
             is SessionIntent.RenameSession -> renameSession(intent.sessionId, intent.newTitle)
             is SessionIntent.MoveWorkspace -> moveWorkspace(intent.sessionId, intent.newWorkspacePath)
+            is SessionIntent.BatchMoveWorkspace -> batchMoveWorkspace(intent.sessionIds, intent.newWorkspacePath)
             is SessionIntent.SuggestAiTitle -> suggestAiTitle(intent.sessionId)
             is SessionIntent.TogglePin -> togglePin(intent.sessionId)
             is SessionIntent.FixConversations -> fixConversations()
@@ -522,15 +523,43 @@ class SessionDelegate(
     }
 
     private fun moveWorkspace(sessionId: String, newWorkspacePath: String) {
-        if (newWorkspacePath.isBlank()) return
+        val cleanPath = WorkspacePathUtils.sanitizeWorkspacePath(newWorkspacePath)
+        if (cleanPath.isBlank()) return
         scope.launch(dispatchers.io) {
-            val result = sessionRepository.moveSessionWorkspace(sessionId, newWorkspacePath)
+            val result = sessionRepository.moveSessionWorkspace(sessionId, cleanPath)
             if (result.isSuccess) {
                 val workspaces = sessionRepository.getAvailableWorkspaces()
                 _uiState.update { it.copy(availableWorkspaces = workspaces) }
-                showNotice("已成功迁移至工作区: ${File(newWorkspacePath).name}", NoticeKind.SUCCESS)
+                val folderName = File(cleanPath).name.ifBlank { cleanPath }
+                showNotice("已成功迁移至工作区: $folderName", NoticeKind.SUCCESS)
             } else {
                 showNotice("迁移工作区失败", NoticeKind.ERROR)
+            }
+        }
+    }
+
+    private fun batchMoveWorkspace(sessionIds: List<String>, newWorkspacePath: String) {
+        val cleanPath = WorkspacePathUtils.sanitizeWorkspacePath(newWorkspacePath)
+        if (sessionIds.isEmpty() || cleanPath.isBlank()) return
+        scope.launch(dispatchers.io) {
+            var successCount = 0
+            for (id in sessionIds) {
+                val res = sessionRepository.moveSessionWorkspace(id, cleanPath)
+                if (res.isSuccess) successCount++
+            }
+            val workspaces = sessionRepository.getAvailableWorkspaces()
+            _uiState.update {
+                it.copy(
+                    availableWorkspaces = workspaces,
+                    selectedSessionIds = emptySet(),
+                    isSelectionMode = false
+                )
+            }
+            val folderName = File(cleanPath).name.ifBlank { cleanPath }
+            if (successCount == sessionIds.size) {
+                showNotice("已成功将 $successCount 个会话迁移至工作区: $folderName", NoticeKind.SUCCESS)
+            } else {
+                showNotice("迁移完成: 成功 $successCount 个，失败 ${sessionIds.size - successCount} 个", NoticeKind.WARNING)
             }
         }
     }

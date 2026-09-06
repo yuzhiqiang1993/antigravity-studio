@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.*
@@ -70,6 +71,7 @@ fun SessionMasterList(
     onIntent: (SessionIntent) -> Unit,
     onOpenRenameDialog: (SessionSummary) -> Unit,
     onOpenMoveWorkspaceDialog: (SessionSummary) -> Unit,
+    onOpenBatchMoveWorkspaceDialog: ((List<SessionSummary>) -> Unit)? = null,
     onOpenDeleteConfirmDialog: (List<String>) -> Unit,
     onOpenCleanupRuleDialog: () -> Unit,
     modifier: Modifier = Modifier
@@ -623,6 +625,20 @@ fun SessionMasterList(
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(s.sessionsBatchSelectAll, style = MaterialTheme.typography.labelSmall)
+                        }
+                        if (onOpenBatchMoveWorkspaceDialog != null) {
+                            StudioOutlinedButton(
+                                text = "迁移 (${state.selectedSessionIds.size})",
+                                icon = Icons.AutoMirrored.Outlined.DriveFileMove,
+                                onClick = {
+                                    val selectedSessions = state.sessions.filter { it.id in state.selectedSessionIds }
+                                    if (selectedSessions.isNotEmpty()) {
+                                        onOpenBatchMoveWorkspaceDialog(selectedSessions)
+                                    }
+                                },
+                                enabled = state.selectedSessionIds.isNotEmpty(),
+                                height = 26.dp
+                            )
                         }
                         StudioButton(
                             text = "删除 (${state.selectedSessionIds.size})",

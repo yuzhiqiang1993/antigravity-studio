@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
 import com.yuzhiqiang.antigravity.session.data.cache.SafeLruDetailCache
 import com.yuzhiqiang.antigravity.session.data.source.SessionDataSource
 import com.yuzhiqiang.antigravity.session.data.source.SessionTitleGenerator
+import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.session.domain.model.*
 import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
 import kotlinx.coroutines.flow.Flow
@@ -99,6 +100,7 @@ class SessionRepositoryImpl(
     override suspend fun getAvailableWorkspaces(): List<String> = withContext(dispatchers.default) {
         _sessionsFlow.value
             .flatMap { it.workspacePaths.ifEmpty { listOf(it.workspacePath) } }
+            .map { WorkspacePathUtils.sanitizeWorkspacePath(it) }
             .filter { it.isNotBlank() }
             .distinct()
             .sorted()
@@ -137,8 +139,8 @@ class SessionRepositoryImpl(
             val source = dataSources.find { it.sourceType == summary.sourceType }
                 ?: return@withContext Result.failure(IllegalStateException("未找到数据源 ${summary.sourceType}"))
 
-            val messages = source.loadMessagesPaged(sessionId, offset = offset, limit = limit)
-            Result.success(messages)
+            val pagedMessages = source.loadMessagesPaged(sessionId, offset = offset, limit = limit)
+            Result.success(pagedMessages)
         } catch (e: Throwable) {
             Result.failure(e)
         }
@@ -195,13 +197,21 @@ class SessionRepositoryImpl(
             val source = dataSources.find { it.sourceType == summary.sourceType }
                 ?: return@withContext Result.failure(IllegalStateException("未找到数据源"))
 
-            val success = source.moveSessionWorkspace(sessionId, newWorkspacePath)
+            val clean = WorkspacePathUtils.sanitizeWorkspacePath(newWorkspacePath)
+            if (clean.isBlank()) return@withContext Result.failure(IllegalArgumentException("目标工作区路径不能为空"))
+
+            val success = source.moveSessionWorkspace(sessionId, clean)
             if (!success) return@withContext Result.failure(IllegalStateException("迁移工作区失败"))
 
-            val clean = newWorkspacePath.removePrefix("file://").trimEnd('/', '\\')
             val newName = File(clean).name.ifBlank { clean }
             _sessionsFlow.value = _sessionsFlow.value.map {
-                if (it.id == sessionId) it.copy(workspacePath = newWorkspacePath, workspaceName = newName) else it
+                if (it.id == sessionId) {
+                    it.copy(
+                        workspacePath = clean,
+                        workspacePaths = listOf(clean),
+                        workspaceName = newName
+                    )
+                } else it
             }
             detailCache.remove(sessionId)
             Result.success(Unit)
