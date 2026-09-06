@@ -191,7 +191,7 @@ fun SessionMasterList(
                                 onDismissRequest = { showSortMenu = false }
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text(s.sessionsSortRecent, fontSize = 12.sp) },
+                                    text = { Text(s.sessionsSortRecent, style = MaterialTheme.typography.bodySmall) },
                                     onClick = {
                                         onIntent(SessionIntent.SetSortOrder(SessionSortOrder.RECENT))
                                         showSortMenu = false
@@ -199,7 +199,7 @@ fun SessionMasterList(
                                     leadingIcon = { if (state.currentFilter.sortOrder == SessionSortOrder.RECENT) Icon(Icons.Outlined.Check, null, tint = MaterialTheme.colorScheme.primary) }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text(s.sessionsSortInteractions, fontSize = 12.sp) },
+                                    text = { Text(s.sessionsSortInteractions, style = MaterialTheme.typography.bodySmall) },
                                     onClick = {
                                         onIntent(SessionIntent.SetSortOrder(SessionSortOrder.INTERACTIONS))
                                         showSortMenu = false
@@ -207,7 +207,7 @@ fun SessionMasterList(
                                     leadingIcon = { if (state.currentFilter.sortOrder == SessionSortOrder.INTERACTIONS) Icon(Icons.Outlined.Check, null, tint = MaterialTheme.colorScheme.primary) }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text(s.sessionsSortTitle, fontSize = 12.sp) },
+                                    text = { Text(s.sessionsSortTitle, style = MaterialTheme.typography.bodySmall) },
                                     onClick = {
                                         onIntent(SessionIntent.SetSortOrder(SessionSortOrder.TITLE))
                                         showSortMenu = false
@@ -276,7 +276,7 @@ fun SessionMasterList(
                             color = if (currentWs != null) {
                                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.40f else 0.80f)
                             } else {
-                                if (isDark) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f) else Color(0xFFF1F5F9)
+                                MaterialTheme.colorScheme.surfaceContainer
                             },
                             border = BorderStroke(
                                 0.8.dp,
@@ -300,8 +300,9 @@ fun SessionMasterList(
                                 )
                                 Text(
                                     text = currentWsLabel,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (currentWs != null) FontWeight.SemiBold else FontWeight.Medium,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (currentWs != null) FontWeight.SemiBold else FontWeight.Medium
+                                    ),
                                     color = if (currentWs != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -413,7 +414,7 @@ fun SessionMasterList(
                         Spacer(Modifier.weight(1f))
                         Text(
                             text = "重置",
-                            fontSize = 11.sp,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier
@@ -451,7 +452,7 @@ fun SessionMasterList(
                 ) {
                     Text(
                         text = "已选 ${state.selectedSessionIds.size} 项",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -464,7 +465,7 @@ fun SessionMasterList(
                             onClick = { onIntent(SessionIntent.ToggleSelectAllVisible) },
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                         ) {
-                            Text(s.sessionsBatchSelectAll, fontSize = 11.sp)
+                            Text(s.sessionsBatchSelectAll, style = MaterialTheme.typography.labelSmall)
                         }
                         StudioButton(
                             text = "删除 (${state.selectedSessionIds.size})",
@@ -650,7 +651,7 @@ private fun FilterTagPill(
         ) {
             Text(
                 text = label,
-                fontSize = 11.5.sp,
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Medium,
                 color = tagContent,
                 maxLines = 1,
@@ -689,14 +690,14 @@ private fun QuickWorkspaceChip(
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val chipBg = if (isSelected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.50f else 0.85f)
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.45f else 0.85f)
     } else {
-        if (isDark) Color(0xFF1E293B) else Color(0xFFF1F5F9)
+        MaterialTheme.colorScheme.surfaceContainer
     }
     val contentColor = if (isSelected) {
         MaterialTheme.colorScheme.primary
     } else {
-        if (isDark) Color(0xFFCBD5E1) else Color(0xFF475569)
+        MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Surface(
@@ -718,14 +719,16 @@ private fun QuickWorkspaceChip(
         ) {
             Text(
                 text = label,
-                fontSize = 11.5.sp,
-                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                ),
                 color = contentColor
             )
             Text(
                 text = "$count",
-                fontSize = 10.5.sp,
-                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                ),
                 color = if (isSelected) contentColor else contentColor.copy(alpha = 0.80f)
             )
         }
@@ -797,7 +800,6 @@ private fun WorkspaceFilterDropdown(
                     onValueChange = { searchQuery = it },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurface
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -823,7 +825,7 @@ private fun WorkspaceFilterDropdown(
                                 if (searchQuery.isEmpty()) {
                                     Text(
                                         "搜索工程名称或路径...",
-                                        fontSize = 11.5.sp,
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                                     )
                                 }
@@ -893,7 +895,7 @@ private fun WorkspaceFilterDropdown(
                     ) {
                         Text(
                             "未找到匹配的工程",
-                            fontSize = 11.5.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                         )
                     }
@@ -978,7 +980,7 @@ private fun WorkspaceMenuItemRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                     color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -986,7 +988,7 @@ private fun WorkspaceMenuItemRow(
                 )
                 Text(
                     text = subtitle,
-                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1007,7 +1009,7 @@ private fun WorkspaceMenuItemRow(
             ) {
                 Text(
                     text = "$sessionCount",
-                    fontSize = 9.5.sp,
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Medium,
                     color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
@@ -1101,9 +1103,8 @@ private fun SessionGroupHeader(
                 )
                 Text(
                     text = group.label,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1120,16 +1121,14 @@ private fun SessionGroupHeader(
                 ) {
                     Text(
                         text = "${group.items.size} 个",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                     )
                 }
                 Text(
                     text = formatBytes(group.totalSizeBytes),
-                    fontSize = 11.sp,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                 )
             }
@@ -1155,17 +1154,17 @@ private fun MasterActionIconButton(
 
     val tint = when {
         isActive -> activeTint ?: MaterialTheme.colorScheme.primary
-        isHovered -> if (isDark) Color.White else MaterialTheme.colorScheme.primary
-        else -> if (isDark) Color(0xFF94A3B8) else Color(0xFF475569)
+        isHovered -> if (isDark) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val bg = when {
         isActive -> (activeTint ?: MaterialTheme.colorScheme.primary).copy(alpha = if (isDark) 0.22f else 0.12f)
-        isHovered -> if (isDark) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f) else Color(0xFFE2E8F0)
-        else -> if (isDark) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f) else Color(0xFFF1F5F9)
+        isHovered -> MaterialTheme.colorScheme.surfaceContainerHigh
+        else -> MaterialTheme.colorScheme.surfaceContainer
     }
     val border = when {
         isActive -> (activeTint ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.50f)
-        isHovered -> if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.60f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)
+        isHovered -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.50f else 0.40f)
         else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.50f)
     }
 

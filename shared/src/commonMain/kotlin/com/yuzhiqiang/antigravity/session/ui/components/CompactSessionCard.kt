@@ -86,21 +86,21 @@ fun CompactSessionCard(
     val animatedBorderColor by animateColorAsState(targetBorderColor, tween(150), label = "CardBorder")
     val borderWidth = if (isChecked || isActive) 1.2.dp else 0.8.dp
 
-    // 背景底色过渡 (纯净立体容器质感，白底与深底对比强烈)
+    // 背景底色过渡 (纯净立体容器质感，严格跟随主题调色板)
     val targetBgColor = when {
-        isChecked -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.08f)
+        isChecked -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.25f else 0.15f)
         isActive -> if (isDark) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
         } else {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.12f)
         }
         session.isPinned -> if (isHovered) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.20f else 0.22f)
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.20f else 0.16f)
         } else {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.12f else 0.14f)
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.12f else 0.08f)
         }
-        isHovered -> if (isDark) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f)
-        else -> if (isDark) MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.75f) else Color.White
+        isHovered -> MaterialTheme.colorScheme.surfaceContainerHigh
+        else -> if (isDark) MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.75f) else MaterialTheme.colorScheme.surface
     }
     val animatedBgColor by animateColorAsState(targetBgColor, tween(150), label = "CardBg")
 
@@ -193,13 +193,10 @@ fun CompactSessionCard(
                             val displayTitle = cleanDisplayTitle(session.title, session.id)
                             Text(
                                 text = displayTitle,
-                                fontSize = 14.sp,
-                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
-                                color = if (isActive) {
-                                    if (isDark) Color(0xFF38BDF8) else MaterialTheme.colorScheme.primary
-                                } else {
-                                    if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
-                                },
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold
+                                ),
+                                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
@@ -274,12 +271,11 @@ fun CompactSessionCard(
                         ) {
                             // 工程微胶囊标签
                             Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = if (isDark) Color(0xFF1E293B) else Color(0xFFF1F5F9),
+                                shape = RoundedCornerShape(AppTokens.Radius.xs),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 border = BorderStroke(
                                     0.8.dp,
-                                    if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.60f)
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.50f)
                                 )
                             ) {
                                 Row(
@@ -295,9 +291,8 @@ fun CompactSessionCard(
                                     )
                                     Text(
                                         text = session.workspaceName.ifBlank { "通用工程" },
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = if (isDark) Color(0xFFE2E8F0) else Color(0xFF334155),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -317,8 +312,8 @@ fun CompactSessionCard(
                                 )
                                 Text(
                                     text = formatLastRefreshedText(session.updatedAtEpochMillis),
-                                    fontSize = 11.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                                     maxLines = 1
                                 )
                             }
@@ -329,23 +324,23 @@ fun CompactSessionCard(
 
                                 val isLargeFile = session.sizeBytes >= 50 * 1024 * 1024L
                                 val badgeBg = if (isLargeFile) {
-                                    AppStatusColors.warning.copy(alpha = if (isDark) 0.18f else 0.10f)
+                                    AppStatusColors.warningContainer.copy(alpha = if (isDark) 0.35f else 0.55f)
                                 } else {
-                                    if (isDark) Color(0xFF1E293B) else Color(0xFFF1F5F9)
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
                                 }
                                 val badgeBorder = if (isLargeFile) {
-                                    AppStatusColors.warning.copy(alpha = 0.35f)
+                                    AppStatusColors.warning.copy(alpha = 0.40f)
                                 } else {
                                     MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.50f)
                                 }
                                 val badgeColor = if (isLargeFile) {
                                     AppStatusColors.warning
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                                    MaterialTheme.colorScheme.onSurfaceVariant
                                 }
 
                                 Surface(
-                                    shape = RoundedCornerShape(4.dp),
+                                    shape = RoundedCornerShape(AppTokens.Radius.xs),
                                     color = badgeBg,
                                     border = BorderStroke(0.6.dp, badgeBorder)
                                 ) {
@@ -362,8 +357,7 @@ fun CompactSessionCard(
                                         )
                                         Text(
                                             text = formatBytes(session.sizeBytes),
-                                            fontSize = 11.sp,
-                                            fontFamily = FontFamily.Monospace,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                                             color = badgeColor,
                                             maxLines = 1
                                         )
@@ -396,7 +390,7 @@ private fun CardActionIconButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 
-    val normalTint = if (isDark) Color(0xFF94A3B8) else Color(0xFF475569)
+    val normalTint = MaterialTheme.colorScheme.onSurfaceVariant
     val hoverTint = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     val animatedTint by animateColorAsState(
         if (isHovered) hoverTint else normalTint,
@@ -405,16 +399,16 @@ private fun CardActionIconButton(
     )
 
     val targetBg = when {
-        isHovered && isDestructive -> MaterialTheme.colorScheme.error.copy(alpha = if (isDark) 0.20f else 0.12f)
-        isHovered -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.20f else 0.12f)
-        else -> if (isDark) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f) else Color(0xFFF1F5F9)
+        isHovered && isDestructive -> MaterialTheme.colorScheme.errorContainer.copy(alpha = if (isDark) 0.35f else 0.60f)
+        isHovered -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.60f)
+        else -> MaterialTheme.colorScheme.surfaceContainer
     }
     val animatedBg by animateColorAsState(targetBg, tween(120), label = "CardActionBg")
 
     val targetBorder = when {
-        isHovered && isDestructive -> MaterialTheme.colorScheme.error.copy(alpha = 0.40f)
-        isHovered -> MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.50f)
+        isHovered && isDestructive -> MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+        isHovered -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.45f)
     }
     val animatedBorder by animateColorAsState(targetBorder, tween(120), label = "CardActionBorder")
 
