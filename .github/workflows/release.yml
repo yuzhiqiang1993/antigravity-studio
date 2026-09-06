@@ -104,13 +104,15 @@ jobs:
       - name: Create Draft GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          repository: yuzhiqiang1993/antigravity-studio
+          token: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           tag_name: ${{ steps.vars.outputs.tag_name }}
           name: "Antigravity Studio ${{ steps.vars.outputs.tag_name }}"
           draft: true
           prerelease: ${{ github.event.inputs.prerelease || false }}
           body_path: RELEASE_NOTES.md
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Upload Release Notes Artifact
         uses: actions/upload-artifact@v4
@@ -256,10 +258,12 @@ jobs:
       - name: Upload Assets & Signatures to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          repository: yuzhiqiang1993/antigravity-studio
+          token: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           tag_name: ${{ needs.init-release.outputs.tag_name }}
           files: release-artifacts/*
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
 
   # --------------------------------------------------------------------------
   # 3. 最终发布：所有矩阵产物全部上传并验证后，将 Release 由 Draft 改为 Published
@@ -283,7 +287,7 @@ jobs:
         env:
           VERSION: ${{ needs.init-release.outputs.version }}
           TAG_NAME: ${{ needs.init-release.outputs.tag_name }}
-          REPO: ${{ github.repository }}
+          REPO: yuzhiqiang1993/antigravity-studio
           IS_PRERELEASE: ${{ github.event.inputs.prerelease || 'false' }}
         run: |
           python3 - << 'EOF'
@@ -342,9 +346,11 @@ jobs:
       - name: Publish GitHub Release with latest.json
         uses: softprops/action-gh-release@v2
         with:
+          repository: yuzhiqiang1993/antigravity-studio
+          token: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           tag_name: ${{ needs.init-release.outputs.tag_name }}
           draft: false
           prerelease: ${{ github.event.inputs.prerelease || false }}
           files: latest.json
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
