@@ -92,8 +92,4 @@ object AgyHubSummariesDecoder {
         }
         return result
     }
-
-    private fun sanitizeWorkspace(raw: String): String {
-        return WorkspacePathUtils.sanitizeWorkspacePath(raw)
-    }
 }

@@ -436,37 +436,6 @@ object AppHostManager {
         }
     }
 
-    private fun buildWindowsShimScript(targetEndpoint: String): String {
-        return buildString {
-            appendLine("@echo off")
-            appendLine("rem ANTIGRAVITY_STUDIO_MANAGED_SHIM")
-            appendLine("setlocal enabledelayedexpansion")
-            appendLine("set \"DIR=%~dp0\"")
-            appendLine("set \"ORIGINAL=%DIR%language_server.original.exe\"")
-            appendLine("set \"TARGET_URL=$targetEndpoint\"")
-            appendLine("if defined CLOUD_CODE_URL set \"TARGET_URL=%CLOUD_CODE_URL%\"")
-            appendLine("set \"NEW_ARGS=\"")
-            appendLine("set \"SKIP_NEXT=0\"")
-            appendLine("for %%A in (%*) do (")
-            appendLine("    if !SKIP_NEXT! equ 1 (")
-            appendLine("        set \"NEW_ARGS=!NEW_ARGS! !TARGET_URL!\"")
-            appendLine("        set \"SKIP_NEXT=0\"")
-            appendLine("    ) else if \"%%~A\"==\"--cloud_code_endpoint\" (")
-            appendLine("        set \"NEW_ARGS=!NEW_ARGS! %%~A\"")
-            appendLine("        set \"SKIP_NEXT=1\"")
-            appendLine("    ) else (")
-            appendLine("        set \"ARG=%%~A\"")
-            appendLine("        if \"!ARG:~0,22!\"==\"--cloud_code_endpoint=\" (")
-            appendLine("            set \"NEW_ARGS=!NEW_ARGS! --cloud_code_endpoint=!TARGET_URL!\"")
-            appendLine("        ) else (")
-            appendLine("            set \"NEW_ARGS=!NEW_ARGS! %%~A\"")
-            appendLine("        )")
-            appendLine("    )")
-            appendLine(")")
-            appendLine("\"%ORIGINAL%\" %NEW_ARGS%")
-        }
-    }
-
     private fun buildMacShimScript(targetEndpoint: String): String {
         return """
             #!/bin/bash

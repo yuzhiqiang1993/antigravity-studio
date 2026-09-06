@@ -605,8 +605,4 @@ object HostAccountDetector {
     private const val MILLIS_PER_SECOND = 1_000L
     private const val EPOCH_MILLIS_THRESHOLD = 10_000_000_000L
     private const val MAX_LOG_TAIL_BYTES = 256 * 1024L
-
-    private fun isMacOs(): Boolean {
-        return System.getProperty("os.name", "").lowercase().contains("mac")
-    }
 }

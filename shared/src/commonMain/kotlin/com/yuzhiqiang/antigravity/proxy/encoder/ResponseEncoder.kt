@@ -21,23 +21,6 @@ object ResponseEncoder {
         return GeminiStreamEncoder(cloudCodeEnvelope, modelVersion)
     }
 
-    /** 兼容无状态调用方；需要聚合工具参数时应使用 [newStreamEncoder]。 */
-    fun encodeChunkToGeminiSse(chunk: NeutralStreamChunk): String {
-        return when (chunk) {
-            is NeutralStreamChunk.ToolCallDelta -> {
-                val args = parseArguments(chunk.argsText)
-                if (args.isFailure) {
-                    sse(errorPayload(502, args.exceptionOrNull()?.message ?: "Invalid tool arguments", false))
-                } else {
-                    val payload = toolCallPayload(chunk.choiceIndex, chunk.id, chunk.name, args.getOrThrow())
-                    sse(payload)
-                }
-            }
-
-            else -> GeminiStreamEncoder(false, null).encode(chunk).joinToString("")
-        }
-    }
-
     /** 将非流式中立事件聚合为一个 Gemini JSON 响应。 */
     fun encodeChunksToGeminiJson(
         chunks: List<NeutralStreamChunk>,

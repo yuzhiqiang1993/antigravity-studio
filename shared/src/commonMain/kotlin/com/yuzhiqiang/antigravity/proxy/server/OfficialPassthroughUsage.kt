@@ -107,10 +107,6 @@ internal object OfficialPassthroughUsage {
         )
     }
 
-    fun extractUsageFromSseBuffer(buffer: StringBuilder, isFinal: Boolean = false): NeutralUsage? {
-        return extractObservationFromSseBuffer(buffer, isFinal).usage
-    }
-
     private fun findEventBoundary(buffer: StringBuilder): Pair<Int, Int>? {
         val lfIndex = buffer.indexOf("\n\n")
         val crlfIndex = buffer.indexOf("\r\n\r\n")

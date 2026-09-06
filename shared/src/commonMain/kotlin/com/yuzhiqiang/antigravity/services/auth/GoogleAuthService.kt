@@ -126,17 +126,6 @@ class GoogleAuthService(
         stopOAuthServer(resources.second)
     }
 
-    private fun clearOAuthFlow(
-        deferred: CompletableDeferred<String>,
-        server: EmbeddedServer<*, *>?
-    ) {
-        synchronized(oauthLifecycleLock) {
-            if (currentOAuthDeferred === deferred) currentOAuthDeferred = null
-            if (currentOAuthServer === server) currentOAuthServer = null
-        }
-        stopOAuthServer(server)
-    }
-
     private fun stopOAuthServer(server: EmbeddedServer<*, *>?) {
         try {
             server?.stop(200, 500)

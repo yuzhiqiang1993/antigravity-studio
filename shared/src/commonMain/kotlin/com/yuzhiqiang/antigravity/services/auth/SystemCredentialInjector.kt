@@ -81,7 +81,6 @@ internal object SystemCredentialInjector : SystemCredentialStore {
     private const val COMMAND_TIMEOUT_MILLIS = 10_000L
     private const val MAC_ITEM_NOT_FOUND_EXIT_CODE = 44
     private const val WINDOWS_CREDENTIAL_NOT_FOUND_EXIT_CODE = 3
-    private const val ERROR_NOT_FOUND = 1168
 
     private val osName = System.getProperty("os.name", "").lowercase()
     private val isMac = osName.contains("mac") || osName.contains("darwin")

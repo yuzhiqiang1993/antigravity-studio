@@ -206,20 +206,6 @@ object ReasoningMappingSupport {
         return mappingValueAsInt(mapping)?.let { budget -> budget >= -1 } == true
     }
 
-    private fun parseLevel(value: String): ReasoningLevel? {
-        return when (value.lowercase().replace('-', '_')) {
-            "off" -> ReasoningLevel.OFF
-            "low" -> ReasoningLevel.LOW
-            "medium" -> ReasoningLevel.MEDIUM
-            "high" -> ReasoningLevel.HIGH
-            "x_high", "xhigh" -> ReasoningLevel.X_HIGH
-            "max" -> ReasoningLevel.MAX
-            "adaptive" -> ReasoningLevel.ADAPTIVE
-            "auto" -> ReasoningLevel.AUTO
-            else -> null
-        }
-    }
-
     private fun levelKey(level: ReasoningLevel): String {
         return when (level) {
             ReasoningLevel.OFF -> "off"

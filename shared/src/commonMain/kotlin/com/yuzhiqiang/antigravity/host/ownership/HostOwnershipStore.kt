@@ -410,26 +410,6 @@ object HostOwnershipStore {
         return removeIdeReceipts()
     }
 
-    private fun buildEnvironmentReceipt(
-        previousReceipt: EnvironmentReceipt?,
-        currentEndpoint: String?,
-        owner: EnvironmentOwner,
-        targetEndpoint: String
-    ): EnvironmentReceipt {
-        val canRetainOwnership = previousReceipt != null &&
-                currentEndpoint == previousReceipt.managedEndpoint
-        val base = if (canRetainOwnership) {
-            previousReceipt.copy(managedEndpoint = targetEndpoint)
-        } else {
-            EnvironmentReceipt(
-                schemaVersion = RECEIPT_SCHEMA_VERSION,
-                managedEndpoint = targetEndpoint,
-                originalEndpoint = currentEndpoint
-            )
-        }
-        return base.withOwner(owner, enabled = true)
-    }
-
     private fun localEndpoint(proxyPort: Int): String {
         return "http://127.0.0.1:$proxyPort"
     }
