@@ -73,7 +73,7 @@ fun SessionRenameDialog(
                 ) {
                     Text(
                         text = "恢复原标题",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -126,7 +126,7 @@ fun SessionRenameDialog(
                             )
                             Text(
                                 text = targetSession.workspaceName.ifBlank { "通用工程" },
-                                fontSize = 11.5.sp,
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -135,7 +135,7 @@ fun SessionRenameDialog(
 
                     Text(
                         text = "原标题: ${cleanDisplayTitle(targetSession.title, targetSession.id)}",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -153,7 +153,6 @@ fun SessionRenameDialog(
                 placeholder = { Text("请输入会话标题...") },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 14.5.sp,
                     fontWeight = FontWeight.Medium
                 ),
                 shape = RoundedCornerShape(AppTokens.Radius.small),
@@ -215,7 +214,7 @@ fun SessionRenameDialog(
                                 )
                                 Text(
                                     text = "AI 正在分析会话交互，提炼核心主题...",
-                                    fontSize = 12.5.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Medium
                                 )
@@ -232,13 +231,10 @@ fun SessionRenameDialog(
                                     } else {
                                         "不确定取什么名字？让 AI 自动提炼"
                                     },
-                                    fontSize = 12.5.sp,
-                                    color = if (!suggestedTitle.isNullOrBlank()) {
-                                        if (isDark) Color(0xFF38BDF8) else MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    fontWeight = if (!suggestedTitle.isNullOrBlank()) FontWeight.SemiBold else FontWeight.Normal
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontWeight = if (!suggestedTitle.isNullOrBlank()) FontWeight.SemiBold else FontWeight.Normal
+                                    ),
+                                    color = if (!suggestedTitle.isNullOrBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -272,13 +268,13 @@ fun SessionRenameDialog(
                             ) {
                                 Text(
                                     text = "AI建议:",
-                                    fontSize = 11.5.sp,
+                                    style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
                                     text = suggestedTitle,
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -287,7 +283,7 @@ fun SessionRenameDialog(
                             }
                             Text(
                                 text = "重新采纳",
-                                fontSize = 11.sp,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier
@@ -391,7 +387,7 @@ fun SessionMoveWorkspaceDialog(
                                 )
                                 Text(
                                     text = ws,
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -489,7 +485,7 @@ fun SessionCleanupRuleDialog(
                             } else {
                                 "未开启规则 (当前共 ${allSessions.size} 个)"
                             },
-                            fontSize = 11.5.sp,
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Medium,
                             color = if (isAnyRuleActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -531,7 +527,7 @@ fun SessionCleanupRuleDialog(
             ) {
                 Text(
                     text = "场景预设：",
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -587,7 +583,7 @@ fun SessionCleanupRuleDialog(
                                     inactiveDays = days
                                     inactiveEnabled = true
                                 },
-                                label = { Text("$days 天", fontSize = 11.sp) }
+                                label = { Text("$days 天", style = MaterialTheme.typography.labelSmall) }
                             )
                         }
                     }
@@ -610,7 +606,7 @@ fun SessionCleanupRuleDialog(
                                     maxInteractions = count
                                     lowInteractionEnabled = true
                                 },
-                                label = { Text(if (count == 0) "0 步 (空)" else "≤$count 步", fontSize = 11.sp) }
+                                label = { Text(if (count == 0) "0 步 (空)" else "≤$count 步", style = MaterialTheme.typography.labelSmall) }
                             )
                         }
                     }
@@ -677,7 +673,7 @@ private fun FilterPresetChip(
     ) {
         Text(
             text = label,
-            fontSize = 11.5.sp,
+            style = MaterialTheme.typography.labelSmall,
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
             color = contentColor,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -749,13 +745,13 @@ private fun FilterRuleCard(
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = title,
-                            fontSize = 13.sp,
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = if (isEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
                         )
                         Text(
                             text = subtitle,
-                            fontSize = 11.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                         )
                     }

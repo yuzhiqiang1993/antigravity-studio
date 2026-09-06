@@ -184,7 +184,7 @@ fun SessionDetailEmptyPlaceholder(
                 ) {
                     Text(
                         text = "桌面原生快捷交互支持",
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f)
                     )
@@ -227,7 +227,7 @@ private fun ShortcutPill(
             )
             Text(
                 text = label,
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
