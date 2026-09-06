@@ -44,14 +44,15 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
 
+import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
+
 class AppViewModel(
-
-
     val configStore: ConfigStore = ConfigStore(),
-    val proxyServer: LocalProxyServer = LocalProxyServer(configStore),
-    val doctorEngine: DoctorEngine = DoctorEngine(configStore, proxyServer),
     val accountStore: AccountStore = AccountStore(),
     val googleAuthService: GoogleAuthService = GoogleAuthService(),
+    val accountPoolManager: AccountPoolManager = AccountPoolManager(accountStore, configStore, googleAuthService),
+    val proxyServer: LocalProxyServer = LocalProxyServer(configStore, accountPoolManager),
+    val doctorEngine: DoctorEngine = DoctorEngine(configStore, proxyServer),
     val quotaFetchService: QuotaFetchService = QuotaFetchService(
         tokenRefreshCallback = { refreshToken ->
             googleAuthService.refreshAccessToken(refreshToken).map { it.accessToken }
@@ -424,7 +425,8 @@ class AppViewModel(
         oauthAuthUrlFlow = _oauthAuthUrl,
         showNotice = ::showNotice,
         onRefreshHostStatus = ::refreshHostStatus,
-        onFetchOfficialModels = providerModelDelegate::fetchOfficialModels
+        onFetchOfficialModels = providerModelDelegate::fetchOfficialModels,
+        servingAccountIdProvider = { accountPoolManager.servingAccountId.value }
     )
 
     private val sessionDelegate = SessionDelegate(
@@ -457,6 +459,105 @@ class AppViewModel(
 
     init {
         bootstrapper.bootstrap()
+        accountPoolManager.quotasProvider = { quotaPoller.quotaSnapshots.value }
+        viewModelScope.launch {
+            accountPoolManager.relayEvents.collect { event ->
+                showNotice(
+                    "⚡️ ${event.fromAccount.email} ${event.reason}，已自动换成 ${event.toAccount.email}",
+                    NoticeKind.WARNING
+                )
+                // 正在使用的备用号发生切换时，立即对新备用号与活跃账号刷新一次配额！
+                quotaPoller.refreshActiveAccountsNow()
+            }
+        }
+    }
+
+    val servingAccountId: StateFlow<String?> = accountPoolManager.servingAccountId
+
+    val isAccountPoolRelayEnabled: Boolean
+        get() = configStore.currentConfig.accountPoolRelayConfig.enabled
+
+    fun setPreemptiveThresholdPercent(percent: Int) {
+        val current = configStore.currentConfig.accountPoolRelayConfig
+        configStore.saveConfig(
+            configStore.currentConfig.copy(
+                accountPoolRelayConfig = current.copy(
+                    preemptiveThresholdPercent = percent.coerceIn(0, 100),
+                    enablePreemptiveRelay = percent > 0
+                )
+            )
+        )
+    }
+
+    fun toggleAccountPoolRelay(enabled: Boolean) {
+        val current = configStore.currentConfig.accountPoolRelayConfig
+        configStore.saveConfig(
+            configStore.currentConfig.copy(
+                accountPoolRelayConfig = current.copy(enabled = enabled)
+            )
+        )
+    }
+
+    fun saveAccountPoolRelayConfig(relayConfig: AccountPoolRelayConfig) {
+        configStore.saveConfig(
+            configStore.currentConfig.copy(accountPoolRelayConfig = relayConfig)
+        )
+        showNotice("自动换号配置已保存", NoticeKind.SUCCESS)
+    }
+
+    fun toggleExcludeAccountFromRelay(accountId: String) {
+        val current = configStore.currentConfig.accountPoolRelayConfig
+        val excluded = current.excludedAccountIds.toMutableList()
+        if (excluded.contains(accountId)) {
+            excluded.remove(accountId)
+        } else {
+            excluded.add(accountId)
+        }
+        configStore.saveConfig(
+            configStore.currentConfig.copy(
+                accountPoolRelayConfig = current.copy(excludedAccountIds = excluded)
+            )
+        )
+    }
+
+    /**
+     * 立即将代理层出口账号切换至目标账号（免重启宿主）
+     */
+    fun switchRelayAccountImmediately(targetAccount: AccountInfo) {
+        accountPoolManager.forceServingAccount(targetAccount.id)
+        quotaPoller.refreshActiveAccountsNow()
+        showNotice(
+            "已切换由 ${targetAccount.email} 响应当前会话（免重启）",
+            NoticeKind.SUCCESS
+        )
+    }
+
+    /**
+     * 重置代理层出口，切回宿主当前主账号
+     */
+    fun resetRelayToHostActive() {
+        accountPoolManager.resetToHostActive()
+        quotaPoller.refreshActiveAccountsNow()
+        showNotice("已恢复由主账号响应", NoticeKind.INFO)
+    }
+
+    /**
+     * 一键智能切换至额度最充足、未冷却的健康账号（免重启宿主，对齐 Cockpit 插件体验）
+     */
+    fun autoSwitchToBestAccountImmediately() {
+        val allAccounts = accountStore.currentAccounts()
+        if (allAccounts.isEmpty()) return
+        val currentServingId = accountPoolManager.servingAccountId.value ?: accountStore.activeAccountState.value?.id
+        val candidates = allAccounts.filter { it.id != currentServingId && !accountPoolManager.isAccountInCooldown(it.id) }
+        val target = if (candidates.isNotEmpty()) {
+            candidates.maxByOrNull { acc ->
+                val snapshot = quotaPoller.quotaSnapshots.value[acc.id] ?: return@maxByOrNull 0.0
+                snapshot.primaryQuotas().map { it.remainingFraction }.minOrNull() ?: 0.0
+            } ?: candidates.first()
+        } else {
+            allAccounts.first()
+        }
+        switchRelayAccountImmediately(target)
     }
 
     fun syncHostAccounts(): Job = accountDelegate.syncHostAccounts()

@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.proxy
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
+import com.yuzhiqiang.antigravity.ui.dialogs.activity.toJsonString
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -249,5 +250,45 @@ class ActivityRecorderTest {
 
         // Zero logs should be recorded
         assertTrue(ActivityRecorder.logs.value.isEmpty(), "Probe requests must not be added to activity logs")
+    }
+
+    @Test
+    fun testSessionIdAndAccountRelayRecording() {
+        val logId = ActivityRecorder.startActivity(
+            method = "POST",
+            path = "/v1internal:streamGenerateContent",
+            providerName = "Official Cloud Code",
+            isOfficialPassthrough = true,
+            sessionId = "sess-1234-abcd",
+            routedAccountId = "acc-primary",
+            routedAccountEmail = "primary@example.com"
+        )
+        val initialLog = ActivityRecorder.logs.value.first()
+        assertEquals("sess-1234-abcd", initialLog.sessionId)
+        assertEquals("acc-primary", initialLog.routedAccountId)
+        assertEquals("primary@example.com", initialLog.routedAccountEmail)
+        assertFalse(initialLog.isRelayed)
+
+        // 模拟 429 触发接力到备用号
+        ActivityRecorder.finishActivity(
+            id = logId,
+            statusCode = 200,
+            durationMs = 500L,
+            sessionId = "sess-1234-abcd",
+            routedAccountId = "acc-backup",
+            routedAccountEmail = "backup@example.com",
+            isRelayed = true
+        )
+        val finishedLog = ActivityRecorder.logs.value.first()
+        assertEquals("sess-1234-abcd", finishedLog.sessionId)
+        assertEquals("acc-backup", finishedLog.routedAccountId)
+        assertEquals("backup@example.com", finishedLog.routedAccountEmail)
+        assertTrue(finishedLog.isRelayed)
+
+        val json = finishedLog.toJsonString()
+        assertTrue(json.contains("\"sessionId\":\"sess-1234-abcd\""))
+        assertTrue(json.contains("\"routedAccountId\":\"acc-backup\""))
+        assertTrue(json.contains("\"routedAccountEmail\":\"backup@example.com\""))
+        assertTrue(json.contains("\"isRelayed\":true"))
     }
 }

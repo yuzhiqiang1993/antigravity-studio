@@ -19,7 +19,8 @@ internal object OfficialPassthroughRequestSupport {
     fun applyRequest(
         builder: HttpRequestBuilder,
         call: ApplicationCall,
-        rawBody: ByteArray
+        rawBody: ByteArray,
+        overrideAccessToken: String? = null
     ) {
         builder.method = call.request.httpMethod
         builder.header(HttpHeaders.AcceptEncoding, "identity")
@@ -38,6 +39,10 @@ internal object OfficialPassthroughRequestSupport {
             builder.setBody(ByteArray(0))
         }
         copyRequestHeaders(call, builder)
+        if (!overrideAccessToken.isNullOrBlank()) {
+            builder.headers.remove(HttpHeaders.Authorization)
+            builder.header(HttpHeaders.Authorization, "Bearer $overrideAccessToken")
+        }
     }
 
     fun applyCatalogRequest(

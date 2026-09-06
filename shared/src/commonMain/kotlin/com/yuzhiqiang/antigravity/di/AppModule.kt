@@ -13,6 +13,8 @@ import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
+import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
+
 val appModule = module {
     single<AppDispatchers> { DefaultAppDispatchers() }
     single { ConfigStore() }
@@ -40,7 +42,8 @@ val appModule = module {
             }
         )
     }
-    single { LocalProxyServer(get()) }
+    single { AccountPoolManager(get(), get(), get()) }
+    single { LocalProxyServer(get(), get()) }
     single { DoctorEngine(get(), get()) }
     single<com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository> {
         com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl(
@@ -56,6 +59,7 @@ val appModule = module {
     viewModel {
         AppViewModel(
             configStore = get(),
+            accountPoolManager = get(),
             proxyServer = get(),
             doctorEngine = get(),
             accountStore = get(),

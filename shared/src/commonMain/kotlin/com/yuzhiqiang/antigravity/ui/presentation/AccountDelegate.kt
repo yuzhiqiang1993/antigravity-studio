@@ -40,7 +40,8 @@ class AccountDelegate(
     private val oauthAuthUrlFlow: MutableStateFlow<String?>,
     private val showNotice: (String, NoticeKind) -> Unit,
     private val onRefreshHostStatus: () -> Unit,
-    private val onFetchOfficialModels: () -> Job
+    private val onFetchOfficialModels: () -> Job,
+    private val servingAccountIdProvider: (() -> String?)? = null
 ) {
 
     private val accountSwitchRequestActive = AtomicBoolean(false)
@@ -485,6 +486,7 @@ class AccountDelegate(
         val ideEmail = ideActiveEmailFlow.value
         val appCliEmail = appCliActiveEmailFlow.value
         val defaultActive = accountStore.currentActiveAccount()
+        val servingId = servingAccountIdProvider?.invoke()
 
         val list = mutableListOf<AccountInfo>()
         if (!ideEmail.isNullOrBlank()) {
@@ -492,6 +494,9 @@ class AccountDelegate(
         }
         if (!appCliEmail.isNullOrBlank()) {
             allAccounts.firstOrNull { it.email.equals(appCliEmail, ignoreCase = true) }?.let { list.add(it) }
+        }
+        if (!servingId.isNullOrBlank()) {
+            allAccounts.firstOrNull { it.id == servingId }?.let { list.add(it) }
         }
         if (list.isEmpty() && defaultActive != null) {
             list.add(defaultActive)

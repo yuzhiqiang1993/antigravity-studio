@@ -47,6 +47,10 @@ fun ActivityLog.toJsonString(): String {
         log.stallDurationMs?.let { put("stallDurationMs", it) }
         put("clientSource", log.clientSource)
         put("isOfficialPassthrough", log.isOfficialPassthrough)
+        log.sessionId?.let { put("sessionId", it) }
+        log.routedAccountId?.let { put("routedAccountId", it) }
+        log.routedAccountEmail?.let { put("routedAccountEmail", it) }
+        if (log.isRelayed) put("isRelayed", true)
         log.modelIdentity?.let { put("modelIdentity", Json.encodeToJsonElement(it)) }
         put("providerName", log.providerName)
         put("inputTokens", log.inputTokens)

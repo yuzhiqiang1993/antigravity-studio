@@ -114,6 +114,11 @@ interface ActivityStrings {
     val activityDetailTargetModel: String
     val activityDetailRequestedModel: String
     val activityDetailProvider: String
+    val activityDetailRoutedAccount: String
+    val activityDetailRoutedAccountId: String
+    val activityDetailRelayed: String
+    val activitySessionId: String
+    val activityAccountBadgeRelayed: String
     val activityDetailTokenSection: String
     val activityDetailPromptTokens: String
     val activityDetailCompletionTokens: String
@@ -286,6 +291,11 @@ object ActivityStringsZh : ActivityStrings {
     override val activityDetailTargetModel = "目标匹配模型"
     override val activityDetailRequestedModel = "原始请求模型"
     override val activityDetailProvider = "接入服务商"
+    override val activityDetailRoutedAccount = "出口账号"
+    override val activityDetailRoutedAccountId = "账号 ID"
+    override val activityDetailRelayed = "账号接力"
+    override val activitySessionId = "会话 ID"
+    override val activityAccountBadgeRelayed = "接力"
     override val activityDetailTokenSection = "Token 消耗明细"
     override val activityDetailPromptTokens = "输入 (Prompt)"
     override val activityDetailCompletionTokens = "输出 (Completion)"
@@ -461,6 +471,11 @@ object ActivityStringsEn : ActivityStrings {
     override val activityDetailTargetModel = "Target Model"
     override val activityDetailRequestedModel = "Requested Model"
     override val activityDetailProvider = "Upstream Provider"
+    override val activityDetailRoutedAccount = "Routed Account"
+    override val activityDetailRoutedAccountId = "Account ID"
+    override val activityDetailRelayed = "Account Relayed"
+    override val activitySessionId = "Session ID"
+    override val activityAccountBadgeRelayed = "Relayed"
     override val activityDetailTokenSection = "Token Usage Metrics (Unmasked)"
     override val activityDetailPromptTokens = "Prompt Tokens"
     override val activityDetailCompletionTokens = "Completion Tokens"

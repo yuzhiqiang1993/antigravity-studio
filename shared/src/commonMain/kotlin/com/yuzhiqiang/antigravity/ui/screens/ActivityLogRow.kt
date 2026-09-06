@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -40,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
 import com.yuzhiqiang.antigravity.ui.components.HighlightedText
@@ -293,8 +296,21 @@ internal fun ActivityLogRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        log.clientSource?.takeIf { it.isNotBlank() }?.let { client ->
+                        val client = log.clientSource
+                        if (!client.isNullOrBlank()) {
                             ClientSourceBadge(client)
+                        }
+                        val email = log.routedAccountEmail
+                        if (!email.isNullOrBlank()) {
+                            AccountBadge(
+                                email = email,
+                                isRelayed = log.isRelayed,
+                                relayLabel = s.activityAccountBadgeRelayed
+                            )
+                        }
+                        val sid = log.sessionId
+                        if (!sid.isNullOrBlank()) {
+                            SessionBadge(sessionId = sid)
                         }
                         if (subtitleText.isNotEmpty()) {
                             HighlightedText(
@@ -491,6 +507,89 @@ private fun ClientSourceBadge(
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                 fontWeight = FontWeight.SemiBold,
                 color = textColor
+            )
+        }
+    }
+}
+
+@Composable
+private fun AccountBadge(
+    email: String,
+    isRelayed: Boolean,
+    relayLabel: String,
+    modifier: Modifier = Modifier
+) {
+    val maskedEmail = AppLog.maskEmail(email)
+    val containerColor = if (isRelayed) {
+        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+    }
+    val contentColor = if (isRelayed) {
+        MaterialTheme.colorScheme.onTertiaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        shape = RoundedCornerShape(AppTokens.Radius.pill),
+        color = containerColor,
+        border = if (isRelayed) BorderStroke(0.5.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)) else null,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(
+                imageVector = if (isRelayed) Icons.Outlined.Bolt else Icons.Outlined.AccountCircle,
+                contentDescription = null,
+                modifier = Modifier.size(11.dp),
+                tint = contentColor
+            )
+            Text(
+                text = if (isRelayed) "$relayLabel: $maskedEmail" else maskedEmail,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    fontWeight = if (isRelayed) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = contentColor
+            )
+        }
+    }
+}
+
+@Composable
+private fun SessionBadge(
+    sessionId: String,
+    modifier: Modifier = Modifier
+) {
+    val shortId = if (sessionId.length > 8) sessionId.take(8) else sessionId
+    Surface(
+        shape = RoundedCornerShape(AppTokens.Radius.pill),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Forum,
+                contentDescription = null,
+                modifier = Modifier.size(10.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = shortId,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium
+                ),
+                color = MaterialTheme.colorScheme.primary
             )
         }
     }

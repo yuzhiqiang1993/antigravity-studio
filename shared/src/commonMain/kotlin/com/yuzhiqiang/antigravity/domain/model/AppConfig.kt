@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.domain.model
 
+import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.domain.model.account.SmartSwitchConfig
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -44,6 +45,8 @@ data class AppConfig(
     val customHostPaths: Map<String, String?> = emptyMap(),
     @SerialName("smart_switch_config")
     val smartSwitchConfig: SmartSwitchConfig = SmartSwitchConfig(),
+    @SerialName("account_pool_relay_config")
+    val accountPoolRelayConfig: AccountPoolRelayConfig = AccountPoolRelayConfig(),
     @SerialName("default_switch_target")
     val defaultSwitchTarget: String = "all",
     @SerialName("last_switch_apply_to_ide")

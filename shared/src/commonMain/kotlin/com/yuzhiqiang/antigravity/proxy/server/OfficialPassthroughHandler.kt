@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.proxy.server
 
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
@@ -8,9 +9,10 @@ import io.ktor.server.application.ApplicationCall
 
 class OfficialPassthroughHandler(
     private val configStore: ConfigStore,
-    private val actualPortProvider: () -> Int
+    private val actualPortProvider: () -> Int,
+    private val accountPoolManager: AccountPoolManager? = null
 ) {
-    private val forwarder = OfficialPassthroughForwarder(configStore, actualPortProvider)
+    private val forwarder = OfficialPassthroughForwarder(configStore, actualPortProvider, accountPoolManager)
     private val catalogHandler = OfficialPassthroughCatalogHandler(configStore, actualPortProvider)
 
     suspend fun forwardOfficial(

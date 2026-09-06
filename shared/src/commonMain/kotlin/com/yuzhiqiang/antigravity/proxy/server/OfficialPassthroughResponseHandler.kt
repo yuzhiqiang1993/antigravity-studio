@@ -42,7 +42,11 @@ internal class OfficialPassthroughResponseHandler(
         attempt: Int,
         canRetryStatus: Boolean,
         onResponseStarted: () -> Unit,
-        response: HttpResponse
+        response: HttpResponse,
+        sessionId: String? = null,
+        routedAccountId: String? = null,
+        routedAccountEmail: String? = null,
+        isRelayed: Boolean = false
     ): OfficialResponseHandlingResult {
         val responseReadyMs = maxOf(0L, System.currentTimeMillis() - startTime)
         val status = response.status.value
@@ -73,7 +77,11 @@ internal class OfficialPassthroughResponseHandler(
                 status = status,
                 responseContentType = responseContentType,
                 responseHeaders = responseHeaders,
-                response = response
+                response = response,
+                sessionId = sessionId,
+                routedAccountId = routedAccountId,
+                routedAccountEmail = routedAccountEmail,
+                isRelayed = isRelayed
             )
         }
 
@@ -108,6 +116,10 @@ internal class OfficialPassthroughResponseHandler(
                 usage = nonStreamingUsage,
                 responseModelId = nonStreamingResponseModelId,
                 retryCount = attempt - 1,
+                sessionId = sessionId,
+                routedAccountId = routedAccountId,
+                routedAccountEmail = routedAccountEmail,
+                isRelayed = isRelayed,
                 responseHeaders = responseHeaders,
                 responseBody = if (isDebug) (responseBodyString ?: bodyBytes.decodeToString()) else null
             )
@@ -130,7 +142,11 @@ internal class OfficialPassthroughResponseHandler(
         status: Int,
         responseContentType: ContentType,
         responseHeaders: Map<String, String>?,
-        response: HttpResponse
+        response: HttpResponse,
+        sessionId: String? = null,
+        routedAccountId: String? = null,
+        routedAccountEmail: String? = null,
+        isRelayed: Boolean = false
     ): OfficialResponseHandlingResult {
         val source: ByteReadChannel = response.body()
         val firstBuffer = ByteArray(8192)
@@ -240,6 +256,10 @@ internal class OfficialPassthroughResponseHandler(
                     errorMessage = streamErrorCaught?.message,
                     errorSource = streamErrorCaught?.let { StreamErrorSource.UPSTREAM_TRANSPORT.name },
                     retryCount = attempt - 1,
+                    sessionId = sessionId,
+                    routedAccountId = routedAccountId,
+                    routedAccountEmail = routedAccountEmail,
+                    isRelayed = isRelayed,
                     responseHeaders = responseHeaders,
                     responseBody = debugStreamBody?.toString()
                 )
@@ -266,6 +286,10 @@ internal class OfficialPassthroughResponseHandler(
                     stallCount = timing.stallCount,
                     stallDurationMs = timing.stallDurationMs,
                     retryCount = attempt - 1,
+                    sessionId = sessionId,
+                    routedAccountId = routedAccountId,
+                    routedAccountEmail = routedAccountEmail,
+                    isRelayed = isRelayed,
                     responseHeaders = responseHeaders,
                     responseBody = debugStreamBody?.toString()
                 )

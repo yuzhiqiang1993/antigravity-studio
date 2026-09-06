@@ -37,6 +37,10 @@ object ActivityRecorder {
         isOfficialPassthrough: Boolean,
         timestamp: Long = System.currentTimeMillis(),
         queueWaitMs: Long? = null,
+        sessionId: String? = null,
+        routedAccountId: String? = null,
+        routedAccountEmail: String? = null,
+        isRelayed: Boolean = false,
         requestHeaders: Map<String, String>? = null,
         requestBody: String? = null
     ): String {
@@ -57,6 +61,10 @@ object ActivityRecorder {
             isOfficialPassthrough = isOfficialPassthrough,
             isPending = true,
             queueWaitMs = queueWaitMs?.coerceAtLeast(0L),
+            sessionId = sessionId,
+            routedAccountId = routedAccountId,
+            routedAccountEmail = routedAccountEmail,
+            isRelayed = isRelayed,
             requestHeaders = requestHeaders,
             requestBody = sanitizePayload(requestBody)
         )
@@ -116,6 +124,10 @@ object ActivityRecorder {
         stallCount: Int? = null,
         stallDurationMs: Long? = null,
         retryCount: Int = 0,
+        sessionId: String? = null,
+        routedAccountId: String? = null,
+        routedAccountEmail: String? = null,
+        isRelayed: Boolean = false,
         responseHeaders: Map<String, String>? = null,
         responseBody: String? = null
     ) {
@@ -157,6 +169,10 @@ object ActivityRecorder {
                         stallCount = (stallCount ?: log.stallCount).coerceAtLeast(0),
                         stallDurationMs = (stallDurationMs ?: log.stallDurationMs)?.coerceAtLeast(0L),
                         retryCount = if (retryCount > 0) retryCount else log.retryCount,
+                        sessionId = sessionId ?: log.sessionId,
+                        routedAccountId = routedAccountId ?: log.routedAccountId,
+                        routedAccountEmail = routedAccountEmail ?: log.routedAccountEmail,
+                        isRelayed = isRelayed || log.isRelayed,
                         responseHeaders = responseHeaders ?: log.responseHeaders,
                         responseBody = sanitizePayload(responseBody) ?: log.responseBody,
                         isPending = false
@@ -189,6 +205,10 @@ object ActivityRecorder {
         stallDurationMs: Long? = null,
         queueWaitMs: Long? = null,
         retryCount: Int = 0,
+        sessionId: String? = null,
+        routedAccountId: String? = null,
+        routedAccountEmail: String? = null,
+        isRelayed: Boolean = false,
         requestHeaders: Map<String, String>? = null,
         requestBody: String? = null,
         responseHeaders: Map<String, String>? = null,
@@ -233,6 +253,10 @@ object ActivityRecorder {
             stallDurationMs = stallDurationMs?.coerceAtLeast(0L),
             queueWaitMs = queueWaitMs?.coerceAtLeast(0L),
             retryCount = retryCount,
+            sessionId = sessionId,
+            routedAccountId = routedAccountId,
+            routedAccountEmail = routedAccountEmail,
+            isRelayed = isRelayed,
             requestHeaders = requestHeaders,
             requestBody = sanitizePayload(requestBody),
             responseHeaders = responseHeaders,

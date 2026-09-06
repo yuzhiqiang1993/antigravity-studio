@@ -81,6 +81,7 @@ fun StudioAccountCard(
     isAppActive: Boolean = false,
     isCliActive: Boolean = false,
     isSwitching: Boolean = false,
+    isRelayServing: Boolean = false,
     onSetActive: () -> Unit,
     onRefresh: () -> Unit,
     onCopyToken: () -> Unit,
@@ -216,6 +217,22 @@ fun StudioAccountCard(
                                 fontSize = StudioDesignTokens.TextSize.badge,
                                 fontWeight = FontWeight.Bold,
                                 color = hostBadgeStyle.text,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    if (isRelayServing && !isDualActive) {
+                        Surface(
+                            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                        ) {
+                            Text(
+                                text = "⚡️ 正在替补",
+                                fontSize = StudioDesignTokens.TextSize.badge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }

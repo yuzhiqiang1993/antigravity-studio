@@ -2,6 +2,11 @@ package com.yuzhiqiang.antigravity.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,6 +45,7 @@ import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
 import com.yuzhiqiang.antigravity.ui.dialogs.AccountSwitchDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.AddAccountDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.QuotaRefreshConfigDialog
+import com.yuzhiqiang.antigravity.ui.dialogs.AccountPoolRelayConfigDialog
 import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
@@ -83,8 +89,7 @@ fun AccountsScreen(
     val isAppInstalled by viewModel.isAppInstalled.collectAsState()
     val isCliInstalled by viewModel.isCliInstalled.collectAsState()
     val isAccountSwitching by viewModel.isAccountSwitching.collectAsState()
-
-
+    val servingAccountId by viewModel.servingAccountId.collectAsState()
 
     LaunchedEffect(Unit) {
         viewModel.syncHostAccounts()
@@ -93,17 +98,17 @@ fun AccountsScreen(
     var searchQuery by remember { mutableStateOf("") }
     var viewMode by remember { mutableStateOf(AccountsViewMode.GRID) }
 
-
     var sortMode by remember { mutableStateOf(AccountsSortMode.DEFAULT) }
 
     var showAddDialog by remember { mutableStateOf(false) }
     var showQuotaRefreshConfigDialog by remember { mutableStateOf(false) }
+    var showAccountPoolRelayConfigDialog by remember { mutableStateOf(false) }
     var accountToDelete by remember { mutableStateOf<AccountInfo?>(null) }
     var accountToSwitch by remember { mutableStateOf<AccountInfo?>(null) }
 
     val isDark = MaterialTheme.isDark
 
-    // 过滤与排序 (将 App & CLI 和 IDE 活跃账号固定置顶在前面)
+    // 过滤与排序 (将 App & CLI 和 IDE 活跃账号固定置顶在前面，紧随其后为正在接力使用的备用账号)
     val displayAccounts = remember(
         accounts,
         searchQuery,
@@ -111,7 +116,8 @@ fun AccountsScreen(
         quotas,
         activeAccount,
         appCliActiveEmail,
-        ideActiveEmail
+        ideActiveEmail,
+        servingAccountId
     ) {
         val query = searchQuery.trim().lowercase()
         val list = if (query.isEmpty()) {
@@ -126,12 +132,14 @@ fun AccountsScreen(
         fun hostActiveRank(acc: AccountInfo): Int {
             val isIde = !ideActiveEmail.isNullOrBlank() && acc.email.equals(ideActiveEmail, ignoreCase = true)
             val isAppCli = !appCliActiveEmail.isNullOrBlank() && acc.email.equals(appCliActiveEmail, ignoreCase = true)
+            val isRelayServing = acc.id == servingAccountId && !isIde && !isAppCli
 
             return when {
                 isIde && isAppCli -> 0 // 多宿主共同活跃排第 1 位
                 isIde -> 1             // IDE 活跃排前
                 isAppCli -> 2          // App & CLI 活跃排前
-                else -> 3              // 普通账号排在后续
+                isRelayServing -> 3    // 正在接力的备用号排在 App 和 IDE 之后
+                else -> 4              // 普通账号排在后续
             }
         }
 
@@ -342,6 +350,23 @@ fun AccountsScreen(
                                 }
                             }
 
+                            // 自动换号设置 (对齐 Cockpit 插件规范)
+                            StudioTooltip(
+                                text = if (config.accountPoolRelayConfig.enabled) "自动换号设置 (已开启)" else "自动换号设置 (未开启)"
+                            ) {
+                                IconButton(
+                                    onClick = { showAccountPoolRelayConfigDialog = true },
+                                    modifier = Modifier.size(StudioDesignTokens.Sizes.topIconButtonSize)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.SyncAlt,
+                                        contentDescription = "自动换号设置",
+                                        modifier = Modifier.size(StudioDesignTokens.Sizes.topIconInnerSize),
+                                        tint = if (config.accountPoolRelayConfig.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
                             // 隐私脱敏开关
                             StudioTooltip(text = if (isPrivacyMode) s.accountsPrivacyShowTooltip else s.accountsPrivacyHideTooltip) {
                                 IconButton(
@@ -416,6 +441,79 @@ fun AccountsScreen(
                                         }
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 动态接力运行态横幅：对齐 Cockpit 插件规范，仅在当前实际发生接力且服务账号不等于主账号时展示
+        val isRelayEnabled = config.accountPoolRelayConfig.enabled
+        val servingAccount = accounts.firstOrNull { it.id == servingAccountId } ?: activeAccount
+        val isCurrentlyRelaying = isRelayEnabled && servingAccountId != null && servingAccountId != activeAccount?.id
+        AnimatedVisibility(
+            visible = isCurrentlyRelaying,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            if (servingAccount != null) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { showAccountPoolRelayConfigDialog = true }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Bolt,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "正在使用备用号 ${servingAccount.email}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            val threshold = config.accountPoolRelayConfig.preemptiveThresholdPercent
+                            val enablePreemptive = config.accountPoolRelayConfig.enablePreemptiveRelay
+                            if (enablePreemptive && threshold > 0) {
+                                Text(
+                                    text = "（剩余不足 $threshold% 自动换下一个）",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TextButton(
+                                onClick = { viewModel.resetRelayToHostActive() },
+                                modifier = Modifier.height(28.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text("切回主号", fontSize = 11.5.sp)
+                            }
+                            TextButton(
+                                onClick = { showAccountPoolRelayConfigDialog = true },
+                                modifier = Modifier.height(28.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text("换号设置", fontSize = 11.5.sp)
                             }
                         }
                     }
@@ -503,6 +601,7 @@ fun AccountsScreen(
                                                 isPrivacyMode = isPrivacyMode,
                                                 isIdeActive = matchesIde,
                                                 isAppCliActive = matchesAppCli,
+                                                isRelayServing = (acc.id == servingAccountId),
                                                 isSwitching = isAccountSwitching,
                                                 onSetActive = {
                                                     if (!isAccountSwitching) {
@@ -550,6 +649,18 @@ fun AccountsScreen(
         )
     }
 
+    if (showAccountPoolRelayConfigDialog) {
+        AccountPoolRelayConfigDialog(
+            config = config.accountPoolRelayConfig,
+            accounts = accounts,
+            onImmediateAutoSwitch = { viewModel.autoSwitchToBestAccountImmediately() },
+            onSave = { newConfig ->
+                viewModel.saveAccountPoolRelayConfig(newConfig)
+            },
+            onDismiss = { showAccountPoolRelayConfigDialog = false }
+        )
+    }
+
     accountToSwitch?.let { targetAcc ->
         val isTargetIdeActive = !ideActiveEmail.isNullOrBlank() &&
                 targetAcc.email.equals(ideActiveEmail, ignoreCase = true)
@@ -565,6 +676,10 @@ fun AccountsScreen(
             isIdeActive = isTargetIdeActive,
             isPrivacyMode = isPrivacyMode,
             isSwitching = isAccountSwitching,
+            onRelayImmediately = { acc ->
+                viewModel.switchRelayAccountImmediately(acc)
+                accountToSwitch = null
+            },
             onConfirm = { applyToIde, applyToAppCli, restartIde, restartApp, rememberChoice ->
                 if (!isAccountSwitching) {
                     if (rememberChoice) {

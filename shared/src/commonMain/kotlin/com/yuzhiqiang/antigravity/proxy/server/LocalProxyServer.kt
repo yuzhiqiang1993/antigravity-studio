@@ -27,6 +27,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -34,7 +35,8 @@ import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
 
 class LocalProxyServer(
-    private val configStore: ConfigStore
+    private val configStore: ConfigStore,
+    private val accountPoolManager: AccountPoolManager? = null
 ) {
 
     private var serverEngine: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
@@ -57,7 +59,8 @@ class LocalProxyServer(
 
     private val passthroughHandler = OfficialPassthroughHandler(
         configStore = configStore,
-        actualPortProvider = { _actualPort.value }
+        actualPortProvider = { _actualPort.value },
+        accountPoolManager = accountPoolManager
     )
     private val byokHandler = ByokForwardHandler(configStore)
 

@@ -185,6 +185,18 @@ fun ActivityDetailDialog(
                             )
                         }
                         log.clientSource?.let { DetailItemRow(s.activityDetailClientSource, it) }
+                        log.sessionId?.let { DetailItemRow(s.activitySessionId, it, isMonospace = true) }
+                        log.routedAccountEmail?.let { DetailItemRow(s.activityDetailRoutedAccount, it) }
+                        log.routedAccountId?.takeIf { it != log.routedAccountEmail }?.let {
+                            DetailItemRow(s.activityDetailRoutedAccountId, it, isMonospace = true)
+                        }
+                        if (log.isRelayed) {
+                            DetailItemRow(
+                                s.activityDetailRelayed,
+                                s.activityAccountBadgeRelayed,
+                                highlightColor = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
                         DetailItemRow(
                             s.activityDetailRouteMode,
                             if (log.isOfficialPassthrough) s.activityDetailPassthroughMode else s.activityDetailForwardMode

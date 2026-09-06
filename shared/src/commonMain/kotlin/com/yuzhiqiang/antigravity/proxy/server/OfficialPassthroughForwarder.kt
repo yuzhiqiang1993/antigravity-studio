@@ -18,9 +18,12 @@ import io.ktor.server.request.queryString
 import io.ktor.server.response.respondTextWriter
 import kotlinx.coroutines.delay
 
+import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
+
 internal class OfficialPassthroughForwarder(
     private val configStore: ConfigStore,
-    private val actualPortProvider: () -> Int
+    private val actualPortProvider: () -> Int,
+    private val accountPoolManager: AccountPoolManager? = null
 ) {
     private val responseHandler = OfficialPassthroughResponseHandler(actualPortProvider)
 
@@ -36,6 +39,14 @@ internal class OfficialPassthroughForwarder(
         val requestHeaders = if (isDebug) extractRequestHeaders(call) else null
         val requestBody = OfficialPassthroughRequestSupport.debugBody(rawBody, isDebug)
         val shouldRecord = isAiChatOrCompletion(path, modelId) || configStore.currentConfig.collectNonChatLogs
+        val sessionId = extractSessionId(call, rawBody)
+
+        var currentAccount = accountPoolManager?.getOrSelectServingAccount()
+        val fallbackEmail = if (currentAccount == null) {
+            com.yuzhiqiang.antigravity.services.auth.HostAccountDetector.detectSharedExternalProfile()?.email
+        } else null
+        val effectiveAccountId = currentAccount?.id ?: fallbackEmail
+        val effectiveAccountEmail = currentAccount?.email ?: fallbackEmail
 
         val logId = if (shouldRecord) {
             ActivityRecorder.startActivity(
@@ -49,6 +60,9 @@ internal class OfficialPassthroughForwarder(
                 isOfficialPassthrough = true,
                 timestamp = startTime,
                 queueWaitMs = queueWaitMs,
+                sessionId = sessionId,
+                routedAccountId = effectiveAccountId,
+                routedAccountEmail = effectiveAccountEmail,
                 requestHeaders = requestHeaders,
                 requestBody = requestBody
             )
@@ -91,6 +105,10 @@ internal class OfficialPassthroughForwarder(
         var lastErrorMessage: String? = null
         var lastErrorSource: StreamErrorSource? = null
 
+        currentAccount = accountPoolManager?.getOrSelectServingAccount()
+        val initialAccountId = currentAccount?.id
+        var isRelayed = false
+
         while (attempt <= maxRetries) {
             attempt++
             if (attempt > 1 && logId != null) {
@@ -99,9 +117,57 @@ internal class OfficialPassthroughForwarder(
             var retryNeeded = false
             try {
                 val result = ProviderAdapter.officialClientFor(officialUrl).prepareRequest(officialUrl) {
-                    OfficialPassthroughRequestSupport.applyRequest(this, call, rawBody)
+                    OfficialPassthroughRequestSupport.applyRequest(
+                        this,
+                        call,
+                        rawBody,
+                        overrideAccessToken = currentAccount?.tokens?.accessToken
+                    )
                 }.execute { response ->
                     lastStatus = response.status.value
+
+                    // 1. 首包前遭遇 429 ResourceExhausted：自动接力到账号池下一个健康备用号
+                    if (lastStatus == 429 && accountPoolManager?.isRelayEnabled == true && currentAccount != null) {
+                        val retryAfterSec = response.headers[HttpHeaders.RetryAfter]?.toLongOrNull()
+                        val nextAccount = accountPoolManager.handle429AndSelectNext(currentAccount!!.id, retryAfterSec)
+                        if (nextAccount != null) {
+                            currentAccount = nextAccount
+                            isRelayed = true
+                            return@execute OfficialResponseHandlingResult(
+                                status = 429,
+                                retryNeeded = true,
+                                errorMessage = "账号 429 限流，已自动接力切换至 ${nextAccount.email}",
+                                errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                            )
+                        }
+                    }
+
+                    // 2. 首包前遭遇 401 Unauthorized：触发后台静默续签
+                    if (lastStatus == 401 && accountPoolManager?.isRelayEnabled == true && currentAccount != null) {
+                        val refreshResult = accountPoolManager.refreshAccountToken(currentAccount!!.id)
+                        if (refreshResult.isSuccess) {
+                            currentAccount = refreshResult.getOrThrow()
+                            return@execute OfficialResponseHandlingResult(
+                                status = 401,
+                                retryNeeded = true,
+                                errorMessage = "Token 过期，已自动刷新重试",
+                                errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                            )
+                        } else {
+                            val nextAccount = accountPoolManager.handle429AndSelectNext(currentAccount!!.id)
+                            if (nextAccount != null) {
+                                currentAccount = nextAccount
+                                isRelayed = true
+                                return@execute OfficialResponseHandlingResult(
+                                    status = 401,
+                                    retryNeeded = true,
+                                    errorMessage = "Token 刷新失败，已接力切换至 ${nextAccount.email}",
+                                    errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                                )
+                            }
+                        }
+                    }
+
                     responseHandler.handle(
                         call = call,
                         path = path,
@@ -113,7 +179,11 @@ internal class OfficialPassthroughForwarder(
                         attempt = attempt,
                         canRetryStatus = attempt <= maxRetries,
                         onResponseStarted = { responseStarted = true },
-                        response = response
+                        response = response,
+                        sessionId = sessionId,
+                        routedAccountId = currentAccount?.id ?: effectiveAccountId,
+                        routedAccountEmail = currentAccount?.email ?: effectiveAccountEmail,
+                        isRelayed = isRelayed || (currentAccount?.id != initialAccountId)
                     )
                 }
                 lastStatus = result.status
@@ -123,6 +193,17 @@ internal class OfficialPassthroughForwarder(
                 if (result.errorSource != null) lastErrorSource = result.errorSource
 
                 if (responseStarted || !retryNeeded) {
+                    if (logId != null) {
+                        ActivityRecorder.finishActivity(
+                            id = logId,
+                            statusCode = lastStatus,
+                            durationMs = System.currentTimeMillis() - startTime,
+                            sessionId = sessionId,
+                            routedAccountId = currentAccount?.id ?: effectiveAccountId,
+                            routedAccountEmail = currentAccount?.email ?: effectiveAccountEmail,
+                            isRelayed = isRelayed || (currentAccount?.id != initialAccountId)
+                        )
+                    }
                     return
                 }
             } catch (error: Exception) {
@@ -138,7 +219,8 @@ internal class OfficialPassthroughForwarder(
             }
 
             if (retryNeeded && attempt <= maxRetries) {
-                val backoffMs = ByokForwardHandler.calculateBackoff(attempt, baseDelayMs)
+                // 若发生账号接力换号，仅做 50ms 极短平滑延迟，立即重新发请求
+                val backoffMs = if (isRelayed) 50L else ByokForwardHandler.calculateBackoff(attempt, baseDelayMs)
                 delay(backoffMs)
                 continue
             }
@@ -162,7 +244,11 @@ internal class OfficialPassthroughForwarder(
                     durationMs = System.currentTimeMillis() - startTime,
                     errorMessage = finalMessage,
                     errorSource = finalError.source.name,
-                    retryCount = attempt - 1
+                    retryCount = attempt - 1,
+                    sessionId = sessionId,
+                    routedAccountId = currentAccount?.id ?: effectiveAccountId,
+                    routedAccountEmail = currentAccount?.email ?: effectiveAccountEmail,
+                    isRelayed = isRelayed
                 )
             }
             if (isStreaming) {
@@ -198,5 +284,30 @@ internal class OfficialPassthroughForwarder(
                 lower.contains("getcompletions") ||
                 lower.contains("chat")
     }
+}
+
+private val SESSION_ID_JSON_REGEX = Regex("""["'](?:conversationId|sessionId|session_id)["']\s*:\s*["']([^"']+)["']""")
+private val CONVERSATION_PROMPT_REGEX = Regex("""Conversation ID:\s*([0-9a-fA-F\-]{36})""")
+
+internal fun extractSessionId(call: ApplicationCall, rawBody: ByteArray): String? {
+    val fromHeader = call.request.headers["X-Conversation-Id"]
+        ?: call.request.headers["X-Session-Id"]
+        ?: call.request.headers["conversation-id"]
+        ?: call.request.headers["session-id"]
+        ?: call.request.queryParameters["session_id"]
+        ?: call.request.queryParameters["sessionId"]
+    if (!fromHeader.isNullOrBlank()) {
+        return fromHeader.trim()
+    }
+    if (rawBody.isNotEmpty()) {
+        val snippet = rawBody.decodeToString(0, minOf(rawBody.size, 65536))
+        SESSION_ID_JSON_REGEX.find(snippet)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }?.let {
+            return it.trim()
+        }
+        CONVERSATION_PROMPT_REGEX.find(snippet)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }?.let {
+            return it.trim()
+        }
+    }
+    return null
 }
 

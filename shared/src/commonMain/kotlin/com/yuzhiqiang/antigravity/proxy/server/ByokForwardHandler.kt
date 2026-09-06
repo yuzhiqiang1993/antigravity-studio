@@ -55,6 +55,8 @@ class ByokForwardHandler(
             identityResolution = identity.identityResolution
         )
 
+        val sessionId = extractSessionId(call, rawBody?.toByteArray(Charsets.UTF_8) ?: ByteArray(0))
+
         val logId = ActivityRecorder.startActivity(
             method = "POST",
             path = path,
@@ -64,6 +66,7 @@ class ByokForwardHandler(
             isOfficialPassthrough = false,
             timestamp = startTime,
             queueWaitMs = queueWaitMs,
+            sessionId = sessionId,
             requestHeaders = reqHeaders,
             requestBody = if (isDebug) rawBody else null
         )
