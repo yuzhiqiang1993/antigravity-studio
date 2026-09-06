@@ -132,7 +132,7 @@ fun AccountsScreen(
         fun hostActiveRank(acc: AccountInfo): Int {
             val isIde = !ideActiveEmail.isNullOrBlank() && acc.email.equals(ideActiveEmail, ignoreCase = true)
             val isAppCli = !appCliActiveEmail.isNullOrBlank() && acc.email.equals(appCliActiveEmail, ignoreCase = true)
-            val isRelayServing = acc.id == servingAccountId && !isIde && !isAppCli
+            val isRelayServing = servingAccountId != null && acc.id == servingAccountId && !isIde && !isAppCli
 
             return when {
                 isIde && isAppCli -> 0 // 多宿主共同活跃排第 1 位
@@ -601,7 +601,7 @@ fun AccountsScreen(
                                                 isPrivacyMode = isPrivacyMode,
                                                 isIdeActive = matchesIde,
                                                 isAppCliActive = matchesAppCli,
-                                                isRelayServing = (acc.id == servingAccountId),
+                                                isRelayServing = (isRelayEnabled && servingAccountId != null && acc.id == servingAccountId && !matchesIde && !matchesAppCli),
                                                 isSwitching = isAccountSwitching,
                                                 onSetActive = {
                                                     if (!isAccountSwitching) {
