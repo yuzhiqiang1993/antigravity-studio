@@ -197,7 +197,7 @@ internal fun ActivityFilterSummaryRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (filter.onlyAiChat) {
-                ActivityFilterSummaryChip(label = "仅看会话生成") {
+                ActivityFilterSummaryChip(label = s.activityFilterOnlyAiChat) {
                     onFilterChange(filter.copy(onlyAiChat = false))
                 }
             }

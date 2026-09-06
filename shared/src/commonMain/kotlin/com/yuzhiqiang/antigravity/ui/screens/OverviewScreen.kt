@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.graphics.Color
+import com.yuzhiqiang.antigravity.ui.theme.isDark
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -434,7 +435,7 @@ private fun EcosystemCockpitBanner(
     modifier: Modifier = Modifier
 ) {
     val s = strings()
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = MaterialTheme.isDark
     val isInstalled = remember { com.yuzhiqiang.antigravity.host.ide.CockpitPluginDetector.isInstalled() }
     var isDismissed by remember { mutableStateOf(false) }
     if (isInstalled || isDismissed) return
@@ -535,7 +536,7 @@ private fun EcosystemCockpitBanner(
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Medium
                                     ),
-                                    color = if (isDark) Color(0xFFA5B4FC) else Color(0xFF4F46E5),
+                                    color = if (isDark) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                 )
                             }

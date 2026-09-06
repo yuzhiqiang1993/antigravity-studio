@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
+import com.yuzhiqiang.antigravity.ui.theme.isDark
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -75,10 +76,12 @@ fun HostCardItem(
     modifier: Modifier = Modifier
 ) {
     val s = com.yuzhiqiang.antigravity.i18n.strings()
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = MaterialTheme.isDark
     val warningColor = AppStatusColors.warning
     val successColor = AppStatusColors.success
     val primaryColor = MaterialTheme.colorScheme.primary
+    val tertiaryColor = MaterialTheme.colorScheme.tertiary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
 
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
@@ -88,23 +91,23 @@ fun HostCardItem(
         animationSpec = tween(150)
     )
 
-    // 根据宿主类型确定专属图标与品牌色彩
-    val (hostIcon, hostIconTint, hostIconBg) = remember(data.title, isDark) {
+    // 根据宿主类型确定专属图标与品牌色彩 (严格联动 Material 3 调色板系统)
+    val (hostIcon, hostIconTint, hostIconBg) = remember(data.title, isDark, primaryColor, tertiaryColor, secondaryColor) {
         when {
             data.title.contains("IDE", ignoreCase = true) -> Triple(
                 Icons.Outlined.Code,
-                Color(0xFF6366F1),
-                Color(0xFF6366F1).copy(alpha = if (isDark) 0.18f else 0.10f)
+                primaryColor,
+                primaryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
             )
             data.title.contains("App", ignoreCase = true) -> Triple(
                 Icons.Outlined.Laptop,
-                Color(0xFF0D9488),
-                Color(0xFF0D9488).copy(alpha = if (isDark) 0.18f else 0.10f)
+                tertiaryColor,
+                tertiaryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
             )
             else -> Triple(
                 Icons.Outlined.Terminal,
-                Color(0xFF64748B),
-                Color(0xFF64748B).copy(alpha = if (isDark) 0.18f else 0.10f)
+                secondaryColor,
+                secondaryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
             )
         }
     }
