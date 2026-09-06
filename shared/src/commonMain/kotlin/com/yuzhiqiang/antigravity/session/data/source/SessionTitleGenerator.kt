@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.session.data.source
 
+import com.yuzhiqiang.antigravity.i18n.AppLanguage
+import com.yuzhiqiang.antigravity.i18n.I18nManager
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -38,7 +40,8 @@ object SessionTitleGenerator {
         taskFile: File?,
         cliHistoryFile: File?,
         sessionId: String,
-        currentTitle: String? = null
+        currentTitle: String? = null,
+        language: AppLanguage = I18nManager.currentLanguage
     ): String {
         // 1. 优先从 transcript.jsonl 中深入检索前 15 条消息
         if (transcriptFile != null && transcriptFile.exists() && transcriptFile.length() > 0L) {
@@ -70,6 +73,7 @@ object SessionTitleGenerator {
             !currentTitle.contains("<USER_REQUEST", ignoreCase = true) &&
             !currentTitle.contains("</USER_REQUEST", ignoreCase = true) &&
             !currentTitle.startsWith("会话 ") &&
+            !currentTitle.startsWith("Session ") &&
             !currentTitle.startsWith("Chat (")
         ) {
             val cleanedCurrent = cleanRawPrompt(currentTitle)
@@ -78,7 +82,7 @@ object SessionTitleGenerator {
             }
         }
 
-        return "研发任务 ${sessionId.take(8)}"
+        return if (language == AppLanguage.ZH_CN) "研发任务 ${sessionId.take(8)}" else "Dev Task ${sessionId.take(8)}"
     }
 
     private fun extractFromTranscript(transcriptFile: File): String? {
@@ -190,7 +194,7 @@ object SessionTitleGenerator {
         return ""
     }
 
-    fun formatCleanTitle(text: String): String {
+    fun formatCleanTitle(text: String, language: AppLanguage = I18nManager.currentLanguage): String {
         var clean = text.trim().trimEnd('。', '！', '!', '？', '?', '\n', ' ', '，', ',')
         val sentences = clean.split(Regex("""[。！？!\n]""")).map { it.trim() }.filter { it.isNotBlank() }
 
@@ -198,8 +202,9 @@ object SessionTitleGenerator {
         val sentence = sentences.firstOrNull { it.length >= 6 }
             ?: if (clean.length >= 4) clean else sentences.firstOrNull() ?: clean
 
-        return if (sentence.length > 36) {
-            "${sentence.take(36)}..."
+        val maxLen = if (language == AppLanguage.EN_US) 60 else 36
+        return if (sentence.length > maxLen) {
+            "${sentence.take(maxLen)}..."
         } else {
             sentence
         }

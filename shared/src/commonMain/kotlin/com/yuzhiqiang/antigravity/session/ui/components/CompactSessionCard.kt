@@ -184,14 +184,14 @@ fun CompactSessionCard(
                                 // 1. 📂 修改所属工作区
                                 CardActionIconButton(
                                     icon = Icons.AutoMirrored.Outlined.DriveFileMove,
-                                    tooltip = "修改所属工作区",
+                                    tooltip = s.sessionsMoveWorkspace,
                                     onClick = onMoveWorkspace
                                 )
 
                                 // 2. ✏️ 修改会话标题 (内部集成手动修改与 AI 智能提炼)
                                 CardActionIconButton(
                                     icon = Icons.Outlined.Edit,
-                                    tooltip = "修改会话标题",
+                                    tooltip = s.sessionsRename,
                                     onClick = onRename
                                 )
 
@@ -215,7 +215,7 @@ fun CompactSessionCard(
                                 // 5. 🗑️ 删除会话
                                 CardActionIconButton(
                                     icon = Icons.Outlined.DeleteOutline,
-                                    tooltip = "删除会话",
+                                    tooltip = s.sessionsDelete,
                                     isDestructive = true,
                                     onClick = onDelete
                                 )
@@ -264,7 +264,7 @@ fun CompactSessionCard(
                                             tint = MaterialTheme.colorScheme.primary
                                         )
                                         Text(
-                                            text = session.workspaceName.ifBlank { "通用工程" },
+                                            text = session.workspaceName.ifBlank { s.sessionsGeneralWorkspace },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,

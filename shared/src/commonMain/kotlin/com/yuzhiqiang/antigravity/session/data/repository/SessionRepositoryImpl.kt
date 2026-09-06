@@ -220,7 +220,10 @@ class SessionRepositoryImpl(
         }
     }
 
-    override suspend fun suggestAiTitle(sessionId: String): Result<String> = withContext(dispatchers.io) {
+    override suspend fun suggestAiTitle(
+        sessionId: String,
+        language: com.yuzhiqiang.antigravity.i18n.AppLanguage
+    ): Result<String> = withContext(dispatchers.io) {
         try {
             val summary = _sessionsFlow.value.find { it.id == sessionId }
                 ?: return@withContext Result.failure(NoSuchElementException("未找到会话 $sessionId"))
@@ -243,7 +246,8 @@ class SessionRepositoryImpl(
                 transcriptFile = targetTranscript,
                 taskFile = if (sessionBrainDir.exists()) File(sessionBrainDir, "task.md") else null,
                 dbFile = if (dbFile.exists()) dbFile else null,
-                cliHistoryFile = if (summary.sourceType == SessionSourceType.CLI) File(source.rootDir, "history.jsonl") else null
+                cliHistoryFile = if (summary.sourceType == SessionSourceType.CLI) File(source.rootDir, "history.jsonl") else null,
+                language = language
             )
 
             // suggestAiTitle 只负责提炼返回建议标题，严禁在未获用户弹窗确认前直接调用 renameSession 触发物理写盘

@@ -68,6 +68,7 @@ fun SessionContextMenuArea(
     ) {
         content()
 
+        val s = strings()
         StudioDropdownMenu(
             expanded = showMenu,
             onDismissRequest = { showMenu = false },
@@ -76,7 +77,7 @@ fun SessionContextMenuArea(
         ) {
             // 1. ✏️ 修改会话标题 (Rename)
             StudioDropdownMenuItem(
-                text = "修改会话标题",
+                text = s.sessionsRename,
                 leadingIcon = {
                     Icon(
                         Icons.Outlined.Edit,
@@ -94,7 +95,7 @@ fun SessionContextMenuArea(
 
             // 2. 📂 变更所属工程 (Move Workspace)
             StudioDropdownMenuItem(
-                text = "变更所属工程",
+                text = s.sessionsMoveWorkspace,
                 leadingIcon = {
                     Icon(
                         Icons.AutoMirrored.Outlined.DriveFileMove,
@@ -111,7 +112,6 @@ fun SessionContextMenuArea(
             )
 
             // 4. 📂 打开所属项目
-            val s = strings()
             StudioDropdownMenuItem(
                 text = s.sessionsOpenWorkspace,
                 leadingIcon = {
@@ -138,7 +138,7 @@ fun SessionContextMenuArea(
 
             // 5. 📋 复制 Session ID
             StudioDropdownMenuItem(
-                text = "复制 Session ID",
+                text = s.sessionsCopySessionId,
                 leadingIcon = {
                     Icon(
                         Icons.Outlined.ContentCopy,
@@ -159,7 +159,7 @@ fun SessionContextMenuArea(
 
             // 6. 🗑️ 物理删除会话 (Delete - 危险红色高亮)
             StudioDropdownMenuItem(
-                text = "删除此会话",
+                text = s.sessionsDelete,
                 leadingIcon = {
                     Icon(
                         Icons.Outlined.DeleteOutline,

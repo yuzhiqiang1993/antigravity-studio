@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.session.domain.model.MessageRole
 import com.yuzhiqiang.antigravity.session.domain.model.SessionDetail
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
@@ -40,6 +41,7 @@ fun SessionMetricsDashboard(
     detail: SessionDetail?,
     modifier: Modifier = Modifier
 ) {
+    val s = strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     // 1. 计算耗时
@@ -67,9 +69,9 @@ fun SessionMetricsDashboard(
     }
 
     // 3. 模型名称解析
-    val modelName = remember(detail) {
+    val modelName = remember(detail, s) {
         detail?.messages?.firstOrNull { it.role == MessageRole.ASSISTANT && !it.modelName.isNullOrBlank() }?.modelName
-            ?: "官方默认模型"
+            ?: s.sessionsDefaultOfficialModel
     }
 
     // 4. Token 消耗统计
@@ -99,7 +101,7 @@ fun SessionMetricsDashboard(
             // 1. ⏱️ 交互耗时
             MetricTile(
                 icon = Icons.Outlined.Timer,
-                label = "耗时跨度",
+                label = s.sessionsMetricDuration,
                 value = durationText
             )
 
@@ -111,9 +113,9 @@ fun SessionMetricsDashboard(
             // 2. 👣 步骤与交互
             MetricTile(
                 icon = Icons.Outlined.LinearScale,
-                label = "步骤交互",
-                value = "${summary.stepCount} 步",
-                subText = "${userCount}问 · ${toolCount}工具"
+                label = s.sessionsMetricInteractions,
+                value = s.sessionsStepsCount(summary.stepCount),
+                subText = s.sessionsInteractionsDetail(userCount, toolCount)
             )
 
             VerticalDivider(
@@ -124,8 +126,8 @@ fun SessionMetricsDashboard(
             // 3. 🪙 Token 消耗
             MetricTile(
                 icon = Icons.Outlined.Token,
-                label = "Token 消耗",
-                value = if (totalTokens > 0L) "${totalTokens} Tk" else "未计入"
+                label = s.sessionsMetricTokens,
+                value = if (totalTokens > 0L) "${totalTokens} Tk" else s.sessionsTokensUncounted
             )
 
             VerticalDivider(
@@ -136,7 +138,7 @@ fun SessionMetricsDashboard(
             // 4. 💾 物理存储与模型
             MetricTile(
                 icon = Icons.Outlined.Storage,
-                label = "物理体积",
+                label = s.sessionsMetricSize,
                 value = formatBytes(summary.sizeBytes),
                 subText = modelName.replace("gemini-", "").take(12)
             )

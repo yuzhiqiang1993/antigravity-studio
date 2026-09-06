@@ -93,8 +93,8 @@ fun SessionRenameDialog(
     }
 
     StudioDialogScaffold(
-        title = "修改会话标题",
-        subtitle = "可以手动输入，也可以让 AI 根据内容自动起名",
+        title = s.sessionsRenameDialogTitle,
+        subtitle = s.sessionsRenameDialogSubtitle,
         icon = Icons.Outlined.Edit,
         maxWidth = 580.dp,
         contentPadding = PaddingValues(horizontal = 26.dp, vertical = 22.dp),
@@ -107,7 +107,7 @@ fun SessionRenameDialog(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "恢复原标题",
+                        text = s.sessionsRenameRestoreOriginal,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -120,7 +120,7 @@ fun SessionRenameDialog(
             )
             Spacer(Modifier.width(8.dp))
             StudioButton(
-                text = "确认修改",
+                text = s.sessionsRenameConfirm,
                 enabled = renameText.isNotBlank() && !isAiGenerating,
                 onClick = {
                     if (renameText.isNotBlank()) {
@@ -160,7 +160,7 @@ fun SessionRenameDialog(
                                 tint = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = targetSession.workspaceName.ifBlank { "通用工程" },
+                                text = targetSession.workspaceName.ifBlank { s.sessionsGeneralWorkspace },
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary
@@ -169,7 +169,7 @@ fun SessionRenameDialog(
                     }
 
                     Text(
-                        text = "原标题: ${cleanDisplayTitle(targetSession.title, targetSession.id)}",
+                        text = s.sessionsRenameOriginalLabel(cleanDisplayTitle(targetSession.title, targetSession.id)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -184,8 +184,8 @@ fun SessionRenameDialog(
                 value = renameText,
                 onValueChange = { renameText = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("新会话标题") },
-                placeholder = { Text("请输入会话标题...") },
+                label = { Text(s.sessionsRenameInputLabel) },
+                placeholder = { Text(s.sessionsRenameInputPlaceholder) },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                     fontWeight = FontWeight.Medium
@@ -199,7 +199,7 @@ fun SessionRenameDialog(
                         ) {
                             Icon(
                                 Icons.Outlined.Close,
-                                contentDescription = "清空",
+                                contentDescription = s.sessionsClear,
                                 modifier = Modifier.size(15.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -254,14 +254,14 @@ fun SessionRenameDialog(
                                 modifier = Modifier.weight(1f, fill = false)
                             ) {
                                 Text(
-                                    text = "未登录账号，AI 生成会话功能暂不可用",
+                                    text = s.sessionsRenameNotLoggedIn,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "前往登录",
+                                    text = s.sessionsRenameGoToLogin,
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier
@@ -279,7 +279,7 @@ fun SessionRenameDialog(
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = "AI 正在阅读对话，起标题中...",
+                                text = s.sessionsRenameAiGenerating,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Medium,
@@ -296,7 +296,7 @@ fun SessionRenameDialog(
                             if (!suggestedTitle.isNullOrBlank()) {
                                 if (renameText == suggestedTitle) {
                                     Text(
-                                        text = "已自动填入新标题，可直接保存或修改",
+                                        text = s.sessionsRenameAiAutoFilled,
                                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                         color = MaterialTheme.colorScheme.primary,
                                         maxLines = 1,
@@ -311,7 +311,7 @@ fun SessionRenameDialog(
                                             .clickable { renameText = suggestedTitle }
                                     ) {
                                         Text(
-                                            text = "AI 建议: $suggestedTitle",
+                                            text = s.sessionsRenameAiSuggested(suggestedTitle),
                                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                                             color = MaterialTheme.colorScheme.primary,
                                             maxLines = 1,
@@ -319,7 +319,7 @@ fun SessionRenameDialog(
                                             modifier = Modifier.weight(1f, fill = false)
                                         )
                                         Text(
-                                            text = "(点击采纳)",
+                                            text = s.sessionsRenameAiAdopt,
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                             color = MaterialTheme.colorScheme.primary
                                         )
@@ -327,7 +327,7 @@ fun SessionRenameDialog(
                                 }
                             } else {
                                 Text(
-                                    text = "不知道叫什么好？让 AI 帮你起一个",
+                                    text = s.sessionsRenameAiHint,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -348,7 +348,7 @@ fun SessionRenameDialog(
                         val displayLabel = currentOption?.displayName ?: activeModel
 
                         Box {
-                            StudioTooltip(text = "提炼模型: $displayLabel (点击可切换)") {
+                            StudioTooltip(text = s.sessionsRenameModelTooltip(displayLabel)) {
                                 Surface(
                                     onClick = { if (!isAiGenerating) showModelMenu = !showModelMenu },
                                     shape = RoundedCornerShape(8.dp),
@@ -401,11 +401,11 @@ fun SessionRenameDialog(
 
                         val canGenerate = hasLoggedInAccount && !isAiGenerating
                         StudioTooltip(
-                            text = if (!hasLoggedInAccount) "未检测到登录账号，请先登录账号" else if (isAiGenerating) "提炼中..." else "✨ 点击让 AI 生成标题",
+                            text = if (!hasLoggedInAccount) s.sessionsRenameAiButtonLoginRequired else if (isAiGenerating) s.sessionsRenameAiButtonGenerating else s.sessionsRenameAiButtonGenerate,
                             enabled = !canGenerate
                         ) {
                             StudioTonalButton(
-                                text = if (isAiGenerating) "提炼中..." else if (!suggestedTitle.isNullOrBlank()) "重新提炼" else "✨ AI 生成",
+                                text = if (isAiGenerating) s.sessionsRenameAiButtonGenerating else if (!suggestedTitle.isNullOrBlank()) s.sessionsRenameAiButtonRegenerate else s.sessionsRenameAiButtonAiGenerate,
                                 icon = if (!isAiGenerating && !suggestedTitle.isNullOrBlank()) Icons.Outlined.Refresh else null,
                                 enabled = canGenerate,
                                 onClick = {
@@ -503,8 +503,8 @@ fun SessionMoveWorkspaceDialog(
             (isMultiple || !selectedTargetWorkspace.equals(originalClean, ignoreCase = true))
 
     StudioDialogScaffold(
-        title = if (isMultiple) "批量迁移工作区" else "迁移工作区",
-        subtitle = if (isMultiple) "已选 ${targetSessions.size} 个会话统一重定向" else "当前所属工程: $currentProjectName",
+        title = if (isMultiple) s.sessionsMoveWorkspaceBatchTitle else s.sessionsMoveWorkspaceTitle,
+        subtitle = if (isMultiple) s.sessionsMoveWorkspaceBatchSubtitle(targetSessions.size) else s.sessionsMoveWorkspaceSingleSubtitle(currentProjectName),
         icon = Icons.AutoMirrored.Outlined.DriveFileMove,
         maxWidth = 520.dp,
         onDismiss = onDismiss,
@@ -515,7 +515,7 @@ fun SessionMoveWorkspaceDialog(
             )
             Spacer(Modifier.width(8.dp))
             StudioButton(
-                text = if (isMultiple) "确认迁移 (${targetSessions.size})" else s.commonConfirm,
+                text = if (isMultiple) s.sessionsMoveWorkspaceBatchConfirm(targetSessions.size) else s.commonConfirm,
                 enabled = canConfirm,
                 onClick = {
                     val target = selectedTargetWorkspace
@@ -538,7 +538,7 @@ fun SessionMoveWorkspaceDialog(
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = "搜索工程名称，或输入/粘贴新目录路径...",
+                placeholder = s.sessionsMoveWorkspaceSearchPlaceholder,
                 singleLine = true,
                 leadingIcon = {
                     Icon(
@@ -560,17 +560,17 @@ fun SessionMoveWorkspaceDialog(
                             ) {
                                 Icon(
                                     Icons.Outlined.Close,
-                                    contentDescription = "清空",
+                                    contentDescription = s.sessionsClear,
                                     modifier = Modifier.size(13.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
-                        StudioTooltip(text = "浏览本地其他工程目录...") {
+                        StudioTooltip(text = s.sessionsMoveWorkspaceBrowseTooltip) {
                             IconButton(
                                 onClick = {
                                     val picked = DesktopPlatformService.pickPath(
-                                        title = "选择目标工程工作区目录",
+                                        title = s.sessionsMoveWorkspacePickerTitle,
                                         forDirectory = true
                                     )
                                     if (picked != null) {
@@ -583,7 +583,7 @@ fun SessionMoveWorkspaceDialog(
                             ) {
                                 Icon(
                                     Icons.Outlined.FolderOpen,
-                                    contentDescription = "选择文件夹",
+                                    contentDescription = s.sessionsMoveWorkspaceBrowseTooltip,
                                     modifier = Modifier.size(16.dp),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
@@ -607,7 +607,7 @@ fun SessionMoveWorkspaceDialog(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "已选目标:",
+                            text = s.sessionsMoveWorkspaceSelectedTargetPrompt,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -619,14 +619,14 @@ fun SessionMoveWorkspaceDialog(
                     }
                 } else {
                     Text(
-                        text = "选择要迁入的目标工程：",
+                        text = s.sessionsMoveWorkspaceSelectPrompt,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
                 Text(
-                    text = "共 ${filteredCandidates.size} 个候选",
+                    text = s.sessionsMoveWorkspaceCandidateCount(filteredCandidates.size),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                 )
@@ -685,7 +685,7 @@ fun SessionMoveWorkspaceDialog(
                                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
                                     ) {
                                         Text(
-                                            text = "自定义工程",
+                                            text = s.sessionsMoveWorkspaceCustomProject,
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                             color = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
@@ -720,7 +720,7 @@ fun SessionMoveWorkspaceDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "未找到匹配的工程，可尝试在上方输入新绝对路径",
+                            text = s.sessionsMoveWorkspaceNoMatches,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                         )
@@ -799,7 +799,7 @@ fun SessionMoveWorkspaceDialog(
                                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                                             ) {
                                                 Text(
-                                                    text = "当前工程",
+                                                    text = s.sessionsMoveWorkspaceCurrentBadge,
                                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
@@ -823,13 +823,13 @@ fun SessionMoveWorkspaceDialog(
                                 if (isSelected) {
                                     Icon(
                                         Icons.Outlined.Check,
-                                        contentDescription = "已选择",
+                                        contentDescription = null,
                                         modifier = Modifier.size(16.dp),
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                 } else if (count != null && count > 0) {
                                     Text(
-                                        text = "$count 个会话",
+                                        text = s.sessionsMoveWorkspaceCount(count),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (isCurrent) {
                                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
@@ -911,8 +911,8 @@ fun SessionCleanupRuleDialog(
     val isAnyRuleActive = inactiveEnabled || lowInteractionEnabled || abnormalEnabled
 
     StudioDialogScaffold(
-        title = "自定义筛选规则",
-        subtitle = "按未活动天数、对话轮数或损坏状态，快速找出想清理的会话",
+        title = s.sessionsCleanupDialogTitle,
+        subtitle = s.sessionsCleanupDialogSubtitle,
         icon = Icons.Outlined.Tune,
         onDismiss = onDismiss,
         maxWidth = 640.dp,
@@ -948,9 +948,9 @@ fun SessionCleanupRuleDialog(
                         )
                         Text(
                             text = if (isAnyRuleActive) {
-                                "已找出 $matchedCount 个会话 (${formatBytes(matchedSizeBytes)})"
+                                s.sessionsCleanupMatchedCount(matchedCount, formatBytes(matchedSizeBytes))
                             } else {
-                                "未开启任何规则（共 ${allSessions.size} 个）"
+                                s.sessionsCleanupNoRuleActive(allSessions.size)
                             },
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Medium,
@@ -998,13 +998,13 @@ fun SessionCleanupRuleDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "快捷预设：",
+                    text = s.sessionsCleanupQuickPresets,
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 FilterPresetChip(
-                    label = "30天未打开",
+                    label = s.sessionsCleanupPreset30Days,
                     isSelected = inactiveEnabled && inactiveDays == 30 && !lowInteractionEnabled && !abnormalEnabled,
                     onClick = {
                         inactiveEnabled = true
@@ -1014,7 +1014,7 @@ fun SessionCleanupRuleDialog(
                     }
                 )
                 FilterPresetChip(
-                    label = "几乎没聊过 (最多1步)",
+                    label = s.sessionsCleanupPresetLowInteraction,
                     isSelected = lowInteractionEnabled && maxInteractions == 1 && !inactiveEnabled && !abnormalEnabled,
                     onClick = {
                         lowInteractionEnabled = true
@@ -1024,7 +1024,7 @@ fun SessionCleanupRuleDialog(
                     }
                 )
                 FilterPresetChip(
-                    label = "仅损坏会话",
+                    label = s.sessionsCleanupPresetCorruptedOnly,
                     isSelected = abnormalEnabled && !inactiveEnabled && !lowInteractionEnabled,
                     onClick = {
                         abnormalEnabled = true
@@ -1041,8 +1041,8 @@ fun SessionCleanupRuleDialog(
 
             // 1. 长时间未活动规则
             FilterRuleCard(
-                title = "长时间未活动",
-                subtitle = "找出超过设定天数没有新对话的历史会话",
+                title = s.sessionsCleanupInactiveTitle,
+                subtitle = s.sessionsCleanupInactiveSubtitle,
                 icon = Icons.Outlined.History,
                 isEnabled = inactiveEnabled,
                 onToggle = { inactiveEnabled = it },
@@ -1050,7 +1050,7 @@ fun SessionCleanupRuleDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(7, 14, 30, 90).forEach { days ->
                             FilterSegmentChip(
-                                label = "$days 天",
+                                label = s.sessionsCleanupDays(days),
                                 isSelected = inactiveDays == days,
                                 isParentActive = inactiveEnabled,
                                 onClick = {
@@ -1065,8 +1065,8 @@ fun SessionCleanupRuleDialog(
 
             // 2. 几乎没聊过规则
             FilterRuleCard(
-                title = "几乎没聊过",
-                subtitle = "不小心点开建了、或只说了两三句就没再用的会话",
+                title = s.sessionsCleanupLowInteractionTitle,
+                subtitle = s.sessionsCleanupLowInteractionSubtitle,
                 icon = Icons.Outlined.ChatBubbleOutline,
                 isEnabled = lowInteractionEnabled,
                 onToggle = { lowInteractionEnabled = it },
@@ -1074,7 +1074,7 @@ fun SessionCleanupRuleDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(0, 1, 3, 5).forEach { count ->
                             FilterSegmentChip(
-                                label = if (count == 0) "0 步 (空白)" else "最多 $count 步",
+                                label = if (count == 0) s.sessionsCleanupStepZero else s.sessionsCleanupStepMax(count),
                                 isSelected = maxInteractions == count,
                                 isParentActive = lowInteractionEnabled,
                                 onClick = {
@@ -1089,8 +1089,8 @@ fun SessionCleanupRuleDialog(
 
             // 3. 损坏会话规则
             FilterRuleCard(
-                title = "无法打开或损坏",
-                subtitle = "历史记录丢失、数据库无法读取或文件损坏的会话",
+                title = s.sessionsCleanupAbnormalTitle,
+                subtitle = s.sessionsCleanupAbnormalSubtitle,
                 icon = Icons.Outlined.WarningAmber,
                 isEnabled = abnormalEnabled,
                 isWarning = true,
@@ -1114,7 +1114,7 @@ fun SessionDeleteConfirmDialog(
         title = s.sessionsDeleteConfirmTitle,
         message = s.sessionsDeleteConfirmDesc,
         isDestructive = true,
-        confirmLabel = "${s.sessionsDelete} (${targetIds.size})",
+        confirmLabel = s.sessionsBatchDeleteCount(targetIds.size),
         onConfirm = onConfirm,
         onDismiss = onDismiss
     )

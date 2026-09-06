@@ -40,17 +40,19 @@ object WorkspacePathUtils {
         return cleaned.trimEnd('/')
     }
 
+    const val UNCATEGORIZED_WORKSPACE_KEY = "未归类工作区"
+
     /**
      * 对齐 Cockpit 分组 Key 归一化逻辑：
      * 抹平大小写盘符差异与尾部斜杠，保证同一项目的分组 Key 绝对稳定。
      */
     fun normalizeWorkspaceKey(raw: String): String {
         val sanitized = sanitizeWorkspacePath(raw)
-        if (sanitized.isBlank()) return "未归类工作区"
+        if (sanitized.isBlank()) return UNCATEGORIZED_WORKSPACE_KEY
         var normalized = sanitized
         if (normalized.matches(Regex("^[a-zA-Z]:.*"))) {
             normalized = normalized.replaceFirstChar { it.lowercase() }
         }
-        return normalized.ifBlank { "未归类工作区" }
+        return normalized.ifBlank { UNCATEGORIZED_WORKSPACE_KEY }
     }
 }

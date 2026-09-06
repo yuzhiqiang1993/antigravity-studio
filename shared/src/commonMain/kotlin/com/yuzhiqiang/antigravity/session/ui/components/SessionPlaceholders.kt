@@ -70,7 +70,7 @@ fun SessionListEmptyState(
             }
 
             Text(
-                text = if (query.isNotBlank()) "未找到与 \"$query\" 相关的会话" else s.sessionsEmptyTitle,
+                text = if (query.isNotBlank()) s.sessionsSearchNoResults(query) else s.sessionsEmptyTitle,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.SemiBold,
@@ -78,7 +78,7 @@ fun SessionListEmptyState(
             )
 
             Text(
-                text = if (query.isNotBlank()) "请尝试更换关键词，或重置筛选条件重新检索" else s.sessionsEmptyDesc,
+                text = if (query.isNotBlank()) s.sessionsSearchNoResultsDesc else s.sessionsEmptyDesc,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -87,7 +87,7 @@ fun SessionListEmptyState(
             if (hasFilter) {
                 Spacer(Modifier.height(4.dp))
                 StudioOutlinedButton(
-                    text = "重置所有筛选条件",
+                    text = s.sessionsResetAllFilters,
                     icon = Icons.Outlined.Close,
                     onClick = onResetFilter,
                     height = 30.dp
@@ -106,6 +106,7 @@ fun SessionListEmptyState(
 fun SessionDetailEmptyPlaceholder(
     modifier: Modifier = Modifier
 ) {
+    val s = strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     Box(
@@ -157,13 +158,13 @@ fun SessionDetailEmptyPlaceholder(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "未选择任何会话",
+                        text = s.sessionsEmptyDetailTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "请在左侧列表中点击任意会话查看完整轨迹，或使用键盘方向键快速检视",
+                        text = s.sessionsEmptyDetailDesc,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -183,7 +184,7 @@ fun SessionDetailEmptyPlaceholder(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "桌面原生快捷交互支持",
+                        text = s.sessionsShortcutTitle,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f)
@@ -193,9 +194,9 @@ fun SessionDetailEmptyPlaceholder(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        ShortcutPill(icon = Icons.Outlined.KeyboardArrowUp, label = "↑ / ↓ 切换焦点")
-                        ShortcutPill(icon = Icons.Outlined.Mouse, label = "右键 唤起菜单")
-                        ShortcutPill(icon = Icons.Outlined.ContentCopy, label = "⌘C 复制 ID")
+                        ShortcutPill(icon = Icons.Outlined.KeyboardArrowUp, label = s.sessionsShortcutSwitchFocus)
+                        ShortcutPill(icon = Icons.Outlined.Mouse, label = s.sessionsShortcutContextMenu)
+                        ShortcutPill(icon = Icons.Outlined.ContentCopy, label = s.sessionsShortcutCopyId)
                     }
                 }
             }

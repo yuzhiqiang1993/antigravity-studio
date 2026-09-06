@@ -14,7 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.session.domain.model.SessionDetail
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
 
@@ -43,6 +43,7 @@ fun SessionDetailStage(
     currentTimeEpochMillis: Long = 0L,
     modifier: Modifier = Modifier
 ) {
+    val s = strings()
     if (activeSession == null) {
         SessionDetailEmptyPlaceholder(modifier = modifier)
     } else {
@@ -83,7 +84,7 @@ fun SessionDetailStage(
                 )
             }
 
-            // 4. 流式时序执行时间线 (或初始加载状态)
+            // 4. 详细时间线与执行步骤展示
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -104,7 +105,7 @@ fun SessionDetailStage(
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = "正在解析并加载会话轨迹明细...",
+                                text = s.sessionsLoadingDetail,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )

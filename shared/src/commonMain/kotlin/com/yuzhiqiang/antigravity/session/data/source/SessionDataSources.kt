@@ -2,6 +2,8 @@ package com.yuzhiqiang.antigravity.session.data.source
 
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.data.usage.ProtobufLite
+import com.yuzhiqiang.antigravity.i18n.AppLanguage
+import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService
 import com.yuzhiqiang.antigravity.session.domain.model.*
 import kotlinx.serialization.json.*
@@ -178,6 +180,7 @@ class SessionDataSource(
                 resolvedTitle.contains("</USER_REQUEST", ignoreCase = true) ||
                 resolvedTitle.startsWith("Chat (") ||
                 resolvedTitle.startsWith("会话 ") ||
+                resolvedTitle.startsWith("Session ") ||
                 resolvedTitle.startsWith("git@")
 
         if (needsSmartTitle || stepCount == 0) {
@@ -206,6 +209,9 @@ class SessionDataSource(
             }
         }
 
+        val isZh = I18nManager.currentLanguage == AppLanguage.ZH_CN
+        val defaultSessionTitle = if (isZh) "会话 ${sessionId.take(8)}" else "Session ${sessionId.take(8)}"
+
         // 最终防御性清洗：绝不允许裸 XML 标签作为标题输出
         if (resolvedTitle?.contains("<") == true || resolvedTitle?.contains(">") == true) {
             val nonNullTitle = resolvedTitle ?: ""
@@ -215,7 +221,7 @@ class SessionDataSource(
             resolvedTitle = if (cleaned.isNotBlank() && !cleaned.startsWith("<")) {
                 SessionTitleGenerator.formatCleanTitle(cleaned)
             } else {
-                "会话 ${sessionId.take(8)}"
+                defaultSessionTitle
             }
         }
 
@@ -225,7 +231,7 @@ class SessionDataSource(
         }
 
         if (resolvedTitle.isNullOrBlank()) {
-            resolvedTitle = "会话 ${sessionId.take(8)}"
+            resolvedTitle = defaultSessionTitle
         }
 
         // 解析真实工作区路径
@@ -266,7 +272,8 @@ class SessionDataSource(
             val cleaned = WorkspacePathUtils.sanitizeWorkspacePath(workspacePath)
             File(cleaned).name.ifBlank { cleaned }
         } else {
-            "未绑定工作区"
+            val isZh = I18nManager.currentLanguage == AppLanguage.ZH_CN
+            if (isZh) "未绑定工作区" else "Unbound Workspace"
         }
 
         val isSubagent = isSubagentSession(sessionId, appFallback, effectiveTranscriptFile, sessionBrainDir)
@@ -382,11 +389,13 @@ class SessionDataSource(
                             val contentText = json["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
                             val thinkingText = json["thinking"]?.jsonPrimitive?.contentOrNull
 
+                            val isZh = I18nManager.currentLanguage == AppLanguage.ZH_CN
+                            val thinkingHeader = if (isZh) "💭 [思考过程]" else "💭 [Thinking Process]"
                             val fullContent = when {
                                 !thinkingText.isNullOrBlank() && contentText.isNotBlank() ->
-                                    "💭 [思考过程]\n$thinkingText\n\n$contentText"
+                                    "$thinkingHeader\n$thinkingText\n\n$contentText"
                                 !thinkingText.isNullOrBlank() ->
-                                    "💭 [思考过程]\n$thinkingText"
+                                    "$thinkingHeader\n$thinkingText"
                                 else -> contentText
                             }
 
@@ -399,14 +408,14 @@ class SessionDataSource(
                             }
 
                             val label = when (stepType) {
-                                StepType.USER_INPUT -> "💬 提问"
-                                StepType.PLANNER_RESPONSE -> "🤖 助手回答"
-                                StepType.RUN_COMMAND -> "▶ 终端命令"
-                                StepType.CODE_ACTION -> "✏️ 代码修改"
-                                StepType.VIEW_FILE -> "📄 查看文件"
-                                StepType.GREP_SEARCH -> "🔍 检索代码"
-                                StepType.CHECKPOINT -> "📌 检查点"
-                                StepType.ERROR_MESSAGE -> "⚠️ 异常"
+                                StepType.USER_INPUT -> if (isZh) "💬 提问" else "💬 Question"
+                                StepType.PLANNER_RESPONSE -> if (isZh) "🤖 助手回答" else "🤖 Response"
+                                StepType.RUN_COMMAND -> if (isZh) "▶ 终端命令" else "▶ Command"
+                                StepType.CODE_ACTION -> if (isZh) "✏️ 代码修改" else "✏️ Code Edit"
+                                StepType.VIEW_FILE -> if (isZh) "📄 查看文件" else "📄 View File"
+                                StepType.GREP_SEARCH -> if (isZh) "🔍 检索代码" else "🔍 Search Code"
+                                StepType.CHECKPOINT -> if (isZh) "📌 检查点" else "📌 Checkpoint"
+                                StepType.ERROR_MESSAGE -> if (isZh) "⚠️ 异常" else "⚠️ Error"
                                 else -> "📋 ${stepType.name}"
                             }
 
@@ -425,7 +434,7 @@ class SessionDataSource(
                                     stepType = stepType,
                                     role = role,
                                     label = label,
-                                    content = fullContent.ifBlank { "（无文本内容）" },
+                                    content = fullContent.ifBlank { if (isZh) "（无文本内容）" else "(No text content)" },
                                     timestampEpochMillis = timestamp
                                 )
                             )
@@ -453,14 +462,16 @@ class SessionDataSource(
                             val rawStepType = rs.getInt("step_type")
                             val stepType = StepType.fromRawCode(rawStepType)
                             val role = if (stepType == StepType.USER_INPUT) MessageRole.USER else MessageRole.ASSISTANT
+                            val isZh = I18nManager.currentLanguage == AppLanguage.ZH_CN
+                            val stepWord = if (isZh) "步骤" else "Step"
                             result.add(
                                 SessionMessage(
                                     id = "${dbFile.nameWithoutExtension}_$idx",
                                     stepIndex = idx,
                                     stepType = stepType,
                                     role = role,
-                                    label = "步骤 #$idx (${stepType.name})",
-                                    content = "（步骤类型：${stepType.name}）"
+                                    label = "$stepWord #$idx (${stepType.name})",
+                                    content = if (isZh) "（步骤类型：${stepType.name}）" else "(Step Type: ${stepType.name})"
                                 )
                             )
                         }

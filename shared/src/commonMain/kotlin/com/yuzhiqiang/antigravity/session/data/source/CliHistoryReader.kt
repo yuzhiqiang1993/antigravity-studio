@@ -42,11 +42,12 @@ object CliHistoryReader {
 
                         val isSlash = display.startsWith("/") || json["type"]?.jsonPrimitive?.contentOrNull == "slash_command"
                         val existing = result[cid]
+                        val defaultCliTitle = if (com.yuzhiqiang.antigravity.i18n.I18nManager.currentLanguage == com.yuzhiqiang.antigravity.i18n.AppLanguage.ZH_CN) "CLI 会话" else "CLI Session"
 
                         if (existing == null) {
                             result[cid] = CliConversationHistory(
                                 id = cid,
-                                title = if (isSlash) "CLI 会话" else display.ifBlank { "CLI 会话" },
+                                title = if (isSlash) defaultCliTitle else display.ifBlank { defaultCliTitle },
                                 workspacePath = WorkspacePathUtils.sanitizeWorkspacePath(workspace),
                                 stepCount = if (isSlash) 0 else 1,
                                 timestampMillis = ts

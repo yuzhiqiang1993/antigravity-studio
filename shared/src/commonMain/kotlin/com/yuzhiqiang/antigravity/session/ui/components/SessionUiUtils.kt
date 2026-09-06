@@ -21,10 +21,15 @@ fun formatBytes(bytes: Long): String {
  * 防御性会话标题清洗：全面基于 SessionTitleGenerator 清洗各类 XML/系统标签，
  * 杜绝裸 XML 标签在 UI 界面裸露呈现，空标题优雅回退。
  */
-fun cleanDisplayTitle(rawTitle: String, sessionId: String): String {
+fun cleanDisplayTitle(
+    rawTitle: String,
+    sessionId: String,
+    language: com.yuzhiqiang.antigravity.i18n.AppLanguage = com.yuzhiqiang.antigravity.i18n.I18nManager.currentLanguage
+): String {
     val cleaned = SessionTitleGenerator.cleanRawPrompt(rawTitle)
     val formatted = SessionTitleGenerator.formatCleanTitle(cleaned)
-    return formatted.ifBlank { "研发任务 ${sessionId.take(8)}" }
+    val fallback = if (language == com.yuzhiqiang.antigravity.i18n.AppLanguage.ZH_CN) "研发任务 ${sessionId.take(8)}" else "Dev Task ${sessionId.take(8)}"
+    return formatted.ifBlank { fallback }
 }
 
 /**

@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.session.ui.presentation
 
 import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
+import com.yuzhiqiang.antigravity.i18n.currentStrings
 import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.session.domain.manager.SessionManager
 import com.yuzhiqiang.antigravity.session.domain.model.*
@@ -497,15 +498,16 @@ class SessionDelegate(
     private fun confirmDeleteSessions(sessionIds: List<String>) {
         if (sessionIds.isEmpty()) return
         scope.launch(dispatchers.io) {
+            val s = currentStrings()
             val deleteResult = sessionRepository.deleteSessions(sessionIds)
             deleteResult.onSuccess { deleted ->
-                showNotice("已成功删除 ${deleted.size} 个会话", NoticeKind.INFO)
+                showNotice(s.sessionsDeleteSuccess(deleted.size), NoticeKind.INFO)
                 clearSelection()
                 if (_uiState.value.activeSession?.id in deleted) {
                     selectSession(null)
                 }
             }.onFailure {
-                showNotice("删除会话失败: ${it.message}", NoticeKind.ERROR)
+                showNotice(s.sessionsDeleteFailed(it.message ?: ""), NoticeKind.ERROR)
             }
         }
     }
@@ -513,11 +515,12 @@ class SessionDelegate(
     private fun renameSession(sessionId: String, newTitle: String) {
         if (newTitle.isBlank()) return
         scope.launch(dispatchers.io) {
+            val s = currentStrings()
             val result = sessionRepository.renameSession(sessionId, newTitle)
             if (result.isSuccess) {
-                showNotice("会话标题已修改为：$newTitle", NoticeKind.SUCCESS)
+                showNotice(s.sessionsRenameSuccess(newTitle), NoticeKind.SUCCESS)
             } else {
-                showNotice("修改标题失败", NoticeKind.ERROR)
+                showNotice(s.sessionsRenameFailed, NoticeKind.ERROR)
             }
         }
     }
@@ -526,14 +529,15 @@ class SessionDelegate(
         val cleanPath = WorkspacePathUtils.sanitizeWorkspacePath(newWorkspacePath)
         if (cleanPath.isBlank()) return
         scope.launch(dispatchers.io) {
+            val s = currentStrings()
             val result = sessionRepository.moveSessionWorkspace(sessionId, cleanPath)
             if (result.isSuccess) {
                 val workspaces = sessionRepository.getAvailableWorkspaces()
                 _uiState.update { it.copy(availableWorkspaces = workspaces) }
                 val folderName = File(cleanPath).name.ifBlank { cleanPath }
-                showNotice("已成功迁移至工作区: $folderName", NoticeKind.SUCCESS)
+                showNotice(s.sessionsMoveWorkspaceSuccess(folderName), NoticeKind.SUCCESS)
             } else {
-                showNotice("迁移工作区失败", NoticeKind.ERROR)
+                showNotice(s.sessionsMoveWorkspaceFailed, NoticeKind.ERROR)
             }
         }
     }
@@ -542,6 +546,7 @@ class SessionDelegate(
         val cleanPath = WorkspacePathUtils.sanitizeWorkspacePath(newWorkspacePath)
         if (sessionIds.isEmpty() || cleanPath.isBlank()) return
         scope.launch(dispatchers.io) {
+            val s = currentStrings()
             var successCount = 0
             for (id in sessionIds) {
                 val res = sessionRepository.moveSessionWorkspace(id, cleanPath)
@@ -557,9 +562,9 @@ class SessionDelegate(
             }
             val folderName = File(cleanPath).name.ifBlank { cleanPath }
             if (successCount == sessionIds.size) {
-                showNotice("已成功将 $successCount 个会话迁移至工作区: $folderName", NoticeKind.SUCCESS)
+                showNotice(s.sessionsBatchMoveSuccess(successCount, folderName), NoticeKind.SUCCESS)
             } else {
-                showNotice("迁移完成: 成功 $successCount 个，失败 ${sessionIds.size - successCount} 个", NoticeKind.WARNING)
+                showNotice(s.sessionsBatchMovePartial(successCount, sessionIds.size - successCount), NoticeKind.WARNING)
             }
         }
     }
@@ -573,6 +578,7 @@ class SessionDelegate(
             )
         }
         scope.launch(dispatchers.io) {
+            val s = currentStrings()
             val result = sessionRepository.suggestAiTitle(sessionId)
             val newTitle = result.getOrNull()
             _uiState.update {
@@ -585,9 +591,9 @@ class SessionDelegate(
                 )
             }
             if (!newTitle.isNullOrBlank()) {
-                showNotice("已生成建议标题：$newTitle", NoticeKind.SUCCESS)
+                showNotice(s.sessionsAiTitleSuccess(newTitle), NoticeKind.SUCCESS)
             } else {
-                showNotice("AI 生成标题失败: ${result.exceptionOrNull()?.message ?: "未知异常"}", NoticeKind.ERROR)
+                showNotice(s.sessionsAiTitleFailed(result.exceptionOrNull()?.message ?: s.sessionsUnknownError), NoticeKind.ERROR)
             }
         }
     }
@@ -601,12 +607,13 @@ class SessionDelegate(
     private fun fixConversations() {
         _uiState.update { it.copy(isFixing = true) }
         scope.launch(dispatchers.io) {
+            val s = currentStrings()
             val result = sessionRepository.fixBrokenSessions()
             _uiState.update { it.copy(isFixing = false) }
             if (result.isSuccess) {
-                showNotice("会话自愈修复完成，已更新 ${result.getOrNull()} 个会话", NoticeKind.SUCCESS)
+                showNotice(s.sessionsFixSuccess(result.getOrNull() ?: 0), NoticeKind.SUCCESS)
             } else {
-                showNotice("修复会话失败: ${result.exceptionOrNull()?.message}", NoticeKind.ERROR)
+                showNotice(s.sessionsFixFailed(result.exceptionOrNull()?.message ?: ""), NoticeKind.ERROR)
             }
         }
     }
@@ -684,8 +691,9 @@ class SessionDelegate(
             map.getOrPut(key) { mutableListOf() }.add(s)
         }
 
+        val s = currentStrings()
         return map.map { (key, items) ->
-            val label = if (key == "未归类工作区") key else File(key).name.ifBlank { key }
+            val label = if (key == WorkspacePathUtils.UNCATEGORIZED_WORKSPACE_KEY || key == "未归类工作区") s.sessionsUncategorizedWorkspace else File(key).name.ifBlank { key }
             val totalSize = items.sumOf { it.sizeBytes }
             val isExpanded = isSearching || (key !in collapsedKeys)
             SessionGroup(

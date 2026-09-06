@@ -174,6 +174,7 @@ private fun UserMessageBubble(
     sessionId: String,
     isDark: Boolean
 ) {
+    val s = strings()
     Surface(
         shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.md),
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.50f),
@@ -203,7 +204,7 @@ private fun UserMessageBubble(
                     )
                 }
                 Text(
-                    text = "用户指令 #${msg.stepIndex}",
+                    text = s.sessionsUserInstruction(msg.stepIndex),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -236,6 +237,7 @@ private fun AssistantMessageBubble(
     msg: SessionMessage,
     isDark: Boolean
 ) {
+    val s = strings()
     Surface(
         shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.md),
         color = StudioGlassTokens.cardBackgroundColor(isDark),
@@ -265,7 +267,7 @@ private fun AssistantMessageBubble(
                     )
                 }
                 Text(
-                    text = "智能体响应 #${msg.stepIndex}",
+                    text = s.sessionsAgentResponse(msg.stepIndex),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -308,6 +310,7 @@ private fun ToolExecutionCard(
     msg: SessionMessage,
     isDark: Boolean
 ) {
+    val s = strings()
     var isExpanded by remember { mutableStateOf(false) }
 
     Surface(
@@ -339,7 +342,7 @@ private fun ToolExecutionCard(
                     tint = if (msg.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = msg.label.ifBlank { "工具执行 #${msg.stepIndex}" },
+                    text = msg.label.ifBlank { s.sessionsToolExecution(msg.stepIndex) },
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = if (msg.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
@@ -361,7 +364,7 @@ private fun ToolExecutionCard(
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = if (isExpanded) "收起" else "展开日志",
+                        text = if (isExpanded) s.sessionsCollapseLogs else s.sessionsExpandLogs,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -427,15 +430,15 @@ private fun ToolExecutionCard(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "执行输出日志",
+                                    text = s.sessionsExecutionLogs,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                 )
-                                StudioTooltip(text = "复制执行日志") {
+                                StudioTooltip(text = s.sessionsCopyLogsTooltip) {
                                     Icon(
                                         Icons.Outlined.ContentCopy,
-                                        contentDescription = "复制日志",
+                                        contentDescription = s.sessionsCopyLogs,
                                         modifier = Modifier
                                             .size(13.dp)
                                             .clickable { copyToClipboard(msg.content) },
@@ -444,7 +447,7 @@ private fun ToolExecutionCard(
                                 }
                             }
                             Text(
-                                text = msg.content.ifBlank { "（无控制台输出）" },
+                                text = msg.content.ifBlank { s.sessionsNoConsoleOutput },
                                 style = MaterialTheme.typography.bodySmall,
                                 fontFamily = FontFamily.Monospace,
                                 color = if (msg.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface

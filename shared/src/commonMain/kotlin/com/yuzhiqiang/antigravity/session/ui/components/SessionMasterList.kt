@@ -196,7 +196,7 @@ fun SessionMasterList(
                     val isSortCustom = state.currentFilter.sortOrder != SessionSortOrder.RECENT
 
                     Box {
-                        StudioTooltip(text = "排序：$sortLabel", enabled = !showSortMenu) {
+                        StudioTooltip(text = s.sessionsSortTooltip(sortLabel), enabled = !showSortMenu) {
                             StudioDropdownTrigger(
                                 text = sortLabel,
                                 leadingIcon = Icons.AutoMirrored.Outlined.Sort,
@@ -251,7 +251,7 @@ fun SessionMasterList(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             // 2.1 清理规则
-                            StudioTooltip(text = if (isCustomActive) "已激活清理过滤规则，点击调整" else "自定义沉睡与低互动清理筛选") {
+                            StudioTooltip(text = if (isCustomActive) s.sessionsFilterCleanupActiveTooltip else s.sessionsFilterCleanupInactiveTooltip) {
                                 Box(
                                     modifier = Modifier
                                         .size(34.dp)
@@ -262,7 +262,7 @@ fun SessionMasterList(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.FilterList,
-                                        contentDescription = "清理规则",
+                                        contentDescription = null,
                                         tint = if (isCustomActive) AppStatusColors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -276,7 +276,7 @@ fun SessionMasterList(
                             )
 
                             // 2.2 目录分组 / 平铺视图切换
-                            StudioTooltip(text = if (isGrouped) "当前按工程目录分组，点击切换平铺列表" else "当前平铺展示，点击按工程目录分组") {
+                            StudioTooltip(text = if (isGrouped) s.sessionsViewGroupedTooltip else s.sessionsViewFlatTooltip) {
                                 Box(
                                     modifier = Modifier
                                         .size(34.dp)
@@ -287,7 +287,7 @@ fun SessionMasterList(
                                 ) {
                                     Icon(
                                         imageVector = if (isGrouped) Icons.Outlined.AccountTree else Icons.AutoMirrored.Outlined.FormatListBulleted,
-                                        contentDescription = "视图切换",
+                                        contentDescription = null,
                                         tint = if (isGrouped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -312,7 +312,7 @@ fun SessionMasterList(
                                     ) {
                                         Icon(
                                             imageVector = if (allExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                                            contentDescription = "展开折叠",
+                                            contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(17.dp)
                                         )
@@ -327,7 +327,7 @@ fun SessionMasterList(
                             )
 
                             // 2.4 批量管理模式
-                            StudioTooltip(text = if (state.isSelectionMode) "退出批量选择模式" else "进入批量管理模式") {
+                            StudioTooltip(text = if (state.isSelectionMode) s.sessionsBatchModeExitTooltip else s.sessionsBatchModeEnterTooltip) {
                                 Box(
                                     modifier = Modifier
                                         .size(34.dp)
@@ -338,7 +338,7 @@ fun SessionMasterList(
                                 ) {
                                     Icon(
                                         imageVector = if (state.isSelectionMode) Icons.Outlined.Check else Icons.Outlined.Checklist,
-                                        contentDescription = "批量管理",
+                                        contentDescription = null,
                                         tint = if (state.isSelectionMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -392,7 +392,7 @@ fun SessionMasterList(
 
                             Box {
                                 StudioTooltip(
-                                    text = if (isAutoRefreshActive) "自动刷新：每${state.autoRefreshIntervalSeconds}秒（点击修改）" else "自动刷新：已关闭（点击设置）",
+                                    text = if (isAutoRefreshActive) s.sessionsAutoRefreshActive(state.autoRefreshIntervalSeconds) else s.sessionsAutoRefreshInactive,
                                     enabled = !showAutoRefreshDropdown
                                 ) {
                                     Row(
@@ -410,7 +410,7 @@ fun SessionMasterList(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.Timer,
-                                            contentDescription = "自动刷新",
+                                            contentDescription = null,
                                             modifier = Modifier.size(14.dp),
                                             tint = if (isAutoRefreshActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -474,7 +474,7 @@ fun SessionMasterList(
                 ) {
                     FacetDimensionLabel(
                         icon = Icons.Outlined.Layers,
-                        text = "来源"
+                        text = s.sessionsDimensionSource
                     )
 
                     val sourceTabs = remember(state.sessions.size, state.ideCount, state.appCount, state.cliCount, s) {
@@ -515,13 +515,13 @@ fun SessionMasterList(
                     // 工程微标牌
                     FacetDimensionLabel(
                         icon = Icons.Outlined.Folder,
-                        text = "工程",
+                        text = s.sessionsDimensionWorkspace,
                         modifier = Modifier.padding(end = 6.dp)
                     )
 
                     // 左侧固定常驻“全部”工程 Chip：不随中间项目滚动
                     QuickWorkspaceChip(
-                        label = "全部",
+                        label = s.sessionsSourceAll,
                         count = currentSourceTotalSessions,
                         isSelected = currentCleanWs == null,
                         onClick = { onIntent(SessionIntent.SetWorkspaceFilter(null)) }
@@ -544,7 +544,7 @@ fun SessionMasterList(
                             QuickWorkspaceChip(
                                 label = name,
                                 count = count,
-                                isSelected = currentCleanWs == clean,
+                               isSelected = currentCleanWs == clean,
                                 onClick = { onIntent(SessionIntent.SetWorkspaceFilter(ws)) }
                             )
                         }
@@ -567,7 +567,7 @@ fun SessionMasterList(
                     Box {
                         val otherWorkspacesCount = (state.availableWorkspaces.size - topWorkspaces.size).coerceAtLeast(0)
                         QuickWorkspaceChip(
-                            label = if (otherWorkspacesCount > 0) "更多 ($otherWorkspacesCount)" else "更多",
+                            label = if (otherWorkspacesCount > 0) s.sessionsMoreWorkspaces(otherWorkspacesCount) else s.sessionsMore,
                             trailingIcon = Icons.Outlined.ArrowDropDown,
                             isSelected = showProjectFilterMenu || (currentCleanWs != null && !isCurrentWsInTop),
                             onClick = { showProjectFilterMenu = !showProjectFilterMenu }
@@ -610,7 +610,7 @@ fun SessionMasterList(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "已选 ${state.selectedSessionIds.size} 项",
+                        text = s.sessionsBatchSelectedCount(state.selectedSessionIds.size),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -628,7 +628,7 @@ fun SessionMasterList(
                         }
                         if (onOpenBatchMoveWorkspaceDialog != null) {
                             StudioOutlinedButton(
-                                text = "迁移 (${state.selectedSessionIds.size})",
+                                text = s.sessionsBatchMoveCount(state.selectedSessionIds.size),
                                 icon = Icons.AutoMirrored.Outlined.DriveFileMove,
                                 onClick = {
                                     val selectedSessions = state.sessions.filter { it.id in state.selectedSessionIds }
@@ -641,7 +641,7 @@ fun SessionMasterList(
                             )
                         }
                         StudioButton(
-                            text = "删除 (${state.selectedSessionIds.size})",
+                            text = s.sessionsBatchDeleteCount(state.selectedSessionIds.size),
                             icon = Icons.Outlined.Delete,
                             onClick = { onOpenDeleteConfirmDialog(state.selectedSessionIds.toList()) },
                             enabled = state.selectedSessionIds.isNotEmpty(),
@@ -890,6 +890,7 @@ private fun WorkspaceFilterDropdown(
     totalSessionsCount: Int,
     onSelectWorkspace: (String?) -> Unit
 ) {
+    val s = strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val bg = if (isDark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow
     val borderClr = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.45f else 0.70f)
@@ -955,7 +956,7 @@ private fun WorkspaceFilterDropdown(
                                 .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)), RoundedCornerShape(6.dp))
                                 .padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
                                 Icons.Outlined.Search,
@@ -966,7 +967,7 @@ private fun WorkspaceFilterDropdown(
                             Box(modifier = Modifier.weight(1f)) {
                                 if (searchQuery.isEmpty()) {
                                     Text(
-                                        "搜索工程名称或路径...",
+                                        s.sessionsSearchWorkspacePlaceholder,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                                     )
@@ -983,7 +984,7 @@ private fun WorkspaceFilterDropdown(
                                 ) {
                                     Icon(
                                         Icons.Outlined.Close,
-                                        contentDescription = "清空",
+                                        contentDescription = s.sessionsClear,
                                         modifier = Modifier.size(10.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1009,10 +1010,10 @@ private fun WorkspaceFilterDropdown(
                     .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                if (searchQuery.isBlank() || "全部工程".contains(searchQuery.trim(), ignoreCase = true)) {
+                if (searchQuery.isBlank() || s.sessionsFilterAllWorkspaces.contains(searchQuery.trim(), ignoreCase = true)) {
                     WorkspaceMenuItemRow(
-                        title = "全部工程",
-                        subtitle = "查看当前所有主会话",
+                        title = s.sessionsFilterAllWorkspaces,
+                        subtitle = s.sessionsViewAllSubtitle,
                         sessionCount = totalSessionsCount,
                         isSelected = cleanCurrentWs == null,
                         icon = Icons.Outlined.FolderCopy,
@@ -1036,7 +1037,7 @@ private fun WorkspaceFilterDropdown(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            "未找到匹配的工程",
+                            s.sessionsNoMatchingWorkspaces,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                         )
@@ -1181,6 +1182,7 @@ private fun SessionGroupHeader(
     onToggleExpand: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val rotation by animateFloatAsState(
         targetValue = if (group.isExpanded) 90f else 0f,
@@ -1294,7 +1296,7 @@ private fun SessionGroupHeader(
                     border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
                 ) {
                     Text(
-                        text = "${group.items.size} 个会话",
+                        text = s.sessionsGroupCount(group.items.size),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)

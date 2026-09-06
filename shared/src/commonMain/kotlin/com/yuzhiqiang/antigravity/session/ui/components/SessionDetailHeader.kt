@@ -117,7 +117,7 @@ fun SessionDetailHeader(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     // 1. ✏️ 修改会话标题 (内部无缝集成手动修改与 AI 智能提炼)
-                    StudioTooltip(text = "修改会话标题") {
+                    StudioTooltip(text = s.sessionsRename) {
                         HeaderIconButton(
                             icon = Icons.Outlined.Edit,
                             onClick = onRename
@@ -125,7 +125,7 @@ fun SessionDetailHeader(
                     }
 
                     // 2. 📂 迁移工程
-                    StudioTooltip(text = "变更所属工程") {
+                    StudioTooltip(text = s.sessionsMoveWorkspace) {
                         HeaderIconButton(
                             icon = Icons.AutoMirrored.Outlined.DriveFileMove,
                             onClick = onMoveWorkspace
@@ -151,7 +151,7 @@ fun SessionDetailHeader(
                     }
 
                     // 5. 🗑️ 物理删除
-                    StudioTooltip(text = "删除会话") {
+                    StudioTooltip(text = s.sessionsDelete) {
                         HeaderIconButton(
                             icon = Icons.Outlined.Delete,
                             isDestructive = true,
@@ -201,7 +201,7 @@ fun SessionDetailHeader(
                 }
 
                 // 2) 短 Session ID (点击复制)
-                StudioTooltip(text = "点击复制完整会话 ID：\n${summary.id}") {
+                StudioTooltip(text = s.sessionsCopySessionIdTooltip(summary.id)) {
                     Surface(
                         shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.50f),
@@ -231,7 +231,7 @@ fun SessionDetailHeader(
                 // 3) 工程路径 (智能缩写)
                 val displayPath = formatDisplayPath(summary.workspacePath.ifBlank { summary.workspaceName })
                 if (displayPath.isNotBlank()) {
-                    StudioTooltip(text = "工程绝对路径: ${summary.workspacePath}\n点击复制路径") {
+                    StudioTooltip(text = s.sessionsCopyWorkspacePathTooltip(summary.workspacePath)) {
                         Surface(
                             shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.50f),
@@ -276,7 +276,7 @@ fun SessionDetailHeader(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.60f)
                     )
                     Text(
-                        text = "更新于 ${formatLastRefreshedText(summary.updatedAtEpochMillis, now = if (currentTimeEpochMillis > 0L) currentTimeEpochMillis else System.currentTimeMillis())}",
+                        text = s.sessionsUpdatedTime(formatLastRefreshedText(summary.updatedAtEpochMillis, now = if (currentTimeEpochMillis > 0L) currentTimeEpochMillis else System.currentTimeMillis())),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                         maxLines = 1,
