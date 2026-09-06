@@ -48,6 +48,7 @@ fun ActivityLog.toJsonString(): String {
         put("clientSource", log.clientSource)
         put("isOfficialPassthrough", log.isOfficialPassthrough)
         log.sessionId?.let { put("sessionId", it) }
+        log.hostAccountEmail?.let { put("hostAccountEmail", it) }
         log.routedAccountId?.let { put("routedAccountId", it) }
         log.routedAccountEmail?.let { put("routedAccountEmail", it) }
         if (log.isRelayed) put("isRelayed", true)

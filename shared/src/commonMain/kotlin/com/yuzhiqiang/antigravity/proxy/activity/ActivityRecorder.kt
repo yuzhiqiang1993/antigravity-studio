@@ -38,6 +38,7 @@ object ActivityRecorder {
         timestamp: Long = System.currentTimeMillis(),
         queueWaitMs: Long? = null,
         sessionId: String? = null,
+        hostAccountEmail: String? = null,
         routedAccountId: String? = null,
         routedAccountEmail: String? = null,
         isRelayed: Boolean = false,
@@ -62,6 +63,7 @@ object ActivityRecorder {
             isPending = true,
             queueWaitMs = queueWaitMs?.coerceAtLeast(0L),
             sessionId = sessionId,
+            hostAccountEmail = hostAccountEmail,
             routedAccountId = routedAccountId,
             routedAccountEmail = routedAccountEmail,
             isRelayed = isRelayed,
@@ -105,6 +107,18 @@ object ActivityRecorder {
     }
 
     /**
+     * 触发故障转移换号重试时，原位更新该条请求的服务账号与接力状态
+     */
+    fun updateRoutedAccount(id: String, accountId: String?, accountEmail: String?, isRelayed: Boolean) {
+        if (id == IGNORED_LOG_ID) return
+        _logs.update { current ->
+            current.map { log ->
+                if (log.id == id) log.copy(routedAccountId = accountId, routedAccountEmail = accountEmail, isRelayed = isRelayed) else log
+            }
+        }
+    }
+
+    /**
      * 请求完成或异常中断时，原位更新该条日志为完成态
      */
     fun finishActivity(
@@ -125,6 +139,7 @@ object ActivityRecorder {
         stallDurationMs: Long? = null,
         retryCount: Int = 0,
         sessionId: String? = null,
+        hostAccountEmail: String? = null,
         routedAccountId: String? = null,
         routedAccountEmail: String? = null,
         isRelayed: Boolean = false,
@@ -170,6 +185,7 @@ object ActivityRecorder {
                         stallDurationMs = (stallDurationMs ?: log.stallDurationMs)?.coerceAtLeast(0L),
                         retryCount = if (retryCount > 0) retryCount else log.retryCount,
                         sessionId = sessionId ?: log.sessionId,
+                        hostAccountEmail = hostAccountEmail ?: log.hostAccountEmail,
                         routedAccountId = routedAccountId ?: log.routedAccountId,
                         routedAccountEmail = routedAccountEmail ?: log.routedAccountEmail,
                         isRelayed = isRelayed || log.isRelayed,

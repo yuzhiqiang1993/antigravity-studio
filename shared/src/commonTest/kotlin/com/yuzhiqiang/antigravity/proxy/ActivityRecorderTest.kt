@@ -260,11 +260,13 @@ class ActivityRecorderTest {
             providerName = "Official Cloud Code",
             isOfficialPassthrough = true,
             sessionId = "sess-1234-abcd",
+            hostAccountEmail = "primary@example.com",
             routedAccountId = "acc-primary",
             routedAccountEmail = "primary@example.com"
         )
         val initialLog = ActivityRecorder.logs.value.first()
         assertEquals("sess-1234-abcd", initialLog.sessionId)
+        assertEquals("primary@example.com", initialLog.hostAccountEmail)
         assertEquals("acc-primary", initialLog.routedAccountId)
         assertEquals("primary@example.com", initialLog.routedAccountEmail)
         assertFalse(initialLog.isRelayed)
@@ -275,18 +277,21 @@ class ActivityRecorderTest {
             statusCode = 200,
             durationMs = 500L,
             sessionId = "sess-1234-abcd",
+            hostAccountEmail = "primary@example.com",
             routedAccountId = "acc-backup",
             routedAccountEmail = "backup@example.com",
             isRelayed = true
         )
         val finishedLog = ActivityRecorder.logs.value.first()
         assertEquals("sess-1234-abcd", finishedLog.sessionId)
+        assertEquals("primary@example.com", finishedLog.hostAccountEmail)
         assertEquals("acc-backup", finishedLog.routedAccountId)
         assertEquals("backup@example.com", finishedLog.routedAccountEmail)
         assertTrue(finishedLog.isRelayed)
 
         val json = finishedLog.toJsonString()
         assertTrue(json.contains("\"sessionId\":\"sess-1234-abcd\""))
+        assertTrue(json.contains("\"hostAccountEmail\":\"primary@example.com\""))
         assertTrue(json.contains("\"routedAccountId\":\"acc-backup\""))
         assertTrue(json.contains("\"routedAccountEmail\":\"backup@example.com\""))
         assertTrue(json.contains("\"isRelayed\":true"))

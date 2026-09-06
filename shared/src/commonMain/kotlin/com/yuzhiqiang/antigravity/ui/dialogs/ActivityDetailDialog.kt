@@ -186,16 +186,19 @@ fun ActivityDetailDialog(
                         }
                         log.clientSource?.let { DetailItemRow(s.activityDetailClientSource, it) }
                         log.sessionId?.let { DetailItemRow(s.activitySessionId, it, isMonospace = true) }
-                        log.routedAccountEmail?.let { DetailItemRow(s.activityDetailRoutedAccount, it) }
-                        log.routedAccountId?.takeIf { it != log.routedAccountEmail }?.let {
-                            DetailItemRow(s.activityDetailRoutedAccountId, it, isMonospace = true)
-                        }
                         if (log.isRelayed) {
+                            log.hostAccountEmail?.let { DetailItemRow("宿主主账号", it) }
+                            log.routedAccountEmail?.let { DetailItemRow("替补服务账号", it) }
                             DetailItemRow(
                                 s.activityDetailRelayed,
-                                s.activityAccountBadgeRelayed,
+                                "⚡️ 替补生效",
                                 highlightColor = MaterialTheme.colorScheme.tertiary
                             )
+                        } else {
+                            log.routedAccountEmail?.let { DetailItemRow(s.activityDetailRoutedAccount, it) }
+                        }
+                        log.routedAccountId?.takeIf { it != log.routedAccountEmail }?.let {
+                            DetailItemRow(s.activityDetailRoutedAccountId, it, isMonospace = true)
                         }
                         DetailItemRow(
                             s.activityDetailRouteMode,

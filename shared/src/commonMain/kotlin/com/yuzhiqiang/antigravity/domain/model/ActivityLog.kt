@@ -37,6 +37,7 @@ data class ActivityLog(
     @SerialName("queue_wait_ms") val queueWaitMs: Long? = null,
     @SerialName("retry_count") val retryCount: Int = 0,
     @SerialName("session_id") val sessionId: String? = null,
+    @SerialName("host_account_email") val hostAccountEmail: String? = null,
     @SerialName("routed_account_id") val routedAccountId: String? = null,
     @SerialName("routed_account_email") val routedAccountEmail: String? = null,
     @SerialName("is_relayed") val isRelayed: Boolean = false,
