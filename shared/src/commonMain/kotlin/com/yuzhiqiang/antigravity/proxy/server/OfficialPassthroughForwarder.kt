@@ -17,7 +17,7 @@ import io.ktor.server.request.httpMethod
 import io.ktor.server.request.queryString
 import io.ktor.server.response.respondTextWriter
 import kotlinx.coroutines.delay
-
+import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 
 internal class OfficialPassthroughForwarder(
@@ -41,12 +41,30 @@ internal class OfficialPassthroughForwarder(
         val shouldRecord = isAiChatOrCompletion(path, modelId) || configStore.currentConfig.collectNonChatLogs
         val sessionId = extractSessionId(call, rawBody)
 
-        var currentAccount = accountPoolManager?.getOrSelectServingAccount()
-        val fallbackEmail = if (currentAccount == null) {
+        val incomingAuth = call.request.headers[HttpHeaders.Authorization]
+        val incomingToken = incomingAuth?.removePrefix("Bearer ")?.removePrefix("bearer ")?.trim()
+
+        val hostFromToken = if (!incomingToken.isNullOrBlank()) {
+            accountPoolManager?.findAccountByToken(incomingToken)
+        } else null
+
+        val clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call)
+        val hostAccount = hostFromToken
+            ?: accountPoolManager?.getEffectiveHostAccount()
+
+        var currentAccount = accountPoolManager?.getOrSelectServingAccount(hostAccount = hostAccount) ?: hostAccount
+        var isRelayed = currentAccount != null && hostAccount != null && currentAccount.id != hostAccount.id
+
+        val fallbackEmail = if (currentAccount == null && hostAccount == null) {
             com.yuzhiqiang.antigravity.services.auth.HostAccountDetector.detectSharedExternalProfile()?.email
         } else null
-        val effectiveAccountId = currentAccount?.id ?: fallbackEmail
-        val effectiveAccountEmail = currentAccount?.email ?: fallbackEmail
+        val effectiveAccountId = if (isRelayed) currentAccount?.id else (hostAccount?.id ?: fallbackEmail)
+        val effectiveAccountEmail = if (isRelayed) currentAccount?.email else (hostAccount?.email ?: fallbackEmail)
+        val hostEmail = hostAccount?.email ?: fallbackEmail
+
+        AppLog.i("Proxy/Forwarder") {
+            "🌐 官方转发 [$path] | 客户端=$clientSource | 原主账号=${hostEmail ?: "未知"} | 实际响应账号=${effectiveAccountEmail ?: "未知"}${if (isRelayed) " (⚡️替补生效)" else " (主账号原生)"}"
+        }
 
         val logId = if (shouldRecord) {
             ActivityRecorder.startActivity(
@@ -55,14 +73,16 @@ internal class OfficialPassthroughForwarder(
                 modelIdentity = modelId?.let {
                     ModelObservation(requestedModelId = it, catalogModelId = it).resolveActivityIdentity()
                 },
-                clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call),
+                clientSource = clientSource,
                 providerName = "Official Cloud Code",
                 isOfficialPassthrough = true,
                 timestamp = startTime,
                 queueWaitMs = queueWaitMs,
                 sessionId = sessionId,
+                hostAccountEmail = hostEmail,
                 routedAccountId = effectiveAccountId,
                 routedAccountEmail = effectiveAccountEmail,
+                isRelayed = isRelayed,
                 requestHeaders = requestHeaders,
                 requestBody = requestBody
             )
@@ -105,10 +125,6 @@ internal class OfficialPassthroughForwarder(
         var lastErrorMessage: String? = null
         var lastErrorSource: StreamErrorSource? = null
 
-        currentAccount = accountPoolManager?.getOrSelectServingAccount()
-        val initialAccountId = currentAccount?.id
-        var isRelayed = false
-
         while (attempt <= maxRetries) {
             attempt++
             if (attempt > 1 && logId != null) {
@@ -116,29 +132,40 @@ internal class OfficialPassthroughForwarder(
             }
             var retryNeeded = false
             try {
+                val overrideToken = if (isRelayed && currentAccount != null) {
+                    currentAccount?.tokens?.accessToken
+                } else {
+                    null
+                }
                 val result = ProviderAdapter.officialClientFor(officialUrl).prepareRequest(officialUrl) {
                     OfficialPassthroughRequestSupport.applyRequest(
                         this,
                         call,
                         rawBody,
-                        overrideAccessToken = currentAccount?.tokens?.accessToken
+                        overrideAccessToken = overrideToken
                     )
                 }.execute { response ->
                     lastStatus = response.status.value
 
                     // 1. 首包前遭遇 429 ResourceExhausted：自动接力到账号池下一个健康备用号
-                    if (lastStatus == 429 && accountPoolManager?.isRelayEnabled == true && currentAccount != null) {
-                        val retryAfterSec = response.headers[HttpHeaders.RetryAfter]?.toLongOrNull()
-                        val nextAccount = accountPoolManager.handle429AndSelectNext(currentAccount!!.id, retryAfterSec)
-                        if (nextAccount != null) {
-                            currentAccount = nextAccount
-                            isRelayed = true
-                            return@execute OfficialResponseHandlingResult(
-                                status = 429,
-                                retryNeeded = true,
-                                errorMessage = "账号 429 限流，已自动接力切换至 ${nextAccount.email}",
-                                errorSource = StreamErrorSource.UPSTREAM_RESPONSE
-                            )
+                    if (lastStatus == 429 && accountPoolManager?.isRelayEnabled == true) {
+                        val failedId = currentAccount?.id ?: hostAccount?.id
+                        if (failedId != null) {
+                            val retryAfterSec = response.headers[HttpHeaders.RetryAfter]?.toLongOrNull()
+                            val nextAccount = accountPoolManager.handle429AndSelectNext(failedId, retryAfterSec)
+                            if (nextAccount != null) {
+                                currentAccount = nextAccount
+                                isRelayed = true
+                                if (logId != null) {
+                                    ActivityRecorder.updateRoutedAccount(logId, nextAccount.id, nextAccount.email, isRelayed = true)
+                                }
+                                return@execute OfficialResponseHandlingResult(
+                                    status = 429,
+                                    retryNeeded = true,
+                                    errorMessage = "账号 429 限流，已自动切换至 ${nextAccount.email} 替补服务",
+                                    errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                                )
+                            }
                         }
                     }
 
@@ -181,9 +208,10 @@ internal class OfficialPassthroughForwarder(
                         onResponseStarted = { responseStarted = true },
                         response = response,
                         sessionId = sessionId,
+                        hostAccountEmail = hostEmail,
                         routedAccountId = currentAccount?.id ?: effectiveAccountId,
                         routedAccountEmail = currentAccount?.email ?: effectiveAccountEmail,
-                        isRelayed = isRelayed || (currentAccount?.id != initialAccountId)
+                        isRelayed = isRelayed || (currentAccount?.id != hostAccount?.id)
                     )
                 }
                 lastStatus = result.status
@@ -199,9 +227,10 @@ internal class OfficialPassthroughForwarder(
                             statusCode = lastStatus,
                             durationMs = System.currentTimeMillis() - startTime,
                             sessionId = sessionId,
+                            hostAccountEmail = hostEmail,
                             routedAccountId = currentAccount?.id ?: effectiveAccountId,
                             routedAccountEmail = currentAccount?.email ?: effectiveAccountEmail,
-                            isRelayed = isRelayed || (currentAccount?.id != initialAccountId)
+                            isRelayed = isRelayed || (currentAccount?.id != hostAccount?.id)
                         )
                     }
                     return

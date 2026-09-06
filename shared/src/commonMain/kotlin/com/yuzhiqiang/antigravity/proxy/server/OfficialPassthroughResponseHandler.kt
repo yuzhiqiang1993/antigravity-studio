@@ -44,6 +44,7 @@ internal class OfficialPassthroughResponseHandler(
         onResponseStarted: () -> Unit,
         response: HttpResponse,
         sessionId: String? = null,
+        hostAccountEmail: String? = null,
         routedAccountId: String? = null,
         routedAccountEmail: String? = null,
         isRelayed: Boolean = false
@@ -79,6 +80,7 @@ internal class OfficialPassthroughResponseHandler(
                 responseHeaders = responseHeaders,
                 response = response,
                 sessionId = sessionId,
+                hostAccountEmail = hostAccountEmail,
                 routedAccountId = routedAccountId,
                 routedAccountEmail = routedAccountEmail,
                 isRelayed = isRelayed
@@ -117,6 +119,7 @@ internal class OfficialPassthroughResponseHandler(
                 responseModelId = nonStreamingResponseModelId,
                 retryCount = attempt - 1,
                 sessionId = sessionId,
+                hostAccountEmail = hostAccountEmail,
                 routedAccountId = routedAccountId,
                 routedAccountEmail = routedAccountEmail,
                 isRelayed = isRelayed,
@@ -144,6 +147,7 @@ internal class OfficialPassthroughResponseHandler(
         responseHeaders: Map<String, String>?,
         response: HttpResponse,
         sessionId: String? = null,
+        hostAccountEmail: String? = null,
         routedAccountId: String? = null,
         routedAccountEmail: String? = null,
         isRelayed: Boolean = false
@@ -257,6 +261,7 @@ internal class OfficialPassthroughResponseHandler(
                     errorSource = streamErrorCaught?.let { StreamErrorSource.UPSTREAM_TRANSPORT.name },
                     retryCount = attempt - 1,
                     sessionId = sessionId,
+                    hostAccountEmail = hostAccountEmail,
                     routedAccountId = routedAccountId,
                     routedAccountEmail = routedAccountEmail,
                     isRelayed = isRelayed,
