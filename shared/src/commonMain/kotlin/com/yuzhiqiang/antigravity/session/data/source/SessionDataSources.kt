@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.session.data.source
 
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.data.usage.ProtobufLite
+import com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService
 import com.yuzhiqiang.antigravity.session.domain.model.*
 import kotlinx.serialization.json.*
 import java.io.File
@@ -707,7 +708,7 @@ class SessionDataSource(
             if (sessionBrainDir.exists()) sessionBrainDir.renameTo(File(trashDir, "brain"))
             trashDir.deleteRecursively()
 
-            // 物理兜底清理
+            // 物理兜底清理当前目录
             if (dbFile.exists()) dbFile.delete()
             if (walFile.exists()) walFile.delete()
             if (shmFile.exists()) shmFile.delete()
@@ -716,44 +717,52 @@ class SessionDataSource(
             val annotationsFile = File(rootDir, "annotations/$sessionId.pbtxt")
             if (annotationsFile.exists()) annotationsFile.delete()
 
-            // 清理各端外部索引残留 (CLI 端清除历史行)
-            if (sourceType == SessionSourceType.CLI) {
-                val historyFile = File(rootDir, "history.jsonl")
-                if (historyFile.exists()) {
-                    try {
-                        val remainingLines = historyFile.readLines().filterNot { line ->
-                            try {
-                                val json = (Json.parseToJsonElement(line.removePrefix("\uFEFF").trim()) as? JsonObject)
-                                json?.get("conversationId")?.jsonPrimitive?.contentOrNull == sessionId
-                            } catch (_: Throwable) {
-                                false
-                            }
-                        }
-                        AtomicFileWriter.writeText(
-                            historyFile,
-                            remainingLines.joinToString("\n", postfix = if (remainingLines.isNotEmpty()) "\n" else "")
-                        )
-                    } catch (_: Throwable) {}
+            // 全生态清理：解析 userHome 并向所有已知宿主（App pb / IDE state.vscdb / CLI history / annotations）实施深度索引擦除
+            val userHome = runCatching {
+                val candidate = rootDir.parentFile?.parentFile
+                if (candidate != null && candidate.exists()) candidate else File(System.getProperty("user.home") ?: "")
+            }.getOrDefault(File(System.getProperty("user.home") ?: ""))
+
+            // 跨端物理残留兜底清理（防止同 ID 会话在其他端目录残留导致再次扫出）
+            val allGeminiRoots = listOf(
+                File(userHome, ".gemini/antigravity"),
+                File(userHome, ".gemini/antigravity-ide"),
+                File(userHome, ".gemini/antigravity-cli")
+            )
+            for (gRoot in allGeminiRoots) {
+                if (gRoot.exists() && gRoot != rootDir) {
+                    File(gRoot, "conversations/$sessionId.db").takeIf { it.exists() }?.delete()
+                    File(gRoot, "conversations/$sessionId.db-wal").takeIf { it.exists() }?.delete()
+                    File(gRoot, "conversations/$sessionId.db-shm").takeIf { it.exists() }?.delete()
+                    File(gRoot, "conversations/$sessionId.pb").takeIf { it.exists() }?.delete()
+                    File(gRoot, "brain/$sessionId").takeIf { it.exists() }?.deleteRecursively()
+                    File(gRoot, "annotations/$sessionId.pbtxt").takeIf { it.exists() }?.delete()
                 }
             }
 
-            // 记录已删除标记，杜绝被 scanSessions 作为异常会话重新拾起
-            markSessionAsDeleted(sessionId)
+            // 全宿主索引彻底擦除（彻底剔除 IDE state.vscdb 与 App pb 中的标题条目）
+            SessionHostSyncService.purgeHostSession(sessionId, userHome, stateDbFile)
+
+            // 记录已删除标记（墓碑），杜绝被 scanSessions 作为异常会话重新拾起
+            markSessionAsDeleted(sessionId, allGeminiRoots)
         } catch (_: Throwable) {
             success = false
         }
         return success
     }
 
-    private fun markSessionAsDeleted(sessionId: String) {
-        try {
-            val trashRoot = File(rootDir, ".trash")
-            if (!trashRoot.exists()) trashRoot.mkdirs()
-            val marker = File(trashRoot, "deleted_sessions.txt")
-            val current = if (marker.exists()) marker.readLines().map { it.trim() }.filter { it.isNotBlank() }.toMutableSet() else mutableSetOf()
-            current.add(sessionId)
-            AtomicFileWriter.writeText(marker, current.joinToString("\n", postfix = "\n"))
-        } catch (_: Throwable) {}
+    private fun markSessionAsDeleted(sessionId: String, roots: List<File>? = null) {
+        val targetRoots = roots ?: listOf(rootDir)
+        for (root in targetRoots) {
+            try {
+                val trashRoot = File(root, ".trash")
+                if (!trashRoot.exists()) trashRoot.mkdirs()
+                val marker = File(trashRoot, "deleted_sessions.txt")
+                val current = if (marker.exists()) marker.readLines().map { it.trim() }.filter { it.isNotBlank() }.toMutableSet() else mutableSetOf()
+                current.add(sessionId)
+                AtomicFileWriter.writeText(marker, current.joinToString("\n", postfix = "\n"))
+            } catch (_: Throwable) {}
+        }
     }
 
     private fun loadDeletedSessionIds(): Set<String> {

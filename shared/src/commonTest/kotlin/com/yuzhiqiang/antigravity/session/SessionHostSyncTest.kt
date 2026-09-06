@@ -120,6 +120,108 @@ class SessionHostSyncTest {
         assertTrue(content.contains("第二条CLI标题"), "其他条目必须保持完好")
     }
 
+    @Test
+    fun testPurgeAppPbSession() {
+        val appDir = File(tempHome, ".gemini/antigravity").apply { mkdirs() }
+        val pbFile = File(appDir, "agyhub_summaries_proto.pb")
+
+        // 构造含有两个条目的 pb
+        val summary1 = ProtobufLite.encodeString(1, "条目1标题")
+        val entry1 = ProtobufLite.encodeString(1, "target-session-app") + ProtobufLite.encodeLengthDelimited(2, summary1)
+        val top1 = ProtobufLite.encodeLengthDelimited(1, entry1)
+
+        val summary2 = ProtobufLite.encodeString(1, "留存会话标题")
+        val entry2 = ProtobufLite.encodeString(1, "keep-session-app") + ProtobufLite.encodeLengthDelimited(2, summary2)
+        val top2 = ProtobufLite.encodeLengthDelimited(1, entry2)
+
+        pbFile.writeBytes(top1 + top2)
+
+        // 验证初始状态均存在
+        val initialDecoded = AgyHubSummariesDecoder.decodeFile(pbFile)
+        assertTrue(initialDecoded.containsKey("target-session-app"))
+        assertTrue(initialDecoded.containsKey("keep-session-app"))
+
+        // 执行深度剔除
+        val deleteOk = SessionHostSyncService.deleteAppPbSummary("target-session-app", tempHome)
+        assertTrue(deleteOk, "从 App pb 彻底移除条目必须成功")
+
+        // 验证结果：目标条目彻底消失，留存会话不受影响
+        val afterDecoded = AgyHubSummariesDecoder.decodeFile(pbFile)
+        assertFalse(afterDecoded.containsKey("target-session-app"), "目标会话必须被彻底剥离")
+        assertTrue(afterDecoded.containsKey("keep-session-app"), "留存会话必须保留")
+        assertEquals("留存会话标题", afterDecoded["keep-session-app"]?.title)
+    }
+
+    @Test
+    fun testPurgeIdeStateDbSession() {
+        val ideUserDir = File(tempHome, "Library/Application Support/Antigravity IDE/User/globalStorage").apply { mkdirs() }
+        val stateDbFile = File(ideUserDir, "state.vscdb")
+
+        Class.forName("org.sqlite.JDBC")
+        DriverManager.getConnection("jdbc:sqlite:${stateDbFile.absolutePath}").use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.execute("CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
+            }
+
+            // 构造两个条目的 Base64
+            val innerBlob1 = ProtobufLite.encodeString(1, "被删会话") + ProtobufLite.encodeVarintField(2, 5L)
+            val rowBlob1 = ProtobufLite.encodeString(1, Base64.getEncoder().encodeToString(innerBlob1))
+            val entry1 = ProtobufLite.encodeString(1, "to-delete-ide") + ProtobufLite.encodeLengthDelimited(2, rowBlob1)
+            val top1 = ProtobufLite.encodeLengthDelimited(1, entry1)
+
+            val innerBlob2 = ProtobufLite.encodeString(1, "保留会话") + ProtobufLite.encodeVarintField(2, 8L)
+            val rowBlob2 = ProtobufLite.encodeString(1, Base64.getEncoder().encodeToString(innerBlob2))
+            val entry2 = ProtobufLite.encodeString(1, "keep-ide") + ProtobufLite.encodeLengthDelimited(2, rowBlob2)
+            val top2 = ProtobufLite.encodeLengthDelimited(1, entry2)
+
+            val b64Value = Base64.getEncoder().encodeToString(top1 + top2)
+
+            conn.prepareStatement("INSERT INTO ItemTable (key, value) VALUES (?, ?)").use { stmt ->
+                stmt.setString(1, "antigravityIdeUnifiedStateSync.trajectorySummaries")
+                stmt.setString(2, b64Value)
+                stmt.executeUpdate()
+            }
+        }
+
+        // 验证初始状态
+        val initB64 = readStateDbKey(stateDbFile, "antigravityIdeUnifiedStateSync.trajectorySummaries")!!
+        val initDecoded = TrajectorySummariesDecoder.decode(initB64)
+        assertTrue(initDecoded.containsKey("to-delete-ide"))
+        assertTrue(initDecoded.containsKey("keep-ide"))
+
+        // 执行深度剔除
+        val deleteOk = SessionHostSyncService.deleteIdeStateDbSummary("to-delete-ide", stateDbFile)
+        assertTrue(deleteOk, "从 IDE state.vscdb 剔除会话必须成功")
+
+        // 验证更新后的 Base64 解码：被删会话彻底消失，保留会话无损
+        val afterB64 = readStateDbKey(stateDbFile, "antigravityIdeUnifiedStateSync.trajectorySummaries")!!
+        val afterDecoded = TrajectorySummariesDecoder.decode(afterB64)
+        assertFalse(afterDecoded.containsKey("to-delete-ide"), "被删会话必须彻底从 SQLite ItemTable 移除")
+        assertTrue(afterDecoded.containsKey("keep-ide"), "保留会话必须依然存在")
+        assertEquals("保留会话", afterDecoded["keep-ide"]?.title)
+    }
+
+    @Test
+    fun testPurgeCliHistorySession() {
+        val cliDir = File(tempHome, ".gemini/antigravity-cli").apply { mkdirs() }
+        val historyFile = File(cliDir, "history.jsonl")
+
+        historyFile.writeText(
+            """
+                {"conversationId":"cli-del-1","display":"要被删除的CLI会话","timestamp":1700000000}
+                {"conversationId":"cli-keep-2","display":"要保留的CLI会话","timestamp":1700000001}
+            """.trimIndent() + "\n"
+        )
+
+        val deleteOk = SessionHostSyncService.deleteCliHistoryEntry("cli-del-1", tempHome)
+        assertTrue(deleteOk, "从 CLI history 移除条目必须成功")
+
+        val content = historyFile.readText()
+        assertFalse(content.contains("cli-del-1"), "目标会话 ID 不能出现在 history.jsonl")
+        assertFalse(content.contains("要被删除的CLI会话"), "目标会话标题不能出现在 history.jsonl")
+        assertTrue(content.contains("cli-keep-2"), "保留会话必须存在")
+    }
+
     private fun readStateDbKey(dbFile: File, key: String): String? {
         DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
             conn.prepareStatement("SELECT value FROM ItemTable WHERE key = ?").use { stmt ->

@@ -59,6 +59,11 @@ fun SessionRenameDialog(
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     var renameText by remember { mutableStateOf(targetSession.title) }
 
+    // 1. 打开弹窗时，自动执行 AI 智能提炼
+    LaunchedEffect(targetSession.id) {
+        onTriggerAiSuggest()
+    }
+
     // 当 AI 提炼出新标题时，自动智能填入输入框供用户检阅与微调
     LaunchedEffect(suggestedTitle) {
         if (!suggestedTitle.isNullOrBlank()) {
@@ -70,8 +75,8 @@ fun SessionRenameDialog(
         title = "修改会话标题",
         subtitle = "可以手动输入，也可以让 AI 根据内容自动起名",
         icon = Icons.Outlined.Edit,
-        maxWidth = 500.dp,
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+        maxWidth = 580.dp,
+        contentPadding = PaddingValues(horizontal = 26.dp, vertical = 22.dp),
         onDismiss = onDismiss,
         actions = {
             // 左侧提供一键恢复原标题（若当前已被修改）
@@ -104,7 +109,7 @@ fun SessionRenameDialog(
             )
         }
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             // 1. 会话上下文与工程徽章提示（精致紧凑微卡片）
             Surface(
                 shape = RoundedCornerShape(AppTokens.Radius.small),
@@ -113,9 +118,9 @@ fun SessionRenameDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(4.dp),
@@ -153,7 +158,7 @@ fun SessionRenameDialog(
                 }
             }
 
-            // 2. 核心编辑输入框 (手动输入与微调)
+            // 2. 核心编辑输入框 (手动输入与微调，严格单行防止高度跳动)
             OutlinedTextField(
                 value = renameText,
                 onValueChange = { renameText = it },
@@ -186,7 +191,7 @@ fun SessionRenameDialog(
                 )
             )
 
-            // 3. AI 智能提炼微浮岛 (一体化集成在弹窗内，MD3 风格)
+            // 3. AI 智能提炼微浮岛 (高度严格固定为单行稳定布局，消除生成前后高度跳变)
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = if (isDark) {
@@ -201,107 +206,93 @@ fun SessionRenameDialog(
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            if (isAiGenerating) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = "AI 正在阅读对话，起标题中...",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Outlined.AutoAwesome,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = if (!suggestedTitle.isNullOrBlank()) {
-                                        "已自动填入新标题，可直接保存或修改"
-                                    } else {
-                                        "不知道叫什么好？让 AI 帮你起一个"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontWeight = if (!suggestedTitle.isNullOrBlank()) FontWeight.SemiBold else FontWeight.Normal
-                                    ),
-                                    color = if (!suggestedTitle.isNullOrBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-
-                        // 智能提炼动作按钮
-                        if (!isAiGenerating) {
-                            StudioTonalButton(
-                                text = if (!suggestedTitle.isNullOrBlank()) "重新提炼" else "✨ AI 生成",
-                                icon = if (!suggestedTitle.isNullOrBlank()) Icons.Outlined.Refresh else null,
-                                onClick = onTriggerAiSuggest,
-                                height = 30.dp
+                        if (isAiGenerating) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary
                             )
-                        }
-                    }
-
-                    // 如果已生成过 AI 标题且用户改动了输入框，展示推荐条目与重新采纳按钮
-                    if (!suggestedTitle.isNullOrBlank() && !isAiGenerating && renameText != suggestedTitle) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.60f))
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
+                            Text(
+                                text = "AI 正在阅读对话，起标题中...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else {
+                            Icon(
+                                Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            if (!suggestedTitle.isNullOrBlank()) {
+                                if (renameText == suggestedTitle) {
+                                    Text(
+                                        text = "已自动填入新标题，可直接保存或修改",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                } else {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .clickable { renameText = suggestedTitle }
+                                    ) {
+                                        Text(
+                                            text = "AI 建议: $suggestedTitle",
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Text(
+                                            text = "(点击采纳)",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            } else {
                                 Text(
-                                    text = "AI建议:",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = suggestedTitle,
+                                    text = "不知道叫什么好？让 AI 帮你起一个",
                                     style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Text(
-                                text = "重新采纳",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .clickable { renameText = suggestedTitle }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
                         }
                     }
+
+                    // 智能提炼动作按钮 (高度固定 32dp，生成中保持占位与禁用状态防止尺寸突变)
+                    StudioTonalButton(
+                        text = if (isAiGenerating) "提炼中..." else if (!suggestedTitle.isNullOrBlank()) "重新提炼" else "✨ AI 生成",
+                        icon = if (!isAiGenerating && !suggestedTitle.isNullOrBlank()) Icons.Outlined.Refresh else null,
+                        enabled = !isAiGenerating,
+                        onClick = onTriggerAiSuggest,
+                        height = 32.dp
+                    )
                 }
             }
         }

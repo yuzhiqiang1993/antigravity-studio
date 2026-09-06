@@ -46,7 +46,8 @@ val appModule = module {
         com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl(
             dispatchers = get(),
             accountStore = get(),
-            googleAuthService = get()
+            googleAuthService = get(),
+            configStore = get()
         )
     }
     single<com.yuzhiqiang.antigravity.session.domain.manager.SessionManager> {

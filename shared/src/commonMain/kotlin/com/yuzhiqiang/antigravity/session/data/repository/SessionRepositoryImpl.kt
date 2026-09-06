@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.session.domain.service.SessionAiTitleService
 import java.io.File
@@ -22,10 +23,11 @@ class SessionRepositoryImpl(
     private val dispatchers: AppDispatchers,
     customUserHome: File? = null,
     accountStore: AccountStore? = null,
-    googleAuthService: GoogleAuthService? = null
+    googleAuthService: GoogleAuthService? = null,
+    configStore: ConfigStore? = null
 ) : SessionRepository {
 
-    private val aiTitleService = SessionAiTitleService(accountStore, googleAuthService)
+    private val aiTitleService = SessionAiTitleService(accountStore, googleAuthService, configStore)
 
     private val userHome = customUserHome ?: File(System.getProperty("user.home") ?: "")
     private val osName = System.getProperty("os.name", "").lowercase()
@@ -269,9 +271,21 @@ class SessionRepositoryImpl(
     override suspend fun deleteSessions(sessionIds: List<String>): Result<List<String>> = withContext(dispatchers.io) {
         val deleted = mutableListOf<String>()
         for (id in sessionIds) {
-            val summary = _sessionsFlow.value.find { it.id == id } ?: continue
-            val source = dataSources.find { it.sourceType == summary.sourceType } ?: continue
-            if (source.deleteSession(id)) {
+            val summary = _sessionsFlow.value.find { it.id == id }
+            val preferredSource = if (summary != null) dataSources.find { it.sourceType == summary.sourceType } else null
+            val sourcesToTry = if (preferredSource != null) {
+                listOf(preferredSource) + dataSources.filter { it != preferredSource }
+            } else {
+                dataSources
+            }
+            var anyDeleted = false
+            for (source in sourcesToTry) {
+                if (source.deleteSession(id)) {
+                    anyDeleted = true
+                    break
+                }
+            }
+            if (anyDeleted) {
                 deleted.add(id)
                 detailCache.remove(id)
             }
@@ -290,8 +304,20 @@ class SessionRepositoryImpl(
 
             var repairedCount = 0
             for (session in abnormalSessions) {
-                val source = dataSources.find { it.sourceType == session.sourceType } ?: continue
-                if (source.deleteSession(session.id)) {
+                val preferredSource = dataSources.find { it.sourceType == session.sourceType }
+                val sourcesToTry = if (preferredSource != null) {
+                    listOf(preferredSource) + dataSources.filter { it != preferredSource }
+                } else {
+                    dataSources
+                }
+                var anyDeleted = false
+                for (source in sourcesToTry) {
+                    if (source.deleteSession(session.id)) {
+                        anyDeleted = true
+                        break
+                    }
+                }
+                if (anyDeleted) {
                     detailCache.remove(session.id)
                     repairedCount++
                 }

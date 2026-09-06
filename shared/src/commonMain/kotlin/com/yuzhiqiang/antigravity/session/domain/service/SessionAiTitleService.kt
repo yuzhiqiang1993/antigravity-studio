@@ -1,6 +1,8 @@
 package com.yuzhiqiang.antigravity.session.domain.service
 
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
@@ -26,14 +28,15 @@ import java.util.concurrent.TimeUnit
  * 工业级 AI 会话标题智能提炼引擎（严格对齐 Cockpit ConversationTitleGenerator 规范）：
  * 1. 优先使用当前登录的 Google 账号凭据（自动探测 Active 账号或官方凭据，支持自动刷新 Access Token）；
  * 2. 真实调用 Google Cloud Code 内部 streamGenerateContent 端点（支持 daily / 正式双端点快速轮询降级）；
- * 3. 优先使用 gemini-3.7-flash-high / 3.7-flash-medium / 3.6-flash-high / 2.5-flash / 1.5-flash 等官方候选模型；
+ * 3. 优先使用用户在设置中指定的官方 Gemini 模型（限定在 gemini-3.7-flash-high / 3.7-flash-medium / 3.6-flash-high / 2.5-flash / 1.5-flash 等候选梯队）；
  * 4. 深度过滤 Thought 思考过程，精准提炼 10~25 字专业中文标题；
- * 5. 多源提取上下文（transcript.jsonl、SQLite .db steps 表、task.md 等）；
+ * 5. 多源首尾双向提取上下文（初始诉求 + 最终收尾指令 + 解决成果摘要）；
  * 6. 离线/无网络/超时/无账号时，平滑降级为本地增强语义提炼引擎（动宾重组、类名提取、结构清洗），绝不返回原句或报错中断。
  */
 class SessionAiTitleService(
     private val accountStore: AccountStore? = null,
-    private val googleAuthService: GoogleAuthService? = null
+    private val googleAuthService: GoogleAuthService? = null,
+    private val configStore: ConfigStore? = null
 ) {
     companion object {
         private const val TAG = "SessionAiTitleService"
@@ -45,31 +48,26 @@ class SessionAiTitleService(
             "https://cloudcode-pa.googleapis.com/v1internal:streamGenerateContent"
         )
 
-        // 官方候选模型梯队（对齐 Cockpit STATIC_TITLE_MODEL_CANDIDATES）
-        private val CANDIDATE_MODELS = listOf(
-            "gemini-3.7-flash-high",
-            "gemini-3.7-flash-medium",
-            "gemini-3.6-flash-high",
-            "gemini-2.5-flash",
-            "gemini-1.5-flash"
-        )
+        // 官方候选模型梯队（限定官方 Gemini 模型）
+        private val CANDIDATE_MODELS = AppConfig.OFFICIAL_GEMINI_TITLE_MODELS
 
         private const val USER_AGENT = "Antigravity/4.1.29 Chrome/132.0.6834.160 Electron/39.2.3"
         private const val CLIENT_HEADER = "antigravity-cockpit"
 
-        private const val TITLE_SYSTEM_PROMPT = """你负责通盘理解多轮对话全貌，提炼并生成高度概括、具有技术辨识度的中文标题。
+        private const val TITLE_SYSTEM_PROMPT = """你负责通盘理解多轮研发对话全貌，提炼并生成高度概括、具有强技术辨识度的中文标题。
 
-请严格遵守以下要求：
-1. 全局统领性（拒绝碎片化）：通盘把握会话从提出诉求、分析排查到方案落地的完整脉络，概括贯穿始终的核心目标；严禁被末尾琐碎的临时收尾指令（如“跑下单测”、“改下格式”、“确认回复”）带偏。
-2. 深度与辨识度：标题必须包含具体的关键模块名、核心技术方案或关键业务对象（动作 + 具体对象/方案），让用户一眼看懂这段会话的核心价值，避免空泛、表层或模糊的描述。
-3. 动态演进提炼：若会话中途发生核心方向调整或定位到深层根因，应以最终达成解决的核心方案为准，但仍需保持全局统领。
-4. 语言规范：无论对话使用何种语言，标题一律使用准确自然的中文；产品名、API、代码符号和框架名保留原文。
-5. 简洁明了：只输出一行标题正文（10~25个字），不添加解释、标签、前缀、Markdown、引号或标点包裹。
+请严格遵守以下核心要求：
+1. 结构化公式：优先遵循「[核心技术动词] + [关键模块名/协议/架构机制] + [目标/方案/故障现象]」的结构，例如“重构 SessionActionDialogs 弹窗尺寸与防闪动治理”、“排查账号探测并发超时故障”。
+2. 全局统领与终态收敛：通盘把握会话从提出诉求、排查分析到最终落地的完整脉络。若会话中途发生核心方向调整或定位到深层根因，应以最终达成解决的核心方案为准；严禁被末尾琐碎的临时指令（如“跑下单测”、“格式化代码”、“确认回复”）带偏。
+3. 深度与辨识度：标题必须包含具体的关键技术名词、组件类名、协议标准或核心业务对象，让开发者一眼看懂这段会话的技术价值，拒绝空泛无物（如严禁输出“讨论代码”、“修改逻辑”、“排查问题”）。
+4. 语言规范：无论对话使用何种语言，标题一律使用准确自然的中文；框架名、类名、API、代码符号和专有名词保留原文。
+5. 简洁明了：只输出一行标题正文（10~25个字），绝对不添加解释、前缀、Markdown 标记、引号或标点包裹。
 
 优质对比示例：
 - 浅层表象 ❌：“修改 modelRoutes 测试用例” -> 深度概括 ✅：“重构会话标题生成模型路由与评分机制”
 - 浅层表象 ❌：“运行 npm test 并排查报错” -> 深度概括 ✅：“排查账号探测并发超时故障”
-- 浅层表象 ❌：“在运行项目期间，出现了下面的提示：QuotaFetchService...” -> 深度概括 ✅：“分析 QuotaFetchService dirty scopes 报错原因”
+- 浅层表象 ❌：“修改弹窗大小不要抖动” -> 深度概括 ✅：“重构会话标题弹窗尺寸与防闪动治理”
+- 浅层表象 ❌：“接入 oauth 代码” -> 深度概括 ✅：“实现 OpenAI Device Flow 凭据自动续期与轮询”
 - 浅层表象 ❌：“这里的 UI 文案调整一下，改成...” -> 深度概括 ✅：“调整会话管理 UI 文案与交互规范”"""
     }
 
@@ -153,9 +151,17 @@ class SessionAiTitleService(
 
         val prompt = buildPrompt(contextText, currentTitle)
 
+        // 优先使用用户在设置中指定的官方 Gemini 模型
+        val preferredModel = configStore?.currentConfig?.aiTitleModel?.trim()
+        val modelsToTry = if (!preferredModel.isNullOrBlank() && preferredModel in CANDIDATE_MODELS) {
+            listOf(preferredModel) + (CANDIDATE_MODELS - preferredModel)
+        } else {
+            CANDIDATE_MODELS
+        }
+
         // 端点与模型交错轮询降级
         for (endpoint in STREAM_GENERATE_ENDPOINTS) {
-            for (model in CANDIDATE_MODELS) {
+            for (model in modelsToTry) {
                 try {
                     val requestPayload = buildJsonObject {
                         put("project", DEFAULT_PROJECT_ID)
@@ -343,23 +349,37 @@ class SessionAiTitleService(
         cliHistoryFile: File?,
         sessionId: String
     ): String {
-        val snippets = mutableListOf<String>()
+        val userInputs = mutableListOf<String>()
+        var lastAssistantResponse = ""
 
-        // 1. 尝试从 transcript.jsonl 中提取用户指令
+        // 1. 尝试从 transcript.jsonl 中首尾双向提取（用户初始诉求 + 最终收尾指令 + 最终成果摘要）
         if (transcriptFile != null && transcriptFile.exists() && transcriptFile.length() > 0L) {
             try {
                 transcriptFile.useLines { lines ->
-                    var count = 0
                     for (line in lines) {
                         val cleaned = line.removePrefix("\uFEFF").trim()
                         if (cleaned.contains("\"USER_INPUT\"")) {
-                            val jsonElement = json.parseToJsonElement(cleaned).jsonObject
-                            val content = jsonElement["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                            val cleanedPrompt = SessionTitleGenerator.cleanRawPrompt(content)
-                            if (cleanedPrompt.isNotBlank() && !cleanedPrompt.startsWith("<")) {
-                                snippets.add(cleanedPrompt)
-                                count++
-                                if (count >= 5) break
+                            runCatching {
+                                val jsonElement = json.parseToJsonElement(cleaned).jsonObject
+                                val content = jsonElement["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                val cleanedPrompt = SessionTitleGenerator.cleanRawPrompt(content)
+                                if (cleanedPrompt.isNotBlank() && !cleanedPrompt.startsWith("<")) {
+                                    userInputs.add(cleanedPrompt)
+                                }
+                            }
+                        } else if (cleaned.contains("\"PLANNER_RESPONSE\"") || cleaned.contains("\"MODEL\"")) {
+                            runCatching {
+                                val jsonElement = json.parseToJsonElement(cleaned).jsonObject
+                                val content = jsonElement["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                if (content.isNotBlank() && !content.startsWith("<")) {
+                                    val sanitized = content
+                                        .replace(Regex("""```[\s\S]*?```"""), "")
+                                        .replace(Regex("""<[^>]+>"""), "")
+                                        .trim()
+                                    if (sanitized.length in 10..500) {
+                                        lastAssistantResponse = sanitized
+                                    }
+                                }
                             }
                         }
                     }
@@ -368,18 +388,18 @@ class SessionAiTitleService(
         }
 
         // 2. 如果 transcript 没有提取到内容，从 SQLite .db 中的 steps 表兜底提取
-        if (snippets.isEmpty() && dbFile != null && dbFile.exists()) {
+        if (userInputs.isEmpty() && dbFile != null && dbFile.exists()) {
             try {
                 DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
                     conn.createStatement().use { stmt ->
                         stmt.queryTimeout = 3
                         stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
-                        stmt.executeQuery("SELECT content FROM steps WHERE step_type = 14 ORDER BY idx LIMIT 5").use { rs ->
+                        stmt.executeQuery("SELECT content FROM steps WHERE step_type = 14 ORDER BY idx").use { rs ->
                             while (rs.next()) {
                                 val c = rs.getString("content")
                                 if (!c.isNullOrBlank()) {
                                     val cleaned = SessionTitleGenerator.cleanRawPrompt(c)
-                                    if (cleaned.isNotBlank()) snippets.add(cleaned)
+                                    if (cleaned.isNotBlank()) userInputs.add(cleaned)
                                 }
                             }
                         }
@@ -389,19 +409,19 @@ class SessionAiTitleService(
         }
 
         // 3. 尝试从 task.md 提取
-        if (snippets.isEmpty() && taskFile != null && taskFile.exists()) {
+        if (userInputs.isEmpty() && taskFile != null && taskFile.exists()) {
             try {
                 taskFile.useLines { lines ->
                     lines.firstOrNull { it.isNotBlank() }?.let {
                         val cleaned = it.removePrefix("#").trim()
-                        if (cleaned.isNotBlank()) snippets.add(cleaned)
+                        if (cleaned.isNotBlank()) userInputs.add(cleaned)
                     }
                 }
             } catch (_: Throwable) {}
         }
 
         // 4. 尝试从 cli history 提取
-        if (snippets.isEmpty() && cliHistoryFile != null && cliHistoryFile.exists()) {
+        if (userInputs.isEmpty() && cliHistoryFile != null && cliHistoryFile.exists()) {
             try {
                 cliHistoryFile.useLines { lines ->
                     for (line in lines) {
@@ -410,7 +430,7 @@ class SessionAiTitleService(
                             val display = obj["display"]?.jsonPrimitive?.contentOrNull.orEmpty()
                             val cleaned = SessionTitleGenerator.cleanRawPrompt(display)
                             if (cleaned.isNotBlank()) {
-                                snippets.add(cleaned)
+                                userInputs.add(cleaned)
                                 break
                             }
                         }
@@ -419,7 +439,25 @@ class SessionAiTitleService(
             } catch (_: Throwable) {}
         }
 
-        return snippets.joinToString("\n\n").take(3000)
+        val resultBuilder = StringBuilder()
+        if (userInputs.isNotEmpty()) {
+            if (userInputs.size <= 3) {
+                resultBuilder.append("【用户指令脉络】：\n")
+                resultBuilder.append(userInputs.joinToString("\n---\n"))
+            } else {
+                resultBuilder.append("【初始诉求】：\n")
+                resultBuilder.append(userInputs.take(2).joinToString("\n---\n"))
+                resultBuilder.append("\n\n【最终收尾指令】：\n")
+                resultBuilder.append(userInputs.takeLast(2).joinToString("\n---\n"))
+            }
+        }
+
+        if (lastAssistantResponse.isNotBlank()) {
+            resultBuilder.append("\n\n【最终成果摘要】：\n")
+            resultBuilder.append(lastAssistantResponse.take(300))
+        }
+
+        return resultBuilder.toString().take(4000)
     }
 
     /**

@@ -78,6 +78,8 @@ data class AppConfig(
     val quotaBackgroundIntervalSeconds: Int = 600,
     @SerialName("custom_pricing_path")
     val customPricingPath: String? = null,
+    @SerialName("ai_title_model")
+    val aiTitleModel: String = "gemini-3.7-flash-high",
     @SerialName("has_completed_onboarding")
     val hasCompletedOnboarding: Boolean = false
 ) {
@@ -87,5 +89,13 @@ data class AppConfig(
 
     companion object {
         const val CURRENT_SCHEMA_VERSION = 2
+
+        val OFFICIAL_GEMINI_TITLE_MODELS = listOf(
+            "gemini-3.7-flash-high",
+            "gemini-3.7-flash-medium",
+            "gemini-3.6-flash-high",
+            "gemini-2.5-flash",
+            "gemini-1.5-flash"
+        )
     }
 }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Palette
@@ -17,7 +18,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +50,7 @@ fun GeneralSettingsSection(
     onUpdateThemePalette: (String) -> Unit = {},
     onUpdateAutoCheckUpdate: (Boolean) -> Unit,
     onUpdateDefaultSwitchTarget: (String) -> Unit = {},
+    onUpdateAiTitleModel: (String) -> Unit = {},
     onConfigureHostPath: ((String, String) -> Unit)? = null,
     s: Strings
 ) {
@@ -162,6 +167,44 @@ fun GeneralSettingsSection(
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = text
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+
+                // 会话标题提炼模型 (限定官方 Gemini 模型)
+                SettingRow(
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = s.settingsAiTitleModel,
+                    description = s.settingsAiTitleModelDescription,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                ) {
+                    var expanded by remember { mutableStateOf(false) }
+                    val currentModel = config.aiTitleModel.ifBlank { "gemini-3.7-flash-high" }
+
+                    Box {
+                        com.yuzhiqiang.antigravity.ui.components.StudioDropdownTrigger(
+                            text = currentModel,
+                            onClick = { expanded = !expanded },
+                            isActive = expanded,
+                            modifier = Modifier.widthIn(min = 220.dp)
+                        )
+
+                        com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenu(
+                            expanded = expanded,
+                            onDismissRequest = { expanded = false }
+                        ) {
+                            for (model in AppConfig.OFFICIAL_GEMINI_TITLE_MODELS) {
+                                com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem(
+                                    text = model,
+                                    isSelected = currentModel == model,
+                                    onClick = {
+                                        onUpdateAiTitleModel(model)
+                                        expanded = false
+                                    }
                                 )
                             }
                         }

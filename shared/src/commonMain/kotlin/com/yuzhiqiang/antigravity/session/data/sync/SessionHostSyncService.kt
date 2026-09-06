@@ -85,6 +85,30 @@ object SessionHostSyncService {
         return overallSuccess
     }
 
+    /**
+     * 统一入口：全宿主深度擦除（Deep Purge）。
+     * 无论该会话来自何处，彻底从 App (agyhub_summaries_proto.pb)、IDE (state.vscdb)、CLI (history.jsonl)
+     * 以及各端 annotations 注解中彻底剔除该会话索引，并向运行中的宿主广播删除事件。
+     * 杜绝出现“Studio 或插件删除了会话，宿主侧边栏仍留有标题，点击加载不出内容”的幽灵会话。
+     */
+    fun purgeHostSession(
+        sessionId: String,
+        userHome: File,
+        stateDbFile: File? = null
+    ): Boolean {
+        val appPbOk = deleteAppPbSummary(sessionId, userHome)
+        val ideDbOk = deleteIdeStateDbSummary(sessionId, stateDbFile)
+        val cliOk = deleteCliHistoryEntry(sessionId, userHome)
+        val annoOk = deleteHostAnnotations(sessionId, userHome)
+
+        // 尝试向运行中的宿主发送运行时删除事件，促使宿主释放内存会话
+        runCatching {
+            broadcastDeleteEvent(sessionId)
+        }
+
+        return appPbOk || ideDbOk || cliOk || annoOk
+    }
+
     // ──────────────────────────────────────────────────────────────────────────
     // 1. Antigravity App 物理真源同步 (agyhub_summaries_proto.pb + annotations)
     // ──────────────────────────────────────────────────────────────────────────
@@ -167,6 +191,49 @@ object SessionHostSyncService {
         val annotationsDir = File(userHome, ".gemini/antigravity/annotations")
         val pbtxtFile = File(annotationsDir, "$sessionId.pbtxt")
         return updatePbtxtTitle(annotationsDir, pbtxtFile, newTitle)
+    }
+
+    /**
+     * 物理从 agyhub_summaries_proto.pb 中剔除指定会话条目并原子写回
+     */
+    fun deleteAppPbSummary(sessionId: String, userHome: File): Boolean {
+        val summaryFile = File(userHome, ".gemini/antigravity/agyhub_summaries_proto.pb")
+        if (!summaryFile.exists() || !summaryFile.isFile || summaryFile.length() <= 0L) return false
+
+        return try {
+            val rawBytes = summaryFile.readBytes()
+            val topFields = ProtobufLite.readFields(rawBytes)
+            var changed = false
+            val newTopBytes = ArrayList<Byte>()
+
+            for (field in topFields) {
+                if (field.number != 1 || field.wireType != 2 || field.bytes == null) {
+                    newTopBytes.addAll(field.rawBytes.asIterable())
+                    continue
+                }
+
+                try {
+                    val entryFields = ProtobufLite.readFields(field.bytes)
+                    val id = ProtobufLite.findField(entryFields, 1, 2)?.asString().orEmpty()
+                    if (id == sessionId) {
+                        changed = true
+                        continue
+                    }
+                } catch (_: Throwable) {}
+
+                newTopBytes.addAll(field.rawBytes.asIterable())
+            }
+
+            if (changed) {
+                val success = AtomicFileWriter.writeBytes(summaryFile, newTopBytes.toByteArray()).isSuccess
+                AppLog.i(TAG) { "已物理从 agyhub_summaries_proto.pb 彻底剔除会话条目 (id=$sessionId, success=$success)" }
+                return success
+            }
+            false
+        } catch (e: Throwable) {
+            AppLog.w(TAG, e) { "从 App pb 剔除会话失败: ${e.message}" }
+            false
+        }
     }
 
     // ──────────────────────────────────────────────────────────────────────────
@@ -317,6 +384,117 @@ object SessionHostSyncService {
         return Base64.getEncoder().encodeToString(newTopBytes.toByteArray())
     }
 
+    /**
+     * 物理从 IDE state.vscdb 中彻底剔除指定会话的 Base64 Protobuf 索引
+     */
+    fun deleteIdeStateDbSummary(sessionId: String, stateDbFile: File?): Boolean {
+        if (stateDbFile == null || !stateDbFile.exists() || !stateDbFile.isFile) return false
+
+        return try {
+            Class.forName("org.sqlite.JDBC")
+            DriverManager.getConnection("jdbc:sqlite:${stateDbFile.absolutePath}").use { conn ->
+                conn.createStatement().use { stmt ->
+                    stmt.queryTimeout = 5
+                    stmt.execute("PRAGMA busy_timeout = 3000;")
+                }
+
+                val keysToInspect = linkedSetOf(
+                    "antigravityIdeUnifiedStateSync.trajectorySummaries",
+                    "antigravityUnifiedStateSync.trajectorySummaries",
+                    "antigravity.trajectorySummaries",
+                    "jetsam.trajectorySummaries",
+                    "antigravity.prioritizedTrajectories"
+                )
+
+                try {
+                    conn.createStatement().use { stmt ->
+                        stmt.executeQuery("SELECT key FROM ItemTable WHERE key LIKE '%trajectorySummaries%' OR key LIKE '%prioritizedTrajectories%'").use { rs ->
+                            while (rs.next()) {
+                                val k = rs.getString(1)
+                                if (!k.isNullOrBlank()) {
+                                    keysToInspect.add(k)
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Throwable) {}
+
+                var anyUpdated = false
+
+                for (targetKey in keysToInspect) {
+                    var rawBase64: String? = null
+                    conn.prepareStatement("SELECT value FROM ItemTable WHERE key = ?").use { stmt ->
+                        stmt.setString(1, targetKey)
+                        stmt.executeQuery().use { rs ->
+                            if (rs.next()) {
+                                rawBase64 = rs.getString("value")
+                            }
+                        }
+                    }
+
+                    if (rawBase64.isNullOrBlank()) continue
+
+                    val updatedBase64 = deleteTrajectorySummaryFromBase64(rawBase64!!, sessionId)
+                    if (updatedBase64 != null && updatedBase64 != rawBase64) {
+                        conn.prepareStatement("UPDATE ItemTable SET value = ? WHERE key = ?").use { stmt ->
+                            stmt.setString(1, updatedBase64)
+                            stmt.setString(2, targetKey)
+                            stmt.executeUpdate()
+                        }
+                        anyUpdated = true
+                        AppLog.i(TAG) { "已物理从 IDE state.vscdb 中 key=$targetKey 彻底抹除会话索引 (id=$sessionId)" }
+                    }
+                }
+
+                anyUpdated
+            }
+        } catch (e: Throwable) {
+            AppLog.w(TAG, e) { "从 IDE state.vscdb 抹除会话索引失败: ${e.message}" }
+            false
+        }
+    }
+
+    /**
+     * 对 IDE state.vscdb 中的 Base64 Protobuf 剔除指定 sessionId 的 entry
+     */
+    internal fun deleteTrajectorySummaryFromBase64(rawBase64: String, sessionId: String): String? {
+        val cleaned = rawBase64.trim().removeSurrounding("\"").replace("\r", "").replace("\n", "")
+        val decodedBytes = try {
+            Base64.getDecoder().decode(cleaned)
+        } catch (_: Throwable) {
+            try {
+                Base64.getMimeDecoder().decode(cleaned)
+            } catch (_: Throwable) {
+                Base64.getUrlDecoder().decode(cleaned)
+            }
+        }
+
+        val topFields = ProtobufLite.readFields(decodedBytes)
+        var changed = false
+        val newTopBytes = ArrayList<Byte>()
+
+        for (field in topFields) {
+            if (field.number != 1 || field.wireType != 2 || field.bytes == null) {
+                newTopBytes.addAll(field.rawBytes.asIterable())
+                continue
+            }
+
+            try {
+                val entryFields = ProtobufLite.readFields(field.bytes)
+                val id = ProtobufLite.findField(entryFields, 1, 2)?.asString().orEmpty()
+                if (id == sessionId) {
+                    changed = true
+                    continue // 剔除该条目
+                }
+            } catch (_: Throwable) {}
+
+            newTopBytes.addAll(field.rawBytes.asIterable())
+        }
+
+        if (!changed) return null
+        return Base64.getEncoder().encodeToString(newTopBytes.toByteArray())
+    }
+
     // ──────────────────────────────────────────────────────────────────────────
     // 3. Antigravity CLI 物理真源同步 (history.jsonl)
     // ──────────────────────────────────────────────────────────────────────────
@@ -355,9 +533,61 @@ object SessionHostSyncService {
         }
     }
 
+    /**
+     * 物理从 CLI history.jsonl 中彻底移除指定会话行
+     */
+    fun deleteCliHistoryEntry(sessionId: String, userHome: File): Boolean {
+        val historyFile = File(userHome, ".gemini/antigravity-cli/history.jsonl")
+        if (!historyFile.exists() || !historyFile.isFile) return false
+
+        return try {
+            val lines = historyFile.readLines()
+            var changed = false
+            val remainingLines = lines.filterNot { line ->
+                val trimmed = line.trim()
+                if (trimmed.isNotBlank() && trimmed.contains(sessionId)) {
+                    try {
+                        val obj = json.parseToJsonElement(trimmed).jsonObject
+                        if (obj["conversationId"]?.jsonPrimitive?.contentOrNull == sessionId) {
+                            changed = true
+                            return@filterNot true
+                        }
+                    } catch (_: Throwable) {}
+                }
+                false
+            }
+
+            if (changed) {
+                val success = AtomicFileWriter.writeText(
+                    historyFile,
+                    remainingLines.joinToString("\n", postfix = if (remainingLines.isNotEmpty()) "\n" else "")
+                ).isSuccess
+                AppLog.i(TAG) { "已从 CLI history.jsonl 彻底移除会话记录 (id=$sessionId, success=$success)" }
+                return success
+            }
+            false
+        } catch (e: Throwable) {
+            AppLog.w(TAG, e) { "从 CLI history.jsonl 移除会话失败: ${e.message}" }
+            false
+        }
+    }
+
     // ──────────────────────────────────────────────────────────────────────────
     // 4. 单会话 ProtoText 注解辅助 (annotations/*.pbtxt)
     // ──────────────────────────────────────────────────────────────────────────
+
+    fun deleteHostAnnotations(sessionId: String, userHome: File): Boolean {
+        var anyDeleted = false
+        val appAnno = File(userHome, ".gemini/antigravity/annotations/$sessionId.pbtxt")
+        if (appAnno.exists()) {
+            if (appAnno.delete()) anyDeleted = true
+        }
+        val ideAnno = File(userHome, ".gemini/antigravity-ide/annotations/$sessionId.pbtxt")
+        if (ideAnno.exists()) {
+            if (ideAnno.delete()) anyDeleted = true
+        }
+        return anyDeleted
+    }
 
     private fun updatePbtxtTitle(annotationsDir: File, pbtxtFile: File, newTitle: String): Boolean {
         return try {
@@ -450,8 +680,9 @@ object SessionHostSyncService {
             // 优先探测 50000~60000 的典型服务端口
             val sortedPorts = ports.sortedWith(compareBy({ it !in 50000..60000 }, { it }))
             for (port in sortedPorts) {
-                val success = trySendUpdateRpc("https", port, cand.csrfToken, sessionId, newTitle) ||
-                        trySendUpdateRpc("http", port, cand.csrfToken, sessionId, newTitle)
+                val payload = """{"cascade_id":"$sessionId","annotations":{"title":"$newTitle"},"merge_annotations":true}"""
+                val success = trySendRpc("https", port, cand.csrfToken, "UpdateConversationAnnotations", payload) ||
+                        trySendRpc("http", port, cand.csrfToken, "UpdateConversationAnnotations", payload)
                 if (success) {
                     AppLog.i(TAG) { "成功向运行中宿主 LS (pid=${cand.pid}, port=$port, appData=${cand.appDataDir}) 推送会话标题热刷新: $newTitle" }
                     break
@@ -460,11 +691,34 @@ object SessionHostSyncService {
         }
     }
 
-    private fun trySendUpdateRpc(protocol: String, port: Int, csrfToken: String, sessionId: String, newTitle: String): Boolean {
-        return try {
-            val url = "$protocol://127.0.0.1:$port/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations"
-            val payload = """{"cascade_id":"$sessionId","annotations":{"title":"$newTitle"},"merge_annotations":true}"""
+    /**
+     * 运行时删除广播：向运行中的 Language Server 发送 DeleteCascadeTrajectory 或重置注解，促使宿主释放内存会话
+     */
+    fun broadcastDeleteEvent(sessionId: String) {
+        val candidates = discoverRunningLanguageServers()
+        if (candidates.isEmpty()) return
 
+        for (cand in candidates) {
+            val ports = getListeningPortsForPid(cand.pid)
+            val sortedPorts = ports.sortedWith(compareBy({ it !in 50000..60000 }, { it }))
+            for (port in sortedPorts) {
+                val deletePayload = """{"cascade_id":"$sessionId"}"""
+                val updatePayload = """{"cascade_id":"$sessionId","annotations":{"title":""},"merge_annotations":false}"""
+                val success = trySendRpc("https", port, cand.csrfToken, "DeleteCascadeTrajectory", deletePayload) ||
+                        trySendRpc("http", port, cand.csrfToken, "DeleteCascadeTrajectory", deletePayload) ||
+                        trySendRpc("https", port, cand.csrfToken, "UpdateConversationAnnotations", updatePayload) ||
+                        trySendRpc("http", port, cand.csrfToken, "UpdateConversationAnnotations", updatePayload)
+                if (success) {
+                    AppLog.i(TAG) { "成功向运行中宿主 LS (pid=${cand.pid}, port=$port, appData=${cand.appDataDir}) 推送会话删除事件: $sessionId" }
+                    break
+                }
+            }
+        }
+    }
+
+    private fun trySendRpc(protocol: String, port: Int, csrfToken: String, method: String, payload: String): Boolean {
+        return try {
+            val url = "$protocol://127.0.0.1:$port/exa.language_server_pb.LanguageServerService/$method"
             val connection = java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection
             if (connection is javax.net.ssl.HttpsURLConnection) {
                 val trustAllCerts = arrayOf<javax.net.ssl.TrustManager>(object : javax.net.ssl.X509TrustManager {

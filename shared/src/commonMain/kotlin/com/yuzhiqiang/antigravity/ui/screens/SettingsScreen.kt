@@ -125,6 +125,7 @@ fun SettingsScreen(
                 onUpdateThemePalette = { viewModel.updateThemePalette(it) },
                 onUpdateAutoCheckUpdate = { viewModel.updateAutoCheckUpdate(it) },
                 onUpdateDefaultSwitchTarget = { viewModel.updateDefaultSwitchTarget(it) },
+                onUpdateAiTitleModel = { viewModel.updateAiTitleModel(it) },
                 onUpdateDeveloperMode = { viewModel.updateDeveloperMode(it) },
                 onToggleDeveloperMode = { viewModel.toggleDeveloperMode() },
                 updateState = updateState,
@@ -174,6 +175,7 @@ private fun SettingsContent(
     onUpdateThemePalette: (String) -> Unit,
     onUpdateAutoCheckUpdate: (Boolean) -> Unit,
     onUpdateDefaultSwitchTarget: (String) -> Unit,
+    onUpdateAiTitleModel: (String) -> Unit = {},
     onUpdateDeveloperMode: (Boolean) -> Unit,
     onToggleDeveloperMode: () -> Unit,
     updateState: com.yuzhiqiang.antigravity.update.model.UpdateState,
@@ -203,6 +205,7 @@ private fun SettingsContent(
                 onUpdateThemePalette = onUpdateThemePalette,
                 onUpdateAutoCheckUpdate = onUpdateAutoCheckUpdate,
                 onUpdateDefaultSwitchTarget = onUpdateDefaultSwitchTarget,
+                onUpdateAiTitleModel = onUpdateAiTitleModel,
                 onConfigureHostPath = onConfigureHostPath,
                 s = s
             )

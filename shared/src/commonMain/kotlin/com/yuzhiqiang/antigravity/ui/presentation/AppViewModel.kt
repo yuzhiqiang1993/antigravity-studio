@@ -58,7 +58,12 @@ class AppViewModel(
         }
     ),
     val usageRepository: UsageRepository = UsageRepository(),
-    val sessionRepository: SessionRepository = SessionRepositoryImpl(DefaultAppDispatchers()),
+    val sessionRepository: SessionRepository = SessionRepositoryImpl(
+        DefaultAppDispatchers(),
+        accountStore = accountStore,
+        googleAuthService = googleAuthService,
+        configStore = configStore
+    ),
     val sessionManager: SessionManager = DefaultSessionManager()
 ) : ViewModel() {
 
@@ -797,6 +802,10 @@ class AppViewModel(
 
     fun updateThemePalette(palette: String) {
         configStore.updateConfig { it.copy(themePalette = palette) }
+    }
+
+    fun updateAiTitleModel(model: String) {
+        configStore.updateConfig { it.copy(aiTitleModel = model) }
     }
 
     fun updateProxyPort(port: Int) {

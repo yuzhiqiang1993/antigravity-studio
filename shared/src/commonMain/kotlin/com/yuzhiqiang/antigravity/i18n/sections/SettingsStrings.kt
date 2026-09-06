@@ -16,6 +16,8 @@ interface SettingsStrings {
     val settingsThemeDark: String
     val settingsThemePalette: String
     val settingsThemePaletteDescription: String
+    val settingsAiTitleModel: String
+    val settingsAiTitleModelDescription: String
     // Theme Palette (赤橙黄绿青蓝紫 + 白)
     val paletteWhite: String
     val paletteRed: String
@@ -188,6 +190,8 @@ object SettingsStringsZh : SettingsStrings {
     override val settingsThemeDark = "深色模式"
     override val settingsThemePalette = "配色方案"
     override val settingsThemePaletteDescription = "选择应用核心主题色系 (Material Design 3)"
+    override val settingsAiTitleModel = "会话标题提炼模型"
+    override val settingsAiTitleModelDescription = "指定由 AI 智能概括会话标题时优先使用的官方 Gemini 模型"
     override val paletteWhite = "白曜极简"
     override val paletteRed = "赤霞绯红"
     override val paletteOrange = "橙光落日"
@@ -373,6 +377,8 @@ object SettingsStringsEn : SettingsStrings {
     override val settingsThemeDark = "Dark Theme"
     override val settingsThemePalette = "Color Palette"
     override val settingsThemePaletteDescription = "Choose core theme color scheme (Material Design 3)"
+    override val settingsAiTitleModel = "Session Title Model"
+    override val settingsAiTitleModelDescription = "Official Gemini model used for summarizing session titles"
     override val paletteWhite = "Pure White"
     override val paletteRed = "Crimson Red"
     override val paletteOrange = "Sunset Orange"
