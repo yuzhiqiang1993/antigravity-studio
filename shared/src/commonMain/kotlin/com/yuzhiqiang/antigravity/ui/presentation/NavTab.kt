@@ -6,6 +6,7 @@ enum class NavTab {
     MODELS,
     USAGE,
     ACTIVITY,
+    SESSIONS,
     SETTINGS
 }
 

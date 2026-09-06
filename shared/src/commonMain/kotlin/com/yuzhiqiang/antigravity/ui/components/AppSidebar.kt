@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
@@ -69,7 +70,8 @@ fun AppSidebar(
         SidebarItem(NavTab.ACCOUNTS, s.navAccounts, Icons.Outlined.AccountCircle),
         SidebarItem(NavTab.MODELS, s.navModels, Icons.Outlined.Memory),
         SidebarItem(NavTab.USAGE, s.navUsage, Icons.Outlined.BarChart),
-        SidebarItem(NavTab.ACTIVITY, s.navActivity, Icons.Outlined.Description)
+        SidebarItem(NavTab.ACTIVITY, s.navActivity, Icons.Outlined.Description),
+        SidebarItem(NavTab.SESSIONS, s.navSessions, Icons.Outlined.Forum)
     )
 
 

@@ -31,6 +31,14 @@ import com.yuzhiqiang.antigravity.ui.components.NoticeState
 import com.yuzhiqiang.antigravity.update.model.AppUpdateDownloadState
 import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
 import com.yuzhiqiang.antigravity.update.model.UpdateState
+import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
+import com.yuzhiqiang.antigravity.session.domain.manager.DefaultSessionManager
+import com.yuzhiqiang.antigravity.session.domain.manager.SessionManager
+import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
+import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
+import com.yuzhiqiang.antigravity.session.ui.presentation.SessionDelegate
+import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
+import com.yuzhiqiang.antigravity.session.ui.presentation.SessionUiState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -49,7 +57,9 @@ class AppViewModel(
             googleAuthService.refreshAccessToken(refreshToken).map { it.accessToken }
         }
     ),
-    val usageRepository: UsageRepository = UsageRepository()
+    val usageRepository: UsageRepository = UsageRepository(),
+    val sessionRepository: SessionRepository = SessionRepositoryImpl(DefaultAppDispatchers()),
+    val sessionManager: SessionManager = DefaultSessionManager()
 ) : ViewModel() {
 
 
@@ -408,6 +418,16 @@ class AppViewModel(
         onFetchOfficialModels = providerModelDelegate::fetchOfficialModels
     )
 
+    private val sessionDelegate = SessionDelegate(
+        scope = viewModelScope,
+        sessionRepository = sessionRepository,
+        sessionManager = sessionManager,
+        dispatchers = DefaultAppDispatchers(),
+        showNotice = ::showNotice
+    )
+    val sessionUiState: StateFlow<SessionUiState> get() = sessionDelegate.uiState
+    fun onSessionIntent(intent: SessionIntent) = sessionDelegate.onIntent(intent)
+
     init {
         val initialLang = AppLanguage.fromCode(configStore.currentConfig.language)
         I18nManager.currentLanguage = initialLang
@@ -472,6 +492,9 @@ class AppViewModel(
                     checkForUpdates(isManual = false)
                 }
             }
+            launch {
+                sessionDelegate.onIntent(SessionIntent.Refresh())
+            }
 
             if (!configStore.currentConfig.hasCompletedOnboarding) {
                 _showOnboardingDialog.value = true
@@ -497,6 +520,9 @@ class AppViewModel(
 
     fun selectTab(tab: NavTab) {
         _currentTab.value = tab
+        if (tab == NavTab.SESSIONS && sessionUiState.value.sessions.isEmpty()) {
+            sessionDelegate.onIntent(SessionIntent.Refresh())
+        }
     }
 
     fun openNetworkSettings() {

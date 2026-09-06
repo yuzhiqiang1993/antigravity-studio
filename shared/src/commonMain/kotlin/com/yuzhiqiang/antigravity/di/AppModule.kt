@@ -42,6 +42,16 @@ val appModule = module {
     }
     single { LocalProxyServer(get()) }
     single { DoctorEngine(get(), get()) }
+    single<com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository> {
+        com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl(
+            dispatchers = get(),
+            accountStore = get(),
+            googleAuthService = get()
+        )
+    }
+    single<com.yuzhiqiang.antigravity.session.domain.manager.SessionManager> {
+        com.yuzhiqiang.antigravity.session.domain.manager.DefaultSessionManager()
+    }
     viewModel {
         AppViewModel(
             configStore = get(),
@@ -50,7 +60,9 @@ val appModule = module {
             accountStore = get(),
             googleAuthService = get(),
             quotaFetchService = get(),
-            usageRepository = get()
+            usageRepository = get(),
+            sessionRepository = get(),
+            sessionManager = get()
         )
     }
 }
