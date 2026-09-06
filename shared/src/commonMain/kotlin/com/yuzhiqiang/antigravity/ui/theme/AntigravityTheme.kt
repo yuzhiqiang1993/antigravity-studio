@@ -98,7 +98,7 @@ val MaterialTheme.isDarkTheme: Boolean
 
 val MaterialTheme.isDark: Boolean
     @Composable
-    get() = colorScheme.surface.luminance() < 0.5f
+    get() = LocalAppThemeIsDark.current
 
 @Composable
 fun AntigravityTheme(

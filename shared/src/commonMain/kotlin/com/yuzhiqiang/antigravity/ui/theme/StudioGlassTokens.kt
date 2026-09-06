@@ -40,7 +40,7 @@ object StudioGlassTokens {
 
     // 3. 智能微轮廓 (未悬停使用主题专属 outlineVariant，悬停使用 Primary 主色高光)
     @Composable
-    fun cleanBorderColor(isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f, isHovered: Boolean = false): Color {
+    fun cleanBorderColor(isDark: Boolean = MaterialTheme.isDark, isHovered: Boolean = false): Color {
         return if (isDark) {
             if (isHovered) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.70f)
             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
@@ -52,7 +52,7 @@ object StudioGlassTokens {
 
     // 4. 次级内嵌面板细微轮廓
     @Composable
-    fun innerPanelBorderColor(isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f): Color {
+    fun innerPanelBorderColor(isDark: Boolean = MaterialTheme.isDark): Color {
         return if (isDark) {
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
         } else {
@@ -73,7 +73,7 @@ object StudioGlassTokens {
 
     // 6. 快捷获取当前主题下的卡片底色 (消费当前主题的 surfaceContainer 色调映射底色)
     @Composable
-    fun cardBackgroundColor(isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f): Color {
+    fun cardBackgroundColor(isDark: Boolean = MaterialTheme.isDark): Color {
         return if (isDark) {
             MaterialTheme.colorScheme.surfaceContainer.copy(alpha = surfaceAlphaDark)
         } else {
@@ -82,7 +82,7 @@ object StudioGlassTokens {
     }
 
     @Composable
-    fun topBarBackgroundColor(isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f): Color {
+    fun topBarBackgroundColor(isDark: Boolean = MaterialTheme.isDark): Color {
         return if (isDark) {
             MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = topBarAlphaDark)
         } else {
@@ -91,7 +91,7 @@ object StudioGlassTokens {
     }
 
     @Composable
-    fun innerPanelBackgroundColor(isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f): Color {
+    fun innerPanelBackgroundColor(isDark: Boolean = MaterialTheme.isDark): Color {
         return if (isDark) {
             MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = innerPanelAlphaDark)
         } else {

@@ -57,7 +57,7 @@ object StudioBadgeColors {
      * 严格消费当前主题的强调色 (Primary / Tertiary / SurfaceVariant) 产生同频呼应
      */
     @Composable
-    fun tierBadge(tier: AccountTier, isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f): BadgeStyle {
+    fun tierBadge(tier: AccountTier, isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
         return when (tier) {
             AccountTier.ULTRA -> BadgeStyle(
                 bg = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (isDark) 0.65f else 0.85f),
@@ -87,7 +87,7 @@ object StudioBadgeColors {
      * 严格消费当前主题的强调色 (PrimaryContainer / TertiaryContainer)
      */
     @Composable
-    fun hostBadge(isDualActive: Boolean, isIdeActive: Boolean, isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f): BadgeStyle {
+    fun hostBadge(isDualActive: Boolean, isIdeActive: Boolean, isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
         return when {
             isDualActive -> BadgeStyle(
                 bg = Color(0xFF047857).copy(alpha = if (isDark) 0.22f else 0.12f),
