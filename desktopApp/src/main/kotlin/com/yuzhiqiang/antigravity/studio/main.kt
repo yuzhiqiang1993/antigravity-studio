@@ -148,11 +148,53 @@ fun main() {
     setupPlatformAppIcon()
 
     application {
+        val configStore = remember {
+            org.koin.core.context.GlobalContext.get().get<com.yuzhiqiang.antigravity.data.storage.ConfigStore>()
+        }
+        val savedBounds = remember { configStore.currentConfig.windowState }
+
+        val savedX = savedBounds.x
+        val savedY = savedBounds.y
+        val initialPosition = remember {
+            if (savedX != null && savedY != null) {
+                WindowPosition(savedX.dp, savedY.dp)
+            } else {
+                WindowPosition(Alignment.Center)
+            }
+        }
+
         val windowState = rememberWindowState(
-            width = 1280.dp,
-            height = 820.dp,
-            position = WindowPosition(Alignment.Center)
+            placement = if (savedBounds.isMaximized) androidx.compose.ui.window.WindowPlacement.Maximized else androidx.compose.ui.window.WindowPlacement.Floating,
+            position = initialPosition,
+            size = androidx.compose.ui.unit.DpSize(
+                width = savedBounds.width.coerceAtLeast(1280).dp,
+                height = savedBounds.height.coerceAtLeast(820).dp
+            )
         )
+
+        val persistWindowState = remember(windowState) {
+            {
+                try {
+                    val isMaximized = windowState.placement == androidx.compose.ui.window.WindowPlacement.Maximized
+                    val widthPx = windowState.size.width.value.toInt().coerceAtLeast(1280)
+                    val heightPx = windowState.size.height.value.toInt().coerceAtLeast(820)
+                    val posX = (windowState.position as? WindowPosition.Absolute)?.x?.value?.toInt()
+                    val posY = (windowState.position as? WindowPosition.Absolute)?.y?.value?.toInt()
+
+                    val newState = com.yuzhiqiang.antigravity.domain.model.WindowStateConfig(
+                        width = widthPx,
+                        height = heightPx,
+                        x = posX,
+                        y = posY,
+                        isMaximized = isMaximized
+                    )
+                    configStore.updateConfig {
+                        it.copy(windowState = newState)
+                    }
+                } catch (_: Throwable) {}
+            }
+        }
+
         var isVisible by remember { mutableStateOf(true) }
         var windowRef by remember { mutableStateOf<ComposeWindow?>(null) }
         val appIcon = AppIconCache.appIconPainter
@@ -221,6 +263,7 @@ fun main() {
                 quitText = s.trayQuitApplication,
                 onAction = showAndFocusWindow,
                 onQuit = {
+                    persistWindowState()
                     cleanupAppResources()
                     exitApplication()
                 }
@@ -229,7 +272,10 @@ fun main() {
 
         Window(
             visible = isVisible,
-            onCloseRequest = { isVisible = false },
+            onCloseRequest = {
+                persistWindowState()
+                isVisible = false
+            },
             state = windowState,
             title = "Antigravity Studio",
             icon = appIcon
@@ -244,6 +290,7 @@ fun main() {
                     window.requestFocus()
                 }
                 onDispose {
+                    persistWindowState()
                     windowRef = null
                 }
             }

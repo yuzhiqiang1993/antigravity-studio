@@ -334,6 +334,12 @@ class AccountDelegate(
                             HotSwitchCoordinator.OverallStatus.ERROR -> NoticeKind.ERROR
                         }
                         showNotice(s.noticeSwitchResult(summary), noticeKind)
+                        if (configStore.currentConfig.desktopNotificationsEnabled) {
+                            com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService.showDesktopNotification(
+                                title = "Antigravity Studio",
+                                message = s.noticeSwitchResult(summary)
+                            )
+                        }
                         if (report.appCli.isApplied ||
                             report.appCli.status == HotSwitchCoordinator.TargetStatus.PENDING_RESTART
                         ) {
@@ -344,7 +350,14 @@ class AccountDelegate(
                     onFailure = { error ->
                         syncHostAccounts().join()
                         onRefreshHostStatus()
-                        showNotice(s.noticeSwitchFailed(error.message ?: s.commonUnknown), NoticeKind.ERROR)
+                        val failMsg = s.noticeSwitchFailed(error.message ?: s.commonUnknown)
+                        showNotice(failMsg, NoticeKind.ERROR)
+                        if (configStore.currentConfig.desktopNotificationsEnabled) {
+                            com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService.showDesktopNotification(
+                                title = "Antigravity Studio",
+                                message = failMsg
+                            )
+                        }
                     }
                 )
             } finally {

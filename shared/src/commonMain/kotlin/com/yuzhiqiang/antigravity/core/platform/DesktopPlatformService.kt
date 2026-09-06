@@ -17,4 +17,7 @@ internal expect object DesktopPlatformService {
     internal fun pickFile(title: String, filterExtension: String? = null): File?
     internal fun pickSaveFile(title: String, defaultName: String? = null, filterExtension: String? = null): File?
     internal fun pickPath(title: String, forDirectory: Boolean = false): File?
+    internal fun showDesktopNotification(title: String, message: String): Boolean
+    internal fun copyToClipboard(text: String): Boolean
+    internal fun readFromClipboard(): String?
 }

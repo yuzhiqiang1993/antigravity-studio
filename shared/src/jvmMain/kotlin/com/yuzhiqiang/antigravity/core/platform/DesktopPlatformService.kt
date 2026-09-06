@@ -160,4 +160,56 @@ internal actual object DesktopPlatformService {
             }
         }.getOrNull()
     }
+
+    internal actual fun showDesktopNotification(title: String, message: String): Boolean {
+        if (title.isBlank() && message.isBlank()) return false
+        return runCatching {
+            when {
+                isMac -> {
+                    // macOS 原生系统通知中心调用 (无需依赖 AWT 托盘图标处于显示状态)
+                    val escapedTitle = title.replace("\\", "\\\\").replace("\"", "\\\"").replace("'", "\\'")
+                    val escapedMsg = message.replace("\\", "\\\\").replace("\"", "\\\"").replace("'", "\\'")
+                    val script = "display notification \"$escapedMsg\" with title \"$escapedTitle\""
+                    val process = ProcessBuilder("osascript", "-e", script).start()
+                    process.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
+                    process.exitValue() == 0
+                }
+                isWindows -> {
+                    // Windows 托盘气泡通知兜底
+                    if (java.awt.SystemTray.isSupported()) {
+                        val tray = java.awt.SystemTray.getSystemTray()
+                        val trayIcon = tray.trayIcons.firstOrNull()
+                        if (trayIcon != null) {
+                            trayIcon.displayMessage(title, message, java.awt.TrayIcon.MessageType.INFO)
+                            true
+                        } else false
+                    } else false
+                }
+                else -> {
+                    // Linux 使用 notify-send
+                    val process = ProcessBuilder("notify-send", title, message).start()
+                    process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)
+                    process.exitValue() == 0
+                }
+            }
+        }.getOrDefault(false)
+    }
+
+    internal actual fun copyToClipboard(text: String): Boolean {
+        return runCatching {
+            java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(text), null)
+            true
+        }.getOrDefault(false)
+    }
+
+    internal actual fun readFromClipboard(): String? {
+        return runCatching {
+            val clipboard = java.awt.Toolkit.getDefaultToolkit().systemClipboard
+            if (clipboard.isDataFlavorAvailable(java.awt.datatransfer.DataFlavor.stringFlavor)) {
+                clipboard.getData(java.awt.datatransfer.DataFlavor.stringFlavor) as? String
+            } else {
+                null
+            }
+        }.getOrNull()
+    }
 }

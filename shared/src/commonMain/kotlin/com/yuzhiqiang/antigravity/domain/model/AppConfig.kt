@@ -81,7 +81,11 @@ data class AppConfig(
     @SerialName("ai_title_model")
     val aiTitleModel: String = "gemini-3.8-flash-high",
     @SerialName("has_completed_onboarding")
-    val hasCompletedOnboarding: Boolean = false
+    val hasCompletedOnboarding: Boolean = false,
+    @SerialName("window_state")
+    val windowState: WindowStateConfig = WindowStateConfig(),
+    @SerialName("desktop_notifications_enabled")
+    val desktopNotificationsEnabled: Boolean = true
 ) {
 
     val isDebugMode: Boolean
@@ -105,3 +109,20 @@ data class AppConfig(
         )
     }
 }
+
+/**
+ * 桌面主窗口尺寸、屏幕坐标与最大化状态持久化配置
+ */
+@Serializable
+data class WindowStateConfig(
+    @SerialName("width")
+    val width: Int = 1280,
+    @SerialName("height")
+    val height: Int = 820,
+    @SerialName("x")
+    val x: Int? = null,
+    @SerialName("y")
+    val y: Int? = null,
+    @SerialName("is_maximized")
+    val isMaximized: Boolean = false
+)
