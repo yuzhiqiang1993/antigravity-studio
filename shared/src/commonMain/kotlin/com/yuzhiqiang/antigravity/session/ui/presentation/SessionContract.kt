@@ -10,7 +10,7 @@ data class SessionUiState(
     val isDetailLoading: Boolean = false,
     val isLoadingMoreMessages: Boolean = false,
     val hasMoreMessages: Boolean = false,
-    val activeSourceTab: SessionSourceType = SessionSourceType.IDE,
+    val activeSourceTab: SessionSourceType? = null,
     val ideCount: Int = 0,
     val appCount: Int = 0,
     val cliCount: Int = 0,
@@ -42,7 +42,7 @@ data class SessionUiState(
 sealed interface SessionIntent {
     data class Refresh(val force: Boolean = false) : SessionIntent
     data class SetAutoRefreshInterval(val seconds: Int) : SessionIntent
-    data class SwitchSourceTab(val sourceType: SessionSourceType) : SessionIntent
+    data class SwitchSourceTab(val sourceType: SessionSourceType?) : SessionIntent
     data class SetWorkspaceFilter(val workspacePath: String?) : SessionIntent
     data object ToggleGroupByPath : SessionIntent
     data class ToggleGroupExpanded(val groupKey: String) : SessionIntent

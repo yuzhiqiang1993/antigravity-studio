@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.i18n.strings
+import com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
 import com.yuzhiqiang.antigravity.ui.components.StatusBadge
@@ -54,7 +55,7 @@ import java.io.File
  * - 激活态具备左侧 3.5dp 纯偶数主色指示条与高亮容器底色
  * - 完美集成桌面原生右键上下文菜单（右键立即聚焦并唤出菜单）
  * - 第一行：置顶图钉 + 清洗后标题 + 步数徽章 + 异常告警
- * - 第二行：所属工程胶囊 + 相对时间 + 紧凑 Monospace 会话 ID
+ * - 第二行：所属工程胶囊 + 宿主来源微胶囊 + 相对时间 + 紧凑 Monospace 会话 ID
  */
 @Composable
 fun CompactSessionCard(
@@ -70,6 +71,7 @@ fun CompactSessionCard(
     onDelete: () -> Unit,
     currentTimeEpochMillis: Long = 0L,
     showWorkspaceBadge: Boolean = true,
+    showSourceBadge: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val s = strings()
@@ -267,6 +269,41 @@ fun CompactSessionCard(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+
+                            // 宿主来源微胶囊 (在全部视角下清晰指示会话所属终端/客户端)
+                            if (showSourceBadge) {
+                                val (sourceIcon, sourceLabel, sourceColor) = when (session.sourceType) {
+                                    SessionSourceType.IDE -> Triple(Icons.Outlined.Code, "IDE", MaterialTheme.colorScheme.secondary)
+                                    SessionSourceType.STANDALONE_APP -> Triple(Icons.Outlined.Apps, "App", MaterialTheme.colorScheme.primary)
+                                    SessionSourceType.CLI -> Triple(Icons.Outlined.Terminal, "CLI", MaterialTheme.colorScheme.tertiary)
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(AppTokens.Radius.xs),
+                                    color = sourceColor.copy(alpha = if (isDark) 0.16f else 0.08f),
+                                    border = BorderStroke(0.6.dp, sourceColor.copy(alpha = if (isDark) 0.35f else 0.25f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = sourceIcon,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(10.dp),
+                                            tint = sourceColor
+                                        )
+                                        Text(
+                                            text = sourceLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            color = sourceColor
                                         )
                                     }
                                 }

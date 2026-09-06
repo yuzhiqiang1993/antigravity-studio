@@ -155,12 +155,13 @@ fun SessionMasterList(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 左侧一体化会话来源选择器 [IDE 30 | App 40 | CLI 14]
-                val sourceTabs = remember(state.ideCount, state.appCount, state.cliCount) {
+                // 左侧一体化会话来源选择器 [全部 84 | IDE 30 | App 40 | CLI 14]
+                val sourceTabs = remember(state.sessions.size, state.ideCount, state.appCount, state.cliCount, s) {
                     listOf(
-                        StudioTabItem(key = SessionSourceType.IDE, title = "IDE", badge = state.ideCount.toString()),
-                        StudioTabItem(key = SessionSourceType.STANDALONE_APP, title = "App", badge = state.appCount.toString()),
-                        StudioTabItem(key = SessionSourceType.CLI, title = "CLI", badge = state.cliCount.toString())
+                        StudioTabItem(key = null as SessionSourceType?, title = s.sessionsSourceAll, badge = state.sessions.size.toString()),
+                        StudioTabItem(key = SessionSourceType.IDE as SessionSourceType?, title = "IDE", badge = state.ideCount.toString()),
+                        StudioTabItem(key = SessionSourceType.STANDALONE_APP as SessionSourceType?, title = "App", badge = state.appCount.toString()),
+                        StudioTabItem(key = SessionSourceType.CLI as SessionSourceType?, title = "CLI", badge = state.cliCount.toString())
                     )
                 }
 
@@ -696,6 +697,7 @@ fun SessionMasterList(
                                             isChecked = session.id in state.selectedSessionIds,
                                             isGeneratingTitle = session.id in state.generatingTitleSessionIds || state.isGeneratingTitleId == session.id,
                                             showWorkspaceBadge = false, // 分组模式下由母体头部承载，子卡片免去冗余的工程微胶囊
+                                            showSourceBadge = state.activeSourceTab == null,
                                             onCardClick = {
                                                 if (state.isSelectionMode) {
                                                     onIntent(SessionIntent.ToggleSelectSession(session.id))
@@ -725,6 +727,7 @@ fun SessionMasterList(
                                 isSelectionMode = state.isSelectionMode,
                                 isChecked = session.id in state.selectedSessionIds,
                                 isGeneratingTitle = session.id in state.generatingTitleSessionIds || state.isGeneratingTitleId == session.id,
+                                showSourceBadge = state.activeSourceTab == null,
                                 onCardClick = {
                                     if (state.isSelectionMode) {
                                         onIntent(SessionIntent.ToggleSelectSession(session.id))

@@ -208,7 +208,7 @@ class SessionDelegate(
         }
     }
 
-    private fun switchSourceTab(sourceType: SessionSourceType) {
+    private fun switchSourceTab(sourceType: SessionSourceType?) {
         detailLoadingJob?.cancel()
         detailLoadingJob = null
         sessionGeneration.incrementAndGet()
@@ -562,7 +562,7 @@ class SessionDelegate(
 
     private fun applyFilterAndSort(
         sessions: List<SessionSummary>,
-        activeSource: SessionSourceType,
+        activeSource: SessionSourceType?,
         filter: SessionFilter
     ): List<SessionSummary> {
         val query = filter.query.trim().lowercase()
@@ -570,8 +570,8 @@ class SessionDelegate(
         val rule = filter.cleanupRule
 
         val filtered = sessions.filter { session ->
-            // 1. 来源分栏过滤
-            if (session.sourceType != activeSource) return@filter false
+            // 1. 来源分栏过滤 (null 代表全部)
+            if (activeSource != null && session.sourceType != activeSource) return@filter false
 
             // 2. 指定工作区过滤
             if (!filter.selectedWorkspace.isNullOrBlank()) {

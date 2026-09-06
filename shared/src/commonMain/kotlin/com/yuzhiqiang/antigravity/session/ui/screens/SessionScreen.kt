@@ -55,6 +55,7 @@ fun SessionScreen(
     var showCleanupRuleDialog by remember { mutableStateOf(false) }
 
     val currentSourceCount = when (state.activeSourceTab) {
+        null -> state.sessions.size
         SessionSourceType.IDE -> state.ideCount
         SessionSourceType.STANDALONE_APP -> state.appCount
         SessionSourceType.CLI -> state.cliCount

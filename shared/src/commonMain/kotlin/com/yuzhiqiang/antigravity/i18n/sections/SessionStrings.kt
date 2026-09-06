@@ -31,6 +31,7 @@ interface SessionStrings {
     val sessionsAiTitle: String
     val sessionsFilterAllWorkspaces: String
     val sessionsFilterAllSources: String
+    val sessionsSourceAll: String
     val sessionsSourceIde: String
     val sessionsSourceApp: String
     val sessionsSourceCli: String
@@ -90,6 +91,7 @@ object SessionStringsZh : SessionStrings {
     override val sessionsAiTitle = "AI 生成标题"
     override val sessionsFilterAllWorkspaces = "所有工作区"
     override val sessionsFilterAllSources = "全部来源"
+    override val sessionsSourceAll = "全部"
     override val sessionsSourceIde = "IDE 插件"
     override val sessionsSourceApp = "独立 App"
     override val sessionsSourceCli = "CLI 终端"
@@ -149,6 +151,7 @@ object SessionStringsEn : SessionStrings {
     override val sessionsAiTitle = "Generate Title with AI"
     override val sessionsFilterAllWorkspaces = "All Workspaces"
     override val sessionsFilterAllSources = "All Sources"
+    override val sessionsSourceAll = "All"
     override val sessionsSourceIde = "IDE Plugin"
     override val sessionsSourceApp = "Standalone App"
     override val sessionsSourceCli = "CLI Terminal"
