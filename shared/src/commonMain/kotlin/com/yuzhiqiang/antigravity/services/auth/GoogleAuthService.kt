@@ -62,7 +62,9 @@ data class GoogleUserInfo(
     val picture: String? = null
 )
 
-class GoogleAuthService : AutoCloseable {
+class GoogleAuthService(
+    private val httpClient: HttpClient = com.yuzhiqiang.antigravity.network.StudioHttpClientFactory.apiClient
+) : AutoCloseable {
 
     companion object {
         const val CLIENT_ID = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
@@ -84,20 +86,6 @@ class GoogleAuthService : AutoCloseable {
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
-    }
-
-    private val httpClient = HttpClient(OkHttp) {
-        engine {
-            config {
-                proxySelector(com.yuzhiqiang.antigravity.network.PlatformNetworkConfig.createSmartProxySelector())
-                connectTimeout(15, TimeUnit.SECONDS)
-                readTimeout(30, TimeUnit.SECONDS)
-            }
-        }
-        install(HttpTimeout) {
-            connectTimeoutMillis = 15_000L
-            requestTimeoutMillis = 30_000L
-        }
     }
 
     private val oauthLifecycleLock = Any()

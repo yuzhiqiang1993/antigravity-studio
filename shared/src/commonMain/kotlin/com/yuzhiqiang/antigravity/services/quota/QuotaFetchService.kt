@@ -33,8 +33,11 @@ import java.util.concurrent.TimeUnit
  * 3. 支持官方模型族鲁棒分类 (Claude / Gemini / 3P / Anthropic / GPT) 与窗口顺序归一化；
  * 4. 具备 Token 401 自动检测与重试容错机制。
  */
+import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
+
 class QuotaFetchService(
-    private val tokenRefreshCallback: (suspend (refreshToken: String) -> Result<String>)? = null
+    private val tokenRefreshCallback: (suspend (refreshToken: String) -> Result<String>)? = null,
+    private val httpClient: HttpClient = StudioHttpClientFactory.apiClient
 ) {
 
     companion object {
@@ -49,20 +52,6 @@ class QuotaFetchService(
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
-    }
-
-    private val httpClient = HttpClient(OkHttp) {
-        engine {
-            config {
-                proxySelector(PlatformNetworkConfig.createSmartProxySelector())
-                connectTimeout(6, TimeUnit.SECONDS)
-                readTimeout(10, TimeUnit.SECONDS)
-            }
-        }
-        install(HttpTimeout) {
-            connectTimeoutMillis = 6_000L
-            requestTimeoutMillis = 10_000L
-        }
     }
 
     /**

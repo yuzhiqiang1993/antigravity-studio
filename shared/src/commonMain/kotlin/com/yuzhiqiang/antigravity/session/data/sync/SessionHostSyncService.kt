@@ -34,20 +34,7 @@ object SessionHostSyncService {
         isLenient = true
     }
 
-    private val httpClient by lazy {
-        HttpClient(OkHttp) {
-            engine {
-                config {
-                    connectTimeout(1, TimeUnit.SECONDS)
-                    readTimeout(2, TimeUnit.SECONDS)
-                }
-            }
-            install(HttpTimeout) {
-                connectTimeoutMillis = 1000L
-                requestTimeoutMillis = 2000L
-            }
-        }
-    }
+    private val httpClient get() = com.yuzhiqiang.antigravity.network.StudioHttpClientFactory.fastProbeClient
 
     /**
      * 统一入口：根据会话所属的来源类型，全量物理同步目标宿主的持久化索引，并尝试触发运行时热刷新

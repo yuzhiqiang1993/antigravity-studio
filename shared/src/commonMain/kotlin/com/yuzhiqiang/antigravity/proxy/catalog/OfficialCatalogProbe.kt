@@ -55,19 +55,7 @@ object OfficialCatalogProbe {
         prettyPrint = true
     }
 
-    private val httpClient = HttpClient(OkHttp) {
-        engine {
-            config {
-                proxySelector(PlatformNetworkConfig.createSmartProxySelector())
-                connectTimeout(6, TimeUnit.SECONDS)
-                readTimeout(10, TimeUnit.SECONDS)
-            }
-        }
-        install(HttpTimeout) {
-            connectTimeoutMillis = 6_000L
-            requestTimeoutMillis = 10_000L
-        }
-    }
+    private val httpClient: HttpClient get() = com.yuzhiqiang.antigravity.network.StudioHttpClientFactory.apiClient
 
     private val _officialModelsFlow = MutableStateFlow<List<OfficialCatalogModel>>(emptyList())
 

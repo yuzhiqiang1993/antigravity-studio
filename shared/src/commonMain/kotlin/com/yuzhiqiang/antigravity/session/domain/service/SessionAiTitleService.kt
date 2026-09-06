@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
+import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.session.data.source.SessionTitleGenerator
 import io.ktor.client.HttpClient
@@ -74,28 +75,14 @@ class SessionAiTitleService(
     private val accountStore: AccountStore? = null,
     private val googleAuthService: GoogleAuthService? = null,
     private val configStore: ConfigStore? = null,
-    private val httpClient: HttpClient = createDefaultHttpClient(),
+    private val httpClient: HttpClient = StudioHttpClientFactory.apiClient,
     private val sessionDbStepReader: SessionDbStepReader = DefaultSessionDbStepReader()
 ) {
     companion object {
         private const val TAG = "SessionAiTitleService"
         private const val DEFAULT_PROJECT_ID = "cloudaicompanion-enterprise"
 
-        fun createDefaultHttpClient(): HttpClient {
-            return HttpClient(OkHttp) {
-                engine {
-                    config {
-                        proxySelector(PlatformNetworkConfig.createSmartProxySelector())
-                        connectTimeout(5, TimeUnit.SECONDS)
-                        readTimeout(8, TimeUnit.SECONDS)
-                    }
-                }
-                install(HttpTimeout) {
-                    connectTimeoutMillis = 5_000L
-                    requestTimeoutMillis = 8_000L
-                }
-            }
-        }
+        fun createDefaultHttpClient(): HttpClient = StudioHttpClientFactory.apiClient
 
         // 真实 Cloud Code streamGenerateContent 接口端点（对齐 Cockpit STREAM_GENERATE_ENDPOINTS）
         private val STREAM_GENERATE_ENDPOINTS = listOf(
