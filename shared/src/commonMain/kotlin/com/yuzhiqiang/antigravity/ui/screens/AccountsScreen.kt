@@ -6,9 +6,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import com.yuzhiqiang.antigravity.ui.theme.isDark
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -99,9 +101,7 @@ fun AccountsScreen(
     var accountToDelete by remember { mutableStateOf<AccountInfo?>(null) }
     var accountToSwitch by remember { mutableStateOf<AccountInfo?>(null) }
 
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-
-    val scrollState = rememberScrollState()
+    val isDark = MaterialTheme.isDark
 
     // 过滤与排序 (将 App & CLI 和 IDE 活跃账号固定置顶在前面)
     val displayAccounts = remember(
@@ -423,75 +423,67 @@ fun AccountsScreen(
             }
         }
 
-        // 3. 底部可滚动区域 (账号列表 + 刷新状态栏)
-        Column(
+        // 3. 底部虚拟化滚动区域 (账号列表 + 响应式网格)
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .verticalScroll(scrollState),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 账号卡片 桌面端智能响应式自适应网格 (Responsive Adaptive Grid: 2 ~ 5 列自适应)
-            if (accounts.isEmpty()) {
-                EmptyAccountsCard(onAddClick = { showAddDialog = true })
-            } else if (displayAccounts.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
-                        .padding(36.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = s.accountsSearchNoMatch(searchQuery),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            val availableWidth = maxWidth
+            // 动态计算最佳列数 (正常桌面窗口默认一行显示 3 个卡片)
+            val columns = if (viewMode == AccountsViewMode.GRID) {
+                when {
+                    availableWidth >= 1480.dp -> 4 // 宽屏/4K: 4 列
+                    availableWidth >= 880.dp -> 3 // 正常桌面窗口: 一行显示 3 个
+                    availableWidth >= 580.dp -> 2 // 分屏窗口: 2 列
+                    else -> 1                      // 紧凑窄窗口: 1 列
                 }
             } else {
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val availableWidth = maxWidth
-                    // 动态计算最佳列数 (正常桌面窗口默认一行显示 3 个卡片)
-                    val columns = if (viewMode == AccountsViewMode.GRID) {
-                        when {
-                            availableWidth >= 1480.dp -> 4 // 宽屏/4K: 4 列
-                            availableWidth >= 880.dp -> 3 // 正常桌面窗口: 一行显示 3 个
-                            availableWidth >= 580.dp -> 2 // 分屏窗口: 2 列
-                            else -> 1                      // 紧凑窄窗口: 1 列
-                        }
-                    } else {
-                        1 // 列表模式始终单列全宽
+                1 // 列表模式始终单列全宽
+            }
+
+            val accountRows = remember(displayAccounts, columns) {
+                displayAccounts.chunked(columns)
+            }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                if (accounts.isEmpty()) {
+                    item(key = "empty_accounts") {
+                        EmptyAccountsCard(onAddClick = { showAddDialog = true })
                     }
-
-                    val accountRows = displayAccounts.chunked(columns)
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .animateContentSize(
-                                animationSpec = androidx.compose.animation.core.spring(
-                                    stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
-                                    dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy
-                                )
-                            ),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        accountRows.forEach { rowAccounts ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .animateContentSize(
-                                        animationSpec = androidx.compose.animation.core.spring(
-                                            stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
-                                            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy
-                                        )
-                                    ),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                for (i in 0 until columns) {
-                                    if (i < rowAccounts.size) {
-                                        val acc = rowAccounts[i]
+                } else if (displayAccounts.isEmpty()) {
+                    item(key = "empty_search") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+                                .padding(36.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = s.accountsSearchNoMatch(searchQuery),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    items(
+                        items = accountRows,
+                        key = { row -> row.joinToString("_") { it.id } }
+                    ) { rowAccounts ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            for (i in 0 until columns) {
+                                if (i < rowAccounts.size) {
+                                    val acc = rowAccounts[i]
+                                    key(acc.id) {
                                         val matchesIde = !ideActiveEmail.isNullOrBlank() && acc.email.equals(
                                             ideActiveEmail,
                                             ignoreCase = true
@@ -502,14 +494,7 @@ fun AccountsScreen(
                                         )
 
                                         Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .animateContentSize(
-                                                    animationSpec = androidx.compose.animation.core.spring(
-                                                        stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
-                                                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy
-                                                    )
-                                                )
+                                            modifier = Modifier.weight(1f)
                                         ) {
                                             StudioAccountCard(
                                                 account = acc,
@@ -539,16 +524,15 @@ fun AccountsScreen(
                                                 onDelete = { accountToDelete = acc }
                                             )
                                         }
-                                    } else {
-                                        Spacer(modifier = Modifier.weight(1f))
                                     }
+                                } else {
+                                    Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
                         }
                     }
                 }
             }
-
         }
     }
 

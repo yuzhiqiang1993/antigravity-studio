@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
+import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 import com.yuzhiqiang.antigravity.ui.theme.isDark
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.i18n.strings
@@ -720,6 +721,34 @@ fun SessionMasterList(
                                     if (keyEvent.isMetaPressed || keyEvent.isCtrlPressed) {
                                         state.activeSession?.let { onOpenDeleteConfirmDialog(listOf(it.id)) }
                                         true
+                                    } else false
+                                }
+
+                                Key.R -> {
+                                    if (keyEvent.isMetaPressed || keyEvent.isCtrlPressed) {
+                                        state.activeSession?.let { onOpenRenameDialog(it) }
+                                        true
+                                    } else false
+                                }
+
+                                Key.F2 -> {
+                                    state.activeSession?.let { onOpenRenameDialog(it) }
+                                    true
+                                }
+
+                                Key.M -> {
+                                    if (keyEvent.isMetaPressed || keyEvent.isCtrlPressed) {
+                                        state.activeSession?.let { onOpenMoveWorkspaceDialog(it) }
+                                        true
+                                    } else false
+                                }
+
+                                Key.C -> {
+                                    if (keyEvent.isMetaPressed || keyEvent.isCtrlPressed) {
+                                        state.activeSession?.let {
+                                            copyToClipboard(it.id)
+                                            true
+                                        } ?: false
                                     } else false
                                 }
 
