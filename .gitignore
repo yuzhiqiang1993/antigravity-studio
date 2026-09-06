@@ -112,3 +112,4 @@ temp/
 .agents/
 docs/
 AGENTS.md
+.codegraph/
