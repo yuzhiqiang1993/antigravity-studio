@@ -119,6 +119,7 @@ private fun cleanupAppResources() {
             stopThread.start()
             stopThread.join(1600L)
         }
+        com.yuzhiqiang.antigravity.network.StudioHttpClientFactory.closeAll()
     } catch (_: Throwable) {
     }
 }

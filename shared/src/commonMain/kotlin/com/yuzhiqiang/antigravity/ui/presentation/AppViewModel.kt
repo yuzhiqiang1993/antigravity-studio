@@ -433,78 +433,26 @@ class AppViewModel(
     val sessionUiState: StateFlow<SessionUiState> get() = sessionDelegate.uiState
     fun onSessionIntent(intent: SessionIntent) = sessionDelegate.onIntent(intent)
 
+    private val bootstrapper = AppBootstrapper(
+        scope = viewModelScope,
+        configStore = configStore,
+        proxyServer = proxyServer,
+        accountStore = accountStore,
+        accountDelegate = accountDelegate,
+        tokenRenewalManager = tokenRenewalManager,
+        quotaPoller = quotaPoller,
+        usageRepository = usageRepository,
+        usageDelegate = usageDelegate,
+        sessionDelegate = sessionDelegate,
+        onOfficialModelsUpdated = { _officialModels.value = it },
+        onFetchOfficialModels = { fetchOfficialModels() },
+        onCheckForUpdates = { checkForUpdates(isManual = false) },
+        onRefreshHostStatus = { refreshHostStatus() },
+        onShowOnboarding = { _showOnboardingDialog.value = true }
+    )
+
     init {
-        val initialLang = AppLanguage.fromCode(configStore.currentConfig.language)
-        I18nManager.currentLanguage = initialLang
-        PlatformNetworkConfig.applyOutboundProxy(configStore.currentConfig.outboundProxy)
-
-        // 启动底层文件与进程生命周期异步监听器
-        com.yuzhiqiang.antigravity.services.events.HostFileWatcher.start()
-        com.yuzhiqiang.antigravity.services.events.HostProcessWatcher.start()
-
-        // 订阅全局跨进程被动事件流
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            com.yuzhiqiang.antigravity.services.events.HostEventHub.events.collect { event ->
-                when (event) {
-                    is com.yuzhiqiang.antigravity.services.events.HostEvent.FileModified -> {
-                        syncHostAccounts()
-                    }
-
-                    is com.yuzhiqiang.antigravity.services.events.HostEvent.ProcessExited -> {
-                        refreshHostStatus()
-                    }
-                }
-            }
-        }
-
-        // 订阅官方模型动态更新流（无论是主动刷新还是 IDE 本地代理透传拦截）
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            OfficialCatalogProbe.officialModelsFlow.collect { models ->
-                if (models.isNotEmpty()) {
-                    _officialModels.value = models
-                }
-            }
-        }
-
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            syncHostAccounts().join()
-            startHostAccountDetectionLoop()
-            tokenRenewalManager.start()
-            quotaPoller.start(
-                accountsProvider = { accountStore.currentAccounts() },
-                activeAccountsProvider = { accountDelegate.currentActiveAccounts() },
-                configProvider = { configStore.currentConfig }
-            )
-            proxyServer.start(configStore.currentConfig.proxyPort)
-            refreshHostStatus()
-
-            // 互不依赖的后台任务并发并行拉起，弱网或离线时绝不阻塞本地用量与核心服务
-            launch {
-                fetchOfficialModels()
-            }
-            launch {
-                val savedCustomPricing = configStore.currentConfig.customPricingPath
-                if (!savedCustomPricing.isNullOrBlank()) {
-                    usageRepository.pricingService.setCustomPricingSource(savedCustomPricing)
-                }
-                // 重新计算已加载的磁盘快照，再启动首次扫描，避免价格变更只在下一次手动刷新生效。
-                usageDelegate.recompute()
-                // 价格配置完成后再启动首次用量扫描，确保首屏费用不会使用旧费率。
-                usageDelegate.startInitialRefresh()
-            }
-            launch {
-                if (configStore.currentConfig.autoCheckUpdate) {
-                    checkForUpdates(isManual = false)
-                }
-            }
-            launch {
-                sessionDelegate.onIntent(SessionIntent.Refresh())
-            }
-
-            if (!configStore.currentConfig.hasCompletedOnboarding) {
-                _showOnboardingDialog.value = true
-            }
-        }
+        bootstrapper.bootstrap()
     }
 
     fun syncHostAccounts(): Job = accountDelegate.syncHostAccounts()
@@ -954,6 +902,7 @@ class AppViewModel(
         com.yuzhiqiang.antigravity.services.events.HostFileWatcher.stop()
         com.yuzhiqiang.antigravity.services.events.HostProcessWatcher.stop()
         googleAuthService.close()
+        com.yuzhiqiang.antigravity.network.StudioHttpClientFactory.closeAll()
         super.onCleared()
     }
 }
