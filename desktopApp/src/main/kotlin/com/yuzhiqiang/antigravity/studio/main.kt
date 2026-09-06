@@ -289,7 +289,44 @@ fun main() {
                     window.toFront()
                     window.requestFocus()
                 }
+
+                // 顶部标题栏区域双击最大化 / 还原监听器 (macOS 原生双击 Zoom 行为)
+                val isMac = System.getProperty("os.name", "").lowercase().contains("mac")
+                val titleBarDoubleClickListener = java.awt.event.AWTEventListener { event ->
+                    if (event is java.awt.event.MouseEvent &&
+                        event.id == java.awt.event.MouseEvent.MOUSE_CLICKED &&
+                        event.clickCount == 2 &&
+                        event.button == java.awt.event.MouseEvent.BUTTON1
+                    ) {
+                        val component = event.component ?: return@AWTEventListener
+                        if (SwingUtilities.getWindowAncestor(component) == window) {
+                            val pt = SwingUtilities.convertPoint(component, event.point, window)
+                            val isControlArea = if (isMac) pt.x in 0..85 else pt.x >= (window.width - 150)
+                            // 位于顶部 42px 内且避让系统原生控制按钮区
+                            if (pt.y in 0..42 && !isControlArea) {
+                                SwingUtilities.invokeLater {
+                                    if (windowState.placement == androidx.compose.ui.window.WindowPlacement.Maximized) {
+                                        windowState.placement = androidx.compose.ui.window.WindowPlacement.Floating
+                                    } else {
+                                        windowState.placement = androidx.compose.ui.window.WindowPlacement.Maximized
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                try {
+                    java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(
+                        titleBarDoubleClickListener,
+                        java.awt.AWTEvent.MOUSE_EVENT_MASK
+                    )
+                } catch (_: Exception) {}
+
                 onDispose {
+                    try {
+                        java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(titleBarDoubleClickListener)
+                    } catch (_: Exception) {}
                     persistWindowState()
                     windowRef = null
                 }
