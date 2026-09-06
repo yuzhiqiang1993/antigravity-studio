@@ -69,6 +69,7 @@ fun CompactSessionCard(
     onMoveWorkspace: () -> Unit,
     onDelete: () -> Unit,
     currentTimeEpochMillis: Long = 0L,
+    showWorkspaceBadge: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val s = strings()
@@ -79,8 +80,8 @@ fun CompactSessionCard(
 
     // 智能微轮廓过渡 (柔和高级质感，清晰区分选中态与默认态)
     val targetBorderColor = when {
-        isChecked -> MaterialTheme.colorScheme.primary.copy(alpha = 0.80f)
-        isActive -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.70f else 0.65f)
+        isChecked -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.85f else 0.80f)
+        isActive -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.85f else 0.80f)
         session.isPinned -> MaterialTheme.colorScheme.primary.copy(alpha = if (isHovered) 0.55f else 0.30f)
         isHovered -> if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.70f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.50f)
         else -> if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
@@ -88,19 +89,8 @@ fun CompactSessionCard(
     val animatedBorderColor by animateColorAsState(targetBorderColor, tween(150), label = "CardBorder")
     val borderWidth = if (isChecked || isActive) 1.2.dp else 0.8.dp
 
-    // 背景底色过渡 (纯净立体容器质感，严格跟随主题调色板)
+    // 背景底色过渡：选中与激活时不施加重底色，仅以纯粹精致边框表示选中，悬停时轻微提升
     val targetBgColor = when {
-        isChecked -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.25f else 0.15f)
-        isActive -> if (isDark) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
-        } else {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.12f)
-        }
-        session.isPinned -> if (isHovered) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.20f else 0.16f)
-        } else {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.12f else 0.08f)
-        }
         isHovered -> MaterialTheme.colorScheme.surfaceContainerHigh
         else -> if (isDark) MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.75f) else MaterialTheme.colorScheme.surface
     }
@@ -132,29 +122,10 @@ fun CompactSessionCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(IntrinsicSize.Min),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // 左边缘主色激活指示条 (3.5dp 优雅胶囊指示条)
-                Box(
-                    modifier = Modifier
-                        .width(3.5.dp)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp))
-                        .background(
-                            if (isActive) MaterialTheme.colorScheme.primary
-                            else if (isChecked) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                            else Color.Transparent
-                        )
-                )
-
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
                     // 批量模式下的复选框 (统一采用 StudioCheckbox)
                     if (isSelectionMode) {
                         StudioCheckbox(
@@ -271,33 +242,35 @@ fun CompactSessionCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            // 工程微胶囊标签
-                            Surface(
-                                shape = RoundedCornerShape(AppTokens.Radius.xs),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = BorderStroke(
-                                    0.8.dp,
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.50f)
-                                )
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            // 工程微胶囊标签 (仅在需要时展示，分组模式下由母体头部承载故可省去)
+                            if (showWorkspaceBadge) {
+                                Surface(
+                                    shape = RoundedCornerShape(AppTokens.Radius.xs),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    border = BorderStroke(
+                                        0.8.dp,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.50f)
+                                    )
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Folder,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(12.dp),
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                    Text(
-                                        text = session.workspaceName.ifBlank { "通用工程" },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Folder,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(12.dp),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = session.workspaceName.ifBlank { "通用工程" },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
 
@@ -368,7 +341,6 @@ fun CompactSessionCard(
                                         )
                                     }
                                 }
-                            }
                         }
                     }
                 }

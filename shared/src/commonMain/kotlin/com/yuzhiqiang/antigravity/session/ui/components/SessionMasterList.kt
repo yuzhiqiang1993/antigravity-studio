@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,10 +25,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.*
@@ -45,8 +49,6 @@ import com.yuzhiqiang.antigravity.session.domain.model.*
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionUiState
 import com.yuzhiqiang.antigravity.ui.components.*
-import com.yuzhiqiang.antigravity.ui.screens.models.AiTitleModelOption
-import com.yuzhiqiang.antigravity.ui.screens.models.DEFAULT_OFFICIAL_GEMINI_TITLE_OPTIONS
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
@@ -57,8 +59,7 @@ import java.io.File
 /**
  * 左侧 Master 导航列表面板 (SessionMasterList):
  * - 集成会话来源滑动 Tab (IDE / App / CLI) 及计数
- * - 紧凑搜索框与工程下拉筛选器
- * - 常用工程快捷药丸栏
+ * - 紧凑搜索框与工程快捷药丸栏（含更多工程下拉）
  * - 视图切换 (目录分组 vs 平铺列表)、排序规则、高级清理规则、批量管理
  * - 桌面原生键盘 ↑ / ↓ 方向键焦点导航与视口平滑滚动跟随
  * - 原生 StudioVerticalScrollbar 顺滑滚动条
@@ -71,11 +72,6 @@ fun SessionMasterList(
     onOpenMoveWorkspaceDialog: (SessionSummary) -> Unit,
     onOpenDeleteConfirmDialog: (List<String>) -> Unit,
     onOpenCleanupRuleDialog: () -> Unit,
-    currentAiTitleModel: String = "gemini-3.8-flash-high",
-    availableGeminiModels: List<AiTitleModelOption> = DEFAULT_OFFICIAL_GEMINI_TITLE_OPTIONS,
-    hasLoggedInAccount: Boolean = true,
-    onNavigateToAccounts: () -> Unit = {},
-    onUpdateAiTitleModel: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val s = strings()
@@ -87,7 +83,6 @@ fun SessionMasterList(
     var showSortMenu by remember { mutableStateOf(false) }
     var showProjectFilterMenu by remember { mutableStateOf(false) }
     var showAutoRefreshDropdown by remember { mutableStateOf(false) }
-    var showAiModelDropdown by remember { mutableStateOf(false) }
 
     // 各工程对应的主会话数量映射
     val workspaceSessionCounts = remember(state.sessions) {
@@ -179,40 +174,12 @@ fun SessionMasterList(
 
                 Spacer(Modifier.width(16.dp))
 
-                // 右侧控制组：统一 34dp 规格，与 UsageScreen 水平排列完全对齐
+                // 右侧控制组：统一 34dp 规格，紧凑轻量，彻底消灭横向滚动条
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // 1. 工程筛选下拉触发器
-                    val currentWs = state.currentFilter.selectedWorkspace
-                    val currentWsLabel = currentWs?.let {
-                        File(it.removePrefix("file://")).name.ifBlank { it }
-                    } ?: "全部工程"
-                    val isProjectCustom = currentWs != null
-
-                    Box {
-                        StudioTooltip(text = if (isProjectCustom) "工程筛选：$currentWsLabel" else "按工程筛选会话", enabled = !showProjectFilterMenu) {
-                            StudioDropdownTrigger(
-                                text = currentWsLabel,
-                                leadingIcon = Icons.Outlined.Folder,
-                                isActive = isProjectCustom,
-                                onClick = { showProjectFilterMenu = !showProjectFilterMenu }
-                            )
-                        }
-
-                        WorkspaceFilterDropdown(
-                            expanded = showProjectFilterMenu,
-                            onDismissRequest = { showProjectFilterMenu = false },
-                            currentWorkspace = currentWs,
-                            availableWorkspaces = state.availableWorkspaces,
-                            workspaceSessionCounts = workspaceSessionCounts,
-                            totalSessionsCount = state.sessions.size,
-                            onSelectWorkspace = { onIntent(SessionIntent.SetWorkspaceFilter(it)) }
-                        )
-                    }
-
-                    // 2. 排序规则下拉触发器
+                    // 1. 排序规则下拉触发器
                     val sortLabel = when (state.currentFilter.sortOrder) {
                         SessionSortOrder.RECENT -> s.sessionsSortRecent
                         SessionSortOrder.INTERACTIONS -> s.sessionsSortInteractions
@@ -262,190 +229,190 @@ fun SessionMasterList(
                         }
                     }
 
-                    // 3. AI 会话生成模型选择器 (统一 34dp 规格，与模型管理官方 Gemini 严格对齐)
-                    val activeAiModel = currentAiTitleModel.ifBlank { "gemini-3.8-flash-high" }
-                    val currentOption = availableGeminiModels.find { it.id == activeAiModel }
-                    val displayLabel = currentOption?.displayName ?: activeAiModel
+                    // 2. 动作分段微图标组 (清理规则 | 目录分组切换 | 批量管理模式，高 34dp)
+                    val isCustomActive = state.currentFilter.cleanupRule.isCustomActive
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                        ),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // 2.1 清理规则
+                            StudioTooltip(text = if (isCustomActive) "已激活清理过滤规则，点击调整" else "自定义沉睡与低互动清理筛选") {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .background(if (isCustomActive) AppStatusColors.warning.copy(alpha = 0.15f) else Color.Transparent)
+                                        .clickable(onClick = onOpenCleanupRuleDialog)
+                                        .pointerHoverIcon(PointerIcon.Hand),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.FilterList,
+                                        contentDescription = "清理规则",
+                                        tint = if (isCustomActive) AppStatusColors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
 
-                    val tooltipText = if (!hasLoggedInAccount) {
-                        "未检测到登录账号，AI 生成会话功能暂不可用（点击切换或前往登录）"
-                    } else {
-                        "AI 会话标题提炼模型: $displayLabel（点击可切换）"
+                            VerticalDivider(
+                                modifier = Modifier.height(18.dp),
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                            )
+
+                            // 2.2 目录分组 / 平铺视图切换
+                            StudioTooltip(text = if (state.currentFilter.groupByPath) "当前按工程目录分组，点击切换平铺列表" else "当前平铺展示，点击按工程目录分组") {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .background(if (state.currentFilter.groupByPath) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else Color.Transparent)
+                                        .clickable { onIntent(SessionIntent.ToggleGroupByPath) }
+                                        .pointerHoverIcon(PointerIcon.Hand),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (state.currentFilter.groupByPath) Icons.Outlined.AccountTree else Icons.AutoMirrored.Outlined.FormatListBulleted,
+                                        contentDescription = "视图切换",
+                                        tint = if (state.currentFilter.groupByPath) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+
+                            VerticalDivider(
+                                modifier = Modifier.height(18.dp),
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                            )
+
+                            // 2.3 批量管理模式
+                            StudioTooltip(text = if (state.isSelectionMode) "退出批量选择模式" else "进入批量管理模式") {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .background(if (state.isSelectionMode) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else Color.Transparent)
+                                        .clickable { onIntent(SessionIntent.ToggleBatchMode) }
+                                        .pointerHoverIcon(PointerIcon.Hand),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (state.isSelectionMode) Icons.Outlined.Check else Icons.Outlined.Checklist,
+                                        contentDescription = "批量管理",
+                                        tint = if (state.isSelectionMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
 
-                    Box {
-                        StudioTooltip(
-                            text = tooltipText,
-                            enabled = !showAiModelDropdown
-                        ) {
-                            StudioDropdownTrigger(
-                                text = displayLabel,
-                                leadingIcon = if (!hasLoggedInAccount) Icons.Outlined.AccountCircle else Icons.Outlined.AutoAwesome,
-                                isActive = showAiModelDropdown,
-                                onClick = { showAiModelDropdown = !showAiModelDropdown }
-                            )
-                        }
-
-                        StudioDropdownMenu(
-                            expanded = showAiModelDropdown,
-                            onDismissRequest = { showAiModelDropdown = false },
-                            modifier = Modifier.widthIn(min = 230.dp)
-                        ) {
-                            if (!hasLoggedInAccount) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
-                                    shape = RoundedCornerShape(6.dp),
+                    // 3. 一体化刷新组合组件 (左侧点击即时手动刷新，右侧微型下拉设置自动刷新频率)
+                    val isAutoRefreshActive = state.autoRefreshIntervalSeconds > 0
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                        ),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            StudioTooltip(text = s.sessionsRefresh) {
+                                Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                                        .clickable {
-                                            showAiModelDropdown = false
-                                            onNavigateToAccounts()
-                                        }
+                                        .size(34.dp)
+                                        .clickable { onIntent(SessionIntent.Refresh(force = true)) }
+                                        .pointerHoverIcon(PointerIcon.Hand),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (state.isScanning) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(15.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Refresh,
+                                            contentDescription = s.sessionsRefresh,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+
+                            VerticalDivider(
+                                modifier = Modifier.height(18.dp),
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                            )
+
+                            Box {
+                                StudioTooltip(
+                                    text = if (isAutoRefreshActive) "自动刷新：每${state.autoRefreshIntervalSeconds}秒（点击修改）" else "自动刷新：已关闭（点击设置）",
+                                    enabled = !showAutoRefreshDropdown
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .height(34.dp)
+                                            .background(
+                                                if (isAutoRefreshActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                                else Color.Transparent
+                                            )
+                                            .clickable { showAutoRefreshDropdown = !showAutoRefreshDropdown }
+                                            .padding(horizontal = 7.dp)
+                                            .pointerHoverIcon(PointerIcon.Hand),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Icon(
-                                            Icons.Outlined.Warning,
+                                            imageVector = Icons.Outlined.Timer,
+                                            contentDescription = "自动刷新",
+                                            modifier = Modifier.size(14.dp),
+                                            tint = if (isAutoRefreshActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (isAutoRefreshActive) {
+                                            Text(
+                                                text = "${state.autoRefreshIntervalSeconds}s",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = Icons.Outlined.ArrowDropDown,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Text(
-                                            text = "未登录账号，点击前往登录",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.error,
-                                            fontWeight = FontWeight.SemiBold
+                                            modifier = Modifier.size(14.dp),
+                                            tint = if (isAutoRefreshActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(vertical = 4.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                )
-                            }
 
-                            availableGeminiModels.forEach { option ->
-                                StudioDropdownMenuItem(
-                                    text = option.displayName,
-                                    isSelected = activeAiModel == option.id,
-                                    onClick = {
-                                        onUpdateAiTitleModel(option.id)
-                                        showAiModelDropdown = false
+                                StudioDropdownMenu(
+                                    expanded = showAutoRefreshDropdown,
+                                    onDismissRequest = { showAutoRefreshDropdown = false },
+                                    modifier = Modifier.widthIn(min = 120.dp)
+                                ) {
+                                    listOf(0, 10, 30, 60, 300).forEach { intervalSec ->
+                                        val itemLabel = if (intervalSec == 0) s.sessionsAutoRefreshOff else s.sessionsAutoRefreshSeconds(intervalSec)
+                                        StudioDropdownMenuItem(
+                                            text = itemLabel,
+                                            isSelected = state.autoRefreshIntervalSeconds == intervalSec,
+                                            onClick = {
+                                                onIntent(SessionIntent.SetAutoRefreshInterval(intervalSec))
+                                                showAutoRefreshDropdown = false
+                                            }
+                                        )
                                     }
-                                )
-                            }
-                        }
-                    }
-
-                    // 4. 动作微按钮组 (34dp x 34dp 规格，圆角 8dp，与 StudioDropdownTrigger 严格一致)
-                    // 3.1 清理规则
-                    val isCustomActive = state.currentFilter.cleanupRule.isCustomActive
-                    StudioTooltip(text = if (isCustomActive) "已激活清理过滤规则，点击调整" else "自定义沉睡与低互动清理筛选") {
-                        MasterActionIconButton(
-                            icon = Icons.Outlined.FilterList,
-                            isActive = isCustomActive,
-                            activeTint = AppStatusColors.warning,
-                            onClick = onOpenCleanupRuleDialog
-                        )
-                    }
-
-                    // 3.2 目录分组 / 平铺视图切换
-                    StudioTooltip(text = if (state.currentFilter.groupByPath) "当前按工程目录分组，点击切换平铺列表" else "当前平铺展示，点击按工程目录分组") {
-                        MasterActionIconButton(
-                            icon = if (state.currentFilter.groupByPath) Icons.Outlined.AccountTree else Icons.AutoMirrored.Outlined.FormatListBulleted,
-                            isActive = state.currentFilter.groupByPath,
-                            onClick = { onIntent(SessionIntent.ToggleGroupByPath) }
-                        )
-                    }
-
-                    // 3.3 批量管理模式
-                    StudioTooltip(text = if (state.isSelectionMode) "退出批量选择模式" else "进入批量管理模式") {
-                        MasterActionIconButton(
-                            icon = if (state.isSelectionMode) Icons.Outlined.Check else Icons.Outlined.Checklist,
-                            isActive = state.isSelectionMode,
-                            onClick = { onIntent(SessionIntent.ToggleBatchMode) }
-                        )
-                    }
-
-                    // 4. 定时刷新下拉选择 (与 UsageScreen 保持一致)
-                    val isAutoRefreshActive = state.autoRefreshIntervalSeconds > 0
-                    val autoRefreshLabel = if (state.autoRefreshIntervalSeconds == 0) {
-                        s.sessionsAutoRefreshOff
-                    } else {
-                        s.sessionsAutoRefreshSeconds(state.autoRefreshIntervalSeconds)
-                    }
-
-                    Box {
-                        StudioTooltip(text = s.sessionsAutoRefreshTooltip, enabled = !showAutoRefreshDropdown) {
-                            StudioDropdownTrigger(
-                                text = autoRefreshLabel,
-                                leadingIcon = Icons.Outlined.Timer,
-                                isActive = isAutoRefreshActive,
-                                onClick = { showAutoRefreshDropdown = !showAutoRefreshDropdown }
-                            )
-                        }
-
-                        StudioDropdownMenu(
-                            expanded = showAutoRefreshDropdown,
-                            onDismissRequest = { showAutoRefreshDropdown = false },
-                            modifier = Modifier.widthIn(min = 120.dp)
-                        ) {
-                            listOf(0, 10, 30, 60, 300).forEach { intervalSec ->
-                                val itemLabel = if (intervalSec == 0) s.sessionsAutoRefreshOff else s.sessionsAutoRefreshSeconds(intervalSec)
-                                StudioDropdownMenuItem(
-                                    text = itemLabel,
-                                    isSelected = state.autoRefreshIntervalSeconds == intervalSec,
-                                    onClick = {
-                                        onIntent(SessionIntent.SetAutoRefreshInterval(intervalSec))
-                                        showAutoRefreshDropdown = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    // 5. 手动即时刷新按钮 (34dp 方形微边框按钮，与 UsageScreen 303-338 行像素级一致)
-                    StudioTooltip(text = s.sessionsRefresh) {
-                        val refreshInteractionSource = remember { MutableInteractionSource() }
-                        val isRefreshHovered by refreshInteractionSource.collectIsHoveredAsState()
-
-                        Surface(
-                            onClick = { onIntent(SessionIntent.Refresh(force = true)) },
-                            shape = RoundedCornerShape(8.dp),
-                            color = when {
-                                isRefreshHovered -> if (isDark) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer
-                                else -> if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface
-                            },
-                            border = BorderStroke(
-                                1.dp,
-                                when {
-                                    isRefreshHovered -> if (isDark) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                                    else -> if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-                                }
-                            ),
-                            interactionSource = refreshInteractionSource,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .pointerHoverIcon(PointerIcon.Hand)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                if (state.isScanning) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(15.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Refresh,
-                                        contentDescription = s.sessionsRefresh,
-                                        modifier = Modifier.size(16.dp),
-                                        tint = if (isRefreshHovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                    )
                                 }
                             }
                         }
@@ -454,7 +421,7 @@ fun SessionMasterList(
             }
         }
 
-        // 2. 二级检索与常用工程快捷栏 (横向单行舒展排布，大幅释放垂直空间)
+        // 2. 二级检索与常用工程快捷栏 (横向单行舒展排布，承接工程全量筛选与快速切换)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -469,8 +436,10 @@ fun SessionMasterList(
                     .height(34.dp)
             )
 
-            if (topWorkspaces.isNotEmpty()) {
-                val currentCleanWs = state.currentFilter.selectedWorkspace?.let { WorkspacePathUtils.sanitizeWorkspacePath(it) }
+            val currentCleanWs = state.currentFilter.selectedWorkspace?.let { WorkspacePathUtils.sanitizeWorkspacePath(it) }
+            val isCurrentWsInTop = currentCleanWs != null && topWorkspaces.any { WorkspacePathUtils.sanitizeWorkspacePath(it) == currentCleanWs }
+
+            if (state.availableWorkspaces.isNotEmpty() || topWorkspaces.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -493,6 +462,38 @@ fun SessionMasterList(
                             count = count,
                             isSelected = currentCleanWs == clean,
                             onClick = { onIntent(SessionIntent.SetWorkspaceFilter(ws)) }
+                        )
+                    }
+                    if (currentCleanWs != null && !isCurrentWsInTop) {
+                        val name = File(state.currentFilter.selectedWorkspace!!.removePrefix("file://")).name.ifBlank { state.currentFilter.selectedWorkspace!! }
+                        val count = workspaceSessionCounts[currentCleanWs] ?: 0
+                        QuickWorkspaceChip(
+                            label = name,
+                            count = count,
+                            isSelected = true,
+                            onClick = {}
+                        )
+                    }
+                    Box {
+                        val otherWorkspacesCount = (state.availableWorkspaces.size - topWorkspaces.size).coerceAtLeast(0)
+                        QuickWorkspaceChip(
+                            label = if (otherWorkspacesCount > 0) "更多工程 ($otherWorkspacesCount)" else "全部工程",
+                            trailingIcon = Icons.Outlined.ArrowDropDown,
+                            isSelected = showProjectFilterMenu || (currentCleanWs != null && !isCurrentWsInTop),
+                            onClick = { showProjectFilterMenu = !showProjectFilterMenu }
+                        )
+
+                        WorkspaceFilterDropdown(
+                            expanded = showProjectFilterMenu,
+                            onDismissRequest = { showProjectFilterMenu = false },
+                            currentWorkspace = state.currentFilter.selectedWorkspace,
+                            availableWorkspaces = state.availableWorkspaces,
+                            workspaceSessionCounts = workspaceSessionCounts,
+                            totalSessionsCount = state.sessions.size,
+                            onSelectWorkspace = {
+                                onIntent(SessionIntent.SetWorkspaceFilter(it))
+                                showProjectFilterMenu = false
+                            }
                         )
                     }
                 }
@@ -668,7 +669,8 @@ fun SessionMasterList(
                 ) {
                     if (state.currentFilter.groupByPath) {
                         state.groups.forEach { group ->
-                            item(key = "group_${group.groupKey}") {
+                            @OptIn(ExperimentalFoundationApi::class)
+                            stickyHeader(key = "group_${group.groupKey}") {
                                 val groupSessionIds = group.items.map { it.id }.toSet()
                                 val isAllGroupSelected = groupSessionIds.isNotEmpty() && state.selectedSessionIds.containsAll(groupSessionIds)
 
@@ -683,13 +685,19 @@ fun SessionMasterList(
 
                             if (group.isExpanded) {
                                 items(group.items, key = { it.id }) { session ->
-                                    Box(modifier = Modifier.padding(start = 12.dp)) {
+                                    // 现代化桌面级微缩进 (14dp)，层次分明，彻底告别生硬粗红电线，纯净清爽
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 14.dp)
+                                    ) {
                                         CompactSessionCard(
                                             session = session,
                                             isActive = session.id == state.activeSession?.id,
                                             isSelectionMode = state.isSelectionMode,
                                             isChecked = session.id in state.selectedSessionIds,
                                             isGeneratingTitle = session.id in state.generatingTitleSessionIds || state.isGeneratingTitleId == session.id,
+                                            showWorkspaceBadge = false, // 分组模式下由母体头部承载，子卡片免去冗余的工程微胶囊
                                             onCardClick = {
                                                 if (state.isSelectionMode) {
                                                     onIntent(SessionIntent.ToggleSelectSession(session.id))
@@ -704,6 +712,10 @@ fun SessionMasterList(
                                             currentTimeEpochMillis = state.currentTimeEpochMillis
                                         )
                                     }
+                                }
+
+                                item(key = "group_spacer_${group.groupKey}") {
+                                    Spacer(Modifier.height(10.dp))
                                 }
                             }
                         }
@@ -796,8 +808,9 @@ private fun FilterTagPill(
 @Composable
 private fun QuickWorkspaceChip(
     label: String,
-    count: Int,
-    isSelected: Boolean,
+    count: Int? = null,
+    isSelected: Boolean = false,
+    trailingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     onClick: () -> Unit
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -828,7 +841,7 @@ private fun QuickWorkspaceChip(
         Row(
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
                 text = label,
@@ -837,13 +850,23 @@ private fun QuickWorkspaceChip(
                 ),
                 color = contentColor
             )
-            Text(
-                text = "$count",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                ),
-                color = if (isSelected) contentColor else contentColor.copy(alpha = 0.80f)
-            )
+            if (count != null) {
+                Text(
+                    text = "$count",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                    ),
+                    color = if (isSelected) contentColor else contentColor.copy(alpha = 0.80f)
+                )
+            }
+            if (trailingIcon != null) {
+                Icon(
+                    imageVector = trailingIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = contentColor
+                )
+            }
         }
     }
 }
@@ -1149,7 +1172,8 @@ private fun SessionGroupHeader(
     isSelectionMode: Boolean,
     isGroupChecked: Boolean,
     onToggleGroupCheck: () -> Unit,
-    onToggleExpand: () -> Unit
+    onToggleExpand: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val rotation by animateFloatAsState(
@@ -1160,30 +1184,44 @@ private fun SessionGroupHeader(
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 
+    // 悬停区域通栏背景色（实底平铺，消除下层内容穿透漏光）
     val groupBg by animateColorAsState(
-        targetValue = if (isHovered) {
-            if (isDark) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f)
-            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-        } else {
-            if (isDark) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
-            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f)
+        targetValue = when {
+            isHovered -> if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer
+            else -> MaterialTheme.colorScheme.surface
         },
-        animationSpec = tween(150)
+        animationSpec = tween(150),
+        label = "GroupHeaderBg"
     )
 
+    val bottomDividerColor = if (isDark) {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f)
+    }
+
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(StudioDesignTokens.CornerRadius.sm))
-            .clickable(interactionSource = interactionSource, indication = ripple(), onClick = onToggleExpand),
-        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
+            .clickable(interactionSource = interactionSource, indication = ripple(), onClick = onToggleExpand)
+            .drawBehind {
+                // 仅保留底部微分割线，彻底消除生硬笨拙的内嵌圆角边框
+                val strokeWidth = 0.8.dp.toPx()
+                drawLine(
+                    color = bottomDividerColor,
+                    start = Offset(0f, size.height),
+                    end = Offset(size.width, size.height),
+                    strokeWidth = strokeWidth
+                )
+            },
+        shape = RectangleShape,
         color = groupBg,
-        border = BorderStroke(1.dp, StudioGlassTokens.cleanBorderColor(isDark, isHovered))
+        shadowElevation = 0.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 6.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -1200,23 +1238,40 @@ private fun SessionGroupHeader(
                     )
                 }
 
+                // 折叠 / 展开微箭头 (平滑旋转 0 -> 90)
                 Icon(
                     Icons.Outlined.ChevronRight,
                     contentDescription = null,
                     modifier = Modifier
-                        .size(15.dp)
+                        .size(16.dp)
                         .rotate(rotation),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = if (group.isExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Icon(
-                    Icons.Outlined.Folder,
-                    contentDescription = null,
-                    modifier = Modifier.size(15.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
+
+                // 文件夹专属质感底座 (24dp x 24dp)
+                Surface(
+                    shape = RoundedCornerShape(5.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.60f),
+                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                    modifier = Modifier.size(24.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Outlined.Folder,
+                            contentDescription = null,
+                            modifier = Modifier.size(13.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                // 强化工程标题：清晰干练，无多余内嵌线框束缚
                 Text(
                     text = group.label,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.5.sp
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1229,76 +1284,22 @@ private fun SessionGroupHeader(
             ) {
                 Surface(
                     shape = RoundedCornerShape(AppTokens.Radius.pill),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.40f else 0.70f),
-                    border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.60f),
+                    border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
                 ) {
                     Text(
-                        text = "${group.items.size} 个",
+                        text = "${group.items.size} 个会话",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
                 Text(
                     text = formatBytes(group.totalSizeBytes),
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f)
                 )
             }
         }
     }
 }
-
-/**
- * 顶部控制台动作图标按钮 (MasterActionIconButton):
- * - 尺寸 34dp x 34dp，圆角 8dp，与 StudioDropdownTrigger 及即时刷新按钮高度齐平
- * - 具备手型光标与高质感 Hover 反馈
- */
-@Composable
-private fun MasterActionIconButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit,
-    isActive: Boolean = false,
-    activeTint: Color? = null
-) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val interactionSource = remember { MutableInteractionSource() }
-    val isHovered by interactionSource.collectIsHoveredAsState()
-
-    val tint = when {
-        isActive -> activeTint ?: MaterialTheme.colorScheme.primary
-        isHovered -> if (isDark) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val bg = when {
-        isActive -> (activeTint ?: MaterialTheme.colorScheme.primary).copy(alpha = if (isDark) 0.22f else 0.12f)
-        isHovered -> if (isDark) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer
-        else -> if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface
-    }
-    val border = when {
-        isActive -> (activeTint ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.65f)
-        isHovered -> if (isDark) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-        else -> if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-    }
-
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(8.dp),
-        color = bg,
-        border = BorderStroke(1.dp, border),
-        interactionSource = interactionSource,
-        modifier = Modifier
-            .size(34.dp)
-            .pointerHoverIcon(PointerIcon.Hand)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = tint
-            )
-        }
-    }
-}
-

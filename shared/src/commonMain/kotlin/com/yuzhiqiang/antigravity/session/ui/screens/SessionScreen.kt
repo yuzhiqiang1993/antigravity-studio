@@ -87,11 +87,6 @@ fun SessionScreen(
             onOpenMoveWorkspaceDialog = { moveWorkspaceTargetSession = it },
             onOpenDeleteConfirmDialog = { showDeleteConfirmIds = it },
             onOpenCleanupRuleDialog = { showCleanupRuleDialog = true },
-            currentAiTitleModel = appConfig.aiTitleModel,
-            availableGeminiModels = availableGeminiModels,
-            hasLoggedInAccount = hasLoggedInAccount,
-            onNavigateToAccounts = onNavigateToAccounts,
-            onUpdateAiTitleModel = viewModel::updateAiTitleModel,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
