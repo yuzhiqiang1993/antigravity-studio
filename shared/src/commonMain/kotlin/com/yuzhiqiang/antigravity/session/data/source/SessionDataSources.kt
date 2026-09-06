@@ -19,10 +19,40 @@ class SessionDataSource(
     val rootDir: File,
     private val stateDbFile: File? = null
 ) {
+    companion object {
+        private val customMetaLock = Any()
+        private val tombstoneLock = Any()
+    }
+
     val conversationsDir: File get() = File(rootDir, "conversations")
     val brainDir: File get() = File(rootDir, "brain")
 
     fun isAvailable(): Boolean = rootDir.exists() && rootDir.isDirectory
+
+    /**
+     * 原子互斥更新 custom-meta.json，杜绝多协程并发 Read-Modify-Write 覆盖丢失数据
+     */
+    private inline fun updateCustomMeta(
+        sessionId: String,
+        crossinline transform: (MutableMap<String, JsonElement>) -> Unit
+    ): Boolean = synchronized(customMetaLock) {
+        val sessionBrainDir = File(brainDir, sessionId)
+        if (!sessionBrainDir.exists()) sessionBrainDir.mkdirs()
+        val customMetaFile = File(sessionBrainDir, "custom-meta.json")
+        try {
+            val existing = if (customMetaFile.exists()) {
+                val cleaned = customMetaFile.readText().removePrefix("\uFEFF").trim()
+                (Json.parseToJsonElement(cleaned) as? JsonObject)?.toMutableMap() ?: mutableMapOf()
+            } else mutableMapOf()
+
+            transform(existing)
+            existing["updatedAt"] = JsonPrimitive(System.currentTimeMillis())
+
+            AtomicFileWriter.writeText(customMetaFile, JsonObject(existing).toString()).isSuccess
+        } catch (_: Throwable) {
+            false
+        }
+    }
 
     /**
      * 扫描发现当前来源下的所有有效会话，融合各端专属的索引数据
@@ -522,22 +552,9 @@ class SessionDataSource(
     }
 
     fun renameSession(sessionId: String, newTitle: String): Boolean {
-        val sessionBrainDir = File(brainDir, sessionId)
-        if (!sessionBrainDir.exists()) sessionBrainDir.mkdirs()
-        val customMetaFile = File(sessionBrainDir, "custom-meta.json")
-        val metaOk = try {
-            val existing = if (customMetaFile.exists()) {
-                val cleaned = customMetaFile.readText().removePrefix("\uFEFF").trim()
-                (Json.parseToJsonElement(cleaned) as? JsonObject)?.toMutableMap() ?: mutableMapOf()
-            } else mutableMapOf()
-
+        val metaOk = updateCustomMeta(sessionId) { existing ->
             existing["customTitle"] = JsonPrimitive(newTitle)
             existing["title"] = JsonPrimitive(newTitle)
-            existing["updatedAt"] = JsonPrimitive(System.currentTimeMillis())
-
-            AtomicFileWriter.writeText(customMetaFile, JsonObject(existing).toString()).isSuccess
-        } catch (_: Throwable) {
-            false
         }
 
         // 同步物理持久化至目标宿主环境（App pb / IDE state.vscdb / CLI history）
@@ -557,30 +574,17 @@ class SessionDataSource(
 
     fun moveSessionWorkspace(sessionId: String, newWorkspacePath: String): Boolean {
         val cleanPath = WorkspacePathUtils.sanitizeWorkspacePath(newWorkspacePath)
-        val sessionBrainDir = File(brainDir, sessionId)
-        if (!sessionBrainDir.exists()) sessionBrainDir.mkdirs()
-        val customMetaFile = File(sessionBrainDir, "custom-meta.json")
-        return try {
-            val existing = if (customMetaFile.exists()) {
-                val cleaned = customMetaFile.readText().removePrefix("\uFEFF").trim()
-                (Json.parseToJsonElement(cleaned) as? JsonObject)?.toMutableMap() ?: mutableMapOf()
-            } else mutableMapOf()
-
+        val metaSuccess = updateCustomMeta(sessionId) { existing ->
             existing["workspacePath"] = JsonPrimitive(cleanPath)
-            existing["updatedAt"] = JsonPrimitive(System.currentTimeMillis())
-
-            val metaSuccess = AtomicFileWriter.writeText(customMetaFile, JsonObject(existing).toString()).isSuccess
-
-            // 对齐 Cockpit：若存在物理 SQLite 库，同步原位更新 trajectory_metadata_blob (field 7)，确保外部 VS Code 无缝感知
-            val dbFile = File(conversationsDir, "$sessionId.db")
-            if (dbFile.exists()) {
-                updateWorkspaceInDb(dbFile, cleanPath)
-            }
-
-            metaSuccess
-        } catch (_: Throwable) {
-            false
         }
+
+        // 对齐 Cockpit：若存在物理 SQLite 库，同步原位更新 trajectory_metadata_blob (field 7)，确保外部 VS Code 无缝感知
+        val dbFile = File(conversationsDir, "$sessionId.db")
+        if (dbFile.exists()) {
+            updateWorkspaceInDb(dbFile, cleanPath)
+        }
+
+        return metaSuccess
     }
 
     private fun updateWorkspaceInDb(dbFile: File, newWorkspacePath: String) {
@@ -683,22 +687,9 @@ class SessionDataSource(
     }
 
     fun togglePin(sessionId: String): Boolean {
-        val sessionBrainDir = File(brainDir, sessionId)
-        if (!sessionBrainDir.exists()) sessionBrainDir.mkdirs()
-        val customMetaFile = File(sessionBrainDir, "custom-meta.json")
-        return try {
-            val existing = if (customMetaFile.exists()) {
-                val cleaned = customMetaFile.readText().removePrefix("\uFEFF").trim()
-                (Json.parseToJsonElement(cleaned) as? JsonObject)?.toMutableMap() ?: mutableMapOf()
-            } else mutableMapOf()
-
+        return updateCustomMeta(sessionId) { existing ->
             val currentPin = existing["isPinned"]?.jsonPrimitive?.booleanOrNull ?: false
             existing["isPinned"] = JsonPrimitive(!currentPin)
-            existing["updatedAt"] = JsonPrimitive(System.currentTimeMillis())
-
-            AtomicFileWriter.writeText(customMetaFile, JsonObject(existing).toString()).isSuccess
-        } catch (_: Throwable) {
-            false
         }
     }
 
@@ -770,21 +761,28 @@ class SessionDataSource(
         }
     }
 
-    private fun markSessionAsDeleted(sessionId: String, roots: List<File>? = null) {
+    fun markSessionAsDeleted(sessionId: String, roots: List<File>? = null) {
+        markSessionsAsDeleted(listOf(sessionId), roots)
+    }
+
+    fun markSessionsAsDeleted(sessionIds: Collection<String>, roots: List<File>? = null) = synchronized(tombstoneLock) {
+        if (sessionIds.isEmpty()) return@synchronized
         val targetRoots = roots ?: listOf(rootDir)
         for (root in targetRoots) {
             try {
                 val trashRoot = File(root, ".trash")
                 if (!trashRoot.exists()) trashRoot.mkdirs()
                 val marker = File(trashRoot, "deleted_sessions.txt")
-                val current = if (marker.exists()) marker.readLines().map { it.trim() }.filter { it.isNotBlank() }.toMutableSet() else mutableSetOf()
-                current.add(sessionId)
+                val current = if (marker.exists()) {
+                    marker.readLines().map { it.trim() }.filter { it.isNotBlank() }.toMutableSet()
+                } else mutableSetOf()
+                current.addAll(sessionIds)
                 AtomicFileWriter.writeText(marker, current.joinToString("\n", postfix = "\n"))
             } catch (_: Throwable) {}
         }
     }
 
-    private fun loadDeletedSessionIds(): Set<String> {
+    private fun loadDeletedSessionIds(): Set<String> = synchronized(tombstoneLock) {
         val marker = File(rootDir, ".trash/deleted_sessions.txt")
         if (!marker.exists() || !marker.isFile) return emptySet()
         return try {

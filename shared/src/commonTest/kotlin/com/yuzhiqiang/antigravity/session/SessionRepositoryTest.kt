@@ -571,5 +571,72 @@ class SessionRepositoryTest {
             assertTrue(tombstoneFile.readText().contains(id))
         }
     }
+
+    @Test
+    fun testHeadTailDualProbeLargeTranscriptAccuracy() {
+        val transcriptDir = File(tempUserHome, "transcript_dual_probe_test").apply { mkdirs() }
+        val testFile = File(transcriptDir, "large_transcript.jsonl")
+
+        // 构造一个超过 128KB 的长会话日志文件
+        testFile.bufferedWriter().use { writer ->
+            // 首行：Day 1 首问与初始时间
+            writer.write("""{"type":"USER_INPUT","created_at":"2026-08-01T10:00:00Z","content":"如何设计高并发网络连接池与连接复用机制？"}""" + "\n")
+            // 中间填充数百行长日志，使其体积超过 150KB
+            val paddingContent = "A".repeat(400)
+            for (i in 1..400) {
+                writer.write("""{"type":"PLANNER_RESPONSE","created_at":"2026-08-01T10:01:00Z","content":"$paddingContent","step":$i}""" + "\n")
+            }
+            // 尾行：Day 5 最新交互时间
+            writer.write("""{"type":"USER_INPUT","created_at":"2026-08-05T18:30:00Z","content":"已完成压测，请总结最终结论"}""" + "\n")
+        }
+        assertTrue(testFile.length() > 128 * 1024L, "测试文件体积必须超过 128KB 触发双向探测")
+
+        val summary = com.yuzhiqiang.antigravity.session.data.source.TranscriptMetadataReader.readTranscript(testFile)
+        assertNotNull(summary)
+        assertTrue(summary.title.contains("如何设计高并发网络连接池"), "标题必须从头部精准提取首条用户请求")
+        val expectedLatestEpoch = java.time.Instant.parse("2026-08-05T18:30:00Z").toEpochMilli()
+        assertEquals(expectedLatestEpoch, summary.lastTimestampMillis, "大文件末尾最新交互时间戳必须被尾部逆向探测精准捕获，绝不能停滞在头部时间")
+        assertTrue(summary.stepCount >= 2, "步数统计必须包含首尾的 USER_INPUT")
+    }
+
+    @Test
+    fun testConcurrentMetaUpdateConsistency() {
+        kotlinx.coroutines.runBlocking {
+            val ideDir = File(tempUserHome, ".gemini/antigravity-ide").apply { mkdirs() }
+            val ds = com.yuzhiqiang.antigravity.session.data.source.SessionDataSource(
+                sourceType = com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType.IDE,
+                rootDir = ideDir
+            )
+            val sessionId = "concurrent-meta-test-id"
+
+            // 并发启动 20 个协程执行改名与置顶切换
+            val jobs = (1..20).map { i ->
+                launch(kotlinx.coroutines.Dispatchers.Default) {
+                    if (i % 2 == 0) {
+                        ds.renameSession(sessionId, "Title $i")
+                    } else {
+                        ds.togglePin(sessionId)
+                    }
+                }
+            }
+            jobs.forEach { it.join() }
+
+            val metaFile = File(ideDir, "brain/$sessionId/custom-meta.json")
+            assertTrue(metaFile.exists(), "并发写入后 custom-meta.json 必须完整存在")
+            val content = metaFile.readText()
+            assertTrue(content.contains("updatedAt"), "元数据必须包含 updatedAt 字段且 JSON 格式有效")
+        }
+    }
+
+    @Test
+    fun testStudioHttpClientFactorySingletonProperties() {
+        val apiClient = com.yuzhiqiang.antigravity.network.StudioHttpClientFactory.apiClient
+        val fastProbeClient = com.yuzhiqiang.antigravity.network.StudioHttpClientFactory.fastProbeClient
+        val gatewayClient = com.yuzhiqiang.antigravity.network.StudioHttpClientFactory.gatewayClient
+
+        assertNotNull(apiClient)
+        assertNotNull(fastProbeClient)
+        assertNotNull(gatewayClient)
+    }
 }
 
