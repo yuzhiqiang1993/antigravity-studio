@@ -13,9 +13,42 @@ object ProtobufLite {
         val number: Int,
         val wireType: Int,
         val varint: Long = 0L,
-        val bytes: ByteArray? = null
+        val bytes: ByteArray? = null,
+        val rawBytes: ByteArray = byteArrayOf()
     ) {
         fun asString(): String = bytes?.toString(Charsets.UTF_8) ?: ""
+    }
+
+    fun encodeVarint(value: Long): ByteArray {
+        var v = value
+        val bytes = ArrayList<Byte>(10)
+        while ((v and 0x7f.inv()) != 0L) {
+            bytes.add(((v and 0x7f) or 0x80).toByte())
+            v = v ushr 7
+        }
+        bytes.add((v and 0x7f).toByte())
+        return bytes.toByteArray()
+    }
+
+    fun encodeFieldHeader(fieldNumber: Int, wireType: Int): ByteArray {
+        val tag = (fieldNumber.toLong() shl 3) or (wireType.toLong() and 0x7)
+        return encodeVarint(tag)
+    }
+
+    fun encodeLengthDelimited(fieldNumber: Int, bytes: ByteArray): ByteArray {
+        val header = encodeFieldHeader(fieldNumber, 2)
+        val len = encodeVarint(bytes.size.toLong())
+        return header + len + bytes
+    }
+
+    fun encodeString(fieldNumber: Int, text: String): ByteArray {
+        return encodeLengthDelimited(fieldNumber, text.toByteArray(Charsets.UTF_8))
+    }
+
+    fun encodeVarintField(fieldNumber: Int, value: Long): ByteArray {
+        val header = encodeFieldHeader(fieldNumber, 0)
+        val varintBytes = encodeVarint(value)
+        return header + varintBytes
     }
 
     /** 兼容旧调用方的宽松读取；格式异常时返回已解析部分。 */
@@ -25,6 +58,7 @@ object ProtobufLite {
         var pos = offset.coerceIn(0, data.size)
 
         while (pos < end) {
+            val startPos = pos
             val tagResult = decodeVarint(data, pos, end) ?: break
             val tag = tagResult.first
             pos = tagResult.second
@@ -35,14 +69,14 @@ object ProtobufLite {
             when (wireType) {
                 0 -> {
                     val value = decodeVarint(data, pos, end) ?: break
-                    fields += Field(fieldNumber, wireType, varint = value.first)
                     pos = value.second
+                    fields += Field(fieldNumber, wireType, varint = value.first, rawBytes = data.copyOfRange(startPos, pos))
                 }
 
                 1 -> {
                     if (pos + 8 > end) break
-                    fields += Field(fieldNumber, wireType)
                     pos += 8
+                    fields += Field(fieldNumber, wireType, rawBytes = data.copyOfRange(startPos, pos))
                 }
 
                 2 -> {
@@ -50,14 +84,15 @@ object ProtobufLite {
                     val len = lenResult.first.toIntOrNullLength() ?: break
                     pos = lenResult.second
                     if (len < 0 || pos > end - len) break
-                    fields += Field(fieldNumber, wireType, bytes = data.copyOfRange(pos, pos + len))
+                    val bodyBytes = data.copyOfRange(pos, pos + len)
                     pos += len
+                    fields += Field(fieldNumber, wireType, bytes = bodyBytes, rawBytes = data.copyOfRange(startPos, pos))
                 }
 
                 5 -> {
                     if (pos + 4 > end) break
-                    fields += Field(fieldNumber, wireType)
                     pos += 4
+                    fields += Field(fieldNumber, wireType, rawBytes = data.copyOfRange(startPos, pos))
                 }
 
                 else -> break
