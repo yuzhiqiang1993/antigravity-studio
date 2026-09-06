@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.dialogs
 
+import com.yuzhiqiang.antigravity.ui.components.StudioSwitch
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -577,42 +578,6 @@ private fun ReasoningLevelOptionRow(
                 }
             }
         }
-    }
-}
-
-/** 桌面端轻量微型开关组件 */
-@Composable
-private fun StudioSwitch(
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 18.dp else 2.dp,
-        animationSpec = tween(AppTokens.Motion.durationShort)
-    )
-    val trackColor by animateColorAsState(
-        targetValue = if (checked) MaterialTheme.colorScheme.primary else (if (isDark) Color(0xFF475569) else Color(0xFFCBD5E1)),
-        animationSpec = tween(AppTokens.Motion.durationShort)
-    )
-
-    Box(
-        modifier = modifier
-            .size(width = 38.dp, height = 22.dp)
-            .clip(RoundedCornerShape(11.dp))
-            .background(trackColor)
-            .clickable { onCheckedChange(!checked) }
-            .padding(2.dp),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Box(
-            modifier = Modifier
-                .offset(x = thumbOffset - 2.dp)
-                .size(18.dp)
-                .clip(CircleShape)
-                .background(Color.White)
-        )
     }
 }
 
