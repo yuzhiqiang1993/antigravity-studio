@@ -5,7 +5,9 @@ import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.session.data.source.CliHistoryReader
 import com.yuzhiqiang.antigravity.session.data.source.SessionTitleGenerator
 import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.sql.DriverManager
@@ -527,4 +529,47 @@ class SessionRepositoryTest {
             assertNull(sessions.find { it.id == subagentId2 }, "带 isSubagent 标记的会话绝不能展示在主列表中")
         }
     }
+
+    @Test
+    fun testCancellationExceptionRethrownInSyncSessions() {
+        runBlocking {
+            val repository = SessionRepositoryImpl(
+                dispatchers = DefaultAppDispatchers(),
+                customUserHome = tempUserHome
+            )
+            val job = launch {
+                cancel()
+                repository.syncSessions(force = true)
+            }
+            job.join()
+            assertTrue(job.isCancelled, "协程被取消后必须维持 cancelled 状态，绝不能被吞噬为普通失败")
+        }
+    }
+
+    @Test
+    fun testPhysicalDeleteSuccessWritesTombstoneAndCleansFiles() {
+        kotlinx.coroutines.runBlocking {
+            val ideDir = File(tempUserHome, ".gemini/antigravity-ide")
+            val convoDir = File(ideDir, "conversations").apply { mkdirs() }
+            val id = "session-physical-del-test"
+            val dbFile = File(convoDir, "$id.db").apply { writeText("dummy content") }
+            assertTrue(dbFile.exists())
+
+            val repository = SessionRepositoryImpl(
+                dispatchers = DefaultAppDispatchers(),
+                customUserHome = tempUserHome
+            )
+            repository.syncSessions(force = true)
+
+            val delResult = repository.deleteSessions(listOf(id))
+            assertTrue(delResult.isSuccess)
+            assertEquals(listOf(id), delResult.getOrNull())
+            assertFalse(dbFile.exists(), "物理数据库文件必须已被彻底清理")
+
+            val tombstoneFile = File(ideDir, ".trash/deleted_sessions.txt")
+            assertTrue(tombstoneFile.exists(), "物理删除成功后必须记录墓碑")
+            assertTrue(tombstoneFile.readText().contains(id))
+        }
+    }
 }
+

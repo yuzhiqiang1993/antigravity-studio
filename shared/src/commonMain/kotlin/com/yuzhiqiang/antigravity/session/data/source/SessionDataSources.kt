@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.data.usage.ProtobufLite
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
+import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService
 import com.yuzhiqiang.antigravity.session.domain.model.*
 import kotlinx.serialization.json.*
@@ -272,8 +273,7 @@ class SessionDataSource(
             val cleaned = WorkspacePathUtils.sanitizeWorkspacePath(workspacePath)
             File(cleaned).name.ifBlank { cleaned }
         } else {
-            val isZh = I18nManager.currentLanguage == AppLanguage.ZH_CN
-            if (isZh) "未绑定工作区" else "Unbound Workspace"
+            ""
         }
 
         val isSubagent = isSubagentSession(sessionId, appFallback, effectiveTranscriptFile, sessionBrainDir)
@@ -703,12 +703,12 @@ class SessionDataSource(
     }
 
     fun deleteSession(sessionId: String): Boolean {
-        var success = true
         val dbFile = File(conversationsDir, "$sessionId.db")
         val walFile = File(conversationsDir, "$sessionId.db-wal")
         val shmFile = File(conversationsDir, "$sessionId.db-shm")
         val pbFile = File(conversationsDir, "$sessionId.pb")
         val sessionBrainDir = File(brainDir, sessionId)
+        val annotationsFile = File(rootDir, "annotations/$sessionId.pbtxt")
 
         val trashDir = File(rootDir, ".trash/$sessionId")
         try {
@@ -721,13 +721,19 @@ class SessionDataSource(
             trashDir.deleteRecursively()
 
             // 物理兜底清理当前目录
-            if (dbFile.exists()) dbFile.delete()
-            if (walFile.exists()) walFile.delete()
-            if (shmFile.exists()) shmFile.delete()
-            if (pbFile.exists()) pbFile.delete()
-            if (sessionBrainDir.exists()) sessionBrainDir.deleteRecursively()
-            val annotationsFile = File(rootDir, "annotations/$sessionId.pbtxt")
-            if (annotationsFile.exists()) annotationsFile.delete()
+            var physicalCleaned = true
+            if (dbFile.exists() && !dbFile.delete()) physicalCleaned = false
+            if (walFile.exists() && !walFile.delete()) physicalCleaned = false
+            if (shmFile.exists() && !shmFile.delete()) physicalCleaned = false
+            if (pbFile.exists() && !pbFile.delete()) physicalCleaned = false
+            if (sessionBrainDir.exists() && !sessionBrainDir.deleteRecursively()) physicalCleaned = false
+            if (annotationsFile.exists() && !annotationsFile.delete()) physicalCleaned = false
+
+            // 防御检测：如果核心文件仍存在（例如被外部进程独占锁定），坚决放弃写墓碑
+            if (!physicalCleaned || dbFile.exists() || pbFile.exists() || sessionBrainDir.exists()) {
+                AppLog.w("SessionDataSource") { "会话 $sessionId 物理文件仍存在（可能被外部进程独占锁定），放弃写入墓碑" }
+                return false
+            }
 
             // 全生态清理：解析 userHome 并向所有已知宿主（App pb / IDE state.vscdb / CLI history / annotations）实施深度索引擦除
             val userHome = runCatching {
@@ -755,12 +761,13 @@ class SessionDataSource(
             // 全宿主索引彻底擦除（彻底剔除 IDE state.vscdb 与 App pb 中的标题条目）
             SessionHostSyncService.purgeHostSession(sessionId, userHome, stateDbFile)
 
-            // 记录已删除标记（墓碑），杜绝被 scanSessions 作为异常会话重新拾起
+            // 只有在物理删除真正成功后，才写入墓碑标记
             markSessionAsDeleted(sessionId, allGeminiRoots)
-        } catch (_: Throwable) {
-            success = false
+            return true
+        } catch (e: Throwable) {
+            AppLog.e("SessionDataSource", e) { "删除会话 $sessionId 发生异常: ${e.message}" }
+            return false
         }
-        return success
     }
 
     private fun markSessionAsDeleted(sessionId: String, roots: List<File>? = null) {

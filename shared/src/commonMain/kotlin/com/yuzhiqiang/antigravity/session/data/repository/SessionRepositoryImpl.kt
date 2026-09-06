@@ -92,6 +92,8 @@ class SessionRepositoryImpl(
 
             _sessionsFlow.value = sorted
             Result.success(sorted.size)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Throwable) {
             Result.failure(e)
         }
@@ -123,6 +125,8 @@ class SessionRepositoryImpl(
             detailCache.put(sessionId, detail)
 
             Result.success(detail)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Throwable) {
             Result.failure(e)
         }
@@ -141,6 +145,8 @@ class SessionRepositoryImpl(
 
             val pagedMessages = source.loadMessagesPaged(sessionId, offset = offset, limit = limit)
             Result.success(pagedMessages)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Throwable) {
             Result.failure(e)
         }
@@ -185,6 +191,8 @@ class SessionRepositoryImpl(
             }
             detailCache.remove(sessionId)
             Result.success(Unit)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Throwable) {
             Result.failure(e)
         }
@@ -215,6 +223,8 @@ class SessionRepositoryImpl(
             }
             detailCache.remove(sessionId)
             Result.success(Unit)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Throwable) {
             Result.failure(e)
         }
@@ -252,6 +262,8 @@ class SessionRepositoryImpl(
 
             // suggestAiTitle 只负责提炼返回建议标题，严禁在未获用户弹窗确认前直接调用 renameSession 触发物理写盘
             Result.success(suggested)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Throwable) {
             Result.failure(e)
         }
@@ -277,6 +289,8 @@ class SessionRepositoryImpl(
             _sessionsFlow.value = updated
             detailCache.remove(sessionId)
             Result.success(Unit)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Throwable) {
             Result.failure(e)
         }
@@ -339,6 +353,8 @@ class SessionRepositoryImpl(
 
             syncSessions(force = true)
             Result.success(repairedCount)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Throwable) {
             Result.failure(e)
         }
