@@ -84,10 +84,15 @@ fun SessionMasterList(
     var showProjectFilterMenu by remember { mutableStateOf(false) }
     var showAutoRefreshDropdown by remember { mutableStateOf(false) }
 
-    // 各工程对应的主会话数量映射
-    val workspaceSessionCounts = remember(state.sessions) {
+    // 各工程对应的主会话数量映射（基于当前激活的宿主平台维度联动计算，打破数据割裂）
+    val workspaceSessionCounts = remember(state.sessions, state.activeSourceTab) {
+        val targetSessions = if (state.activeSourceTab != null) {
+            state.sessions.filter { it.sourceType == state.activeSourceTab }
+        } else {
+            state.sessions
+        }
         val map = mutableMapOf<String, Int>()
-        for (session in state.sessions) {
+        for (session in targetSessions) {
             val targets = if (session.workspacePaths.isNotEmpty()) session.workspacePaths else listOf(session.workspacePath)
             for (ws in targets) {
                 val clean = WorkspacePathUtils.sanitizeWorkspacePath(ws)
@@ -110,14 +115,24 @@ fun SessionMasterList(
         )
     }
 
-    // Top 活跃常用工程 (宽屏下展示更多常用工程药丸)
+    // Top 活跃常用工程 (优先展示当前宿主下有会话的活跃工程)
     val topWorkspaces = remember(sortedWorkspaces, workspaceSessionCounts) {
         sortedWorkspaces.filter { (workspaceSessionCounts[WorkspacePathUtils.sanitizeWorkspacePath(it)] ?: 0) > 0 }.take(8)
     }
 
+    // 当前选定宿主平台下的总会话数
+    val currentSourceTotalSessions = remember(state.sessions.size, state.ideCount, state.appCount, state.cliCount, state.activeSourceTab) {
+        when (state.activeSourceTab) {
+            null -> state.sessions.size
+            SessionSourceType.IDE -> state.ideCount
+            SessionSourceType.STANDALONE_APP -> state.appCount
+            SessionSourceType.CLI -> state.cliCount
+        }
+    }
     val isFilterActive = state.currentFilter.query.isNotBlank() ||
             state.currentFilter.selectedWorkspace != null ||
-            state.currentFilter.cleanupRule.isCustomActive
+            state.currentFilter.cleanupRule.isCustomActive ||
+            state.activeSourceTab != null
 
     // 计算当前“屏幕可见会话扁平序列” (排除折叠分组中的隐藏会话，确保方向键计算精准)
     val visibleSessions = remember(state.filteredSessions, state.groups, state.currentFilter.groupByPath) {
@@ -137,8 +152,7 @@ fun SessionMasterList(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. 现代毛玻璃浮岛顶栏操作栏 (严格对齐 UsageScreen、ModelsScreen 规范: 高度 34dp 体系与单行浮岛)
-        val controlsScrollState = rememberScrollState()
+        // 1. 现代毛玻璃浮岛顶栏：全局检索与视图操作控制台 (高度 34dp 体系)
         StudioGlassSurface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card),
@@ -150,32 +164,23 @@ fun SessionMasterList(
                     .padding(
                         horizontal = StudioDesignTokens.Padding.topBarHorizontal,
                         vertical = StudioDesignTokens.Padding.topBarVertical
-                    )
-                    .horizontalScroll(controlsScrollState),
+                    ),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 左侧一体化会话来源选择器 [全部 84 | IDE 30 | App 40 | CLI 14]
-                val sourceTabs = remember(state.sessions.size, state.ideCount, state.appCount, state.cliCount, s) {
-                    listOf(
-                        StudioTabItem(key = null as SessionSourceType?, title = s.sessionsSourceAll, badge = state.sessions.size.toString()),
-                        StudioTabItem(key = SessionSourceType.IDE as SessionSourceType?, title = "IDE", badge = state.ideCount.toString()),
-                        StudioTabItem(key = SessionSourceType.STANDALONE_APP as SessionSourceType?, title = "App", badge = state.appCount.toString()),
-                        StudioTabItem(key = SessionSourceType.CLI as SessionSourceType?, title = "CLI", badge = state.cliCount.toString())
-                    )
-                }
-
-                StudioSlidingTabLayout(
-                    items = sourceTabs,
-                    selectedKey = state.activeSourceTab,
-                    onSelect = { onIntent(SessionIntent.SwitchSourceTab(it)) },
-                    tabHeight = 34.dp,
-                    scrollable = false
+                // 左侧全局搜索框：舒适舒展居左，支持标题/ID/项目模糊检索
+                StudioSearchField(
+                    value = state.currentFilter.query,
+                    onValueChange = { onIntent(SessionIntent.SearchQueryChanged(it)) },
+                    placeholder = s.sessionsSearchPlaceholder,
+                    modifier = Modifier
+                        .widthIn(min = 260.dp, max = 340.dp)
+                        .height(34.dp)
                 )
 
                 Spacer(Modifier.width(16.dp))
 
-                // 右侧控制组：统一 34dp 规格，紧凑轻量，彻底消灭横向滚动条
+                // 右侧控制组：统一 34dp 规格，紧凑轻量
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -230,7 +235,8 @@ fun SessionMasterList(
                         }
                     }
 
-                    // 2. 动作分段微图标组 (清理规则 | 目录分组切换 | 批量管理模式，高 34dp)
+                    // 2. 动作分段微图标组 (清理规则 | 目录分组切换与展开折叠 | 批量管理模式，高 34dp)
+                    val isGrouped = state.currentFilter.groupByPath
                     val isCustomActive = state.currentFilter.cleanupRule.isCustomActive
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -268,21 +274,47 @@ fun SessionMasterList(
                             )
 
                             // 2.2 目录分组 / 平铺视图切换
-                            StudioTooltip(text = if (state.currentFilter.groupByPath) "当前按工程目录分组，点击切换平铺列表" else "当前平铺展示，点击按工程目录分组") {
+                            StudioTooltip(text = if (isGrouped) "当前按工程目录分组，点击切换平铺列表" else "当前平铺展示，点击按工程目录分组") {
                                 Box(
                                     modifier = Modifier
                                         .size(34.dp)
-                                        .background(if (state.currentFilter.groupByPath) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else Color.Transparent)
+                                        .background(if (isGrouped) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else Color.Transparent)
                                         .clickable { onIntent(SessionIntent.ToggleGroupByPath) }
                                         .pointerHoverIcon(PointerIcon.Hand),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = if (state.currentFilter.groupByPath) Icons.Outlined.AccountTree else Icons.AutoMirrored.Outlined.FormatListBulleted,
+                                        imageVector = if (isGrouped) Icons.Outlined.AccountTree else Icons.AutoMirrored.Outlined.FormatListBulleted,
                                         contentDescription = "视图切换",
-                                        tint = if (state.currentFilter.groupByPath) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = if (isGrouped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(16.dp)
                                     )
+                                }
+                            }
+
+                            // 2.3 当按工程目录分组激活时，无缝衔接一键折叠/展开全部（消除冗余外置大按钮）
+                            if (isGrouped) {
+                                val allExpanded = state.groups.isNotEmpty() && state.groups.all { it.isExpanded }
+                                VerticalDivider(
+                                    modifier = Modifier.height(18.dp),
+                                    thickness = 1.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                )
+                                StudioTooltip(text = if (allExpanded) s.sessionsCollapseAll else s.sessionsExpandAll) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clickable { onIntent(SessionIntent.ToggleAllGroupsExpanded) }
+                                            .pointerHoverIcon(PointerIcon.Hand),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (allExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                                            contentDescription = "展开折叠",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
                                 }
                             }
 
@@ -292,7 +324,7 @@ fun SessionMasterList(
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                             )
 
-                            // 2.3 批量管理模式
+                            // 2.4 批量管理模式
                             StudioTooltip(text = if (state.isSelectionMode) "退出批量选择模式" else "进入批量管理模式") {
                                 Box(
                                     modifier = Modifier
@@ -420,63 +452,120 @@ fun SessionMasterList(
             }
         }
 
-        // 2. 二级检索与常用工程快捷栏 (横向单行舒展排布，承接工程全量筛选与快速切换)
-        Row(
+        // 2. 宿主与工程一体化联合分面过滤栏 (Unified Facet Filter Bar)
+        val projectScrollState = rememberScrollState()
+        StudioGlassSurface(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card),
+            elevation = 0.dp
         ) {
-            StudioSearchField(
-                value = state.currentFilter.query,
-                onValueChange = { onIntent(SessionIntent.SearchQueryChanged(it)) },
-                placeholder = s.sessionsSearchPlaceholder,
+            Row(
                 modifier = Modifier
-                    .widthIn(min = 260.dp, max = 340.dp)
-                    .height(34.dp)
-            )
-
-            val currentCleanWs = state.currentFilter.selectedWorkspace?.let { WorkspacePathUtils.sanitizeWorkspacePath(it) }
-            val isCurrentWsInTop = currentCleanWs != null && topWorkspaces.any { WorkspacePathUtils.sanitizeWorkspacePath(it) == currentCleanWs }
-
-            if (state.availableWorkspaces.isNotEmpty() || topWorkspaces.isNotEmpty()) {
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // 2.1 宿主平台分面 (固定占据自身空间，不滚动)
                 Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    FacetDimensionLabel(
+                        icon = Icons.Outlined.Layers,
+                        text = "来源"
+                    )
+
+                    val sourceTabs = remember(state.sessions.size, state.ideCount, state.appCount, state.cliCount, s) {
+                        listOf(
+                            StudioTabItem(key = null as SessionSourceType?, title = s.sessionsSourceAll, badge = state.sessions.size.toString()),
+                            StudioTabItem(key = SessionSourceType.IDE as SessionSourceType?, title = "IDE", badge = state.ideCount.toString()),
+                            StudioTabItem(key = SessionSourceType.STANDALONE_APP as SessionSourceType?, title = "App", badge = state.appCount.toString()),
+                            StudioTabItem(key = SessionSourceType.CLI as SessionSourceType?, title = "CLI", badge = state.cliCount.toString())
+                        )
+                    }
+
+                    StudioSlidingTabLayout(
+                        items = sourceTabs,
+                        selectedKey = state.activeSourceTab,
+                        onSelect = { onIntent(SessionIntent.SwitchSourceTab(it)) },
+                        tabHeight = 30.dp,
+                        scrollable = false
+                    )
+                }
+
+                // 细微垂直分割线
+                VerticalDivider(
+                    modifier = Modifier
+                        .height(20.dp)
+                        .padding(horizontal = 8.dp),
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                )
+
+                // 2.2 所属工程分面 (占满剩余空间：中间项目自主横向滚动，右侧固定“更多”不参与滚动)
+                val currentCleanWs = state.currentFilter.selectedWorkspace?.let { WorkspacePathUtils.sanitizeWorkspacePath(it) }
+                val isCurrentWsInTop = currentCleanWs != null && topWorkspaces.any { WorkspacePathUtils.sanitizeWorkspacePath(it) == currentCleanWs }
+
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // 工程微标牌
+                    FacetDimensionLabel(
+                        icon = Icons.Outlined.Folder,
+                        text = "工程",
+                        modifier = Modifier.padding(end = 6.dp)
+                    )
+
+                    // 左侧固定常驻“全部”工程 Chip：不随中间项目滚动
                     QuickWorkspaceChip(
                         label = "全部",
-                        count = state.sessions.size,
+                        count = currentSourceTotalSessions,
                         isSelected = currentCleanWs == null,
                         onClick = { onIntent(SessionIntent.SetWorkspaceFilter(null)) }
                     )
-                    topWorkspaces.forEach { ws ->
-                        val clean = WorkspacePathUtils.sanitizeWorkspacePath(ws)
-                        val name = File(ws.removePrefix("file://")).name.ifBlank { ws }
-                        val count = workspaceSessionCounts[clean] ?: 0
-                        QuickWorkspaceChip(
-                            label = name,
-                            count = count,
-                            isSelected = currentCleanWs == clean,
-                            onClick = { onIntent(SessionIntent.SetWorkspaceFilter(ws)) }
-                        )
+
+                    Spacer(Modifier.width(6.dp))
+
+                    // 中间可滚动项目集群：只放具体工程项目，能显示几个就显示几个，超出的项目自主横向滚动
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(projectScrollState),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        topWorkspaces.forEach { ws ->
+                            val clean = WorkspacePathUtils.sanitizeWorkspacePath(ws)
+                            val name = File(ws.removePrefix("file://")).name.ifBlank { ws }
+                            val count = workspaceSessionCounts[clean] ?: 0
+                            QuickWorkspaceChip(
+                                label = name,
+                                count = count,
+                                isSelected = currentCleanWs == clean,
+                                onClick = { onIntent(SessionIntent.SetWorkspaceFilter(ws)) }
+                            )
+                        }
+
+                        if (currentCleanWs != null && !isCurrentWsInTop) {
+                            val name = File(state.currentFilter.selectedWorkspace!!.removePrefix("file://")).name.ifBlank { state.currentFilter.selectedWorkspace!! }
+                            val count = workspaceSessionCounts[currentCleanWs] ?: 0
+                            QuickWorkspaceChip(
+                                label = name,
+                                count = count,
+                                isSelected = true,
+                                onClick = {}
+                            )
+                        }
                     }
-                    if (currentCleanWs != null && !isCurrentWsInTop) {
-                        val name = File(state.currentFilter.selectedWorkspace!!.removePrefix("file://")).name.ifBlank { state.currentFilter.selectedWorkspace!! }
-                        val count = workspaceSessionCounts[currentCleanWs] ?: 0
-                        QuickWorkspaceChip(
-                            label = name,
-                            count = count,
-                            isSelected = true,
-                            onClick = {}
-                        )
-                    }
+
+                    Spacer(Modifier.width(6.dp))
+
+                    // 右侧固定常驻“更多”工程下拉选择器：不随中间项目滚动
                     Box {
                         val otherWorkspacesCount = (state.availableWorkspaces.size - topWorkspaces.size).coerceAtLeast(0)
                         QuickWorkspaceChip(
-                            label = if (otherWorkspacesCount > 0) "更多工程 ($otherWorkspacesCount)" else "全部工程",
+                            label = if (otherWorkspacesCount > 0) "更多 ($otherWorkspacesCount)" else "更多",
                             trailingIcon = Icons.Outlined.ArrowDropDown,
                             isSelected = showProjectFilterMenu || (currentCleanWs != null && !isCurrentWsInTop),
                             onClick = { showProjectFilterMenu = !showProjectFilterMenu }
@@ -488,7 +577,7 @@ fun SessionMasterList(
                             currentWorkspace = state.currentFilter.selectedWorkspace,
                             availableWorkspaces = state.availableWorkspaces,
                             workspaceSessionCounts = workspaceSessionCounts,
-                            totalSessionsCount = state.sessions.size,
+                            totalSessionsCount = currentSourceTotalSessions,
                             onSelectWorkspace = {
                                 onIntent(SessionIntent.SetWorkspaceFilter(it))
                                 showProjectFilterMenu = false
@@ -496,68 +585,6 @@ fun SessionMasterList(
                         )
                     }
                 }
-            }
-
-            // 2.3 一键展开/折叠工程分组入口
-            ExpandCollapseAllButton(
-                isGrouped = state.currentFilter.groupByPath,
-                allExpanded = state.groups.isNotEmpty() && state.groups.all { it.isExpanded },
-                onToggleGroupByPath = { onIntent(SessionIntent.ToggleGroupByPath) },
-                onToggleAllExpanded = { onIntent(SessionIntent.ToggleAllGroupsExpanded) },
-                expandAllText = s.sessionsExpandAll,
-                collapseAllText = s.sessionsCollapseAll,
-                groupByPathText = s.sessionsGroupByPath
-            )
-        }
-
-        // 3. 激活筛选条件提示栏
-        AnimatedVisibility(
-            visible = isFilterActive,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (state.currentFilter.selectedWorkspace != null) {
-                    val wsName = File(state.currentFilter.selectedWorkspace!!.removePrefix("file://")).name
-                    FilterTagPill(
-                        label = "工程: $wsName",
-                        onClear = { onIntent(SessionIntent.SetWorkspaceFilter(null)) }
-                    )
-                }
-                if (state.currentFilter.query.isNotBlank()) {
-                    FilterTagPill(
-                        label = "词: \"${state.currentFilter.query}\"",
-                        onClear = { onIntent(SessionIntent.SearchQueryChanged("")) }
-                    )
-                }
-                if (state.currentFilter.cleanupRule.isCustomActive) {
-                    FilterTagPill(
-                        label = "清理规则",
-                        isWarning = true,
-                        onClear = { onIntent(SessionIntent.ResetCleanupRule) }
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "重置",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .clickable {
-                            onIntent(SessionIntent.SearchQueryChanged(""))
-                            onIntent(SessionIntent.SetWorkspaceFilter(null))
-                            onIntent(SessionIntent.ResetCleanupRule)
-                        }
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                )
             }
         }
 
@@ -760,56 +787,7 @@ fun SessionMasterList(
     }
 }
 
-/**
- * 筛选标签胶囊
- */
-@Composable
-private fun FilterTagPill(
-    label: String,
-    onClear: () -> Unit,
-    modifier: Modifier = Modifier,
-    isWarning: Boolean = false
-) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val tagBg = if (isWarning) AppStatusColors.warning.copy(alpha = if (isDark) 0.18f else 0.12f) else MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.10f)
-    val tagContent = if (isWarning) AppStatusColors.warning else MaterialTheme.colorScheme.primary
 
-    Surface(
-        shape = RoundedCornerShape(AppTokens.Radius.pill),
-        color = tagBg,
-        border = BorderStroke(1.dp, tagContent.copy(alpha = 0.35f)),
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Medium,
-                color = tagContent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Box(
-                modifier = Modifier
-                    .size(15.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onClear),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Outlined.Close,
-                    contentDescription = "清除",
-                    modifier = Modifier.size(10.dp),
-                    tint = tagContent
-                )
-            }
-        }
-    }
-}
 
 /**
  * 常用工程快捷药丸 (QuickWorkspaceChip):
@@ -1317,87 +1295,48 @@ private fun SessionGroupHeader(
 }
 
 /**
- * 一键展开 / 折叠工程分组按钮 (ExpandCollapseAllButton)
+ * 分面维度徽章标牌 (FacetDimensionLabel):
+ * - 用于明确标识正交筛选维度（如“来源”、“工程”），采用微圆角矩形底座与语义图标
+ * - 物理形态区别于可点击筛选的 Pill 药丸，强化标题层级与品牌科技感
  */
 @Composable
-private fun ExpandCollapseAllButton(
-    isGrouped: Boolean,
-    allExpanded: Boolean,
-    onToggleGroupByPath: () -> Unit,
-    onToggleAllExpanded: () -> Unit,
-    expandAllText: String,
-    collapseAllText: String,
-    groupByPathText: String,
+private fun FacetDimensionLabel(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String,
     modifier: Modifier = Modifier
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isHovered by interactionSource.collectIsHoveredAsState()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-
-    val text = when {
-        !isGrouped -> groupByPathText
-        allExpanded -> collapseAllText
-        else -> expandAllText
-    }
-
-    val icon = when {
-        !isGrouped -> Icons.Outlined.FolderCopy
-        allExpanded -> Icons.Outlined.KeyboardArrowUp
-        else -> Icons.Outlined.KeyboardArrowDown
-    }
-
-    val tooltipText = when {
-        !isGrouped -> "开启按工程路径分组展示"
-        allExpanded -> "一键折叠所有工程分组"
-        else -> "一键展开所有工程分组"
-    }
-
-    StudioTooltip(text = tooltipText) {
-        Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = if (isGrouped) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.65f)
-            } else {
-                StudioGlassTokens.innerPanelBackgroundColor(isDark)
-            },
-            border = BorderStroke(
-                1.dp,
-                if (isGrouped) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                else StudioGlassTokens.cleanBorderColor(isDark, isHovered)
-            ),
-            modifier = modifier
-                .height(34.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .clickable {
-                    if (!isGrouped) {
-                        onToggleGroupByPath()
-                    } else {
-                        onToggleAllExpanded()
-                    }
-                }
-                .hoverable(interactionSource)
-                .pointerHoverIcon(PointerIcon.Hand)
+    Surface(
+        shape = RoundedCornerShape(7.dp),
+        color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.14f else 0.08f),
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.32f else 0.20f)
+        ),
+        modifier = modifier.height(28.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(15.dp),
-                    tint = if (isGrouped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 12.sp,
-                        fontWeight = if (isGrouped) FontWeight.SemiBold else FontWeight.Medium
-                    ),
-                    color = if (isGrouped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                )
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(13.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp,
+                    letterSpacing = 0.5.sp
+                ),
+                color = MaterialTheme.colorScheme.primary
+            )
         }
     }
 }
+
+
