@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.studio
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalDensity
@@ -9,23 +10,19 @@ import androidx.compose.ui.res.loadImageBitmap
 import androidx.compose.ui.res.loadSvgPainter
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.yuzhiqiang.antigravity.di.appModule
+import com.yuzhiqiang.antigravity.studio.tray.AppTray
 import org.koin.core.context.startKoin
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.awt.Desktop
 import java.awt.Frame
 import java.awt.Taskbar
 import java.awt.desktop.AppReopenedListener
-import androidx.compose.ui.awt.ComposeWindow
 import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
-import com.yuzhiqiang.antigravity.studio.tray.AppTray
 
 private object AppIconCache {
     private val isMac: Boolean

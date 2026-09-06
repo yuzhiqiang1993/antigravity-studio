@@ -3,7 +3,9 @@ package com.yuzhiqiang.antigravity.session.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.i18n.strings
@@ -11,8 +13,7 @@ import com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
 import com.yuzhiqiang.antigravity.session.ui.components.*
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
-import com.yuzhiqiang.antigravity.ui.components.PageHeader
-import com.yuzhiqiang.antigravity.ui.components.StudioButton
+import com.yuzhiqiang.antigravity.ui.components.*
 import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
@@ -58,20 +59,11 @@ fun SessionScreen(
             .padding(horizontal = AppTokens.Spacing.pageHorizontal, vertical = AppTokens.Spacing.pageVertical),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. 顶部 Header (遵循 Studio 全局 PageHeader 规范)
+        // 1. 顶部 Header (遵循 Studio 全局 PageHeader 规范，纯净大标题与总数 Badge)
         PageHeader(
             title = s.sessionsTitle,
             subtitle = s.sessionsSubtitle,
-            badge = countBadge,
-            action = {
-                StudioButton(
-                    text = s.sessionsRefresh,
-                    icon = Icons.Outlined.Refresh,
-                    isLoading = state.isScanning,
-                    onClick = { viewModel.onSessionIntent(SessionIntent.Refresh(force = true)) },
-                    height = StudioDesignTokens.Sizes.topButtonHeight
-                )
-            }
+            badge = countBadge
         )
 
         // 2. 会话管理列表（自适应全宽展示）
