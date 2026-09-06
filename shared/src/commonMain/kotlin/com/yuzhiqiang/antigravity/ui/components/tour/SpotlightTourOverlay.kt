@@ -41,10 +41,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -54,6 +60,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -80,6 +92,23 @@ fun SpotlightTourOverlay(
     val associatedStep = currentStep.associatedSidebarStep
     val associatedRect = associatedStep?.let { manager.anchors[it] }
 
+    // 桌面端全屏键盘快捷键监听
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(manager.isActive) {
+        if (manager.isActive) {
+            focusRequester.requestFocus()
+        }
+    }
+
+    // 维持上一次有效的目标 Rect，消除页面刚切换且组件未完成布局时的 (0,0) 飞梭抖动
+    var lastValidRect by remember { mutableStateOf<Rect?>(null) }
+    LaunchedEffect(targetRect) {
+        if (targetRect != null && targetRect.width > 0 && targetRect.height > 0) {
+            lastValidRect = targetRect
+        }
+    }
+    val activeTargetRect = targetRect ?: lastValidRect
+
     // 挖孔平滑弹性动画 Spec（镜头对焦般灵动轻快）
     val cutoutSpringSpec = spring<Float>(
         dampingRatio = 0.82f,
@@ -88,19 +117,19 @@ fun SpotlightTourOverlay(
 
     val defaultPadding = with(density) { 6.dp.toPx() }
     val animatedLeft by animateFloatAsState(
-        targetValue = (targetRect?.left ?: 0f) - defaultPadding,
+        targetValue = (activeTargetRect?.left ?: 0f) - defaultPadding,
         animationSpec = cutoutSpringSpec
     )
     val animatedTop by animateFloatAsState(
-        targetValue = (targetRect?.top ?: 0f) - defaultPadding,
+        targetValue = (activeTargetRect?.top ?: 0f) - defaultPadding,
         animationSpec = cutoutSpringSpec
     )
     val animatedRight by animateFloatAsState(
-        targetValue = (targetRect?.right ?: 0f) + defaultPadding,
+        targetValue = (activeTargetRect?.right ?: 0f) + defaultPadding,
         animationSpec = cutoutSpringSpec
     )
     val animatedBottom by animateFloatAsState(
-        targetValue = (targetRect?.bottom ?: 0f) + defaultPadding,
+        targetValue = (activeTargetRect?.bottom ?: 0f) + defaultPadding,
         animationSpec = cutoutSpringSpec
     )
 
@@ -117,15 +146,38 @@ fun SpotlightTourOverlay(
 
     val primaryColor = MaterialTheme.colorScheme.primary
 
+    // 动态卡片高度测量持有（避免硬编码 220dp 导致小屏幕/长文本脱节）
+    var actualBubbleHeightPx by remember { mutableStateOf(0f) }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
+            .focusRequester(focusRequester)
+            .focusable()
+            .onKeyEvent { keyEvent ->
+                if (keyEvent.type == KeyEventType.KeyDown) {
+                    when (keyEvent.key) {
+                        Key.Escape -> {
+                            manager.skipTour(onComplete)
+                            true
+                        }
+                        Key.DirectionRight, Key.Enter, Key.Spacebar -> {
+                            manager.nextStep(onComplete)
+                            true
+                        }
+                        Key.DirectionLeft -> {
+                            manager.prevStep()
+                            true
+                        }
+                        else -> false
+                    }
+                } else false
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {
-                // 点击全屏任意位置直接推进到下一步
-                manager.nextStep(onComplete)
+                // 仅消费背景点击，阻断穿透到底层；避免误触全屏跳步
             }
     ) {
         val screenWidthPx = constraints.maxWidth.toFloat()
@@ -215,79 +267,111 @@ fun SpotlightTourOverlay(
         }
 
         // 2. 指向性气泡卡片 (Coach Mark Card)
-        if (targetRect != null) {
-            val isSidePlacement = currentStep.isSidePlacement
-            val bubbleWidthDp = 350.dp
-            val bubbleEstimatedHeightDp = 220.dp
-            val bubbleWidthPx = with(density) { bubbleWidthDp.toPx() }
-            val bubbleEstimatedHeightPx = with(density) { bubbleEstimatedHeightDp.toPx() }
-            val screenPaddingPx = with(density) { 16.dp.toPx() }
+        val isSidePlacement = currentStep.isSidePlacement
+        val bubbleWidthDp = 350.dp
+        val bubbleWidthPx = with(density) { bubbleWidthDp.toPx() }
+        val bubbleEstimatedHeightPx = if (actualBubbleHeightPx > 0f) actualBubbleHeightPx else with(density) { 220.dp.toPx() }
+        val screenPaddingPx = with(density) { 16.dp.toPx() }
 
-            val targetBubbleOffsetX: Float
-            val targetBubbleOffsetY: Float
-            val isTopPlacement: Boolean // 当下方放不下时向上翻转
+        val hasTarget = targetRect != null && targetRect.width > 0 && targetRect.height > 0
+        val showArrow: Boolean
+        val targetBubbleOffsetX: Float
+        val targetBubbleOffsetY: Float
+        val isTopPlacement: Boolean
 
-            val targetArrowOffsetX: Float
-            val targetArrowOffsetY: Float
+        val targetArrowOffsetX: Float
+        val targetArrowOffsetY: Float
 
+        if (hasTarget) {
+            showArrow = true
             if (isSidePlacement) {
                 isTopPlacement = false
-                targetBubbleOffsetX = (animatedRight + with(density) { 18.dp.toPx() })
-                    .coerceAtMost(screenWidthPx - bubbleWidthPx - screenPaddingPx)
+                val minX = screenPaddingPx
+                val maxX = (screenWidthPx - bubbleWidthPx - screenPaddingPx).coerceAtLeast(minX)
+                targetBubbleOffsetX = (animatedRight + with(density) { 18.dp.toPx() }).coerceIn(minX, maxX)
 
-                // 侧边放置时：气泡中心垂直对齐目标中心，并严格约束在视口内（彻底解决底部裁剪问题）
+                // 侧边放置时：气泡中心垂直对齐目标中心，并严格约束在视口内（彻底解决底部裁剪与崩溃问题）
                 val targetCenterY = animatedTop + (animatedBottom - animatedTop) / 2f
                 val desiredY = targetCenterY - (bubbleEstimatedHeightPx / 2f)
-                targetBubbleOffsetY = desiredY.coerceIn(
-                    screenPaddingPx,
-                    screenHeightPx - bubbleEstimatedHeightPx - screenPaddingPx
-                )
+                val minY = screenPaddingPx
+                val maxY = (screenHeightPx - bubbleEstimatedHeightPx - screenPaddingPx).coerceAtLeast(minY)
+                targetBubbleOffsetY = desiredY.coerceIn(minY, maxY)
 
                 // 箭头动态跟随目标中心在气泡中的相对位置
                 targetArrowOffsetX = with(density) { (-14).dp.toPx() }
+                val minArrowY = with(density) { 20.dp.toPx() }
+                val maxArrowY = (bubbleEstimatedHeightPx - with(density) { 36.dp.toPx() }).coerceAtLeast(minArrowY)
                 targetArrowOffsetY = (targetCenterY - targetBubbleOffsetY - with(density) { 8.dp.toPx() })
-                    .coerceIn(with(density) { 20.dp.toPx() }, bubbleEstimatedHeightPx - with(density) { 36.dp.toPx() })
+                    .coerceIn(minArrowY, maxArrowY)
             } else {
                 // 页面内放置：计算下方可用空间
                 val spaceBelow = screenHeightPx - animatedBottom
                 if (spaceBelow < bubbleEstimatedHeightPx + with(density) { 24.dp.toPx() }) {
                     // 下方空间不足，自动向上翻转（如宿主卡片网格）
                     isTopPlacement = true
-                    targetBubbleOffsetY = (animatedTop - bubbleEstimatedHeightPx - with(density) { 16.dp.toPx() })
-                        .coerceAtLeast(screenPaddingPx)
+                    val minY = screenPaddingPx
+                    val desiredTopY = animatedTop - bubbleEstimatedHeightPx - with(density) { 16.dp.toPx() }
+                    targetBubbleOffsetY = desiredTopY.coerceAtLeast(minY)
                 } else {
                     isTopPlacement = false
-                    targetBubbleOffsetY = (animatedBottom + with(density) { 16.dp.toPx() })
+                    val minY = screenPaddingPx
+                    val maxY = (screenHeightPx - bubbleEstimatedHeightPx - screenPaddingPx).coerceAtLeast(minY)
+                    targetBubbleOffsetY = (animatedBottom + with(density) { 16.dp.toPx() }).coerceIn(minY, maxY)
                 }
 
+                val minX = screenPaddingPx
+                val maxX = (screenWidthPx - bubbleWidthPx - screenPaddingPx).coerceAtLeast(minX)
                 targetBubbleOffsetX = (animatedLeft + with(density) { 20.dp.toPx() })
-                    .coerceIn(screenPaddingPx, screenWidthPx - bubbleWidthPx - screenPaddingPx)
+                    .coerceIn(minX, maxX)
 
                 val targetCenterX = animatedLeft + (animatedRight - animatedLeft) / 2f
+                val minArrowX = with(density) { 24.dp.toPx() }
+                val maxArrowX = (bubbleWidthPx - with(density) { 36.dp.toPx() }).coerceAtLeast(minArrowX)
                 targetArrowOffsetX = (targetCenterX - targetBubbleOffsetX - with(density) { 8.dp.toPx() })
-                    .coerceIn(with(density) { 24.dp.toPx() }, bubbleWidthPx - with(density) { 36.dp.toPx() })
+                    .coerceIn(minArrowX, maxArrowX)
                 targetArrowOffsetY = if (isTopPlacement) (bubbleEstimatedHeightPx - with(density) { 2.dp.toPx() }) else with(density) { (-14).dp.toPx() }
             }
+        } else {
+            // 目标锚点暂未就绪或未挂载时的优雅居中兜底展示（彻底杜绝黑屏卡死）
+            showArrow = false
+            isTopPlacement = false
+            val minX = screenPaddingPx
+            val maxX = (screenWidthPx - bubbleWidthPx - screenPaddingPx).coerceAtLeast(minX)
+            targetBubbleOffsetX = ((screenWidthPx - bubbleWidthPx) / 2f).coerceIn(minX, maxX)
 
-            // 气泡平滑滑动动画（让步骤切换时卡片和箭头轻快滑入）
-            val bubbleSpringSpec = spring<Float>(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
-            val animatedBubbleX by animateFloatAsState(targetBubbleOffsetX, bubbleSpringSpec)
-            val animatedBubbleY by animateFloatAsState(targetBubbleOffsetY, bubbleSpringSpec)
-            val animatedArrowX by animateFloatAsState(targetArrowOffsetX, bubbleSpringSpec)
-            val animatedArrowY by animateFloatAsState(targetArrowOffsetY, bubbleSpringSpec)
+            val minY = screenPaddingPx
+            val maxY = (screenHeightPx - bubbleEstimatedHeightPx - screenPaddingPx).coerceAtLeast(minY)
+            targetBubbleOffsetY = ((screenHeightPx - bubbleEstimatedHeightPx) / 2f).coerceIn(minY, maxY)
 
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(animatedBubbleX.roundToInt(), animatedBubbleY.roundToInt()) }
-                    .width(bubbleWidthDp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        // 阻止气泡内部点击冒泡穿透
+            targetArrowOffsetX = 0f
+            targetArrowOffsetY = 0f
+        }
+
+        // 气泡平滑滑动动画（让步骤切换时卡片和箭头轻快滑入）
+        val bubbleSpringSpec = spring<Float>(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+        val animatedBubbleX by animateFloatAsState(targetBubbleOffsetX, bubbleSpringSpec)
+        val animatedBubbleY by animateFloatAsState(targetBubbleOffsetY, bubbleSpringSpec)
+        val animatedArrowX by animateFloatAsState(targetArrowOffsetX, bubbleSpringSpec)
+        val animatedArrowY by animateFloatAsState(targetArrowOffsetY, bubbleSpringSpec)
+
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(animatedBubbleX.roundToInt(), animatedBubbleY.roundToInt()) }
+                .width(bubbleWidthDp)
+                .onSizeChanged { size ->
+                    if (size.height > 0) {
+                        actualBubbleHeightPx = size.height.toFloat()
                     }
-            ) {
-                // 气泡指示三角小箭头
+                }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    // 阻止气泡内部点击冒泡穿透
+                }
+        ) {
+            // 气泡指示三角小箭头
+            if (showArrow) {
                 Canvas(
                     modifier = Modifier
                         .size(16.dp)
@@ -319,6 +403,7 @@ fun SpotlightTourOverlay(
                         color = Color.White
                     )
                 }
+            }
 
                 // 气泡卡片主体（纯白高对比度，确保在暗色遮罩上极具可读性）
                 Surface(
@@ -379,6 +464,7 @@ fun SpotlightTourOverlay(
                                 TourStep.SIDEBAR_MODELS -> s.tourStep3Title to s.tourStep3Desc
                                 TourStep.SIDEBAR_USAGE -> s.tourStep4Title to s.tourStep4Desc
                                 TourStep.SIDEBAR_ACTIVITY -> s.tourStep5Title to s.tourStep5Desc
+                                TourStep.SIDEBAR_SESSIONS -> s.tourStepSessionsSidebarTitle to s.tourStepSessionsSidebarDesc
                                 TourStep.SIDEBAR_SETTINGS -> s.tourStep6Title to s.tourStep6Desc
                                 TourStep.OVERVIEW_HERO_PROXY -> s.tourStep7Title to s.tourStep7Desc
                                 TourStep.OVERVIEW_HOST_GRID -> s.tourStep8Title to s.tourStep8Desc
@@ -386,6 +472,7 @@ fun SpotlightTourOverlay(
                                 TourStep.MODELS_MANAGE -> s.tourStep10Title to s.tourStep10Desc
                                 TourStep.USAGE_PANEL -> s.tourStep11Title to s.tourStep11Desc
                                 TourStep.ACTIVITY_PANEL -> s.tourStep12Title to s.tourStep12Desc
+                                TourStep.SESSIONS_PANEL -> s.tourStepSessionsPanelTitle to s.tourStepSessionsPanelDesc
                                 TourStep.SETTINGS_PANEL -> s.tourStep13Title to s.tourStep13Desc
                                 TourStep.ABOUT_REOPEN_CARD -> s.tourStep14Title to s.tourStep14Desc
                             }
@@ -459,7 +546,6 @@ fun SpotlightTourOverlay(
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
-                                }
                             }
                         }
                     }

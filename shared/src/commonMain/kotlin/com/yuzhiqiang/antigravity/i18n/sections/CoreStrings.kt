@@ -254,6 +254,11 @@ interface CoreStrings {
     val tourStep13Desc: String
     val tourStep14Title: String
     val tourStep14Desc: String
+
+    val tourStepSessionsSidebarTitle: String
+    val tourStepSessionsSidebarDesc: String
+    val tourStepSessionsPanelTitle: String
+    val tourStepSessionsPanelDesc: String
 }
 
 object CoreStringsZh : CoreStrings {
@@ -537,6 +542,12 @@ object CoreStringsZh : CoreStrings {
 
     override val tourStep14Title = "检查更新与重看指引"
     override val tourStep14Desc = "在这里可以检查最新版本，也能直接打开配置文件夹。如果你以后想重温功能用法，随时点击「新手指引」卡片就能重新打开！"
+
+    override val tourStepSessionsSidebarTitle = "会话"
+    override val tourStepSessionsSidebarDesc = "集中管理各 IDE、桌面端与 CLI 工具的历史会话，支持会话重命名、工作区归类、清理与智能标题生成。"
+
+    override val tourStepSessionsPanelTitle = "会话智能管理与归类"
+    override val tourStepSessionsPanelDesc = "在这里可以浏览所有会话并按来源过滤。支持批量移动会话到指定工作区、自定义历史清理规则，还能使用 AI 为会话自动生成易懂的标题。"
 }
 
 object CoreStringsEn : CoreStrings {
@@ -828,4 +839,10 @@ object CoreStringsEn : CoreStrings {
 
     override val tourStep14Title = "Updates & Reopening Guide"
     override val tourStep14Desc = "Check for new updates or open the config directory. Replay this walkthrough anytime by clicking the 'Quick Start Guide' card!"
+
+    override val tourStepSessionsSidebarTitle = "Sessions"
+    override val tourStepSessionsSidebarDesc = "Centrally manage sessions across IDEs, App, and CLI with workspace organization, renaming, and AI title generation."
+
+    override val tourStepSessionsPanelTitle = "Session Management & AI Organization"
+    override val tourStepSessionsPanelDesc = "Browse and filter sessions across sources. Batch move sessions between workspaces, set cleanup rules, and generate readable titles with AI."
 }

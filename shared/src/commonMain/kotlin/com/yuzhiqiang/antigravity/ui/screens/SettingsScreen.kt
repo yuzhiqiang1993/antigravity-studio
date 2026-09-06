@@ -58,6 +58,7 @@ fun SettingsScreen(
     LaunchedEffect(tourManager.currentStep) {
         if (tourManager.currentStep == TourStep.ABOUT_REOPEN_CARD) {
             selectedSection = SettingsSection.ABOUT
+            scrollState.animateScrollTo(scrollState.maxValue)
         }
     }
 

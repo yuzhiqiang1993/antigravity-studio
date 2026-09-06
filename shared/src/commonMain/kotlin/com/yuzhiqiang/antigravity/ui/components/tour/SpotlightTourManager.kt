@@ -12,11 +12,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import com.yuzhiqiang.antigravity.ui.presentation.NavTab
 
 /**
- * 聚光灯新手引导步骤枚举（两阶段 14 步超详细深度漫游体系）
+ * 聚光灯新手引导步骤枚举（两阶段 16 步超详细深度漫游体系）
  *
- * @param order 步骤序号 (1..14)
+ * @param order 步骤序号 (1..16)
  * @param tab 所在页面导航 Tab
- * @param isSidePlacement 是否停靠在侧边栏右侧（前 6 步为 true，后 8 步为 false）
+ * @param isSidePlacement 是否停靠在侧边栏右侧（前 7 步为 true，后 9 步为 false）
  * @param associatedSidebarStep 阶段二介绍右侧详情时，左侧需同步高亮镂空的对应导航 Tab
  */
 enum class TourStep(
@@ -25,23 +25,25 @@ enum class TourStep(
     val isSidePlacement: Boolean,
     val associatedSidebarStep: TourStep? = null
 ) {
-    // 阶段一：左侧导航全景骨架介绍（侧边栏右侧停靠气泡）
+    // 阶段一：左侧导航全景骨架介绍（侧边栏右侧停靠气泡，严格依从侧边栏自上而下顺序）
     SIDEBAR_OVERVIEW(1, NavTab.OVERVIEW, true),
     SIDEBAR_ACCOUNTS(2, NavTab.OVERVIEW, true),
     SIDEBAR_MODELS(3, NavTab.OVERVIEW, true),
-    SIDEBAR_USAGE(4, NavTab.OVERVIEW, true),
-    SIDEBAR_ACTIVITY(5, NavTab.OVERVIEW, true),
-    SIDEBAR_SETTINGS(6, NavTab.OVERVIEW, true),
+    SIDEBAR_SESSIONS(4, NavTab.OVERVIEW, true),
+    SIDEBAR_USAGE(5, NavTab.OVERVIEW, true),
+    SIDEBAR_ACTIVITY(6, NavTab.OVERVIEW, true),
+    SIDEBAR_SETTINGS(7, NavTab.OVERVIEW, true),
 
-    // 阶段二：右侧功能页核心深度聚焦（同步高亮左侧导航 Tab）
-    OVERVIEW_HERO_PROXY(7, NavTab.OVERVIEW, false, SIDEBAR_OVERVIEW),
-    OVERVIEW_HOST_GRID(8, NavTab.OVERVIEW, false, SIDEBAR_OVERVIEW),
-    ACCOUNTS_MANAGE(9, NavTab.ACCOUNTS, false, SIDEBAR_ACCOUNTS),
-    MODELS_MANAGE(10, NavTab.MODELS, false, SIDEBAR_MODELS),
-    USAGE_PANEL(11, NavTab.USAGE, false, SIDEBAR_USAGE),
-    ACTIVITY_PANEL(12, NavTab.ACTIVITY, false, SIDEBAR_ACTIVITY),
-    SETTINGS_PANEL(13, NavTab.SETTINGS, false, SIDEBAR_SETTINGS),
-    ABOUT_REOPEN_CARD(14, NavTab.SETTINGS, false, SIDEBAR_SETTINGS);
+    // 阶段二：右侧功能页核心深度聚焦（同步高亮左侧导航 Tab，严格与阶段一顺序对称一致）
+    OVERVIEW_HERO_PROXY(8, NavTab.OVERVIEW, false, SIDEBAR_OVERVIEW),
+    OVERVIEW_HOST_GRID(9, NavTab.OVERVIEW, false, SIDEBAR_OVERVIEW),
+    ACCOUNTS_MANAGE(10, NavTab.ACCOUNTS, false, SIDEBAR_ACCOUNTS),
+    MODELS_MANAGE(11, NavTab.MODELS, false, SIDEBAR_MODELS),
+    SESSIONS_PANEL(12, NavTab.SESSIONS, false, SIDEBAR_SESSIONS),
+    USAGE_PANEL(13, NavTab.USAGE, false, SIDEBAR_USAGE),
+    ACTIVITY_PANEL(14, NavTab.ACTIVITY, false, SIDEBAR_ACTIVITY),
+    SETTINGS_PANEL(15, NavTab.SETTINGS, false, SIDEBAR_SETTINGS),
+    ABOUT_REOPEN_CARD(16, NavTab.SETTINGS, false, SIDEBAR_SETTINGS);
 
     fun next(): TourStep? {
         val nextOrder = order + 1
@@ -65,12 +67,14 @@ class SpotlightTourManager {
         private set
 
     var onNavigateTab: ((NavTab) -> Unit)? = null
+    var onPrepareStep: ((TourStep) -> Unit)? = null
 
     val anchors = mutableStateMapOf<TourStep, Rect>()
 
     fun startTour() {
         currentStep = TourStep.SIDEBAR_OVERVIEW
         isActive = true
+        onPrepareStep?.invoke(TourStep.SIDEBAR_OVERVIEW)
         onNavigateTab?.invoke(TourStep.SIDEBAR_OVERVIEW.tab)
     }
 
@@ -78,6 +82,7 @@ class SpotlightTourManager {
         val next = currentStep.next()
         if (next != null) {
             currentStep = next
+            onPrepareStep?.invoke(next)
             onNavigateTab?.invoke(next.tab)
         } else {
             finishTour(onComplete)
@@ -88,6 +93,7 @@ class SpotlightTourManager {
         val prev = currentStep.prev()
         if (prev != null) {
             currentStep = prev
+            onPrepareStep?.invoke(prev)
             onNavigateTab?.invoke(prev.tab)
         }
     }

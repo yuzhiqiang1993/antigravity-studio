@@ -80,11 +80,17 @@ fun App(
     val tourManager = remember {
         com.yuzhiqiang.antigravity.ui.components.tour.SpotlightTourManager().apply {
             onNavigateTab = { tab -> viewModel.selectTab(tab) }
+            onPrepareStep = { step ->
+                if (step.isSidePlacement) {
+                    viewModel.expandSidebar()
+                }
+            }
         }
     }
 
     LaunchedEffect(showOnboarding) {
         if (showOnboarding && !tourManager.isActive) {
+            viewModel.expandSidebar()
             tourManager.startTour()
         }
     }

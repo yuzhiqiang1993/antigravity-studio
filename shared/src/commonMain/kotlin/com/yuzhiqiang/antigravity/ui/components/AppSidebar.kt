@@ -206,6 +206,7 @@ fun AppSidebar(
                             NavTab.MODELS -> Modifier.tourAnchor(TourStep.SIDEBAR_MODELS, tourManager)
                             NavTab.USAGE -> Modifier.tourAnchor(TourStep.SIDEBAR_USAGE, tourManager)
                             NavTab.ACTIVITY -> Modifier.tourAnchor(TourStep.SIDEBAR_ACTIVITY, tourManager)
+                            NavTab.SESSIONS -> Modifier.tourAnchor(TourStep.SIDEBAR_SESSIONS, tourManager)
                             else -> Modifier
                         }
                         AppSidebarDrawerItem(

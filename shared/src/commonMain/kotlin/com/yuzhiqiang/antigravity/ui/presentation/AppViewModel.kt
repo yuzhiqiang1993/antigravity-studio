@@ -301,6 +301,10 @@ class AppViewModel(
         _isSidebarCollapsed.value = !_isSidebarCollapsed.value
     }
 
+    fun expandSidebar() {
+        _isSidebarCollapsed.value = false
+    }
+
     private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
 
