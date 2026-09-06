@@ -575,9 +575,7 @@ fun SessionMasterList(
             ) {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(end = 8.dp),
+                    modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (state.currentFilter.groupByPath) {
@@ -645,13 +643,6 @@ fun SessionMasterList(
                         }
                     }
                 }
-
-                StudioVerticalScrollbar(
-                    lazyListState = listState,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxHeight()
-                )
             }
         }
     }
@@ -1114,10 +1105,10 @@ private fun SessionGroupHeader(
                 modifier = Modifier.weight(1f)
             ) {
                 if (isSelectionMode) {
-                    Checkbox(
+                    StudioCheckbox(
                         checked = isGroupChecked,
                         onCheckedChange = { onToggleGroupCheck() },
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
                     )
                 }
 

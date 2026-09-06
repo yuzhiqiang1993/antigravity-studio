@@ -38,6 +38,7 @@ import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
 import com.yuzhiqiang.antigravity.ui.components.StatusBadge
+import com.yuzhiqiang.antigravity.ui.components.StudioCheckbox
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
@@ -154,12 +155,12 @@ fun CompactSessionCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // 批量模式下的复选框
+                    // 批量模式下的复选框 (统一采用 StudioCheckbox)
                     if (isSelectionMode) {
-                        Checkbox(
+                        StudioCheckbox(
                             checked = isChecked,
                             onCheckedChange = { onToggleCheck() },
-                            modifier = Modifier.size(StudioDesignTokens.Sizes.checkboxSize)
+                            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
                         )
                     }
 
