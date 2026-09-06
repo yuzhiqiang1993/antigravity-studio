@@ -2,6 +2,40 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [1.4.1] - 2026-09-06
+
+### 🇨🇳 中文
+
+#### ✨ 核心功能与体验升级
+- **代理层自动换号与备用账号接力**：遭遇 429 限流报错时，本地代理在毫秒级内自动换用备用号原地重试，会话不断连、代码不被打断；开箱默认保持关闭，不影响原有冷切习惯
+- **额度见底前提前换号**：不用等彻底被限流，可自定义剩余额度阈值（如 ≤5%），额度见底前提前切到备用号，省去报错等待；若多个备用号陆续用尽支持自动级联接力
+- **备用号展示置顶与高频刷新对齐**：处于使用中的备用账号自动排在账号列表前排（紧跟 App 和 IDE 之后）；其配额轮询周期自动与活跃宿主对齐，保持高频刷新
+- **活动日志归因追溯**：活动日志中新增显示实际服务的路由账号与 Session ID，哪次请求由哪个账号响应一目了然
+- **会话管理 0ms 乐观更新**：会话重命名与移动工作区支持即时响应，遇到异常自动回滚；会话卡片新增一键复制会话 ID 与绝对工作区路径
+
+#### 🎨 界面与工程优化
+- **精致微型开关与弹窗排版重构**：抽离通用的 38x22dp 桌面端微型开关 `StudioSwitch`，换号设置弹窗按宽屏黄金比例重构，排版清爽不截断
+- **新手引导步骤对齐**：调整新手漫游引导层级，按侧边栏展示顺序精准对齐指引卡片
+- **CI/CD 发布流水线完善**：修复 release 工作流生成 `latest.json` 时的语法问题，适配公开仓库发布体系并清理本地代码图谱缓存
+
+---
+
+### 🌐 English
+
+#### ✨ Features & Improvements
+- **Proxy-Level Automatic Account Failover**: When hitting a 429 quota limit, the local proxy instantly switches to a healthy backup account and retries within milliseconds without restarting the app or breaking the active session; disabled by default to preserve classic workflow.
+- **Preemptive Handover Before Depletion**: Automatically hand off requests to backup accounts before your current quota completely runs out (e.g. at ≤5%), saving you the wait on rate limit errors, with multi-account cascading fallback support.
+- **Top Priority & Active Quota Polling for Backup Accounts**: Actively serving backup accounts are pinned to the front of the account list (right after App and IDE accounts) and polled at the same high frequency as active host accounts.
+- **Activity Log Attribution**: Activity logs now track and display the exact routed account email and session ID for every request, giving you full visibility into quota consumption.
+- **0ms Optimistic Session Updates**: Session renaming and workspace migrations now reflect instantly with automatic error rollback; added one-click actions to copy session IDs and workspace file paths.
+
+#### 🎨 UI & Infrastructure
+- **Compact Switch & Proportional Dialogs**: Extracted the lightweight 38x22dp `StudioSwitch` component and redesigned the relay configuration dialog with responsive wide-screen proportions to eliminate scrolling truncation.
+- **Onboarding Tour Refinement**: Realigned tour spotlight steps with the sidebar navigation sequence.
+- **CI/CD & Pipeline Fixes**: Resolved Python boolean syntax in `latest.json` generation and added support for public repository distribution pipelines while ignoring local codegraph caches.
+
+---
+
 ## [1.4.0] - 2026-09-06
 
 ### 🇨🇳 中文
