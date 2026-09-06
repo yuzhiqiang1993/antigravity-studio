@@ -128,3 +128,7 @@ kotlin.sourceSets.named("commonMain") {
     kotlin.srcDir(generateBuildConfig.map { it.outputDir.get().asFile })
 }
 
+tasks.named<Jar>("jvmJar") {
+    from(tasks.named("compileKotlinJvm"))
+}
+
