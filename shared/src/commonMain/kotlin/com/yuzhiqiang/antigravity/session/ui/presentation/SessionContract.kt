@@ -66,6 +66,7 @@ sealed interface SessionIntent {
     data class BatchMoveWorkspace(val sessionIds: List<String>, val newWorkspacePath: String) : SessionIntent
     data class SuggestAiTitle(val sessionId: String) : SessionIntent
     data class TogglePin(val sessionId: String) : SessionIntent
+    data class CopySessionId(val sessionId: String) : SessionIntent
     data object FixConversations : SessionIntent
 }
 

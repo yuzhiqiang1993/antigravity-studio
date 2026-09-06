@@ -133,4 +133,52 @@ class SessionUiComponentsTest {
         assertEquals(200L, totalTokens)
         assertEquals("claude-3-5-sonnet", primaryModel)
     }
+
+    @Test
+    fun testBuildConversationCopyText() {
+        // 1. 携带脑图绝对物理路径
+        val textWithPath = buildConversationCopyText(
+            id = "561330f4-37d8-42ef-84d7-bb32af3d236a",
+            brainPath = "/Users/test/.gemini/antigravity-ide/brain/561330f4-37d8-42ef-84d7-bb32af3d236a"
+        )
+        assertEquals(
+            "561330f4-37d8-42ef-84d7-bb32af3d236a (路径: /Users/test/.gemini/antigravity-ide/brain/561330f4-37d8-42ef-84d7-bb32af3d236a)",
+            textWithPath
+        )
+
+        // 2. 脑图路径为空或空白时，仅复制纯会话 ID
+        assertEquals("conv-123", buildConversationCopyText("conv-123", null))
+        assertEquals("conv-123", buildConversationCopyText("conv-123", ""))
+        assertEquals("conv-123", buildConversationCopyText("conv-123", "   "))
+    }
+
+    @Test
+    fun testSessionSummaryCopyText() {
+        val summaryWithPath = SessionSummary(
+            id = "sess-001",
+            title = "重构任务",
+            sourceType = SessionSourceType.IDE,
+            workspacePath = "/repo/app",
+            workspaceName = "app",
+            stepCount = 10,
+            updatedAtEpochMillis = 1000L,
+            createdAtEpochMillis = 1000L,
+            brainPath = "/home/user/.gemini/antigravity-ide/brain/sess-001"
+        )
+        assertEquals("sess-001 (路径: /home/user/.gemini/antigravity-ide/brain/sess-001)", summaryWithPath.copyText)
+
+        val summaryWithoutPath = SessionSummary(
+            id = "sess-002",
+            title = "CLI 临时会话",
+            sourceType = SessionSourceType.CLI,
+            workspacePath = "/repo/cli",
+            workspaceName = "cli",
+            stepCount = 2,
+            updatedAtEpochMillis = 1000L,
+            createdAtEpochMillis = 1000L,
+            brainPath = ""
+        )
+        assertEquals("sess-002", summaryWithoutPath.copyText)
+    }
 }
+

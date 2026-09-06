@@ -322,7 +322,8 @@ class SessionDataSource(
             isAbnormal = isAbnormal,
             isPinned = isPinned,
             isSubagent = isSubagent,
-            workspacePaths = distinctWorkspaces
+            workspacePaths = distinctWorkspaces,
+            brainPath = sessionBrainDir.absolutePath
         )
     }
 

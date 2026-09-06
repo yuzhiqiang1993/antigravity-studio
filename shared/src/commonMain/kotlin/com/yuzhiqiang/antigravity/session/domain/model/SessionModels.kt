@@ -82,8 +82,24 @@ data class SessionSummary(
     val isAbnormal: Boolean = false,
     val isPinned: Boolean = false,
     val isSubagent: Boolean = false,
-    val workspacePaths: List<String> = emptyList()
+    val workspacePaths: List<String> = emptyList(),
+    val brainPath: String = ""
 )
+
+/**
+ * 依据会话 ID 与脑图绝对路径生成标准复制文案（严格对齐 Cockpit 插件规范：id (路径: brainPath)）
+ */
+fun buildConversationCopyText(id: String, brainPath: String? = null): String {
+    return if (!brainPath.isNullOrBlank()) {
+        "$id (路径: $brainPath)"
+    } else {
+        id
+    }
+}
+
+val SessionSummary.copyText: String
+    get() = buildConversationCopyText(id, brainPath)
+
 
 /** 按路径分组的模型 */
 @Immutable

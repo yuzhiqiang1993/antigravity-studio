@@ -202,4 +202,56 @@ class SessionDelegateTest {
             testScope.cancel()
         }
     }
+
+    @Test
+    fun testCopySessionIdIntent() = runBlocking {
+        val ideDir = File(tempUserHome, ".gemini/antigravity-ide")
+        val convoDir = File(ideDir, "conversations").apply { mkdirs() }
+        val brainDir = File(ideDir, "brain").apply { mkdirs() }
+
+        val id1 = "session-copy-test-1"
+        File(convoDir, "$id1.db").writeText("stub")
+        val sessionBrainDir = File(brainDir, id1).apply { mkdirs() }
+        File(sessionBrainDir, "task.md").writeText("# 测试复制任务")
+
+        val repository = SessionRepositoryImpl(
+            dispatchers = DefaultAppDispatchers(),
+            customUserHome = tempUserHome
+        )
+        repository.syncSessions(force = true)
+
+        var noticeMessage: String? = null
+        var noticeKind: com.yuzhiqiang.antigravity.ui.components.NoticeKind? = null
+
+        val testScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + DefaultAppDispatchers().default)
+        try {
+            val delegate = SessionDelegate(
+                scope = testScope,
+                sessionRepository = repository,
+                sessionManager = DefaultSessionManager(),
+                dispatchers = DefaultAppDispatchers(),
+                showNotice = { msg, kind ->
+                    noticeMessage = msg
+                    noticeKind = kind
+                }
+            )
+
+            // 等待会话数据加载完成
+            delay(150)
+
+            val session = delegate.uiState.value.sessions.find { it.id == id1 }
+            assertNotNull(session, "会话必须被成功扫描加载")
+            assertEquals(sessionBrainDir.absolutePath, session.brainPath, "SessionSummary 的 brainPath 必须是脑图的绝对路径")
+
+            // 触发 CopySessionId 意图
+            delegate.onIntent(SessionIntent.CopySessionId(id1))
+
+            // 验证 notice 被成功唤起
+            assertNotNull(noticeMessage, "复制成功后必须弹出 Toast 提示")
+            assertEquals(com.yuzhiqiang.antigravity.ui.components.NoticeKind.SUCCESS, noticeKind)
+        } finally {
+            testScope.cancel()
+        }
+    }
 }
+

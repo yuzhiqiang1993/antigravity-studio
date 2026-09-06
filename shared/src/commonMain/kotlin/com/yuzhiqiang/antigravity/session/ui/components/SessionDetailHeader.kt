@@ -32,6 +32,7 @@ import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
+import com.yuzhiqiang.antigravity.session.domain.model.copyText
 import com.yuzhiqiang.antigravity.ui.components.*
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
@@ -200,13 +201,13 @@ fun SessionDetailHeader(
                     }
                 }
 
-                // 2) 短 Session ID (点击复制)
-                StudioTooltip(text = s.sessionsCopySessionIdTooltip(summary.id)) {
+                // 2) 短 Session ID (点击复制完整 ID 及绝对路径)
+                StudioTooltip(text = s.sessionsCopySessionId) {
                     Surface(
                         shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.50f),
                         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
-                        modifier = Modifier.clickable { copyToClipboard(summary.id) }
+                        modifier = Modifier.clickable { copyToClipboard(summary.copyText) }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),

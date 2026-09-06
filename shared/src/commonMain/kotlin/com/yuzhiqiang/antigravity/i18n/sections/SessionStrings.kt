@@ -143,7 +143,8 @@ interface SessionStrings {
 
     // 5. 右键上下文菜单与卡片快捷操作
     val sessionsCopySessionId: String
-    fun sessionsCopySessionIdTooltip(id: String): String
+    fun sessionsCopySessionIdTooltip(id: String = "", brainPath: String = ""): String
+    val sessionsCopySessionIdSuccess: String
     fun sessionsCopyWorkspacePathTooltip(path: String): String
     fun sessionsUpdatedTime(time: String): String
 
@@ -341,8 +342,9 @@ object SessionStringsZh : SessionStrings {
     override fun sessionsGroupCount(count: Int) = "$count 个会话"
 
     // 5. 右键上下文菜单与卡片快捷操作
-    override val sessionsCopySessionId = "复制 Session ID"
-    override fun sessionsCopySessionIdTooltip(id: String) = "点击复制完整会话 ID：\n$id"
+    override val sessionsCopySessionId = "复制会话 ID"
+    override fun sessionsCopySessionIdTooltip(id: String, brainPath: String) = "复制会话 ID"
+    override val sessionsCopySessionIdSuccess = "已复制会话 ID 与路径到剪贴板"
     override fun sessionsCopyWorkspacePathTooltip(path: String) = "工程绝对路径: $path\n点击复制路径"
     override fun sessionsUpdatedTime(time: String) = "更新于 $time"
 
@@ -537,7 +539,8 @@ object SessionStringsEn : SessionStrings {
 
     // 5. 右键上下文菜单与卡片快捷操作
     override val sessionsCopySessionId = "Copy Session ID"
-    override fun sessionsCopySessionIdTooltip(id: String) = "Click to copy full Session ID:\n$id"
+    override fun sessionsCopySessionIdTooltip(id: String, brainPath: String) = "Copy Session ID"
+    override val sessionsCopySessionIdSuccess = "Session ID and path copied to clipboard"
     override fun sessionsCopyWorkspacePathTooltip(path: String) = "Project absolute path: $path\nClick to copy"
     override fun sessionsUpdatedTime(time: String) = "Updated $time"
 

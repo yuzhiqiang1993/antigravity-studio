@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.session.domain.manager.SessionManager
 import com.yuzhiqiang.antigravity.session.domain.model.*
 import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -136,6 +137,7 @@ class SessionDelegate(
             is SessionIntent.BatchMoveWorkspace -> batchMoveWorkspace(intent.sessionIds, intent.newWorkspacePath)
             is SessionIntent.SuggestAiTitle -> suggestAiTitle(intent.sessionId)
             is SessionIntent.TogglePin -> togglePin(intent.sessionId)
+            is SessionIntent.CopySessionId -> copySessionId(intent.sessionId)
             is SessionIntent.FixConversations -> fixConversations()
         }
     }
@@ -613,6 +615,15 @@ class SessionDelegate(
     private fun togglePin(sessionId: String) {
         scope.launch(dispatchers.io) {
             sessionRepository.togglePin(sessionId)
+        }
+    }
+
+    private fun copySessionId(sessionId: String) {
+        val s = currentStrings()
+        val session = _uiState.value.sessions.find { it.id == sessionId }
+        val textToCopy = session?.copyText ?: sessionId
+        if (copyToClipboard(textToCopy)) {
+            showNotice(s.sessionsCopySessionIdSuccess, NoticeKind.SUCCESS)
         }
     }
 

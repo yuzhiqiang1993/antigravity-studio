@@ -746,7 +746,7 @@ fun SessionMasterList(
                                 Key.C -> {
                                     if (keyEvent.isMetaPressed || keyEvent.isCtrlPressed) {
                                         state.activeSession?.let {
-                                            copyToClipboard(it.id)
+                                            onIntent(SessionIntent.CopySessionId(it.id))
                                             true
                                         } ?: false
                                     } else false
@@ -805,6 +805,7 @@ fun SessionMasterList(
                                             onRename = { onOpenRenameDialog(session) },
                                             onMoveWorkspace = { onOpenMoveWorkspaceDialog(session) },
                                             onDelete = { onOpenDeleteConfirmDialog(listOf(session.id)) },
+                                            onCopySessionId = { onIntent(SessionIntent.CopySessionId(it)) },
                                             currentTimeEpochMillis = state.currentTimeEpochMillis
                                         )
                                     }
@@ -835,6 +836,7 @@ fun SessionMasterList(
                                 onRename = { onOpenRenameDialog(session) },
                                 onMoveWorkspace = { onOpenMoveWorkspaceDialog(session) },
                                 onDelete = { onOpenDeleteConfirmDialog(listOf(session.id)) },
+                                onCopySessionId = { onIntent(SessionIntent.CopySessionId(it)) },
                                 currentTimeEpochMillis = state.currentTimeEpochMillis
                             )
                         }

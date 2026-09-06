@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
+import com.yuzhiqiang.antigravity.session.domain.model.copyText
 import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenu
 import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem
 import com.yuzhiqiang.antigravity.ui.components.StudioMenuDivider
@@ -38,6 +39,7 @@ fun SessionContextMenuArea(
     onRename: () -> Unit,
     onMoveWorkspace: () -> Unit,
     onDelete: () -> Unit,
+    onCopySessionId: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
@@ -150,7 +152,11 @@ fun SessionContextMenuArea(
                 trailingText = "⌘C",
                 onClick = {
                     showMenu = false
-                    copyToClipboard(session.id)
+                    if (onCopySessionId != null) {
+                        onCopySessionId()
+                    } else {
+                        copyToClipboard(session.copyText)
+                    }
                 }
             )
 

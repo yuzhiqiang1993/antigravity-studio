@@ -38,6 +38,7 @@ import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
+import com.yuzhiqiang.antigravity.session.domain.model.copyText
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
 import com.yuzhiqiang.antigravity.ui.components.StatusBadge
 import com.yuzhiqiang.antigravity.ui.components.StudioCheckbox
@@ -70,6 +71,7 @@ fun CompactSessionCard(
     onRename: () -> Unit,
     onMoveWorkspace: () -> Unit,
     onDelete: () -> Unit,
+    onCopySessionId: ((String) -> Unit)? = null,
     currentTimeEpochMillis: Long = 0L,
     showWorkspaceBadge: Boolean = true,
     showSourceBadge: Boolean = false,
@@ -104,6 +106,13 @@ fun CompactSessionCard(
         onRename = onRename,
         onMoveWorkspace = onMoveWorkspace,
         onDelete = onDelete,
+        onCopySessionId = {
+            if (onCopySessionId != null) {
+                onCopySessionId(session.id)
+            } else {
+                copyToClipboard(session.copyText)
+            }
+        },
         modifier = modifier.fillMaxWidth()
     ) {
         Surface(
@@ -213,7 +222,7 @@ fun CompactSessionCard(
                                     )
                                 }
 
-                                // 5. 🗑️ 删除会话
+                                // 4. 🗑️ 删除会话
                                 CardActionIconButton(
                                     icon = Icons.Outlined.DeleteOutline,
                                     tooltip = s.sessionsDelete,
@@ -325,6 +334,19 @@ fun CompactSessionCard(
                                     updatedAtEpochMillis = session.updatedAtEpochMillis
                                 )
                             }
+
+                            // 紧凑 Monospace 会话 ID 药丸微徽章（严格对齐插件 conv-id-badge 体验）
+                            SessionIdBadge(
+                                sessionId = session.id,
+                                brainPath = session.brainPath,
+                                onClick = {
+                                    if (onCopySessionId != null) {
+                                        onCopySessionId(session.id)
+                                    } else {
+                                        copyToClipboard(session.copyText)
+                                    }
+                                }
+                            )
 
                             // 物理存储体积微徽章
                             if (session.sizeBytes > 0L) {
@@ -444,3 +466,80 @@ private fun CardActionIconButton(
         }
     }
 }
+
+/**
+ * 紧凑 Monospace 会话 ID 药丸微徽章 (SessionIdBadge):
+ * - 严格对齐 IDE 插件 conv-id-badge 样式与交互规范
+ * - 采用 Monospace 字体呈现截取的前 8 位 ID，尾部内嵌复制微小图标
+ * - 悬停时平滑过渡为主题主色浅底与主色边框，点击一键复制完整会话 ID 及其实体绝对物理路径
+ */
+@Composable
+private fun SessionIdBadge(
+    sessionId: String,
+    brainPath: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val s = strings()
+    val isDark = MaterialTheme.isDark
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+
+    val targetBg = when {
+        isHovered -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.55f)
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val animatedBg by animateColorAsState(targetBg, tween(120), label = "SessionIdBadgeBg")
+
+    val targetBorder = when {
+        isHovered -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.55f else 0.40f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.40f)
+    }
+    val animatedBorder by animateColorAsState(targetBorder, tween(120), label = "SessionIdBadgeBorder")
+
+    val targetColor = when {
+        isHovered -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val animatedColor by animateColorAsState(targetColor, tween(120), label = "SessionIdBadgeColor")
+
+    StudioTooltip(text = s.sessionsCopySessionId) {
+        Surface(
+            shape = RoundedCornerShape(AppTokens.Radius.xs),
+            color = animatedBg,
+            border = BorderStroke(0.6.dp, animatedBorder),
+            modifier = modifier
+                .hoverable(interactionSource)
+                .pointerHoverIcon(PointerIcon.Hand)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple(),
+                    onClick = onClick
+                )
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = "ID: ${sessionId.take(8)}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Normal
+                    ),
+                    color = animatedColor,
+                    maxLines = 1
+                )
+                Icon(
+                    imageVector = Icons.Outlined.ContentCopy,
+                    contentDescription = null,
+                    modifier = Modifier.size(10.dp),
+                    tint = animatedColor.copy(alpha = if (isHovered) 1f else 0.65f)
+                )
+            }
+        }
+    }
+}
+
