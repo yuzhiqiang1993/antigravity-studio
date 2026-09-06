@@ -1,0 +1,179 @@
+package com.yuzhiqiang.antigravity.session.ui.components
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
+import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
+import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
+import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenu
+import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem
+import com.yuzhiqiang.antigravity.ui.components.StudioMenuDivider
+import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
+import java.io.File
+
+/**
+ * 桌面端原生右键上下文菜单容器 (SessionContextMenuArea):
+ * - 基于 PointerEventType.Press + isSecondaryPressed 捕获鼠标右键
+ * - 右键点击未选中的卡片时，即刻选中/聚焦当前会话
+ * - 在鼠标点击的相对像素点转换为 DpOffset 并精准浮现 StudioDropdownMenu
+ * - 包含 6 大核心操作：重命名、AI 智能提炼、变更所属工程、在文件管理器定位、复制 ID、物理删除(危险红)
+ */
+@Composable
+fun SessionContextMenuArea(
+    session: SessionSummary,
+    onSelect: () -> Unit,
+    onRename: () -> Unit,
+    onMoveWorkspace: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    var showMenu by remember { mutableStateOf(false) }
+    var menuOffset by remember { mutableStateOf(DpOffset.Zero) }
+    val density = LocalDensity.current
+
+    Box(
+        modifier = modifier
+            .pointerInput(session.id) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        // 监听鼠标右键单击按压
+                        if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                            event.changes.forEach { it.consume() }
+                            val pos = event.changes.first().position
+                            menuOffset = with(density) {
+                                DpOffset(pos.x.toDp(), pos.y.toDp())
+                            }
+                            // 桌面原生核心体验：右键未选中的条目时，即刻聚焦该条目并弹出上下文菜单
+                            onSelect()
+                            showMenu = true
+                        }
+                    }
+                }
+            }
+    ) {
+        content()
+
+        StudioDropdownMenu(
+            expanded = showMenu,
+            onDismissRequest = { showMenu = false },
+            offset = menuOffset,
+            modifier = Modifier.widthIn(min = 210.dp, max = 260.dp)
+        ) {
+            // 1. ✏️ 修改会话标题 (Rename)
+            StudioDropdownMenuItem(
+                text = "修改会话标题",
+                leadingIcon = {
+                    Icon(
+                        Icons.Outlined.Edit,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                trailingText = "⌘R",
+                onClick = {
+                    showMenu = false
+                    onRename()
+                }
+            )
+
+            // 2. 📂 变更所属工程 (Move Workspace)
+            StudioDropdownMenuItem(
+                text = "变更所属工程",
+                leadingIcon = {
+                    Icon(
+                        Icons.AutoMirrored.Outlined.DriveFileMove,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                trailingText = "⌘M",
+                onClick = {
+                    showMenu = false
+                    onMoveWorkspace()
+                }
+            )
+
+            // 4. 🔍 在文件管理器中打开物理文件 (macOS 访达 / Win 资源管理器)
+            val openLabel = if (DesktopPlatformService.isMac) "在访达中显示" else "在资源管理器中显示"
+            StudioDropdownMenuItem(
+                text = openLabel,
+                leadingIcon = {
+                    Icon(
+                        Icons.AutoMirrored.Outlined.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                trailingText = "⌥⌘O",
+                enabled = session.workspacePath.isNotBlank(),
+                onClick = {
+                    showMenu = false
+                    val cleanPath = session.workspacePath.removePrefix("file://")
+                    val file = File(cleanPath)
+                    if (file.exists()) {
+                        DesktopPlatformService.revealInFileManager(file)
+                    } else if (file.parentFile?.exists() == true) {
+                        DesktopPlatformService.revealInFileManager(file.parentFile!!)
+                    }
+                }
+            )
+
+            // 5. 📋 复制 Session ID
+            StudioDropdownMenuItem(
+                text = "复制 Session ID",
+                leadingIcon = {
+                    Icon(
+                        Icons.Outlined.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                trailingText = "⌘C",
+                onClick = {
+                    showMenu = false
+                    copyToClipboard(session.id)
+                }
+            )
+
+            // 分割线
+            StudioMenuDivider()
+
+            // 6. 🗑️ 物理删除会话 (Delete - 危险红色高亮)
+            StudioDropdownMenuItem(
+                text = "删除此会话",
+                leadingIcon = {
+                    Icon(
+                        Icons.Outlined.DeleteOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                },
+                trailingText = "⌫",
+                isDestructive = true,
+                onClick = {
+                    showMenu = false
+                    onDelete()
+                }
+            )
+        }
+    }
+}

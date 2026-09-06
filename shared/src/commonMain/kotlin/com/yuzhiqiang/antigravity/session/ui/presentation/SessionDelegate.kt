@@ -1,0 +1,593 @@
+package com.yuzhiqiang.antigravity.session.ui.presentation
+
+import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
+import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
+import com.yuzhiqiang.antigravity.session.domain.manager.SessionManager
+import com.yuzhiqiang.antigravity.session.domain.model.*
+import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
+import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * 会话管理模块 MVI 状态机与协调 Delegate。
+ */
+class SessionDelegate(
+    private val scope: CoroutineScope,
+    private val sessionRepository: SessionRepository,
+    private val sessionManager: SessionManager,
+    private val dispatchers: AppDispatchers,
+    private val showNotice: (String, NoticeKind) -> Unit
+) {
+
+    private val _uiState = MutableStateFlow(SessionUiState())
+    val uiState: StateFlow<SessionUiState> = _uiState.asStateFlow()
+
+    private var detailLoadingJob: Job? = null
+    private var refreshJob: Job? = null
+    private val refreshSequence = AtomicInteger(0)
+    private val sessionGeneration = AtomicInteger(0)
+    private val searchQueryFlow = MutableStateFlow("")
+
+    init {
+        scope.launch(dispatchers.default) {
+            sessionRepository.sessionsFlow.collect { rawSessions ->
+                _uiState.update { state ->
+                    val ideCount = rawSessions.count { it.sourceType == SessionSourceType.IDE }
+                    val appCount = rawSessions.count { it.sourceType == SessionSourceType.STANDALONE_APP }
+                    val cliCount = rawSessions.count { it.sourceType == SessionSourceType.CLI }
+
+                    val filtered = applyFilterAndSort(rawSessions, state.activeSourceTab, state.currentFilter)
+                    val isSearching = state.currentFilter.query.isNotBlank()
+                    val groups = if (state.currentFilter.groupByPath) {
+                        computeGroups(filtered, state.collapsedGroupKeys, isSearching = isSearching)
+                    } else emptyList()
+
+                    val activeUpdated = if (state.activeSession != null) {
+                        rawSessions.find { it.id == state.activeSession.id }
+                    } else null
+
+                    val detailUpdated = if (activeUpdated != null && state.activeSessionDetail != null && state.activeSessionDetail.summary.id == activeUpdated.id) {
+                        state.activeSessionDetail.copy(summary = activeUpdated)
+                    } else if (activeUpdated == null) {
+                        null
+                    } else {
+                        state.activeSessionDetail
+                    }
+
+                    state.copy(
+                        ideCount = ideCount,
+                        appCount = appCount,
+                        cliCount = cliCount,
+                        sessions = rawSessions,
+                        filteredSessions = filtered,
+                        groups = groups,
+                        activeSession = activeUpdated,
+                        activeSessionDetail = detailUpdated
+                    )
+                }
+            }
+        }
+
+        @OptIn(kotlinx.coroutines.FlowPreview::class)
+        scope.launch(dispatchers.default) {
+            searchQueryFlow
+                .debounce(200L)
+                .collect { debouncedQuery ->
+                    _uiState.update { state ->
+                        val newFilter = state.currentFilter.copy(query = debouncedQuery)
+                        val filtered = applyFilterAndSort(state.sessions, state.activeSourceTab, newFilter)
+                        val isSearching = debouncedQuery.isNotBlank()
+                        val groups = if (newFilter.groupByPath) {
+                            computeGroups(filtered, state.collapsedGroupKeys, isSearching = isSearching)
+                        } else emptyList()
+
+                        state.copy(
+                            currentFilter = newFilter,
+                            filteredSessions = filtered,
+                            groups = groups,
+                            selectedSessionIds = emptySet()
+                        )
+                    }
+                }
+        }
+    }
+
+    fun onIntent(intent: SessionIntent) {
+        when (intent) {
+            is SessionIntent.Refresh -> refresh(intent.force)
+            is SessionIntent.SwitchSourceTab -> switchSourceTab(intent.sourceType)
+            is SessionIntent.SetWorkspaceFilter -> setWorkspaceFilter(intent.workspacePath)
+            is SessionIntent.ToggleGroupByPath -> toggleGroupByPath()
+            is SessionIntent.ToggleGroupExpanded -> toggleGroupExpanded(intent.groupKey)
+            is SessionIntent.ToggleSelectGroup -> toggleSelectGroup(intent.groupKey)
+            is SessionIntent.SetSortOrder -> setSortOrder(intent.sortOrder)
+            is SessionIntent.UpdateCleanupRule -> updateCleanupRule(intent.rule)
+            is SessionIntent.ResetCleanupRule -> resetCleanupRule()
+            is SessionIntent.SelectSession -> selectSession(intent.sessionId)
+            is SessionIntent.LoadMoreMessages -> loadMoreMessages(intent.limit)
+            is SessionIntent.SearchQueryChanged -> searchQueryChanged(intent.query)
+            is SessionIntent.ToggleBatchMode -> toggleBatchMode()
+            is SessionIntent.ToggleSelectSession -> toggleSelectSession(intent.sessionId)
+            is SessionIntent.ToggleSelectAllVisible -> toggleSelectAllVisible()
+            is SessionIntent.ClearSelection -> clearSelection()
+            is SessionIntent.ConfirmDeleteSessions -> confirmDeleteSessions(intent.sessionIds)
+            is SessionIntent.RenameSession -> renameSession(intent.sessionId, intent.newTitle)
+            is SessionIntent.MoveWorkspace -> moveWorkspace(intent.sessionId, intent.newWorkspacePath)
+            is SessionIntent.SuggestAiTitle -> suggestAiTitle(intent.sessionId)
+            is SessionIntent.TogglePin -> togglePin(intent.sessionId)
+            is SessionIntent.FixConversations -> fixConversations()
+        }
+    }
+
+    private fun refresh(force: Boolean) {
+        refreshJob?.cancel()
+        val currentSeq = refreshSequence.incrementAndGet()
+        _uiState.update { it.copy(isScanning = true, errorMessage = null) }
+        refreshJob = scope.launch(dispatchers.io) {
+            val syncResult = sessionRepository.syncSessions(force)
+            if (currentSeq != refreshSequence.get() || !isActive) return@launch
+
+            val workspaces = sessionRepository.getAvailableWorkspaces()
+            if (currentSeq != refreshSequence.get() || !isActive) return@launch
+
+            _uiState.update { state ->
+                state.copy(
+                    isScanning = false,
+                    availableWorkspaces = workspaces,
+                    errorMessage = syncResult.exceptionOrNull()?.message
+                )
+            }
+        }
+    }
+
+    private fun switchSourceTab(sourceType: SessionSourceType) {
+        detailLoadingJob?.cancel()
+        detailLoadingJob = null
+        sessionGeneration.incrementAndGet()
+
+        _uiState.update { state ->
+            val newFilter = state.currentFilter.copy(sourceType = sourceType)
+            val filtered = applyFilterAndSort(state.sessions, sourceType, newFilter)
+            val isSearching = newFilter.query.isNotBlank()
+            val groups = if (newFilter.groupByPath) {
+                computeGroups(filtered, state.collapsedGroupKeys, isSearching = isSearching)
+            } else emptyList()
+
+            state.copy(
+                activeSourceTab = sourceType,
+                currentFilter = newFilter,
+                filteredSessions = filtered,
+                groups = groups,
+                activeSession = null,
+                activeSessionDetail = null,
+                isDetailLoading = false,
+                selectedSessionIds = emptySet(),
+                isSelectionMode = false
+            )
+        }
+    }
+
+    private fun setWorkspaceFilter(workspacePath: String?) {
+        _uiState.update { state ->
+            val newFilter = state.currentFilter.copy(selectedWorkspace = workspacePath)
+            val filtered = applyFilterAndSort(state.sessions, state.activeSourceTab, newFilter)
+            val isSearching = newFilter.query.isNotBlank()
+            val groups = if (newFilter.groupByPath) {
+                computeGroups(filtered, state.collapsedGroupKeys, isSearching = isSearching)
+            } else emptyList()
+            state.copy(
+                currentFilter = newFilter,
+                filteredSessions = filtered,
+                groups = groups
+            )
+        }
+    }
+
+    private fun toggleGroupByPath() {
+        _uiState.update { state ->
+            val newGroupByPath = !state.currentFilter.groupByPath
+            val newFilter = state.currentFilter.copy(groupByPath = newGroupByPath)
+            val isSearching = newFilter.query.isNotBlank()
+            val groups = if (newGroupByPath) {
+                computeGroups(state.filteredSessions, state.collapsedGroupKeys, isSearching = isSearching)
+            } else emptyList()
+            state.copy(
+                currentFilter = newFilter,
+                groups = groups
+            )
+        }
+    }
+
+    private fun toggleGroupExpanded(groupKey: String) {
+        _uiState.update { state ->
+            val updated = state.collapsedGroupKeys.toMutableSet()
+            if (groupKey in updated) updated.remove(groupKey) else updated.add(groupKey)
+            val isSearching = state.currentFilter.query.isNotBlank()
+            val newGroups = state.groups.map {
+                if (it.groupKey == groupKey) it.copy(isExpanded = isSearching || (it.groupKey !in updated)) else it
+            }
+            state.copy(
+                collapsedGroupKeys = updated,
+                expandedGroupKeys = newGroups.filter { it.isExpanded }.map { it.groupKey }.toSet(),
+                groups = newGroups
+            )
+        }
+    }
+
+    private fun toggleSelectGroup(groupKey: String) {
+        _uiState.update { state ->
+            val targetGroup = state.groups.find { it.groupKey == groupKey } ?: return@update state
+            val groupSessionIds = targetGroup.items.map { it.id }.toSet()
+            val allSelected = groupSessionIds.isNotEmpty() && state.selectedSessionIds.containsAll(groupSessionIds)
+
+            val updatedSelected = state.selectedSessionIds.toMutableSet()
+            if (allSelected) {
+                updatedSelected.removeAll(groupSessionIds)
+            } else {
+                updatedSelected.addAll(groupSessionIds)
+            }
+
+            state.copy(selectedSessionIds = updatedSelected)
+        }
+    }
+
+    private fun setSortOrder(sortOrder: SessionSortOrder) {
+        _uiState.update { state ->
+            val newFilter = state.currentFilter.copy(sortOrder = sortOrder)
+            val filtered = applyFilterAndSort(state.sessions, state.activeSourceTab, newFilter)
+            val isSearching = newFilter.query.isNotBlank()
+            val groups = if (newFilter.groupByPath) {
+                computeGroups(filtered, state.collapsedGroupKeys, isSearching = isSearching)
+            } else emptyList()
+            state.copy(
+                currentFilter = newFilter,
+                filteredSessions = filtered,
+                groups = groups
+            )
+        }
+    }
+
+    private fun updateCleanupRule(rule: SessionCleanupRule) {
+        _uiState.update { state ->
+            val newFilter = state.currentFilter.copy(cleanupRule = rule)
+            val filtered = applyFilterAndSort(state.sessions, state.activeSourceTab, newFilter)
+            val isSearching = newFilter.query.isNotBlank()
+            val groups = if (newFilter.groupByPath) {
+                computeGroups(filtered, state.collapsedGroupKeys, isSearching = isSearching)
+            } else emptyList()
+            state.copy(
+                currentFilter = newFilter,
+                filteredSessions = filtered,
+                groups = groups
+            )
+        }
+    }
+
+    private fun resetCleanupRule() {
+        updateCleanupRule(SessionCleanupRule())
+    }
+
+    private fun searchQueryChanged(query: String) {
+        _uiState.update { state ->
+            val newFilter = state.currentFilter.copy(query = query)
+            if (query.isBlank()) {
+                val filtered = applyFilterAndSort(state.sessions, state.activeSourceTab, newFilter)
+                val groups = if (newFilter.groupByPath) {
+                    computeGroups(filtered, state.collapsedGroupKeys, isSearching = false)
+                } else emptyList()
+                state.copy(
+                    currentFilter = newFilter,
+                    filteredSessions = filtered,
+                    groups = groups,
+                    selectedSessionIds = emptySet()
+                )
+            } else {
+                state.copy(
+                    currentFilter = newFilter,
+                    selectedSessionIds = emptySet() // 搜索变更时清理选中项，杜绝跨过滤误删
+                )
+            }
+        }
+        if (query.isNotBlank()) {
+            searchQueryFlow.value = query
+        }
+    }
+
+    private fun selectSession(sessionId: String?) {
+        val currentGen = sessionGeneration.incrementAndGet()
+        detailLoadingJob?.cancel()
+
+        sessionManager.selectSession(sessionId)
+
+        if (sessionId == null) {
+            _uiState.update {
+                it.copy(
+                    activeSession = null,
+                    activeSessionDetail = null,
+                    isDetailLoading = false,
+                    hasMoreMessages = false
+                )
+            }
+            return
+        }
+
+        val targetSummary = _uiState.value.sessions.find { it.id == sessionId }
+
+        _uiState.update {
+            it.copy(
+                activeSession = targetSummary ?: it.activeSession,
+                activeSessionDetail = null,
+                isDetailLoading = true,
+                isLoadingMoreMessages = false,
+                errorMessage = null
+            )
+        }
+
+        detailLoadingJob = scope.launch(dispatchers.io) {
+            if (currentGen != sessionGeneration.get() || !isActive) return@launch
+            val detailResult = sessionRepository.getSessionDetail(sessionId)
+            if (currentGen != sessionGeneration.get() || !isActive) return@launch
+
+            detailResult.onSuccess { detail ->
+                _uiState.update {
+                    it.copy(
+                        activeSession = detail.summary,
+                        activeSessionDetail = detail,
+                        isDetailLoading = false,
+                        hasMoreMessages = detail.hasMoreSteps
+                    )
+                }
+            }.onFailure { error ->
+                if (error is CancellationException) return@onFailure
+                _uiState.update { it.copy(isDetailLoading = false, errorMessage = error.message) }
+            }
+        }
+    }
+
+    private fun loadMoreMessages(limit: Int) {
+        val active = _uiState.value.activeSessionDetail ?: return
+        if (_uiState.value.isLoadingMoreMessages || !active.hasMoreSteps) return
+
+        _uiState.update { it.copy(isLoadingMoreMessages = true) }
+        scope.launch(dispatchers.io) {
+            val offset = active.messages.size
+            val pagedResult = sessionRepository.loadMessagesPaged(active.summary.id, offset = offset, limit = limit)
+            _uiState.update { state ->
+                val current = state.activeSessionDetail
+                if (current == null || current.summary.id != active.summary.id) {
+                    state.copy(isLoadingMoreMessages = false)
+                } else {
+                    val newMessages = pagedResult.getOrDefault(emptyList())
+                    val updatedMessages = current.messages + newMessages
+                    state.copy(
+                        isLoadingMoreMessages = false,
+                        hasMoreMessages = newMessages.size >= limit,
+                        activeSessionDetail = current.copy(
+                            messages = updatedMessages,
+                            hasMoreSteps = newMessages.size >= limit
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun toggleBatchMode() {
+        _uiState.update { state ->
+            val next = !state.isSelectionMode
+            state.copy(
+                isSelectionMode = next,
+                selectedSessionIds = if (!next) emptySet() else state.selectedSessionIds
+            )
+        }
+    }
+
+    private fun toggleSelectSession(sessionId: String) {
+        _uiState.update { state ->
+            val set = state.selectedSessionIds.toMutableSet()
+            if (sessionId in set) set.remove(sessionId) else set.add(sessionId)
+            state.copy(selectedSessionIds = set)
+        }
+    }
+
+    private fun toggleSelectAllVisible() {
+        _uiState.update { state ->
+            val visibleIds = state.filteredSessions.map { it.id }.toSet()
+            val allSelected = visibleIds.isNotEmpty() && state.selectedSessionIds.containsAll(visibleIds)
+            val newSelected = if (allSelected) emptySet() else visibleIds
+            state.copy(selectedSessionIds = newSelected)
+        }
+    }
+
+    private fun clearSelection() {
+        _uiState.update { it.copy(selectedSessionIds = emptySet(), isSelectionMode = false) }
+    }
+
+    private fun confirmDeleteSessions(sessionIds: List<String>) {
+        if (sessionIds.isEmpty()) return
+        scope.launch(dispatchers.io) {
+            val deleteResult = sessionRepository.deleteSessions(sessionIds)
+            deleteResult.onSuccess { deleted ->
+                showNotice("已成功删除 ${deleted.size} 个会话", NoticeKind.INFO)
+                clearSelection()
+                if (_uiState.value.activeSession?.id in deleted) {
+                    selectSession(null)
+                }
+            }.onFailure {
+                showNotice("删除会话失败: ${it.message}", NoticeKind.ERROR)
+            }
+        }
+    }
+
+    private fun renameSession(sessionId: String, newTitle: String) {
+        if (newTitle.isBlank()) return
+        scope.launch(dispatchers.io) {
+            val result = sessionRepository.renameSession(sessionId, newTitle)
+            if (result.isSuccess) {
+                showNotice("会话标题已修改为：$newTitle", NoticeKind.SUCCESS)
+            } else {
+                showNotice("修改标题失败", NoticeKind.ERROR)
+            }
+        }
+    }
+
+    private fun moveWorkspace(sessionId: String, newWorkspacePath: String) {
+        if (newWorkspacePath.isBlank()) return
+        scope.launch(dispatchers.io) {
+            val result = sessionRepository.moveSessionWorkspace(sessionId, newWorkspacePath)
+            if (result.isSuccess) {
+                val workspaces = sessionRepository.getAvailableWorkspaces()
+                _uiState.update { it.copy(availableWorkspaces = workspaces) }
+                showNotice("已成功迁移至工作区: ${File(newWorkspacePath).name}", NoticeKind.SUCCESS)
+            } else {
+                showNotice("迁移工作区失败", NoticeKind.ERROR)
+            }
+        }
+    }
+
+    private fun suggestAiTitle(sessionId: String) {
+        _uiState.update {
+            it.copy(
+                isGeneratingTitleId = sessionId,
+                generatingTitleSessionIds = it.generatingTitleSessionIds + sessionId,
+                suggestedTitles = it.suggestedTitles - sessionId
+            )
+        }
+        scope.launch(dispatchers.io) {
+            val result = sessionRepository.suggestAiTitle(sessionId)
+            val newTitle = result.getOrNull()
+            _uiState.update {
+                it.copy(
+                    isGeneratingTitleId = if (it.isGeneratingTitleId == sessionId) null else it.isGeneratingTitleId,
+                    generatingTitleSessionIds = it.generatingTitleSessionIds - sessionId,
+                    suggestedTitles = if (!newTitle.isNullOrBlank()) {
+                        it.suggestedTitles + (sessionId to newTitle)
+                    } else it.suggestedTitles
+                )
+            }
+            if (!newTitle.isNullOrBlank()) {
+                showNotice("已生成建议标题：$newTitle", NoticeKind.SUCCESS)
+            } else {
+                showNotice("AI 生成标题失败: ${result.exceptionOrNull()?.message ?: "未知异常"}", NoticeKind.ERROR)
+            }
+        }
+    }
+
+    private fun togglePin(sessionId: String) {
+        scope.launch(dispatchers.io) {
+            sessionRepository.togglePin(sessionId)
+        }
+    }
+
+    private fun fixConversations() {
+        _uiState.update { it.copy(isFixing = true) }
+        scope.launch(dispatchers.io) {
+            val result = sessionRepository.fixBrokenSessions()
+            _uiState.update { it.copy(isFixing = false) }
+            if (result.isSuccess) {
+                showNotice("会话自愈修复完成，已更新 ${result.getOrNull()} 个会话", NoticeKind.SUCCESS)
+            } else {
+                showNotice("修复会话失败: ${result.exceptionOrNull()?.message}", NoticeKind.ERROR)
+            }
+        }
+    }
+
+    private fun applyFilterAndSort(
+        sessions: List<SessionSummary>,
+        activeSource: SessionSourceType,
+        filter: SessionFilter
+    ): List<SessionSummary> {
+        val query = filter.query.trim().lowercase()
+        val now = System.currentTimeMillis()
+        val rule = filter.cleanupRule
+
+        val filtered = sessions.filter { session ->
+            // 1. 来源分栏过滤
+            if (session.sourceType != activeSource) return@filter false
+
+            // 2. 指定工作区过滤
+            if (!filter.selectedWorkspace.isNullOrBlank()) {
+                val cleanFilterWs = WorkspacePathUtils.sanitizeWorkspacePath(filter.selectedWorkspace)
+                val matchesPrimary = WorkspacePathUtils.sanitizeWorkspacePath(session.workspacePath) == cleanFilterWs
+                val matchesAny = session.workspacePaths.any { WorkspacePathUtils.sanitizeWorkspacePath(it) == cleanFilterWs }
+                if (!matchesPrimary && !matchesAny) return@filter false
+            }
+
+            // 3. 关键字搜索匹配
+            val matchQuery = query.isEmpty() ||
+                    session.title.lowercase().contains(query) ||
+                    session.workspacePath.lowercase().contains(query) ||
+                    session.workspaceName.lowercase().contains(query) ||
+                    session.id.lowercase().contains(query)
+
+            if (!matchQuery) return@filter false
+
+            // 4. 自定义清理规则过滤
+            if (rule.isCustomActive) {
+                var matchesAnyRule = false
+                if (rule.inactiveDaysEnabled) {
+                    val days = (now - session.updatedAtEpochMillis) / 86_400_000L
+                    if (days >= rule.inactiveDays) matchesAnyRule = true
+                }
+                if (rule.lowInteractionEnabled) {
+                    if (session.stepCount <= rule.maxInteractions) matchesAnyRule = true
+                }
+                if (rule.abnormalEnabled) {
+                    if (session.isAbnormal) matchesAnyRule = true
+                }
+                if (!matchesAnyRule) return@filter false
+            }
+
+            true
+        }
+
+        // 排序规则
+        return filtered.sortedWith { a, b ->
+            if (a.isPinned != b.isPinned) {
+                return@sortedWith if (a.isPinned) -1 else 1
+            }
+            when (filter.sortOrder) {
+                SessionSortOrder.RECENT -> b.updatedAtEpochMillis.compareTo(a.updatedAtEpochMillis)
+                SessionSortOrder.INTERACTIONS -> b.stepCount.compareTo(a.stepCount)
+                SessionSortOrder.TITLE -> a.title.compareTo(b.title, ignoreCase = true)
+            }
+        }
+    }
+
+    private fun computeGroups(
+        sessions: List<SessionSummary>,
+        collapsedKeys: Set<String>,
+        isSearching: Boolean
+    ): List<SessionGroup> {
+        val map = linkedMapOf<String, MutableList<SessionSummary>>()
+        for (s in sessions) {
+            val key = WorkspacePathUtils.normalizeWorkspaceKey(s.workspacePath)
+            map.getOrPut(key) { mutableListOf() }.add(s)
+        }
+
+        return map.map { (key, items) ->
+            val label = if (key == "未归类工作区") key else File(key).name.ifBlank { key }
+            val totalSize = items.sumOf { it.sizeBytes }
+            val isExpanded = isSearching || (key !in collapsedKeys)
+            SessionGroup(
+                groupKey = key,
+                label = label,
+                fullPath = key,
+                items = items,
+                totalSizeBytes = totalSize,
+                isExpanded = isExpanded
+            )
+        }
+    }
+}
