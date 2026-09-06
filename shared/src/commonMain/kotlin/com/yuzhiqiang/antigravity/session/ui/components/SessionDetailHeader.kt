@@ -132,19 +132,18 @@ fun SessionDetailHeader(
                         )
                     }
 
-                    // 4. 🔍 在访达中打开
+                    // 4. 📂 打开所属项目
                     if (summary.workspacePath.isNotBlank()) {
-                        val openText = if (DesktopPlatformService.isMac) "在访达中定位工程文件" else "在资源管理器中定位"
-                        StudioTooltip(text = openText) {
+                        StudioTooltip(text = s.sessionsOpenWorkspace) {
                             HeaderIconButton(
                                 icon = Icons.AutoMirrored.Outlined.OpenInNew,
                                 onClick = {
                                     val clean = summary.workspacePath.removePrefix("file://")
                                     val file = File(clean)
                                     if (file.exists()) {
-                                        DesktopPlatformService.revealInFileManager(file)
+                                        DesktopPlatformService.openDirectory(file)
                                     } else if (file.parentFile?.exists() == true) {
-                                        DesktopPlatformService.revealInFileManager(file.parentFile!!)
+                                        DesktopPlatformService.openDirectory(file.parentFile!!)
                                     }
                                 }
                             )

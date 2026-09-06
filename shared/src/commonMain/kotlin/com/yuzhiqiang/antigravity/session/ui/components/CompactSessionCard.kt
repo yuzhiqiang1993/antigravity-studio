@@ -78,21 +78,20 @@ fun CompactSessionCard(
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 
-    // 智能微轮廓过渡 (柔和高级质感，清晰区分选中态与默认态)
+    // 智能微轮廓过渡 (柔和高级质感，统一消费全局 StudioGlassTokens 标准，清晰区分选中态与默认态)
     val targetBorderColor = when {
         isChecked -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.85f else 0.80f)
         isActive -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.85f else 0.80f)
         session.isPinned -> MaterialTheme.colorScheme.primary.copy(alpha = if (isHovered) 0.55f else 0.30f)
-        isHovered -> if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.70f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.50f)
-        else -> if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        else -> StudioGlassTokens.cleanBorderColor(isDark, isHovered)
     }
     val animatedBorderColor by animateColorAsState(targetBorderColor, tween(150), label = "CardBorder")
     val borderWidth = if (isChecked || isActive) 1.2.dp else 0.8.dp
 
-    // 背景底色过渡：选中与激活时不施加重底色，仅以纯粹精致边框表示选中，悬停时轻微提升
+    // 背景底色过渡：与全局所有页面卡片严格保持一致，消费当前主题的 surfaceContainer 浮岛规范
     val targetBgColor = when {
         isHovered -> MaterialTheme.colorScheme.surfaceContainerHigh
-        else -> if (isDark) MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.75f) else MaterialTheme.colorScheme.surface
+        else -> StudioGlassTokens.cardBackgroundColor(isDark)
     }
     val animatedBgColor by animateColorAsState(targetBgColor, tween(150), label = "CardBg")
 
@@ -194,19 +193,18 @@ fun CompactSessionCard(
                                     onClick = onRename
                                 )
 
-                                // 3. 🔍 在文件管理器中打开
+                                // 3. 📂 打开所属项目
                                 if (session.workspacePath.isNotBlank()) {
-                                    val openLabel = if (DesktopPlatformService.isMac) "在访达中显示" else "在资源管理器中显示"
                                     CardActionIconButton(
                                         icon = Icons.AutoMirrored.Outlined.OpenInNew,
-                                        tooltip = openLabel,
+                                        tooltip = s.sessionsOpenWorkspace,
                                         onClick = {
                                             val cleanPath = session.workspacePath.removePrefix("file://")
                                             val file = File(cleanPath)
                                             if (file.exists()) {
-                                                DesktopPlatformService.revealInFileManager(file)
+                                                DesktopPlatformService.openDirectory(file)
                                             } else if (file.parentFile?.exists() == true) {
-                                                DesktopPlatformService.revealInFileManager(file.parentFile!!)
+                                                DesktopPlatformService.openDirectory(file.parentFile!!)
                                             }
                                         }
                                     )
@@ -378,7 +376,7 @@ private fun CardActionIconButton(
     val targetBg = when {
         isHovered && isDestructive -> MaterialTheme.colorScheme.errorContainer.copy(alpha = if (isDark) 0.35f else 0.60f)
         isHovered -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.60f)
-        else -> MaterialTheme.colorScheme.surfaceContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val animatedBg by animateColorAsState(targetBg, tween(120), label = "CardActionBg")
 

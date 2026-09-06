@@ -56,6 +56,7 @@ interface SessionStrings {
     val sessionsAutoRefreshTooltip: String
     val sessionsAutoRefreshOff: String
     fun sessionsAutoRefreshSeconds(seconds: Int): String
+    val sessionsOpenWorkspace: String
 }
 
 object SessionStringsZh : SessionStrings {
@@ -114,6 +115,7 @@ object SessionStringsZh : SessionStrings {
     override val sessionsAutoRefreshTooltip = "设置会话管理自动刷新频率"
     override val sessionsAutoRefreshOff = "关闭自动刷新"
     override fun sessionsAutoRefreshSeconds(seconds: Int) = "${seconds}秒"
+    override val sessionsOpenWorkspace = "打开所属项目目录"
 }
 
 object SessionStringsEn : SessionStrings {
@@ -172,4 +174,5 @@ object SessionStringsEn : SessionStrings {
     override val sessionsAutoRefreshTooltip = "Set session auto-refresh interval"
     override val sessionsAutoRefreshOff = "Auto-refresh Off"
     override fun sessionsAutoRefreshSeconds(seconds: Int) = "${seconds}s"
+    override val sessionsOpenWorkspace = "Open Project Directory"
 }

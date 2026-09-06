@@ -233,11 +233,10 @@ fun SessionMasterList(
                     val isCustomActive = state.currentFilter.cleanupRule.isCustomActive
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
+                        color = StudioGlassTokens.innerPanelBackgroundColor(isDark),
                         border = BorderStroke(
                             1.dp,
-                            if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                            StudioGlassTokens.innerPanelBorderColor(isDark)
                         ),
                         modifier = Modifier.height(34.dp)
                     ) {
@@ -317,11 +316,10 @@ fun SessionMasterList(
                     val isAutoRefreshActive = state.autoRefreshIntervalSeconds > 0
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
+                        color = StudioGlassTokens.innerPanelBackgroundColor(isDark),
                         border = BorderStroke(
                             1.dp,
-                            if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                            StudioGlassTokens.innerPanelBorderColor(isDark)
                         ),
                         modifier = Modifier.height(34.dp)
                     ) {
@@ -817,7 +815,7 @@ private fun QuickWorkspaceChip(
     val chipBg = if (isSelected) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.45f else 0.85f)
     } else {
-        MaterialTheme.colorScheme.surfaceContainer
+        StudioGlassTokens.cardBackgroundColor(isDark)
     }
     val contentColor = if (isSelected) {
         MaterialTheme.colorScheme.primary
@@ -831,7 +829,7 @@ private fun QuickWorkspaceChip(
         border = BorderStroke(
             if (isSelected) 1.dp else 0.8.dp,
             if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.60f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.60f)
+            else StudioGlassTokens.cleanBorderColor(isDark, false)
         ),
         modifier = Modifier
             .clip(RoundedCornerShape(AppTokens.Radius.pill))
@@ -885,7 +883,7 @@ private fun WorkspaceFilterDropdown(
     onSelectWorkspace: (String?) -> Unit
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val bg = if (isDark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface
+    val bg = if (isDark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow
     val borderClr = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.45f else 0.70f)
     var searchQuery by remember(expanded) { mutableStateOf("") }
 
@@ -1184,11 +1182,11 @@ private fun SessionGroupHeader(
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 
-    // 悬停区域通栏背景色（实底平铺，消除下层内容穿透漏光）
+    // 悬停区域通栏背景色（实底平铺，消除下层内容穿透漏光，跟随主题浮岛规范）
     val groupBg by animateColorAsState(
         targetValue = when {
             isHovered -> if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer
-            else -> MaterialTheme.colorScheme.surface
+            else -> StudioGlassTokens.topBarBackgroundColor(isDark)
         },
         animationSpec = tween(150),
         label = "GroupHeaderBg"

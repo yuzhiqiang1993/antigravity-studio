@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
+import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
 import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenu
 import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem
@@ -109,10 +110,10 @@ fun SessionContextMenuArea(
                 }
             )
 
-            // 4. 🔍 在文件管理器中打开物理文件 (macOS 访达 / Win 资源管理器)
-            val openLabel = if (DesktopPlatformService.isMac) "在访达中显示" else "在资源管理器中显示"
+            // 4. 📂 打开所属项目
+            val s = strings()
             StudioDropdownMenuItem(
-                text = openLabel,
+                text = s.sessionsOpenWorkspace,
                 leadingIcon = {
                     Icon(
                         Icons.AutoMirrored.Outlined.OpenInNew,
@@ -128,9 +129,9 @@ fun SessionContextMenuArea(
                     val cleanPath = session.workspacePath.removePrefix("file://")
                     val file = File(cleanPath)
                     if (file.exists()) {
-                        DesktopPlatformService.revealInFileManager(file)
+                        DesktopPlatformService.openDirectory(file)
                     } else if (file.parentFile?.exists() == true) {
-                        DesktopPlatformService.revealInFileManager(file.parentFile!!)
+                        DesktopPlatformService.openDirectory(file.parentFile!!)
                     }
                 }
             )

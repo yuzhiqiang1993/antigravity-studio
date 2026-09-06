@@ -238,8 +238,8 @@ private fun AssistantMessageBubble(
 ) {
     Surface(
         shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.md),
-        color = if (isDark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        color = StudioGlassTokens.cardBackgroundColor(isDark),
+        border = BorderStroke(1.dp, StudioGlassTokens.cleanBorderColor(isDark)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
