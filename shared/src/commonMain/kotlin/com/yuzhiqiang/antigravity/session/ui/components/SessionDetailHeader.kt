@@ -53,6 +53,7 @@ fun SessionDetailHeader(
     onRename: () -> Unit,
     onMoveWorkspace: () -> Unit,
     onDelete: () -> Unit,
+    currentTimeEpochMillis: Long = 0L,
     modifier: Modifier = Modifier
 ) {
     val s = strings()
@@ -276,7 +277,7 @@ fun SessionDetailHeader(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.60f)
                     )
                     Text(
-                        text = "更新于 ${formatLastRefreshedText(summary.updatedAtEpochMillis)}",
+                        text = "更新于 ${formatLastRefreshedText(summary.updatedAtEpochMillis, now = if (currentTimeEpochMillis > 0L) currentTimeEpochMillis else System.currentTimeMillis())}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                         maxLines = 1,

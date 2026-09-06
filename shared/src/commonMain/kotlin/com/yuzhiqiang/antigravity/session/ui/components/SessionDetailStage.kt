@@ -40,6 +40,7 @@ fun SessionDetailStage(
     onRename: () -> Unit,
     onMoveWorkspace: () -> Unit,
     onDelete: () -> Unit,
+    currentTimeEpochMillis: Long = 0L,
     modifier: Modifier = Modifier
 ) {
     if (activeSession == null) {
@@ -57,7 +58,8 @@ fun SessionDetailStage(
                 onSuggestAiTitle = onSuggestAiTitle,
                 onRename = onRename,
                 onMoveWorkspace = onMoveWorkspace,
-                onDelete = onDelete
+                onDelete = onDelete,
+                currentTimeEpochMillis = currentTimeEpochMillis
             )
 
             // 2. 关键指标仪表盘

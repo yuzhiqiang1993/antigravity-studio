@@ -67,6 +67,7 @@ fun CompactSessionCard(
     onRename: () -> Unit,
     onMoveWorkspace: () -> Unit,
     onDelete: () -> Unit,
+    currentTimeEpochMillis: Long = 0L,
     modifier: Modifier = Modifier
 ) {
     val s = strings()
@@ -311,7 +312,10 @@ fun CompactSessionCard(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                                 )
                                 Text(
-                                    text = formatLastRefreshedText(session.updatedAtEpochMillis),
+                                    text = formatLastRefreshedText(
+                                        session.updatedAtEpochMillis,
+                                        now = if (currentTimeEpochMillis > 0L) currentTimeEpochMillis else System.currentTimeMillis()
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                                     maxLines = 1

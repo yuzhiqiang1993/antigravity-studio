@@ -31,6 +31,8 @@ data class SessionUiState(
     val isGeneratingTitleId: String? = null,
     val generatingTitleSessionIds: Set<String> = emptySet(),
     val suggestedTitles: Map<String, String> = emptyMap(),
+    val autoRefreshIntervalSeconds: Int = 30,
+    val currentTimeEpochMillis: Long = 0L,
     val errorMessage: String? = null
 )
 
@@ -39,6 +41,7 @@ data class SessionUiState(
  */
 sealed interface SessionIntent {
     data class Refresh(val force: Boolean = false) : SessionIntent
+    data class SetAutoRefreshInterval(val seconds: Int) : SessionIntent
     data class SwitchSourceTab(val sourceType: SessionSourceType) : SessionIntent
     data class SetWorkspaceFilter(val workspacePath: String?) : SessionIntent
     data object ToggleGroupByPath : SessionIntent

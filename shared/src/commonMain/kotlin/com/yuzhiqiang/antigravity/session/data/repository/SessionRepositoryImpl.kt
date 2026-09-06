@@ -79,6 +79,14 @@ class SessionRepositoryImpl(
                     .thenByDescending { it.updatedAtEpochMillis }
             )
 
+            val oldMap = _sessionsFlow.value.associateBy { it.id }
+            for (newSession in sorted) {
+                val old = oldMap[newSession.id]
+                if (old != null && (old.updatedAtEpochMillis != newSession.updatedAtEpochMillis || old.stepCount != newSession.stepCount)) {
+                    detailCache.remove(newSession.id)
+                }
+            }
+
             _sessionsFlow.value = sorted
             Result.success(sorted.size)
         } catch (e: Throwable) {

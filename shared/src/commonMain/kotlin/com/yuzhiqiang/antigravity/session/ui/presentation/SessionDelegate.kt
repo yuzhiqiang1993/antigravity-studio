@@ -9,6 +9,7 @@ import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,11 +36,16 @@ class SessionDelegate(
 
     private var detailLoadingJob: Job? = null
     private var refreshJob: Job? = null
+    private var autoRefreshJob: Job? = null
+    private var timeTickerJob: Job? = null
     private val refreshSequence = AtomicInteger(0)
     private val sessionGeneration = AtomicInteger(0)
     private val searchQueryFlow = MutableStateFlow("")
 
     init {
+        startTimeTicker()
+        startAutoRefresh(_uiState.value.autoRefreshIntervalSeconds)
+
         scope.launch(dispatchers.default) {
             sessionRepository.sessionsFlow.collect { rawSessions ->
                 _uiState.update { state ->
@@ -105,7 +111,8 @@ class SessionDelegate(
 
     fun onIntent(intent: SessionIntent) {
         when (intent) {
-            is SessionIntent.Refresh -> refresh(intent.force)
+            is SessionIntent.Refresh -> refresh(intent.force, isSilent = false)
+            is SessionIntent.SetAutoRefreshInterval -> setAutoRefreshInterval(intent.seconds)
             is SessionIntent.SwitchSourceTab -> switchSourceTab(intent.sourceType)
             is SessionIntent.SetWorkspaceFilter -> setWorkspaceFilter(intent.workspacePath)
             is SessionIntent.ToggleGroupByPath -> toggleGroupByPath()
@@ -130,10 +137,39 @@ class SessionDelegate(
         }
     }
 
-    private fun refresh(force: Boolean) {
+    private fun startTimeTicker() {
+        timeTickerJob?.cancel()
+        timeTickerJob = scope.launch(dispatchers.default) {
+            while (isActive) {
+                delay(15_000L)
+                _uiState.update { it.copy(currentTimeEpochMillis = System.currentTimeMillis()) }
+            }
+        }
+    }
+
+    private fun startAutoRefresh(intervalSeconds: Int) {
+        autoRefreshJob?.cancel()
+        if (intervalSeconds <= 0) return
+        autoRefreshJob = scope.launch(dispatchers.io) {
+            while (isActive) {
+                delay(intervalSeconds * 1000L)
+                refresh(force = false, isSilent = true)
+            }
+        }
+    }
+
+    private fun setAutoRefreshInterval(seconds: Int) {
+        val safeSeconds = seconds.coerceAtLeast(0)
+        _uiState.update { it.copy(autoRefreshIntervalSeconds = safeSeconds) }
+        startAutoRefresh(safeSeconds)
+    }
+
+    private fun refresh(force: Boolean, isSilent: Boolean = false) {
         refreshJob?.cancel()
         val currentSeq = refreshSequence.incrementAndGet()
-        _uiState.update { it.copy(isScanning = true, errorMessage = null) }
+        if (!isSilent) {
+            _uiState.update { it.copy(isScanning = true, errorMessage = null) }
+        }
         refreshJob = scope.launch(dispatchers.io) {
             val syncResult = sessionRepository.syncSessions(force)
             if (currentSeq != refreshSequence.get() || !isActive) return@launch
@@ -141,9 +177,30 @@ class SessionDelegate(
             val workspaces = sessionRepository.getAvailableWorkspaces()
             if (currentSeq != refreshSequence.get() || !isActive) return@launch
 
+            // 若当前右侧主舞台有活跃选中的会话，且底层步数或更新时间发生变化，静默同步刷新其详情
+            val currentActiveId = _uiState.value.activeSession?.id
+            if (currentActiveId != null) {
+                val updatedSummary = _uiState.value.sessions.find { it.id == currentActiveId }
+                val currentDetail = _uiState.value.activeSessionDetail
+                if (updatedSummary != null && currentDetail != null &&
+                    (updatedSummary.updatedAtEpochMillis != currentDetail.summary.updatedAtEpochMillis || updatedSummary.stepCount != currentDetail.summary.stepCount)
+                ) {
+                    sessionRepository.getSessionDetail(currentActiveId).onSuccess { freshDetail ->
+                        if (currentSeq == refreshSequence.get() && isActive) {
+                            _uiState.update { state ->
+                                if (state.activeSession?.id == currentActiveId) {
+                                    state.copy(activeSessionDetail = freshDetail)
+                                } else state
+                            }
+                        }
+                    }
+                }
+            }
+
             _uiState.update { state ->
                 state.copy(
-                    isScanning = false,
+                    isScanning = if (isSilent) state.isScanning else false,
+                    currentTimeEpochMillis = System.currentTimeMillis(),
                     availableWorkspaces = workspaces,
                     errorMessage = syncResult.exceptionOrNull()?.message
                 )
