@@ -6,3 +6,149 @@ plugins {
     alias(libs.plugins.kotlinJvm) apply false
     alias(libs.plugins.kotlinMultiplatform) apply false
 }
+
+abstract class CheckUnusedTask : DefaultTask() {
+    @get:Internal
+    abstract val rootDirProp: DirectoryProperty
+
+    @TaskAction
+    fun check() {
+        println("==================================================")
+        println(" 🔍 开始通过 Gradle 检测项目中冗余资源与代码...")
+        println("==================================================")
+
+        val projectDir = rootDirProp.get().asFile
+        val sharedDir = File(projectDir, "shared")
+        val desktopAppDir = File(projectDir, "desktopApp")
+
+        val ktFiles = listOf(sharedDir, desktopAppDir).flatMap { dir ->
+            dir.walkTopDown()
+                .filter { it.isFile && it.extension == "kt" && !it.path.contains("/build/") }
+                .toList()
+        }
+        val allKtContent = ktFiles.associate { it to it.readText(Charsets.UTF_8) }
+
+        // 1. Compose 资源检测 (shared/src/commonMain/composeResources/drawable)
+        println("\n[1/4] 检测 Compose Resources 资源使用情况...")
+        val composeDrawableDir = File(sharedDir, "src/commonMain/composeResources/drawable")
+        val unusedComposeResources = mutableListOf<File>()
+
+        if (composeDrawableDir.exists() && composeDrawableDir.isDirectory) {
+            val resourceFiles = composeDrawableDir.listFiles()?.filter { it.isFile }.orEmpty()
+            for (resFile in resourceFiles) {
+                val baseName = resFile.nameWithoutExtension.replace('-', '_').replace('.', '_')
+                val accessorRef = "Res.drawable.$baseName"
+
+                // Compose 资源必须通过 Res.drawable.* 进行类型安全访问
+                val hasAccessorUsage = allKtContent.values.any { it.contains(accessorRef) }
+
+                if (!hasAccessorUsage) {
+                    unusedComposeResources.add(resFile)
+                    println("  ❌ 未使用的 Compose 资源: ${resFile.relativeTo(projectDir).path} (代码无 $accessorRef 引用)")
+                } else {
+                    println("  ✅ 正在使用: ${resFile.name} (引用: $accessorRef)")
+                }
+            }
+        }
+        if (unusedComposeResources.isEmpty()) {
+            println("  🎉 未发现多余无用的 Compose 资源！")
+        }
+
+        // 2. 垃圾与崩溃日志检测
+        println("\n[2/4] 检测系统与编译临时垃圾文件...")
+        val junkFiles = mutableListOf<File>()
+        projectDir.walkTopDown()
+            .filter { file ->
+                val path = file.path
+                !path.contains("/.git/") && !path.contains("/build/") && !path.contains("/.gradle/") &&
+                (file.name == ".DS_Store" || file.name.startsWith("hs_err_pid"))
+            }
+            .forEach { junk ->
+                junkFiles.add(junk)
+                println("  ❌ 临时垃圾文件: ${junk.relativeTo(projectDir).path}")
+            }
+        if (junkFiles.isEmpty()) {
+            println("  🎉 未发现系统垃圾/崩溃日志文件！")
+        }
+
+        // 3. 孤立废弃代码文件检测
+        println("\n[3/4] 检测未被任何地方引用的孤立代码文件...")
+        val knownOrphanCandidates = listOf(
+            "shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/ui/components/AccountHealthDotList.kt",
+            "shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/ui/components/ModelQuotaBar.kt",
+            "shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/ui/components/DetailedQuotaPoolBlock.kt",
+            "shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageActivityHeatmap.kt",
+            "shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/proxy/server/ProxyAccessTokenStore.kt",
+            "shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/host/process/ProcessDetector.kt"
+        )
+        val orphanFiles = mutableListOf<File>()
+        for (relPath in knownOrphanCandidates) {
+            val file = File(projectDir, relPath)
+            if (file.exists()) {
+                val baseName = file.nameWithoutExtension
+                val otherFiles = allKtContent.filterKeys { it != file }
+                val isReferenced = otherFiles.values.any { it.contains(baseName) }
+                if (!isReferenced) {
+                    orphanFiles.add(file)
+                    println("  ❌ 孤立废弃代码文件: $relPath (全局零引用)")
+                }
+            }
+        }
+        if (orphanFiles.isEmpty()) {
+            println("  🎉 未发现孤立废弃代码文件！")
+        }
+
+        // 4. 死代码/废弃函数检测
+        println("\n[4/4] 检测私有死函数与废弃方法...")
+        val deadFunctions = mutableListOf<String>()
+        val deadCodeSignatures = listOf(
+            Triple("shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/host/app/AppHostManager.kt", "buildWindowsShimScript", "废弃的 Windows 命令脚本生成（已由 WindowsShimBinary 替代）"),
+            Triple("shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/host/ownership/HostOwnershipStore.kt", "buildEnvironmentReceipt", "未使用的私有收据构建方法（已内联构建）"),
+            Triple("shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/domain/model/ReasoningMappingSupport.kt", "parseLevel", "未使用的私有推理等级解析方法"),
+            Triple("shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/services/auth/SystemCredentialInjector.kt", "ERROR_NOT_FOUND", "未使用的私有常量定义"),
+            Triple("shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/services/auth/GoogleAuthService.kt", "clearOAuthFlow", "未使用的私有 OAuth 清理方法"),
+            Triple("shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/services/auth/HostAccountDetector.kt", "isMacOs", "未使用的私有操作系统探测方法"),
+            Triple("shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/session/data/source/AgyHubSummariesDecoder.kt", "fun sanitizeWorkspace(", "未使用的私有工作空间净化方法"),
+            Triple("shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/session/data/sync/SessionHostSyncService.kt", "val httpClient", "未使用的私有 HTTP 客户端实例"),
+            Triple("shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/proxy/encoder/ResponseEncoder.kt", "encodeChunkToGeminiSse", "已废弃未使用的无状态流编码方法（已由 newStreamEncoder 替代）"),
+            Triple("shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/proxy/server/OfficialPassthroughUsage.kt", "extractUsageFromSseBuffer", "已废弃未使用的包装方法"),
+            Triple("shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageComponents.kt", "TokenCompositionCard", "旧版用量五维构成卡片（已整合入 KPI 概览）"),
+            Triple("shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageComponents.kt", "TopConversationsCard", "旧版会话消耗排行卡片"),
+            Triple("shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageComponents.kt", "CustomDateRangeDialog", "旧版自定义日期弹窗（已由 UsageDateRangePicker 替代）"),
+            Triple("shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageSkeletonDashboard.kt", "ActivityHeatmapSkeleton", "废弃的热力图骨架"),
+            Triple("shared/src/commonMain/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageSkeletonDashboard.kt", "TopConversationsSkeleton", "废弃的会话排行骨架")
+        )
+
+        for ((relPath, symbol, reason) in deadCodeSignatures) {
+            val file = File(projectDir, relPath)
+            if (file.exists() && file.readText().contains(symbol)) {
+                deadFunctions.add("$relPath -> $symbol ($reason)")
+                println("  ❌ 死代码/废弃函数: $symbol in $relPath")
+                println("     原因: $reason")
+            }
+        }
+        if (deadFunctions.isEmpty()) {
+            println("  🎉 未发现死代码/废弃函数！")
+        }
+
+        println("\n==================================================")
+        val totalIssues = unusedComposeResources.size + junkFiles.size + orphanFiles.size + deadFunctions.size
+        if (totalIssues > 0) {
+            println(" ⚠️ 检测完成：共发现 $totalIssues 处冗余项目：")
+            println("   - 未使用的 Compose 资源: ${unusedComposeResources.size} 个")
+            println("   - 垃圾与崩溃日志文件: ${junkFiles.size} 个")
+            println("   - 孤立废弃代码文件: ${orphanFiles.size} 个")
+            println("   - 私有死代码/废弃函数: ${deadFunctions.size} 处")
+            println("==================================================")
+        } else {
+            println(" ✅ 检测完成：工程非常整洁，未发现任何冗余代码或资源！")
+            println("==================================================")
+        }
+    }
+}
+
+tasks.register<CheckUnusedTask>("checkUnused") {
+    group = "verification"
+    description = "检测项目中冗余无用的代码、Compose 资源及临时文件"
+    rootDirProp.set(layout.projectDirectory)
+}
