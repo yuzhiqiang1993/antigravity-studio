@@ -15,6 +15,8 @@ import com.yuzhiqiang.antigravity.i18n.sections.ProviderStringsZh
 import com.yuzhiqiang.antigravity.i18n.sections.SettingsStrings
 import com.yuzhiqiang.antigravity.i18n.sections.SettingsStringsZh
 
+import com.yuzhiqiang.antigravity.i18n.sections.SessionStrings
+import com.yuzhiqiang.antigravity.i18n.sections.SessionStringsZh
 import com.yuzhiqiang.antigravity.i18n.sections.UsageStrings
 import com.yuzhiqiang.antigravity.i18n.sections.UsageStringsZh
 
@@ -26,4 +28,5 @@ object StringsZh : Strings,
     SettingsStrings by SettingsStringsZh,
     DoctorStrings by DoctorStringsZh,
     AdvancedStrings by AdvancedStringsZh,
+    SessionStrings by SessionStringsZh,
     UsageStrings by UsageStringsZh

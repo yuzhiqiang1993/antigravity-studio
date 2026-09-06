@@ -16,4 +16,5 @@ interface Strings :
     SettingsStrings,
     DoctorStrings,
     AdvancedStrings,
+    com.yuzhiqiang.antigravity.i18n.sections.SessionStrings,
     com.yuzhiqiang.antigravity.i18n.sections.UsageStrings

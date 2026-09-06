@@ -9,6 +9,7 @@ interface CoreStrings {
     val navAccounts: String
     val navModels: String
     val navActivity: String
+    val navSessions: String
     val navSettings: String
     val navDoctor: String
     val sidebarCollapse: String
@@ -263,6 +264,7 @@ object CoreStringsZh : CoreStrings {
     override val navAccounts = "账号配额"
     override val navModels = "模型管理"
     override val navActivity = "调用日志"
+    override val navSessions = "会话管理"
     override val navSettings = "应用设置"
     override val navDoctor = "健康诊断"
     override val sidebarCollapse = "折叠侧边栏"
@@ -545,6 +547,7 @@ object CoreStringsEn : CoreStrings {
     override val navAccounts = "Accounts"
     override val navModels = "Models"
     override val navActivity = "Activity"
+    override val navSessions = "Sessions"
     override val navSettings = "Settings"
     override val navDoctor = "Doctor"
     override val sidebarCollapse = "Collapse sidebar"
