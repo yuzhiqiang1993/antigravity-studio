@@ -1,0 +1,136 @@
+package com.yuzhiqiang.antigravity.session
+
+import com.yuzhiqiang.antigravity.session.domain.model.*
+import com.yuzhiqiang.antigravity.session.ui.components.cleanDisplayTitle
+import com.yuzhiqiang.antigravity.session.ui.components.formatBytes
+import com.yuzhiqiang.antigravity.session.ui.components.formatDisplayPath
+import com.yuzhiqiang.antigravity.session.ui.components.formatDuration
+import kotlin.test.*
+
+class SessionUiComponentsTest {
+
+    @Test
+    fun testFormatBytes() {
+        assertEquals("0 B", formatBytes(0L))
+        assertEquals("0 B", formatBytes(-5L))
+        assertEquals("512 B", formatBytes(512L))
+        assertEquals("1.0 KB", formatBytes(1024L))
+        assertEquals("1.5 KB", formatBytes(1536L))
+        assertEquals("1.0 MB", formatBytes(1024L * 1024L))
+        assertEquals("2.5 GB", formatBytes((2.5 * 1024 * 1024 * 1024).toLong()))
+    }
+
+    @Test
+    fun testCleanDisplayTitle() {
+        val rawXml = "<USER_REQUEST>修复登录态并发问题</USER_REQUEST>"
+        val cleaned = cleanDisplayTitle(rawXml, "7f3b8901-abcd")
+        assertTrue(cleaned.contains("修复登录态并发问题"))
+        assertFalse(cleaned.contains("<USER_REQUEST>"))
+
+        val rawSlash = "/boost 优化网络连接重试机制"
+        val cleanedSlash = cleanDisplayTitle(rawSlash, "7f3b8901-abcd")
+        assertEquals("优化网络连接重试机制", cleanedSlash)
+
+        val empty = cleanDisplayTitle("", "7f3b8901-abcd")
+        assertEquals("研发任务 7f3b8901", empty)
+    }
+
+    @Test
+    fun testFormatDisplayPath() {
+        val userHome = System.getProperty("user.home") ?: ""
+        if (userHome.isNotBlank()) {
+            val fullPath = "$userHome/workspace/project-a"
+            assertEquals("~/workspace/project-a", formatDisplayPath(fullPath))
+            assertEquals("~/workspace/project-a", formatDisplayPath("file://$fullPath"))
+        }
+        assertEquals("/var/log/app", formatDisplayPath("/var/log/app"))
+    }
+
+    @Test
+    fun testFormatDuration() {
+        assertEquals("< 1m", formatDuration(0L))
+        assertEquals("< 1m", formatDuration(-100L))
+        assertEquals("45s", formatDuration(45_000L))
+        assertEquals("12m", formatDuration(12 * 60_000L))
+        assertEquals("2h 15m", formatDuration((2 * 3600 + 15 * 60) * 1000L))
+        assertEquals("3d 4h", formatDuration((3 * 86400 + 4 * 3600) * 1000L))
+    }
+
+    @Test
+    fun testVisibleSessionsNavigationLogic() {
+        val s1 = SessionSummary("id-1", "Task 1", SessionSourceType.IDE, "/ws/a", "a", 5, 100L, 2000L, 1000L)
+        val s2 = SessionSummary("id-2", "Task 2", SessionSourceType.IDE, "/ws/a", "a", 3, 50L, 3000L, 1000L)
+        val s3 = SessionSummary("id-3", "Task 3", SessionSourceType.IDE, "/ws/b", "b", 8, 200L, 4000L, 1000L)
+
+        val flatList = listOf(s1, s2, s3)
+
+        // 模拟按向下键从无选中 -> 首项
+        var currentActiveId: String? = null
+        var currentIndex = flatList.indexOfFirst { it.id == currentActiveId }
+        var nextIndex = if (currentIndex == -1) 0 else (currentIndex + 1).coerceAtMost(flatList.lastIndex)
+        assertEquals(0, nextIndex)
+        assertEquals("id-1", flatList[nextIndex].id)
+
+        // 模拟从首项按向下键 -> 第2项
+        currentActiveId = "id-1"
+        currentIndex = flatList.indexOfFirst { it.id == currentActiveId }
+        nextIndex = (currentIndex + 1).coerceAtMost(flatList.lastIndex)
+        assertEquals(1, nextIndex)
+        assertEquals("id-2", flatList[nextIndex].id)
+
+        // 模拟从最后一项按向下键 -> 停留在末尾
+        currentActiveId = "id-3"
+        currentIndex = flatList.indexOfFirst { it.id == currentActiveId }
+        nextIndex = (currentIndex + 1).coerceAtMost(flatList.lastIndex)
+        assertEquals(2, nextIndex)
+        assertEquals("id-3", flatList[nextIndex].id)
+
+        // 模拟从首项按向上键 -> 停留在首项
+        currentActiveId = "id-1"
+        currentIndex = flatList.indexOfFirst { it.id == currentActiveId }
+        val prevIndex = (currentIndex - 1).coerceAtLeast(0)
+        assertEquals(0, prevIndex)
+        assertEquals("id-1", flatList[prevIndex].id)
+    }
+
+    @Test
+    fun testVisibleSessionsWithCollapsedGroups() {
+        val s1 = SessionSummary("id-1", "Task 1", SessionSourceType.IDE, "/ws/a", "a", 5, 100L, 2000L, 1000L)
+        val s2 = SessionSummary("id-2", "Task 2", SessionSourceType.IDE, "/ws/a", "a", 3, 50L, 3000L, 1000L)
+        val s3 = SessionSummary("id-3", "Task 3", SessionSourceType.IDE, "/ws/b", "b", 8, 200L, 4000L, 1000L)
+
+        val groupA = SessionGroup("group_a", "repo-a", "/ws/a", listOf(s1, s2), 1000L, isExpanded = true)
+        val groupB = SessionGroup("group_b", "repo-b", "/ws/b", listOf(s3), 500L, isExpanded = false) // 折叠
+
+        val groups = listOf(groupA, groupB)
+
+        // 计算屏幕可见会话 (排除折叠组)
+        val visibleSessions = groups.filter { it.isExpanded }.flatMap { it.items }
+        assertEquals(2, visibleSessions.size)
+        assertEquals(listOf("id-1", "id-2"), visibleSessions.map { it.id })
+    }
+
+    @Test
+    fun testStepDistributionCountsFromDetail() {
+        val summary = SessionSummary("id-1", "Task 1", SessionSourceType.IDE, "/ws/a", "a", 4, 100L, 2000L, 1000L)
+        val messages = listOf(
+            SessionMessage("m1", 1, StepType.USER_INPUT, MessageRole.USER, "Input", "Hello"),
+            SessionMessage("m2", 2, StepType.PLANNER_RESPONSE, MessageRole.ASSISTANT, "Response", "Hi", modelName = "claude-3-5-sonnet", outputTokens = 120L),
+            SessionMessage("m3", 3, StepType.VIEW_FILE, MessageRole.TOOL_EXECUTION, "view_file", "path: a.txt"),
+            SessionMessage("m4", 4, StepType.PLANNER_RESPONSE, MessageRole.ASSISTANT, "Response", "Done", modelName = "claude-3-5-sonnet", outputTokens = 80L)
+        )
+        val detail = SessionDetail(summary, messages)
+
+        val userCount = detail.messages.count { it.role == MessageRole.USER }
+        val assistantCount = detail.messages.count { it.role == MessageRole.ASSISTANT }
+        val toolCount = detail.messages.count { it.role == MessageRole.TOOL_EXECUTION }
+        val totalTokens = detail.messages.sumOf { it.inputTokens + it.outputTokens }
+        val primaryModel = detail.messages.firstOrNull { it.role == MessageRole.ASSISTANT && !it.modelName.isNullOrBlank() }?.modelName
+
+        assertEquals(1, userCount)
+        assertEquals(2, assistantCount)
+        assertEquals(1, toolCount)
+        assertEquals(200L, totalTokens)
+        assertEquals("claude-3-5-sonnet", primaryModel)
+    }
+}
