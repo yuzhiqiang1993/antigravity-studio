@@ -16,6 +16,7 @@ import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -48,6 +49,11 @@ class AccountPoolManager(
 
     var quotasProvider: () -> Map<String, AccountQuotaSnapshot> = initialQuotasProvider
 
+    /**
+     * 宿主（IDE 与 App&CLI）当前登录主账号提供者
+     */
+    var activeHostAccountsProvider: (() -> List<AccountInfo>)? = null
+
     // 记录各账号 429 冷却截止时间戳 (accountId -> coolingUntilMs)
     private val coolingUntilMap = ConcurrentHashMap<String, Long>()
 
@@ -57,7 +63,10 @@ class AccountPoolManager(
     // 轮询计数器
     private val roundRobinCounter = AtomicInteger(0)
 
-    // 当前实际对外充当出口凭据的账号 ID
+    // 是否为用户在 UI 上手动指定替补账号（手动指定时优先保持，直到冷却或用户重置）
+    private val isManualOverride = AtomicBoolean(false)
+
+    // 当前实际对外充当出口凭据的账号 ID (仅在替补生效时非空且不等于主账号)
     private val _servingAccountId = MutableStateFlow<String?>(null)
     val servingAccountId: StateFlow<String?> = _servingAccountId.asStateFlow()
 
@@ -89,37 +98,96 @@ class AccountPoolManager(
     }
 
     /**
-     * 获取当前用于转发的有效账号。
-     * 如果未开启接力或无可用候选，回退至当前宿主主账号。
+     * 根据请求头中的 Access Token 匹配对应的已知账号
      */
-    fun getOrSelectServingAccount(): AccountInfo? {
+    fun findAccountByToken(token: String): AccountInfo? {
+        if (token.isBlank()) return null
+        return accountStore.currentAccounts().firstOrNull { it.tokens.accessToken == token }
+    }
+
+    /**
+     * 解析当前环境下的有效宿主主账号（IDE / App&CLI）
+     */
+    fun getEffectiveHostAccount(hintAccount: AccountInfo? = null): AccountInfo? {
+        if (hintAccount != null) return hintAccount
+        val hosts = activeHostAccountsProvider?.invoke().orEmpty()
+        return hosts.firstOrNull()
+            ?: accountStore.currentActiveAccount()
+            ?: accountStore.currentAccounts().firstOrNull()
+    }
+
+    /**
+     * 获取当前用于转发的有效账号。
+     * 核心规则：仅当主账号处于 429 冷却中或额度低于用户设置的临界阈值时，替补账号才会介入接管；
+     * 否则严格优先使用主账号原生服务。
+     */
+    fun getOrSelectServingAccount(hostAccount: AccountInfo? = null): AccountInfo? {
         val allAccounts = accountStore.currentAccounts()
         if (allAccounts.isEmpty()) return null
 
-        val activeHostAccount = accountStore.currentActiveAccount() ?: allAccounts.firstOrNull()
+        val effectiveHost = getEffectiveHostAccount(hostAccount)
 
         if (!isRelayEnabled) {
-            return activeHostAccount
+            _servingAccountId.value = null
+            return effectiveHost
         }
 
         pruneExpiredCooldowns()
 
-        val currentServingId = _servingAccountId.value
-        if (currentServingId != null) {
-            val account = allAccounts.firstOrNull { it.id == currentServingId }
-            if (account != null && !isAccountInCooldown(account.id)) {
-                // 临界值提前交接：若当前账号已低于设定阈值，且池内存在高于阈值的健康备用号，提前平滑交接
-                if (isAccountBelowThreshold(account.id)) {
-                    val next = selectCandidate(failedAccountId = account.id)
-                    if (next != null && next.id != account.id) {
+        // 1. 若用户在 UI 手动强制指定了备用号 (免重启立即换用)
+        if (isManualOverride.get()) {
+            val manualId = _servingAccountId.value
+            if (manualId != null) {
+                val manualAccount = allAccounts.firstOrNull { it.id == manualId }
+                if (manualAccount != null && !isAccountInCooldown(manualAccount.id)) {
+                    // 若手动指定的备用号也低于临界阈值，继续级联接力到下一个
+                    if (isAccountBelowThreshold(manualAccount.id)) {
+                        val next = selectCandidate(failedAccountId = manualAccount.id, hostAccountId = effectiveHost?.id)
+                        if (next != null && next.id != manualAccount.id) {
+                            _servingAccountId.value = next.id
+                            val threshold = configStore.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent
+                            _relayEvents.tryEmit(
+                                AccountRelayEvent(
+                                    fromAccount = manualAccount,
+                                    toAccount = next,
+                                    reason = "额度见底(≤$threshold%)"
+                                )
+                            )
+                            return next
+                        }
+                    }
+                    return manualAccount
+                }
+            }
+        }
+
+        // 2. 检查宿主主账号当前的健康状态
+        val isHostInCooldown = effectiveHost != null && isAccountInCooldown(effectiveHost.id)
+        val isHostBelowThreshold = effectiveHost != null && isAccountBelowThreshold(effectiveHost.id)
+
+        // 2.1 主账号状态健康 (未受限 429 且额度高于临界阈值)：替补账号绝不生效，直接走主账号
+        if (!isHostInCooldown && !isHostBelowThreshold) {
+            if (_servingAccountId.value != null && !isManualOverride.get()) {
+                AppLog.i(logTag) { "主账号 ${effectiveHost?.email} 状态健康，恢复由主账号服务" }
+                _servingAccountId.value = null
+            }
+            return effectiveHost
+        }
+
+        // 2.2 主账号受限 (处于 429 冷却中 或 额度低于临界阈值)：替补账号生效接管
+        val currentRelayId = _servingAccountId.value
+        if (currentRelayId != null && currentRelayId != effectiveHost?.id) {
+            val currentRelay = allAccounts.firstOrNull { it.id == currentRelayId }
+            if (currentRelay != null && !isAccountInCooldown(currentRelay.id)) {
+                // 检查当前替补账号是否自身也需要交接
+                if (isAccountBelowThreshold(currentRelay.id)) {
+                    val next = selectCandidate(failedAccountId = currentRelay.id, hostAccountId = effectiveHost?.id)
+                    if (next != null && next.id != currentRelay.id) {
                         _servingAccountId.value = next.id
                         val threshold = configStore.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent
-                        AppLog.i(logTag) {
-                            "⚡️ 触发临界值提前接力：账号 ${account.email} 额度已低于 $threshold%，自动交接至 ${next.email}"
-                        }
                         _relayEvents.tryEmit(
                             AccountRelayEvent(
-                                fromAccount = account,
+                                fromAccount = currentRelay,
                                 toAccount = next,
                                 reason = "额度见底(≤$threshold%)"
                             )
@@ -127,16 +195,32 @@ class AccountPoolManager(
                         return next
                     }
                 }
-                return account
+                return currentRelay
             }
         }
 
-        // 若当前未指定服务账号或当前服务账号已进入冷却/耗尽，触发重新选取
-        val selected = selectCandidate(failedAccountId = null) ?: activeHostAccount
-        if (selected != null && selected.id != _servingAccountId.value) {
-            _servingAccountId.value = selected.id
+        // 首次为该主账号挑选替补账号
+        val candidate = selectCandidate(failedAccountId = effectiveHost?.id, hostAccountId = effectiveHost?.id)
+        if (candidate != null) {
+            _servingAccountId.value = candidate.id
+            val threshold = configStore.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent
+            val reason = if (isHostInCooldown) "额度耗尽(429)" else "额度见底(≤$threshold%)"
+            AppLog.i(logTag) {
+                "⚡️ 主账号 ${effectiveHost?.email} $reason，自动换由备用账号 ${candidate.email} 替补服务"
+            }
+            _relayEvents.tryEmit(
+                AccountRelayEvent(
+                    fromAccount = effectiveHost ?: candidate,
+                    toAccount = candidate,
+                    reason = reason
+                )
+            )
+            return candidate
         }
-        return selected
+
+        // 池内无可用备用账号，回退由主账号勉力响应
+        _servingAccountId.value = null
+        return effectiveHost
     }
 
     /**
@@ -154,13 +238,14 @@ class AccountPoolManager(
 
         val allAccounts = accountStore.currentAccounts()
         val fromAccount = allAccounts.firstOrNull { it.id == failedAccountId }
-        val nextAccount = selectCandidate(failedAccountId = failedAccountId)
+        val effectiveHost = getEffectiveHostAccount()
+        val nextAccount = selectCandidate(failedAccountId = failedAccountId, hostAccountId = effectiveHost?.id)
 
         if (nextAccount != null) {
             _servingAccountId.value = nextAccount.id
             if (fromAccount != null && fromAccount.id != nextAccount.id) {
                 AppLog.i(logTag) {
-                    "⚡️ 触发自动接力：账号 ${fromAccount.email} 额度耗尽(429)，已自动切换至 ${nextAccount.email} 接力服务"
+                    "⚡️ 触发自动接力：账号 ${fromAccount.email} 额度耗尽(429)，已自动切换至 ${nextAccount.email} 替补服务"
                 }
                 _relayEvents.tryEmit(
                     AccountRelayEvent(
@@ -213,9 +298,9 @@ class AccountPoolManager(
     }
 
     /**
-     * 从候选池中选出下一个可用账号
+     * 从候选池中选出下一个可用备用账号（自动排除失败账号与主账号自身）
      */
-    private fun selectCandidate(failedAccountId: String?): AccountInfo? {
+    private fun selectCandidate(failedAccountId: String?, hostAccountId: String? = null): AccountInfo? {
         val config = configStore.currentConfig.accountPoolRelayConfig
         val allAccounts = accountStore.currentAccounts()
         val excludedIds = config.excludedAccountIds.toSet()
@@ -224,6 +309,7 @@ class AccountPoolManager(
 
         val candidates = allAccounts.filter { account ->
             account.id != failedAccountId &&
+                    (hostAccountId == null || account.id != hostAccountId) &&
                     !excludedIds.contains(account.id) &&
                     !isAccountInCooldown(account.id) &&
                     account.tokens.refreshToken.isNotBlank()
@@ -233,24 +319,23 @@ class AccountPoolManager(
             return null
         }
 
-        // 优先筛选高于临界值的健康账号；若所有备用账号均已达到临界值，降级使用未冷却账号（直到真正 429）
-        val effectiveCandidates = if (config.enablePreemptiveRelay && config.preemptiveThresholdPercent > 0) {
-            val aboveThreshold = candidates.filter { !isAccountBelowThreshold(it.id) }
-            if (aboveThreshold.isNotEmpty()) aboveThreshold else candidates
+        // 优先筛选高于临界阈值且满足备用号最低额度门槛的健康备用账号
+        val aboveThreshold = if (config.enablePreemptiveRelay && config.preemptiveThresholdPercent > 0) {
+            candidates.filter { !isAccountBelowThreshold(it.id) }
         } else {
             candidates
         }
 
+        val effectiveCandidates = if (aboveThreshold.isNotEmpty()) aboveThreshold else candidates
+
         return when (config.strategy) {
             AccountPoolRelayStrategy.FAILOVER_RELAY,
             AccountPoolRelayStrategy.STICKY_SESSION -> {
-                // 主备接力模式：优先使用宿主主账号（若主号也高于阈值）；否则挑选列表首个健康备用号
-                val activeHost = accountStore.currentActiveAccount()
-                if (activeHost != null && effectiveCandidates.any { it.id == activeHost.id }) {
-                    activeHost
-                } else {
-                    effectiveCandidates.firstOrNull()
-                }
+                // 优先挑选配额最充足的备用账号，若无快照则按列表首个
+                effectiveCandidates.maxByOrNull { acc ->
+                    val snapshot = quotasProvider()[acc.id] ?: return@maxByOrNull 0.0
+                    snapshot.primaryQuotas().map { it.remainingFraction }.minOrNull() ?: 0.0
+                } ?: effectiveCandidates.firstOrNull()
             }
 
             AccountPoolRelayStrategy.ROUND_ROBIN -> {
@@ -307,8 +392,9 @@ class AccountPoolManager(
      * 重置当前服务账号（例如用户手动在 UI 上重置为宿主主号）
      */
     fun resetToHostActive() {
-        val active = accountStore.currentActiveAccount()
-        _servingAccountId.value = active?.id
+        isManualOverride.set(false)
+        _servingAccountId.value = null
+        AppLog.i(logTag) { "已重置代理层出口，恢复由主账号原生服务" }
     }
 
     /**
@@ -316,6 +402,7 @@ class AccountPoolManager(
      */
     fun forceServingAccount(accountId: String) {
         coolingUntilMap.remove(accountId)
+        isManualOverride.set(true)
         _servingAccountId.value = accountId
         AppLog.i(logTag) { "已手动指定代理层出口服务账号: $accountId" }
     }

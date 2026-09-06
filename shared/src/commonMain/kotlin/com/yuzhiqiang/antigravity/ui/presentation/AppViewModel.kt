@@ -460,6 +460,7 @@ class AppViewModel(
     init {
         bootstrapper.bootstrap()
         accountPoolManager.quotasProvider = { quotaPoller.quotaSnapshots.value }
+        accountPoolManager.activeHostAccountsProvider = { accountDelegate.currentHostActiveAccounts() }
         viewModelScope.launch {
             accountPoolManager.relayEvents.collect { event ->
                 showNotice(

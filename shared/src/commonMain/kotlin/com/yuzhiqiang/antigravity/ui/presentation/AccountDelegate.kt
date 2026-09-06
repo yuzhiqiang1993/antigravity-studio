@@ -481,12 +481,14 @@ class AccountDelegate(
         }
     }
 
-    fun currentActiveAccounts(): List<AccountInfo> {
+    /**
+     * 获取宿主（IDE 与 App&CLI）当前真实登录并运行的主账号列表
+     */
+    fun currentHostActiveAccounts(): List<AccountInfo> {
         val allAccounts = accountStore.currentAccounts()
         val ideEmail = ideActiveEmailFlow.value
         val appCliEmail = appCliActiveEmailFlow.value
         val defaultActive = accountStore.currentActiveAccount()
-        val servingId = servingAccountIdProvider?.invoke()
 
         val list = mutableListOf<AccountInfo>()
         if (!ideEmail.isNullOrBlank()) {
@@ -495,11 +497,20 @@ class AccountDelegate(
         if (!appCliEmail.isNullOrBlank()) {
             allAccounts.firstOrNull { it.email.equals(appCliEmail, ignoreCase = true) }?.let { list.add(it) }
         }
-        if (!servingId.isNullOrBlank()) {
-            allAccounts.firstOrNull { it.id == servingId }?.let { list.add(it) }
-        }
         if (list.isEmpty() && defaultActive != null) {
             list.add(defaultActive)
+        }
+        return list.distinctBy { it.id }
+    }
+
+    /**
+     * 获取所有需要高频轮询的活跃账号列表（包含宿主主账号与当前生效的接力备用账号）
+     */
+    fun currentActiveAccounts(): List<AccountInfo> {
+        val list = currentHostActiveAccounts().toMutableList()
+        val servingId = servingAccountIdProvider?.invoke()
+        if (!servingId.isNullOrBlank()) {
+            accountStore.currentAccounts().firstOrNull { it.id == servingId }?.let { list.add(it) }
         }
         return list.distinctBy { it.id }
     }

@@ -214,4 +214,82 @@ class AccountPoolManagerTest {
         assertFalse(defaultConfig.enabled, "自动接力总开关默认应为关闭")
         assertFalse(defaultConfig.enablePreemptiveRelay, "临界值提前接力默认应为关闭")
     }
+
+    @Test
+    fun testBackupAccountOnlyActivatesWhenHostAccountBelowThresholdOr429() {
+        // 开启自动接力与临界值 5%
+        configStore.saveConfig(
+            configStore.currentConfig.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    enablePreemptiveRelay = true,
+                    preemptiveThresholdPercent = 5,
+                    candidateMinPercent = 10
+                )
+            )
+        )
+
+        val mockQuotas = mutableMapOf<String, com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot>()
+        poolManager.quotasProvider = { mockQuotas }
+
+        // 1. 主账号 A 配额健康 (80%)，备用号 B 配额充足 (90%)
+        mockQuotas["acc_a"] = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+            accountId = "acc_a",
+            email = "alice@example.com",
+            models = listOf(
+                com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
+                    id = "gemini-2.5-pro",
+                    displayName = "Gemini 2.5 Pro",
+                    family = "gemini",
+                    remainingFraction = 0.80,
+                    percentage = 80
+                )
+            )
+        )
+        mockQuotas["acc_b"] = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+            accountId = "acc_b",
+            email = "bob@example.com",
+            models = listOf(
+                com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
+                    id = "gemini-2.5-pro",
+                    displayName = "Gemini 2.5 Pro",
+                    family = "gemini",
+                    remainingFraction = 0.90,
+                    percentage = 90
+                )
+            )
+        )
+
+        // 主账号配额健康且未被限流：替补账号绝不生效，直接使用主账号！
+        val servingWhenHealthy = poolManager.getOrSelectServingAccount()
+        assertNotNull(servingWhenHealthy)
+        assertEquals("acc_a", servingWhenHealthy.id, "主账号健康时必须由主账号响应，替补绝不能介入")
+        assertNull(poolManager.servingAccountId.value, "主账号健康时 servingAccountId 必须为空，不打替补标记")
+
+        // 2. 主账号 A 配额见底 (低于阈值 5%，如 3%)
+        mockQuotas["acc_a"] = mockQuotas["acc_a"]!!.copy(
+            models = listOf(
+                mockQuotas["acc_a"]!!.models.first().copy(remainingFraction = 0.03, percentage = 3)
+            )
+        )
+
+        // 主账号低于阈值：此时替补账号才被唤醒生效！
+        val servingWhenLow = poolManager.getOrSelectServingAccount()
+        assertNotNull(servingWhenLow)
+        assertEquals("acc_b", servingWhenLow.id, "主账号低于阈值时，替补账号生效接管")
+        assertEquals("acc_b", poolManager.servingAccountId.value, "替补生效后 servingAccountId 应指向替补账号")
+
+        // 3. 主账号 A 配额恢复健康 (例如额度重置回 100%)
+        mockQuotas["acc_a"] = mockQuotas["acc_a"]!!.copy(
+            models = listOf(
+                mockQuotas["acc_a"]!!.models.first().copy(remainingFraction = 1.0, percentage = 100)
+            )
+        )
+
+        // 主账号恢复健康：自动解除替补，切回主账号服务！
+        val servingWhenRestored = poolManager.getOrSelectServingAccount()
+        assertNotNull(servingWhenRestored)
+        assertEquals("acc_a", servingWhenRestored.id, "主账号恢复后自动恢复主账号服务")
+        assertNull(poolManager.servingAccountId.value, "切回主账号后替补标记自动解除")
+    }
 }
