@@ -176,8 +176,7 @@ private fun RowScope.MetricTile(
         ) {
             Text(
                 text = label,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -188,8 +187,7 @@ private fun RowScope.MetricTile(
             ) {
                 Text(
                     text = value,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -197,7 +195,7 @@ private fun RowScope.MetricTile(
                 if (subText != null) {
                     Text(
                         text = subText,
-                        fontSize = 10.5.sp,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.60f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

@@ -94,8 +94,7 @@ fun SessionDetailHeader(
                     val titleText = cleanDisplayTitle(summary.title, summary.id)
                     Text(
                         text = titleText,
-                        fontSize = 16.5.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -116,22 +115,15 @@ fun SessionDetailHeader(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    // 1. ✨ AI 智能提炼
-                    StudioTonalButton(
-                        text = "✨ 智能提炼",
-                        onClick = onSuggestAiTitle,
-                        height = 28.dp
-                    )
-
-                    // 2. ✏️ 重命名
-                    StudioTooltip(text = "重命名会话标题") {
+                    // 1. ✏️ 修改会话标题 (内部无缝集成手动修改与 AI 智能提炼)
+                    StudioTooltip(text = "修改会话标题") {
                         HeaderIconButton(
                             icon = Icons.Outlined.Edit,
                             onClick = onRename
                         )
                     }
 
-                    // 3. 📂 迁移工程
+                    // 2. 📂 迁移工程
                     StudioTooltip(text = "变更所属工程") {
                         HeaderIconButton(
                             icon = Icons.AutoMirrored.Outlined.DriveFileMove,
@@ -202,8 +194,7 @@ fun SessionDetailHeader(
                                 SessionSourceType.STANDALONE_APP -> "App"
                                 SessionSourceType.CLI -> "CLI"
                             },
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -224,8 +215,7 @@ fun SessionDetailHeader(
                         ) {
                             Text(
                                 text = "ID: ${summary.id.take(8)}",
-                                fontSize = 10.5.sp,
-                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Icon(
@@ -263,8 +253,7 @@ fun SessionDetailHeader(
                                 )
                                 Text(
                                     text = displayPath,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -288,7 +277,7 @@ fun SessionDetailHeader(
                     )
                     Text(
                         text = "更新于 ${formatLastRefreshedText(summary.updatedAtEpochMillis)}",
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

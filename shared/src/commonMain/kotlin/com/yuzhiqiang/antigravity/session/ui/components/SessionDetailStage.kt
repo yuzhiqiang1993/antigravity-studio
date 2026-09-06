@@ -103,7 +103,7 @@ fun SessionDetailStage(
                             )
                             Text(
                                 text = "正在解析并加载会话轨迹明细...",
-                                fontSize = 12.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }

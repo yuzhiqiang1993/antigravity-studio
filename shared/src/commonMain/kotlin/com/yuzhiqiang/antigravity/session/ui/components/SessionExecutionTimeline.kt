@@ -83,13 +83,13 @@ fun SessionExecutionTimeline(
                 )
                 Text(
                     text = s.sessionsNoDetailTitle,
-                    fontSize = 14.sp,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = s.sessionsNoDetailDesc,
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
@@ -204,7 +204,7 @@ private fun UserMessageBubble(
                 }
                 Text(
                     text = "用户指令 #${msg.stepIndex}",
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -212,7 +212,7 @@ private fun UserMessageBubble(
                 if (msg.timestampEpochMillis > 0L) {
                     Text(
                         text = formatLastRefreshedText(msg.timestampEpochMillis),
-                        fontSize = 10.5.sp,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                     )
                 }
@@ -221,8 +221,7 @@ private fun UserMessageBubble(
             val cleanedText = cleanDisplayTitle(msg.content, sessionId).ifBlank { msg.content.trim() }
             Text(
                 text = cleanedText,
-                fontSize = 13.5.sp,
-                lineHeight = 20.sp,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
@@ -239,8 +238,8 @@ private fun AssistantMessageBubble(
 ) {
     Surface(
         shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.md),
-        color = StudioGlassTokens.cardBackgroundColor(isDark),
-        border = BorderStroke(1.dp, StudioGlassTokens.cleanBorderColor(isDark)),
+        color = if (isDark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -267,14 +266,14 @@ private fun AssistantMessageBubble(
                 }
                 Text(
                     text = "智能体响应 #${msg.stepIndex}",
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
                 if (!msg.modelName.isNullOrBlank()) {
                     Text(
                         text = "• ${msg.modelName}",
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -286,7 +285,7 @@ private fun AssistantMessageBubble(
                     ) {
                         Text(
                             text = "${msg.outputTokens} tokens",
-                            fontSize = 10.sp,
+                            style = MaterialTheme.typography.labelSmall,
                             fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -341,14 +340,14 @@ private fun ToolExecutionCard(
                 )
                 Text(
                     text = msg.label.ifBlank { "工具执行 #${msg.stepIndex}" },
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = if (msg.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                 )
                 if (msg.stepType != StepType.UNKNOWN) {
                     Text(
                         text = "(${msg.stepType.name})",
-                        fontSize = 10.sp,
+                        style = MaterialTheme.typography.labelSmall,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                     )
@@ -363,7 +362,7 @@ private fun ToolExecutionCard(
                 ) {
                     Text(
                         text = if (isExpanded) "收起" else "展开日志",
-                        fontSize = 10.5.sp,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Icon(
@@ -379,7 +378,7 @@ private fun ToolExecutionCard(
             if (!isExpanded && msg.content.isNotBlank()) {
                 Text(
                     text = msg.content.trim().lines().firstOrNull()?.take(160) ?: "",
-                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                     maxLines = 1,
@@ -405,7 +404,7 @@ private fun ToolExecutionCard(
                         ) {
                             Text(
                                 text = msg.secondaryOutput,
-                                fontSize = 10.5.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(6.dp)
@@ -429,7 +428,7 @@ private fun ToolExecutionCard(
                             ) {
                                 Text(
                                     text = "执行输出日志",
-                                    fontSize = 10.sp,
+                                    style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                 )
@@ -446,10 +445,9 @@ private fun ToolExecutionCard(
                             }
                             Text(
                                 text = msg.content.ifBlank { "（无控制台输出）" },
-                                fontSize = 11.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 fontFamily = FontFamily.Monospace,
-                                color = if (msg.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                                lineHeight = 16.sp
+                                color = if (msg.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
@@ -486,7 +484,7 @@ private fun GenericMessageCard(
             )
             Text(
                 text = msg.content.take(160),
-                fontSize = 11.5.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
