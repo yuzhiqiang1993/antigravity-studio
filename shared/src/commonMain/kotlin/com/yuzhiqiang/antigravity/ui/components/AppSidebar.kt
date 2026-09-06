@@ -69,9 +69,9 @@ fun AppSidebar(
         SidebarItem(NavTab.OVERVIEW, s.navOverview, Icons.Outlined.Dashboard),
         SidebarItem(NavTab.ACCOUNTS, s.navAccounts, Icons.Outlined.AccountCircle),
         SidebarItem(NavTab.MODELS, s.navModels, Icons.Outlined.Memory),
+        SidebarItem(NavTab.SESSIONS, s.navSessions, Icons.Outlined.Forum),
         SidebarItem(NavTab.USAGE, s.navUsage, Icons.Outlined.BarChart),
-        SidebarItem(NavTab.ACTIVITY, s.navActivity, Icons.Outlined.Description),
-        SidebarItem(NavTab.SESSIONS, s.navSessions, Icons.Outlined.Forum)
+        SidebarItem(NavTab.ACTIVITY, s.navActivity, Icons.Outlined.Description)
     )
 
 

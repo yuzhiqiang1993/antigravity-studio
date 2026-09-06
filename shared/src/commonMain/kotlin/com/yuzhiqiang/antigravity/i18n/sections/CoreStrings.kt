@@ -260,12 +260,12 @@ object CoreStringsZh : CoreStrings {
     override val appName = "Antigravity Studio"
     override val appSubtitle = "Antigravity 账号管理、本地代理与自定义模型工具"
 
-    override val navOverview = "运行概览"
-    override val navAccounts = "账号配额"
-    override val navModels = "模型管理"
-    override val navActivity = "调用日志"
-    override val navSessions = "会话管理"
-    override val navSettings = "应用设置"
+    override val navOverview = "概览"
+    override val navAccounts = "账号"
+    override val navModels = "模型"
+    override val navSessions = "会话"
+    override val navActivity = "日志"
+    override val navSettings = "设置"
     override val navDoctor = "健康诊断"
     override val sidebarCollapse = "折叠侧边栏"
     override val sidebarExpand = "展开侧边栏"
@@ -496,22 +496,22 @@ object CoreStringsZh : CoreStrings {
     override val onboardingReopenDesc = "重新打开向导，回顾各个页面的具体功能与操作技巧"
     override val onboardingCompletedToast = "新手指引已完成，祝你使用愉快！"
 
-    override val tourStep1Title = "运行概览"
+    override val tourStep1Title = "概览"
     override val tourStep1Desc = "这里是首页中枢，能一眼看到本地代理有没有正常跑起来，以及你的 IDE、App 等工具是否已经成功接管。"
 
-    override val tourStep2Title = "账号与配额"
+    override val tourStep2Title = "账号"
     override val tourStep2Desc = "在这里添加和管理你的多个账号，随时查看各个模型的剩余额度和恢复倒计时，还能随时换号使用。"
 
-    override val tourStep3Title = "模型管理"
+    override val tourStep3Title = "模型"
     override val tourStep3Desc = "如果你有自己的大模型 API，可以在这里接进来并直接加入到宿主模型列表中，还能根据需要自由调整上下文压缩策略。"
 
-    override val tourStep4Title = "用量统计"
+    override val tourStep4Title = "用量"
     override val tourStep4Desc = "全面统计各模型的 Token 消耗量、调用频次与费用预估，支持按天/按小时走势分析及多端来源过滤。"
 
-    override val tourStep5Title = "调用日志"
+    override val tourStep5Title = "日志"
     override val tourStep5Desc = "IDE 发出的每一笔代码补全和问答请求都会记录在这里，请求耗时、用了多少 Token、有没有报错一查便知。"
 
-    override val tourStep6Title = "应用设置"
+    override val tourStep6Title = "设置"
     override val tourStep6Desc = "在这里修改代理端口、配置公司网络代理、切换主题颜色和语言。如果忘了怎么用，随时能在这重看新手指引。"
 
     override val tourStep7Title = "本地代理服务"

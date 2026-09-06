@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.i18n.sections
 
 object UsageStringsZh : UsageStrings {
-    override val navUsage: String = "用量统计"
+    override val navUsage: String = "用量"
     override val usageSubtitle: String = "多端 AI Token 消耗走势、构成拆解与费用折算"
     override val usageStatsBadge: (conversations: Long, activeDays: Int) -> String = { conversations, activeDays ->
         "$conversations 个会话 · $activeDays 活跃天"
