@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -162,6 +163,7 @@ fun StudioDialogScaffold(
     title: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    maxWidth: Dp = 500.dp,
     subtitle: String? = null,
     icon: ImageVector? = null,
     contentPadding: PaddingValues = PaddingValues(24.dp),
@@ -174,7 +176,10 @@ fun StudioDialogScaffold(
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
     ) {
         StudioDialogSurface(
-            modifier = modifier,
+            modifier = Modifier
+                .widthIn(min = 360.dp, max = maxWidth)
+                .fillMaxWidth(0.92f)
+                .then(modifier),
             shape = RoundedCornerShape(AppTokens.Radius.dialog)
         ) {
             Column(
