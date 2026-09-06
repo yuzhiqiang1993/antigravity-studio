@@ -13,12 +13,12 @@ import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import java.io.File
 import java.sql.DriverManager
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
@@ -28,6 +28,40 @@ import java.util.concurrent.TimeUnit
 object SessionHostSyncService {
 
     private const val TAG = "SessionHostSyncService"
+
+    val IDE_TRAJECTORY_SUMMARIES_KEYS = listOf(
+        "antigravityIdeUnifiedStateSync.trajectorySummaries",
+        "antigravityUnifiedStateSync.trajectorySummaries",
+        "antigravity.trajectorySummaries",
+        "jetsam.trajectorySummaries",
+        "antigravity.prioritizedTrajectories"
+    )
+
+    data class ActiveLsEndpoint(
+        val pid: String,
+        val port: Int,
+        val protocol: String,
+        val csrfToken: String,
+        val appDataDir: String = "",
+        val timestamp: Long = System.currentTimeMillis()
+    )
+
+    // 对齐 Cockpit：维护 30 秒 LS 端点与端口内存缓存，杜绝重复执行耗时的 ps/lsof 系统调用
+    private val endpointCache = ConcurrentHashMap<String, ActiveLsEndpoint>()
+    private const val ENDPOINT_CACHE_TTL_MS = 30_000L
+
+    private val broadcastScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+    private val trustAllSslContext: javax.net.ssl.SSLContext by lazy {
+        val trustAllCerts = arrayOf<javax.net.ssl.TrustManager>(object : javax.net.ssl.X509TrustManager {
+            override fun checkClientTrusted(chain: Array<java.security.cert.X509Certificate>?, authType: String?) {}
+            override fun checkServerTrusted(chain: Array<java.security.cert.X509Certificate>?, authType: String?) {}
+            override fun getAcceptedIssuers(): Array<java.security.cert.X509Certificate> = arrayOf()
+        })
+        javax.net.ssl.SSLContext.getInstance("SSL").apply {
+            init(null, trustAllCerts, java.security.SecureRandom())
+        }
+    }
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -62,9 +96,11 @@ object SessionHostSyncService {
             }
         }
 
-        // 物理同步完成后，触发运行时热刷新广播（对当前开着的 IDE 或 App 实施免重启实时重绘）
-        runCatching {
-            broadcastHotReload(sessionId, newTitle)
+        // 物理写盘完成后，异步解耦触发运行时热刷新广播（毫秒级直达宿主，不阻塞调用方主流程）
+        broadcastScope.launch {
+            runCatching {
+                broadcastHotReload(sessionId, newTitle)
+            }
         }
 
         return overallSuccess
@@ -86,9 +122,11 @@ object SessionHostSyncService {
         val cliOk = deleteCliHistoryEntry(sessionId, userHome)
         val annoOk = deleteHostAnnotations(sessionId, userHome)
 
-        // 尝试向运行中的宿主发送运行时删除事件，促使宿主释放内存会话
-        runCatching {
-            broadcastDeleteEvent(sessionId)
+        // 异步向运行中的宿主发送运行时删除事件，促使宿主释放内存会话，不阻塞主流程
+        broadcastScope.launch {
+            runCatching {
+                broadcastDeleteEvent(sessionId)
+            }
         }
 
         return appPbOk || ideDbOk || cliOk || annoOk
@@ -236,11 +274,7 @@ object SessionHostSyncService {
                     stmt.execute("PRAGMA busy_timeout = 3000;")
                 }
 
-                val keysToTry = listOf(
-                    "antigravity.trajectorySummaries",
-                    "jetsam.trajectorySummaries",
-                    "antigravity.prioritizedTrajectories"
-                )
+                val keysToTry = IDE_TRAJECTORY_SUMMARIES_KEYS
 
                 var anyUpdated = false
 
@@ -383,13 +417,8 @@ object SessionHostSyncService {
                     stmt.execute("PRAGMA busy_timeout = 3000;")
                 }
 
-                val keysToInspect = linkedSetOf(
-                    "antigravityIdeUnifiedStateSync.trajectorySummaries",
-                    "antigravityUnifiedStateSync.trajectorySummaries",
-                    "antigravity.trajectorySummaries",
-                    "jetsam.trajectorySummaries",
-                    "antigravity.prioritizedTrajectories"
-                )
+                val keysToInspect = linkedSetOf<String>()
+                keysToInspect.addAll(IDE_TRAJECTORY_SUMMARIES_KEYS)
 
                 try {
                     conn.createStatement().use { stmt ->
@@ -588,7 +617,11 @@ object SessionHostSyncService {
                 if (existing.trim().isEmpty()) newTitleToken + "\n" else "$newTitleToken\n" + existing.trim() + "\n"
             }
 
-            AtomicFileWriter.writeText(pbtxtFile, newContent).isSuccess
+            val writeOk = AtomicFileWriter.writeText(pbtxtFile, newContent).isSuccess
+            if (writeOk) {
+                pbtxtFile.setLastModified(System.currentTimeMillis())
+            }
+            writeOk
         } catch (e: Throwable) {
             AppLog.w(TAG, e) { "更新 pbtxt 注解失败: ${e.message}" }
             false
@@ -602,7 +635,8 @@ object SessionHostSyncService {
     data class LsProcessCandidate(
         val pid: String,
         val csrfToken: String,
-        val appDataDir: String = ""
+        val appDataDir: String = "",
+        val isGlobal: Boolean = true
     )
 
     private fun runProcessWithTimeout(
@@ -611,11 +645,25 @@ object SessionHostSyncService {
     ): List<String> {
         return try {
             val process = ProcessBuilder(command)
-                .redirectErrorStream(true) // 合并 stderr 至 stdout，杜绝缓冲区堵塞死锁
+                .redirectErrorStream(true)
                 .start()
+
+            val lines = java.util.Collections.synchronizedList(mutableListOf<String>())
+            val readerThread = Thread {
+                try {
+                    process.inputStream.bufferedReader(Charsets.UTF_8).useLines { seq ->
+                        seq.forEach { lines.add(it) }
+                    }
+                } catch (_: Throwable) {}
+            }.apply {
+                isDaemon = true
+                start()
+            }
+
             val completed = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
             if (completed) {
-                process.inputStream.bufferedReader().readLines()
+                readerThread.join(500)
+                lines.toList()
             } else {
                 process.destroyForcibly()
                 emptyList()
@@ -636,8 +684,9 @@ object SessionHostSyncService {
                         val pid = line.trim().substringBefore(' ').trim()
                         val csrf = Regex("""--csrf_token(?:=|\s+)([A-Za-z0-9\-_]+)""").find(line)?.groupValues?.get(1)
                         val appData = Regex("""--app_data_dir(?:=|\s+)([A-Za-z0-9\-_]+)""").find(line)?.groupValues?.get(1).orEmpty()
+                        val isGlobal = !line.contains("--workspace_id")
                         if (!csrf.isNullOrBlank() && pid.isNotBlank()) {
-                            results.add(LsProcessCandidate(pid = pid, csrfToken = csrf, appDataDir = appData))
+                            results.add(LsProcessCandidate(pid = pid, csrfToken = csrf, appDataDir = appData, isGlobal = isGlobal))
                         }
                     }
                 }
@@ -672,23 +721,42 @@ object SessionHostSyncService {
     }
 
     /**
-     * 运行时热重载广播：遍历运行中的 Language Server，通过 ConnectRPC UpdateConversationAnnotations 触发内存与 UI 实时重绘
+     * 运行时热重载广播：遍历运行中的 Language Server，通过 ConnectRPC UpdateConversationAnnotations 触发内存与 UI 实时重绘。
+     * 优先复用 30s 内已验证的活跃端点，未命中时优先广播 Global LS（负责 cascade 全局对话），并发竞速探活。
      */
     fun broadcastHotReload(sessionId: String, newTitle: String) {
-        val candidates = discoverRunningLanguageServers()
+        val payload = """{"cascade_id":"$sessionId","annotations":{"title":"$newTitle"},"merge_annotations":true}"""
+
+        // 1. 优先快通道：若缓存中存在有效端点，直接推送
+        val now = System.currentTimeMillis()
+        val cachedList = endpointCache.values.filter { now - it.timestamp < ENDPOINT_CACHE_TTL_MS }
+        for (ep in cachedList) {
+            val ok = trySendRpc(ep.protocol, ep.port, ep.csrfToken, "UpdateConversationAnnotations", payload)
+            if (ok) {
+                AppLog.d(TAG) { "通过缓存的 LS 端点 (port=${ep.port}) 成功推送会话标题热刷新: $newTitle" }
+            }
+        }
+
+        // 2. 慢通道：当未命中缓存或有端点失效时，触发并发端点探测，优先排序 Global LS
+        val candidates = discoverRunningLanguageServers().sortedWith(
+            compareBy(
+                { !it.isGlobal }, // Global LS (无 workspace_id) 优先级最高，负责 cascade 对话
+                { it.appDataDir.isEmpty() }
+            )
+        )
         if (candidates.isEmpty()) return
 
         for (cand in candidates) {
-            val ports = getListeningPortsForPid(cand.pid)
-            // 优先探测 50000~60000 的典型服务端口
-            val sortedPorts = ports.sortedWith(compareBy({ it !in 50000..60000 }, { it }))
-            for (port in sortedPorts) {
-                val payload = """{"cascade_id":"$sessionId","annotations":{"title":"$newTitle"},"merge_annotations":true}"""
-                val success = trySendRpc("https", port, cand.csrfToken, "UpdateConversationAnnotations", payload) ||
-                        trySendRpc("http", port, cand.csrfToken, "UpdateConversationAnnotations", payload)
+            val endpoint = endpointCache[cand.pid]?.takeIf { now - it.timestamp < ENDPOINT_CACHE_TTL_MS }
+                ?: findActiveRpcPort(cand)?.let { (port, proto) ->
+                    ActiveLsEndpoint(cand.pid, port, proto, cand.csrfToken, cand.appDataDir)
+                }
+
+            if (endpoint != null) {
+                endpointCache[cand.pid] = endpoint
+                val success = trySendRpc(endpoint.protocol, endpoint.port, cand.csrfToken, "UpdateConversationAnnotations", payload)
                 if (success) {
-                    AppLog.i(TAG) { "成功向运行中宿主 LS (pid=${cand.pid}, port=$port, appData=${cand.appDataDir}) 推送会话标题热刷新: $newTitle" }
-                    break
+                    AppLog.i(TAG) { "成功向宿主 LS (pid=${cand.pid}, port=${endpoint.port}, global=${cand.isGlobal}) 推送会话标题热刷新: $newTitle" }
                 }
             }
         }
@@ -701,21 +769,80 @@ object SessionHostSyncService {
         val candidates = discoverRunningLanguageServers()
         if (candidates.isEmpty()) return
 
+        val now = System.currentTimeMillis()
         for (cand in candidates) {
-            val ports = getListeningPortsForPid(cand.pid)
-            val sortedPorts = ports.sortedWith(compareBy({ it !in 50000..60000 }, { it }))
-            for (port in sortedPorts) {
+            val activePortInfo = endpointCache[cand.pid]?.takeIf { now - it.timestamp < ENDPOINT_CACHE_TTL_MS }?.let { Pair(it.port, it.protocol) }
+                ?: findActiveRpcPort(cand)
+
+            if (activePortInfo != null) {
+                val (port, proto) = activePortInfo
                 val deletePayload = """{"cascade_id":"$sessionId"}"""
                 val updatePayload = """{"cascade_id":"$sessionId","annotations":{"title":""},"merge_annotations":false}"""
-                val success = trySendRpc("https", port, cand.csrfToken, "DeleteCascadeTrajectory", deletePayload) ||
-                        trySendRpc("http", port, cand.csrfToken, "DeleteCascadeTrajectory", deletePayload) ||
-                        trySendRpc("https", port, cand.csrfToken, "UpdateConversationAnnotations", updatePayload) ||
-                        trySendRpc("http", port, cand.csrfToken, "UpdateConversationAnnotations", updatePayload)
+                val success = trySendRpc(proto, port, cand.csrfToken, "DeleteCascadeTrajectory", deletePayload) ||
+                        trySendRpc(proto, port, cand.csrfToken, "UpdateConversationAnnotations", updatePayload)
                 if (success) {
-                    AppLog.i(TAG) { "成功向运行中宿主 LS (pid=${cand.pid}, port=$port, appData=${cand.appDataDir}) 推送会话删除事件: $sessionId" }
-                    break
+                    endpointCache[cand.pid] = ActiveLsEndpoint(
+                        pid = cand.pid,
+                        port = port,
+                        protocol = proto,
+                        csrfToken = cand.csrfToken,
+                        appDataDir = cand.appDataDir,
+                        timestamp = System.currentTimeMillis()
+                    )
+                    AppLog.i(TAG) { "成功向宿主 LS (pid=${cand.pid}, port=$port, appData=${cand.appDataDir}) 推送会话删除事件: $sessionId" }
                 }
             }
+        }
+    }
+
+    /**
+     * 对候选进程的监听端口进行协程并发竞速探活，首个响应 HTTP 协议的有效端口胜出
+     */
+    private fun findActiveRpcPort(cand: LsProcessCandidate): Pair<Int, String>? {
+        val ports = getListeningPortsForPid(cand.pid)
+        if (ports.isEmpty()) return null
+
+        // 优先排列 49970..60000 范围的典型 IDE (50xxx) 与 App (49980) 端口
+        val sortedPorts = ports.sortedWith(
+            compareBy(
+                { it !in 50000..60000 && it !in 49970..49999 },
+                { it }
+            )
+        )
+
+        return runBlocking(Dispatchers.IO) {
+            val deferreds = sortedPorts.map { port ->
+                async {
+                    if (probePort("https", port, cand.csrfToken)) {
+                        Pair(port, "https")
+                    } else if (probePort("http", port, cand.csrfToken)) {
+                        Pair(port, "http")
+                    } else {
+                        null
+                    }
+                }
+            }
+            deferreds.firstNotNullOfOrNull { it.await() }
+        }
+    }
+
+    private fun probePort(protocol: String, port: Int, csrfToken: String): Boolean {
+        return try {
+            val url = "$protocol://127.0.0.1:$port/exa.language_server_pb.LanguageServerService/GetHeartbeat"
+            val connection = java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection
+            if (connection is javax.net.ssl.HttpsURLConnection) {
+                connection.sslSocketFactory = trustAllSslContext.socketFactory
+                connection.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
+            }
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 150
+            connection.readTimeout = 200
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("Connect-Protocol-Version", "1")
+            connection.setRequestProperty("X-Codeium-Csrf-Token", csrfToken)
+            connection.responseCode in 200..499
+        } catch (_: Throwable) {
+            false
         }
     }
 
@@ -724,21 +851,13 @@ object SessionHostSyncService {
             val url = "$protocol://127.0.0.1:$port/exa.language_server_pb.LanguageServerService/$method"
             val connection = java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection
             if (connection is javax.net.ssl.HttpsURLConnection) {
-                val trustAllCerts = arrayOf<javax.net.ssl.TrustManager>(object : javax.net.ssl.X509TrustManager {
-                    override fun checkClientTrusted(chain: Array<java.security.cert.X509Certificate>?, authType: String?) {}
-                    override fun checkServerTrusted(chain: Array<java.security.cert.X509Certificate>?, authType: String?) {}
-                    override fun getAcceptedIssuers(): Array<java.security.cert.X509Certificate> = arrayOf()
-                })
-                val sc = javax.net.ssl.SSLContext.getInstance("SSL").apply {
-                    init(null, trustAllCerts, java.security.SecureRandom())
-                }
-                connection.sslSocketFactory = sc.socketFactory
+                connection.sslSocketFactory = trustAllSslContext.socketFactory
                 connection.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
             }
 
             connection.requestMethod = "POST"
-            connection.connectTimeout = 500
-            connection.readTimeout = 800
+            connection.connectTimeout = 300
+            connection.readTimeout = 500
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("Connect-Protocol-Version", "1")
