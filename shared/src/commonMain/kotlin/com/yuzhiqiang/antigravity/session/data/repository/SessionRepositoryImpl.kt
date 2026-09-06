@@ -1,0 +1,298 @@
+package com.yuzhiqiang.antigravity.session.data.repository
+
+import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
+import com.yuzhiqiang.antigravity.session.data.cache.SafeLruDetailCache
+import com.yuzhiqiang.antigravity.session.data.source.SessionDataSource
+import com.yuzhiqiang.antigravity.session.data.source.SessionTitleGenerator
+import com.yuzhiqiang.antigravity.session.domain.model.*
+import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
+import com.yuzhiqiang.antigravity.session.domain.service.SessionAiTitleService
+import java.io.File
+
+/**
+ * 会话统一仓储实现类
+ */
+class SessionRepositoryImpl(
+    private val dispatchers: AppDispatchers,
+    customUserHome: File? = null,
+    accountStore: AccountStore? = null,
+    googleAuthService: GoogleAuthService? = null
+) : SessionRepository {
+
+    private val aiTitleService = SessionAiTitleService(accountStore, googleAuthService)
+
+    private val userHome = customUserHome ?: File(System.getProperty("user.home") ?: "")
+    private val osName = System.getProperty("os.name", "").lowercase()
+
+    private val ideStateDbFile: File by lazy {
+        when {
+            osName.contains("mac") -> File(userHome, "Library/Application Support/Antigravity IDE/User/globalStorage/state.vscdb")
+            osName.contains("win") -> {
+                val appData = System.getenv("APPDATA") ?: File(userHome, "AppData/Roaming").absolutePath
+                File(appData, "Antigravity IDE/User/globalStorage/state.vscdb")
+            }
+            else -> {
+                val configHome = System.getenv("XDG_CONFIG_HOME") ?: File(userHome, ".config").absolutePath
+                File(configHome, "Antigravity IDE/User/globalStorage/state.vscdb")
+            }
+        }
+    }
+
+    private val dataSources = listOf(
+        SessionDataSource(
+            sourceType = SessionSourceType.IDE,
+            rootDir = File(userHome, ".gemini/antigravity-ide"),
+            stateDbFile = ideStateDbFile
+        ),
+        SessionDataSource(
+            sourceType = SessionSourceType.STANDALONE_APP,
+            rootDir = File(userHome, ".gemini/antigravity")
+        ),
+        SessionDataSource(
+            sourceType = SessionSourceType.CLI,
+            rootDir = File(userHome, ".gemini/antigravity-cli")
+        )
+    )
+
+    private val _sessionsFlow = MutableStateFlow<List<SessionSummary>>(emptyList())
+    override val sessionsFlow: Flow<List<SessionSummary>> = _sessionsFlow.asStateFlow()
+
+    private val detailCache = SafeLruDetailCache(maxEntries = 10)
+
+    override suspend fun syncSessions(force: Boolean): Result<Int> = withContext(dispatchers.io) {
+        try {
+            val allSummaries = mutableListOf<SessionSummary>()
+            for (source in dataSources) {
+                if (source.isAvailable()) {
+                    allSummaries += source.scanSessions()
+                }
+            }
+
+            val sorted = allSummaries.sortedWith(
+                compareByDescending<SessionSummary> { it.isPinned }
+                    .thenByDescending { it.updatedAtEpochMillis }
+            )
+
+            _sessionsFlow.value = sorted
+            Result.success(sorted.size)
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun getAvailableWorkspaces(): List<String> = withContext(dispatchers.default) {
+        _sessionsFlow.value
+            .flatMap { it.workspacePaths.ifEmpty { listOf(it.workspacePath) } }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+    }
+
+    override suspend fun getSessionDetail(sessionId: String): Result<SessionDetail> = withContext(dispatchers.io) {
+        try {
+            val cached = detailCache.get(sessionId)
+            if (cached != null) {
+                return@withContext Result.success(cached)
+            }
+
+            val summary = _sessionsFlow.value.find { it.id == sessionId }
+                ?: return@withContext Result.failure(NoSuchElementException("未找到会话 $sessionId"))
+
+            val source = dataSources.find { it.sourceType == summary.sourceType }
+                ?: return@withContext Result.failure(IllegalStateException("未找到数据源 ${summary.sourceType}"))
+
+            val detail = source.loadSessionDetail(summary, limit = 50)
+            detailCache.put(sessionId, detail)
+
+            Result.success(detail)
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun loadMessagesPaged(
+        sessionId: String,
+        offset: Int,
+        limit: Int
+    ): Result<List<SessionMessage>> = withContext(dispatchers.io) {
+        try {
+            val summary = _sessionsFlow.value.find { it.id == sessionId }
+                ?: return@withContext Result.failure(NoSuchElementException("未找到会话 $sessionId"))
+            val source = dataSources.find { it.sourceType == summary.sourceType }
+                ?: return@withContext Result.failure(IllegalStateException("未找到数据源 ${summary.sourceType}"))
+
+            val messages = source.loadMessagesPaged(sessionId, offset = offset, limit = limit)
+            Result.success(messages)
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun searchContent(query: String, limit: Int): Result<List<SearchMatch>> = withContext(dispatchers.default) {
+        if (query.isBlank()) return@withContext Result.success(emptyList())
+        val trimmed = query.trim().lowercase()
+        val matches = mutableListOf<SearchMatch>()
+
+        for (summary in _sessionsFlow.value) {
+            if (summary.title.lowercase().contains(trimmed) || summary.workspacePath.lowercase().contains(trimmed)) {
+                matches.add(
+                    SearchMatch(
+                        sessionId = summary.id,
+                        sessionTitle = summary.title,
+                        matchedStepIndex = 0,
+                        role = MessageRole.USER,
+                        snippetWithHighlight = summary.title,
+                        timestampEpochMillis = summary.updatedAtEpochMillis
+                    )
+                )
+            }
+            if (matches.size >= limit) break
+        }
+
+        Result.success(matches)
+    }
+
+    override suspend fun renameSession(sessionId: String, newTitle: String): Result<Unit> = withContext(dispatchers.io) {
+        try {
+            val summary = _sessionsFlow.value.find { it.id == sessionId }
+                ?: return@withContext Result.failure(NoSuchElementException("未找到会话 $sessionId"))
+            val source = dataSources.find { it.sourceType == summary.sourceType }
+                ?: return@withContext Result.failure(IllegalStateException("未找到数据源"))
+
+            val success = source.renameSession(sessionId, newTitle)
+            if (!success) return@withContext Result.failure(IllegalStateException("修改会话标题失败"))
+
+            _sessionsFlow.value = _sessionsFlow.value.map {
+                if (it.id == sessionId) it.copy(title = newTitle) else it
+            }
+            detailCache.remove(sessionId)
+            Result.success(Unit)
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun moveSessionWorkspace(sessionId: String, newWorkspacePath: String): Result<Unit> = withContext(dispatchers.io) {
+        try {
+            val summary = _sessionsFlow.value.find { it.id == sessionId }
+                ?: return@withContext Result.failure(NoSuchElementException("未找到会话 $sessionId"))
+            val source = dataSources.find { it.sourceType == summary.sourceType }
+                ?: return@withContext Result.failure(IllegalStateException("未找到数据源"))
+
+            val success = source.moveSessionWorkspace(sessionId, newWorkspacePath)
+            if (!success) return@withContext Result.failure(IllegalStateException("迁移工作区失败"))
+
+            val clean = newWorkspacePath.removePrefix("file://").trimEnd('/', '\\')
+            val newName = File(clean).name.ifBlank { clean }
+            _sessionsFlow.value = _sessionsFlow.value.map {
+                if (it.id == sessionId) it.copy(workspacePath = newWorkspacePath, workspaceName = newName) else it
+            }
+            detailCache.remove(sessionId)
+            Result.success(Unit)
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun suggestAiTitle(sessionId: String): Result<String> = withContext(dispatchers.io) {
+        try {
+            val summary = _sessionsFlow.value.find { it.id == sessionId }
+                ?: return@withContext Result.failure(NoSuchElementException("未找到会话 $sessionId"))
+            val source = dataSources.find { it.sourceType == summary.sourceType }
+                ?: return@withContext Result.failure(IllegalStateException("未找到数据源"))
+
+            val sessionBrainDir = File(source.brainDir, sessionId)
+            val transcriptFile = File(sessionBrainDir, ".system_generated/logs/transcript.jsonl")
+            val transcriptFullFile = File(sessionBrainDir, ".system_generated/logs/transcript_full.jsonl")
+            val targetTranscript = when {
+                transcriptFile.exists() && transcriptFile.length() > 0L -> transcriptFile
+                transcriptFullFile.exists() && transcriptFullFile.length() > 0L -> transcriptFullFile
+                else -> null
+            }
+
+            val dbFile = File(source.conversationsDir, "$sessionId.db")
+            val suggested = aiTitleService.suggestTitle(
+                sessionId = sessionId,
+                currentTitle = summary.title,
+                transcriptFile = targetTranscript,
+                taskFile = if (sessionBrainDir.exists()) File(sessionBrainDir, "task.md") else null,
+                dbFile = if (dbFile.exists()) dbFile else null,
+                cliHistoryFile = if (summary.sourceType == SessionSourceType.CLI) File(source.rootDir, "history.jsonl") else null
+            )
+
+            // suggestAiTitle 只负责提炼返回建议标题，严禁在未获用户弹窗确认前直接调用 renameSession 触发物理写盘
+            Result.success(suggested)
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun togglePin(sessionId: String): Result<Unit> = withContext(dispatchers.io) {
+        try {
+            val summary = _sessionsFlow.value.find { it.id == sessionId }
+                ?: return@withContext Result.failure(NoSuchElementException("未找到会话 $sessionId"))
+            val source = dataSources.find { it.sourceType == summary.sourceType }
+                ?: return@withContext Result.failure(IllegalStateException("未找到数据源"))
+
+            val success = source.togglePin(sessionId)
+            if (!success) return@withContext Result.failure(IllegalStateException("切换置顶失败"))
+
+            val updated = _sessionsFlow.value.map {
+                if (it.id == sessionId) it.copy(isPinned = !it.isPinned) else it
+            }.sortedWith(
+                compareByDescending<SessionSummary> { it.isPinned }
+                    .thenByDescending { it.updatedAtEpochMillis }
+            )
+
+            _sessionsFlow.value = updated
+            detailCache.remove(sessionId)
+            Result.success(Unit)
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteSessions(sessionIds: List<String>): Result<List<String>> = withContext(dispatchers.io) {
+        val deleted = mutableListOf<String>()
+        for (id in sessionIds) {
+            val summary = _sessionsFlow.value.find { it.id == id } ?: continue
+            val source = dataSources.find { it.sourceType == summary.sourceType } ?: continue
+            if (source.deleteSession(id)) {
+                deleted.add(id)
+                detailCache.remove(id)
+            }
+        }
+        _sessionsFlow.value = _sessionsFlow.value.filterNot { it.id in deleted }
+        Result.success(deleted)
+    }
+
+    override suspend fun fixBrokenSessions(): Result<Int> = withContext(dispatchers.io) {
+        try {
+            val abnormalSessions = _sessionsFlow.value.filter { it.isAbnormal }
+            if (abnormalSessions.isEmpty()) {
+                syncSessions(force = true)
+                return@withContext Result.success(0)
+            }
+
+            var repairedCount = 0
+            for (session in abnormalSessions) {
+                val source = dataSources.find { it.sourceType == session.sourceType } ?: continue
+                if (source.deleteSession(session.id)) {
+                    detailCache.remove(session.id)
+                    repairedCount++
+                }
+            }
+
+            syncSessions(force = true)
+            Result.success(repairedCount)
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+    }
+}

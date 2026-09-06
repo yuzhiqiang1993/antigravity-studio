@@ -1,0 +1,502 @@
+package com.yuzhiqiang.antigravity.session.data.sync
+
+import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
+import com.yuzhiqiang.antigravity.data.usage.ProtobufLite
+import com.yuzhiqiang.antigravity.logging.AppLog
+import com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.*
+import java.io.File
+import java.sql.DriverManager
+import java.util.Base64
+import java.util.concurrent.TimeUnit
+
+/**
+ * 跨宿主客户端（Antigravity App / IDE / CLI）会话标题全量物理同步与运行时热刷新服务。
+ * 解决“在 Studio 中修改标题后，官方 App 和 IDE 无法感知和刷新”的核心断层问题。
+ */
+object SessionHostSyncService {
+
+    private const val TAG = "SessionHostSyncService"
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
+
+    private val httpClient by lazy {
+        HttpClient(OkHttp) {
+            engine {
+                config {
+                    connectTimeout(1, TimeUnit.SECONDS)
+                    readTimeout(2, TimeUnit.SECONDS)
+                }
+            }
+            install(HttpTimeout) {
+                connectTimeoutMillis = 1000L
+                requestTimeoutMillis = 2000L
+            }
+        }
+    }
+
+    /**
+     * 统一入口：根据会话所属的来源类型，全量物理同步目标宿主的持久化索引，并尝试触发运行时热刷新
+     */
+    fun syncRename(
+        sourceType: SessionSourceType,
+        sessionId: String,
+        newTitle: String,
+        userHome: File,
+        stateDbFile: File? = null
+    ): Boolean {
+        var overallSuccess = false
+
+        when (sourceType) {
+            SessionSourceType.STANDALONE_APP -> {
+                val pbOk = syncAppPbTitle(sessionId, newTitle, userHome)
+                val pbtxtOk = syncAppPbtxtTitle(sessionId, newTitle, userHome)
+                overallSuccess = pbOk || pbtxtOk
+            }
+            SessionSourceType.IDE -> {
+                val dbOk = syncIdeStateDbTitle(sessionId, newTitle, stateDbFile)
+                val pbtxtOk = syncIdePbtxtTitle(sessionId, newTitle, userHome)
+                overallSuccess = dbOk || pbtxtOk
+            }
+            SessionSourceType.CLI -> {
+                overallSuccess = syncCliHistoryTitle(sessionId, newTitle, userHome)
+            }
+        }
+
+        // 物理同步完成后，触发运行时热刷新广播（对当前开着的 IDE 或 App 实施免重启实时重绘）
+        runCatching {
+            broadcastHotReload(sessionId, newTitle)
+        }
+
+        return overallSuccess
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // 1. Antigravity App 物理真源同步 (agyhub_summaries_proto.pb + annotations)
+    // ──────────────────────────────────────────────────────────────────────────
+
+    fun syncAppPbTitle(sessionId: String, newTitle: String, userHome: File): Boolean {
+        val summaryFile = File(userHome, ".gemini/antigravity/agyhub_summaries_proto.pb")
+        if (!summaryFile.exists() || !summaryFile.isFile || summaryFile.length() <= 0L) return false
+
+        return try {
+            val rawBytes = summaryFile.readBytes()
+            val topFields = ProtobufLite.readFields(rawBytes)
+            var changed = false
+            val newTopBytes = ArrayList<Byte>()
+
+            for (field in topFields) {
+                if (field.number != 1 || field.wireType != 2 || field.bytes == null) {
+                    newTopBytes.addAll(field.rawBytes.asIterable())
+                    continue
+                }
+
+                val entryFields = ProtobufLite.readFields(field.bytes)
+                val id = ProtobufLite.findField(entryFields, 1, 2)?.asString().orEmpty()
+
+                if (id == sessionId) {
+                    val summaryBytes = ProtobufLite.findField(entryFields, 2, 2)?.bytes
+                    if (summaryBytes != null) {
+                        val sumFields = ProtobufLite.readFields(summaryBytes)
+                        val newSummaryBytes = ArrayList<Byte>()
+                        var titleReplaced = false
+
+                        for (sf in sumFields) {
+                            if (sf.number == 1 && sf.wireType == 2) {
+                                if (!titleReplaced) {
+                                    newSummaryBytes.addAll(ProtobufLite.encodeString(1, newTitle).asIterable())
+                                    titleReplaced = true
+                                }
+                                continue
+                            }
+                            newSummaryBytes.addAll(sf.rawBytes.asIterable())
+                        }
+                        if (!titleReplaced) {
+                            val encoded = ProtobufLite.encodeString(1, newTitle)
+                            newSummaryBytes.addAll(0, encoded.toList())
+                        }
+
+                        // 重构 entry
+                        val newEntryBytes = ArrayList<Byte>()
+                        for (ef in entryFields) {
+                            if (ef.number == 2 && ef.wireType == 2) {
+                                val summaryChunk = ProtobufLite.encodeLengthDelimited(2, newSummaryBytes.toByteArray())
+                                newEntryBytes.addAll(summaryChunk.asIterable())
+                                continue
+                            }
+                            newEntryBytes.addAll(ef.rawBytes.asIterable())
+                        }
+
+                        val outerEntry = ProtobufLite.encodeLengthDelimited(1, newEntryBytes.toByteArray())
+                        newTopBytes.addAll(outerEntry.asIterable())
+                        changed = true
+                        continue
+                    }
+                }
+
+                newTopBytes.addAll(field.rawBytes.asIterable())
+            }
+
+            if (changed) {
+                val success = AtomicFileWriter.writeBytes(summaryFile, newTopBytes.toByteArray()).isSuccess
+                AppLog.i(TAG) { "已物理同步 Antigravity App 会话标题至 agyhub_summaries_proto.pb (id=$sessionId, success=$success)" }
+                return success
+            }
+            false
+        } catch (e: Throwable) {
+            AppLog.w(TAG, e) { "同步 App pb 标题失败: ${e.message}" }
+            false
+        }
+    }
+
+    fun syncAppPbtxtTitle(sessionId: String, newTitle: String, userHome: File): Boolean {
+        val annotationsDir = File(userHome, ".gemini/antigravity/annotations")
+        val pbtxtFile = File(annotationsDir, "$sessionId.pbtxt")
+        return updatePbtxtTitle(annotationsDir, pbtxtFile, newTitle)
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // 2. Antigravity IDE 物理真源同步 (state.vscdb SQLite + annotations)
+    // ──────────────────────────────────────────────────────────────────────────
+
+    fun syncIdeStateDbTitle(sessionId: String, newTitle: String, stateDbFile: File?): Boolean {
+        if (stateDbFile == null || !stateDbFile.exists() || !stateDbFile.isFile) return false
+
+        return try {
+            Class.forName("org.sqlite.JDBC")
+            DriverManager.getConnection("jdbc:sqlite:${stateDbFile.absolutePath}").use { conn ->
+                conn.createStatement().use { stmt ->
+                    stmt.queryTimeout = 5
+                    stmt.execute("PRAGMA busy_timeout = 3000;")
+                }
+
+                val keysToTry = listOf(
+                    "antigravity.trajectorySummaries",
+                    "jetsam.trajectorySummaries",
+                    "antigravity.prioritizedTrajectories"
+                )
+
+                var anyUpdated = false
+
+                for (targetKey in keysToTry) {
+                    var rawBase64: String? = null
+                    conn.prepareStatement("SELECT value FROM ItemTable WHERE key = ?").use { stmt ->
+                        stmt.setString(1, targetKey)
+                        stmt.executeQuery().use { rs ->
+                            if (rs.next()) {
+                                rawBase64 = rs.getString("value")
+                            }
+                        }
+                    }
+
+                    if (rawBase64.isNullOrBlank()) continue
+
+                    val updatedBase64 = updateTrajectorySummariesBase64(rawBase64!!, sessionId, newTitle)
+                    if (updatedBase64 != null && updatedBase64 != rawBase64) {
+                        conn.prepareStatement("UPDATE ItemTable SET value = ? WHERE key = ?").use { stmt ->
+                            stmt.setString(1, updatedBase64)
+                            stmt.setString(2, targetKey)
+                            stmt.executeUpdate()
+                        }
+                        anyUpdated = true
+                        AppLog.i(TAG) { "已物理更新 IDE state.vscdb 中 key=$targetKey 的会话标题 (id=$sessionId)" }
+                    }
+                }
+
+                anyUpdated
+            }
+        } catch (e: Throwable) {
+            AppLog.w(TAG, e) { "同步 IDE state.vscdb 失败: ${e.message}" }
+            false
+        }
+    }
+
+    fun syncIdePbtxtTitle(sessionId: String, newTitle: String, userHome: File): Boolean {
+        val annotationsDir = File(userHome, ".gemini/antigravity-ide/annotations")
+        val pbtxtFile = File(annotationsDir, "$sessionId.pbtxt")
+        return updatePbtxtTitle(annotationsDir, pbtxtFile, newTitle)
+    }
+
+    /**
+     * 对 IDE state.vscdb 中的 Base64 Protobuf 进行无损重构并替换目标会话标题
+     */
+    internal fun updateTrajectorySummariesBase64(rawBase64: String, sessionId: String, newTitle: String): String? {
+        val cleaned = rawBase64.trim().removeSurrounding("\"").replace("\r", "").replace("\n", "")
+        val decodedBytes = try {
+            Base64.getDecoder().decode(cleaned)
+        } catch (_: Throwable) {
+            try {
+                Base64.getMimeDecoder().decode(cleaned)
+            } catch (_: Throwable) {
+                Base64.getUrlDecoder().decode(cleaned)
+            }
+        }
+
+        val topFields = ProtobufLite.readFields(decodedBytes)
+        var changed = false
+        val newTopBytes = ArrayList<Byte>()
+
+        for (field in topFields) {
+            if (field.number != 1 || field.wireType != 2 || field.bytes == null) {
+                newTopBytes.addAll(field.rawBytes.asIterable())
+                continue
+            }
+
+            try {
+                val entryFields = ProtobufLite.readFields(field.bytes)
+                val id = ProtobufLite.findField(entryFields, 1, 2)?.asString().orEmpty()
+
+                if (id == sessionId) {
+                    val rowBlob = ProtobufLite.findField(entryFields, 2, 2)?.bytes
+                    if (rowBlob != null) {
+                        val rowFields = ProtobufLite.readFields(rowBlob)
+                        val b64Field = ProtobufLite.findField(rowFields, 1, 2)
+                        if (b64Field?.bytes != null) {
+                            val innerB64Str = b64Field.asString().trim()
+                            val innerBytes = Base64.getDecoder().decode(innerB64Str)
+                            val innerFields = ProtobufLite.readFields(innerBytes)
+                            val newInnerBytes = ArrayList<Byte>()
+                            var titleReplaced = false
+
+                            for (inf in innerFields) {
+                                if (inf.number == 1 && inf.wireType == 2) {
+                                    if (!titleReplaced) {
+                                        newInnerBytes.addAll(ProtobufLite.encodeString(1, newTitle).asIterable())
+                                        titleReplaced = true
+                                    }
+                                    continue
+                                }
+                                newInnerBytes.addAll(inf.rawBytes.asIterable())
+                            }
+                            if (!titleReplaced) {
+                                val encoded = ProtobufLite.encodeString(1, newTitle)
+                                newInnerBytes.addAll(0, encoded.toList())
+                            }
+
+                            val newInnerB64 = Base64.getEncoder().encodeToString(newInnerBytes.toByteArray())
+                            val newRowBlob = ProtobufLite.encodeString(1, newInnerB64)
+
+                            // 重构 entry
+                            val newEntryBytes = ArrayList<Byte>()
+                            for (ef in entryFields) {
+                                if (ef.number == 2 && ef.wireType == 2) {
+                                    val rowChunk = ProtobufLite.encodeLengthDelimited(2, newRowBlob)
+                                    newEntryBytes.addAll(rowChunk.asIterable())
+                                    continue
+                                }
+                                newEntryBytes.addAll(ef.rawBytes.asIterable())
+                            }
+
+                            val outerEntry = ProtobufLite.encodeLengthDelimited(1, newEntryBytes.toByteArray())
+                            newTopBytes.addAll(outerEntry.asIterable())
+                            changed = true
+                            continue
+                        }
+                    }
+                }
+            } catch (_: Throwable) {}
+
+            newTopBytes.addAll(field.rawBytes.asIterable())
+        }
+
+        if (!changed) return null
+        return Base64.getEncoder().encodeToString(newTopBytes.toByteArray())
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // 3. Antigravity CLI 物理真源同步 (history.jsonl)
+    // ──────────────────────────────────────────────────────────────────────────
+
+    fun syncCliHistoryTitle(sessionId: String, newTitle: String, userHome: File): Boolean {
+        val historyFile = File(userHome, ".gemini/antigravity-cli/history.jsonl")
+        if (!historyFile.exists() || !historyFile.isFile) return false
+
+        return try {
+            val lines = historyFile.readLines()
+            var changed = false
+            val updatedLines = lines.map { line ->
+                val trimmed = line.trim()
+                if (trimmed.isNotBlank() && trimmed.contains(sessionId)) {
+                    runCatching {
+                        val obj = json.parseToJsonElement(trimmed).jsonObject.toMutableMap()
+                        if (obj["conversationId"]?.jsonPrimitive?.contentOrNull == sessionId) {
+                            obj["display"] = JsonPrimitive(newTitle)
+                            changed = true
+                            return@map JsonObject(obj).toString()
+                        }
+                    }
+                }
+                line
+            }
+
+            if (changed) {
+                val success = AtomicFileWriter.writeText(historyFile, updatedLines.joinToString("\n") + "\n").isSuccess
+                AppLog.i(TAG) { "已物理同步 Antigravity CLI 会话标题至 history.jsonl (id=$sessionId, success=$success)" }
+                return success
+            }
+            false
+        } catch (e: Throwable) {
+            AppLog.w(TAG, e) { "同步 CLI history.jsonl 失败: ${e.message}" }
+            false
+        }
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // 4. 单会话 ProtoText 注解辅助 (annotations/*.pbtxt)
+    // ──────────────────────────────────────────────────────────────────────────
+
+    private fun updatePbtxtTitle(annotationsDir: File, pbtxtFile: File, newTitle: String): Boolean {
+        return try {
+            if (!annotationsDir.exists()) annotationsDir.mkdirs()
+            val existing = if (pbtxtFile.exists()) pbtxtFile.readText(Charsets.UTF_8) else ""
+            val escapedTitle = newTitle.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+            val newTitleToken = "title: \"$escapedTitle\""
+
+            val titleRegex = Regex("""title:\s*"(?:\\.|[^"\\])*"""")
+            val newContent = if (titleRegex.containsMatchIn(existing)) {
+                existing.replace(titleRegex, newTitleToken)
+            } else {
+                if (existing.trim().isEmpty()) newTitleToken + "\n" else "$newTitleToken\n" + existing.trim() + "\n"
+            }
+
+            AtomicFileWriter.writeText(pbtxtFile, newContent).isSuccess
+        } catch (e: Throwable) {
+            AppLog.w(TAG, e) { "更新 pbtxt 注解失败: ${e.message}" }
+            false
+        }
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // 5. 正在运行的宿主运行时即时热刷新 (ConnectRPC UpdateConversationAnnotations)
+    // ──────────────────────────────────────────────────────────────────────────
+
+    data class LsProcessCandidate(
+        val pid: String,
+        val csrfToken: String,
+        val appDataDir: String = ""
+    )
+
+    fun discoverRunningLanguageServers(): List<LsProcessCandidate> {
+        val results = mutableListOf<LsProcessCandidate>()
+        val osName = System.getProperty("os.name", "").lowercase()
+        if (osName.contains("mac") || osName.contains("linux")) {
+            try {
+                val process = ProcessBuilder("ps", "-A", "-ww", "-o", "pid=,args=").start()
+                val lines = process.inputStream.bufferedReader().readLines()
+                for (line in lines) {
+                    if (line.contains("language_server") && line.contains("--csrf_token")) {
+                        val pid = line.trim().substringBefore(' ').trim()
+                        val csrf = Regex("""--csrf_token(?:=|\s+)([A-Za-z0-9\-_]+)""").find(line)?.groupValues?.get(1)
+                        val appData = Regex("""--app_data_dir(?:=|\s+)([A-Za-z0-9\-_]+)""").find(line)?.groupValues?.get(1).orEmpty()
+                        if (!csrf.isNullOrBlank() && pid.isNotBlank()) {
+                            results.add(LsProcessCandidate(pid = pid, csrfToken = csrf, appDataDir = appData))
+                        }
+                    }
+                }
+            } catch (e: Throwable) {
+                AppLog.d(TAG) { "探测 LS 进程异常: ${e.message}" }
+            }
+        }
+        return results
+    }
+
+    fun getListeningPortsForPid(pid: String): List<Int> {
+        val ports = mutableListOf<Int>()
+        val osName = System.getProperty("os.name", "").lowercase()
+        if (osName.contains("mac") || osName.contains("linux")) {
+            try {
+                val lsofBin = listOf("/usr/sbin/lsof", "/usr/bin/lsof", "lsof").firstOrNull { File(it).exists() } ?: "lsof"
+                val process = ProcessBuilder(lsofBin, "-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-p", pid).start()
+                val lines = process.inputStream.bufferedReader().readLines()
+                for (line in lines) {
+                    val match = Regex(""":(\d+)\s+\(LISTEN\)""").find(line)
+                    if (match != null) {
+                        val p = match.groupValues[1].toIntOrNull()
+                        if (p != null && p !in ports) {
+                            ports.add(p)
+                        }
+                    }
+                }
+            } catch (e: Throwable) {
+                AppLog.d(TAG) { "查询 PID $pid 端口异常: ${e.message}" }
+            }
+        }
+        return ports
+    }
+
+    /**
+     * 运行时热重载广播：遍历运行中的 Language Server，通过 ConnectRPC UpdateConversationAnnotations 触发内存与 UI 实时重绘
+     */
+    fun broadcastHotReload(sessionId: String, newTitle: String) {
+        val candidates = discoverRunningLanguageServers()
+        if (candidates.isEmpty()) return
+
+        for (cand in candidates) {
+            val ports = getListeningPortsForPid(cand.pid)
+            // 优先探测 50000~60000 的典型服务端口
+            val sortedPorts = ports.sortedWith(compareBy({ it !in 50000..60000 }, { it }))
+            for (port in sortedPorts) {
+                val success = trySendUpdateRpc("https", port, cand.csrfToken, sessionId, newTitle) ||
+                        trySendUpdateRpc("http", port, cand.csrfToken, sessionId, newTitle)
+                if (success) {
+                    AppLog.i(TAG) { "成功向运行中宿主 LS (pid=${cand.pid}, port=$port, appData=${cand.appDataDir}) 推送会话标题热刷新: $newTitle" }
+                    break
+                }
+            }
+        }
+    }
+
+    private fun trySendUpdateRpc(protocol: String, port: Int, csrfToken: String, sessionId: String, newTitle: String): Boolean {
+        return try {
+            val url = "$protocol://127.0.0.1:$port/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations"
+            val payload = """{"cascade_id":"$sessionId","annotations":{"title":"$newTitle"},"merge_annotations":true}"""
+
+            val connection = java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection
+            if (connection is javax.net.ssl.HttpsURLConnection) {
+                val trustAllCerts = arrayOf<javax.net.ssl.TrustManager>(object : javax.net.ssl.X509TrustManager {
+                    override fun checkClientTrusted(chain: Array<java.security.cert.X509Certificate>?, authType: String?) {}
+                    override fun checkServerTrusted(chain: Array<java.security.cert.X509Certificate>?, authType: String?) {}
+                    override fun getAcceptedIssuers(): Array<java.security.cert.X509Certificate> = arrayOf()
+                })
+                val sc = javax.net.ssl.SSLContext.getInstance("SSL").apply {
+                    init(null, trustAllCerts, java.security.SecureRandom())
+                }
+                connection.sslSocketFactory = sc.socketFactory
+                connection.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
+            }
+
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 500
+            connection.readTimeout = 800
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("Connect-Protocol-Version", "1")
+            connection.setRequestProperty("X-Codeium-Csrf-Token", csrfToken)
+
+            connection.outputStream.use { os ->
+                os.write(payload.toByteArray(Charsets.UTF_8))
+                os.flush()
+            }
+
+            connection.responseCode == 200
+        } catch (_: Throwable) {
+            false
+        }
+    }
+}
+
+
