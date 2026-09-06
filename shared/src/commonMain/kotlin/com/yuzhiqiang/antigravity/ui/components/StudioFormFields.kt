@@ -344,13 +344,14 @@ fun StudioCheckbox(
     checked: Boolean,
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    checkedColor: Color = MaterialTheme.colorScheme.primary
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     val targetBg = when {
         !enabled -> if (isDark) Color(0xFF334155).copy(alpha = 0.35f) else Color(0xFFE2E8F0)
-        checked -> MaterialTheme.colorScheme.primary
+        checked -> checkedColor
         else -> Color.Transparent
     }
     val animatedBg by animateColorAsState(
@@ -361,7 +362,7 @@ fun StudioCheckbox(
 
     val targetBorder = when {
         !enabled -> if (isDark) Color(0xFF475569).copy(alpha = 0.4f) else Color(0xFFCBD5E1)
-        checked -> MaterialTheme.colorScheme.primary
+        checked -> checkedColor
         else -> if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant.copy(
             alpha = 0.9f
         )
