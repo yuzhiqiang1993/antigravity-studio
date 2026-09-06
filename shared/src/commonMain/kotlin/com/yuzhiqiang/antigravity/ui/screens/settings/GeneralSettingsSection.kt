@@ -183,7 +183,7 @@ fun GeneralSettingsSection(
                     modifier = Modifier.padding(vertical = 4.dp)
                 ) {
                     var expanded by remember { mutableStateOf(false) }
-                    val currentModel = config.aiTitleModel.ifBlank { "gemini-3.7-flash-high" }
+                    val currentModel = config.aiTitleModel.ifBlank { "gemini-3.8-flash-high" }
 
                     Box {
                         com.yuzhiqiang.antigravity.ui.components.StudioDropdownTrigger(

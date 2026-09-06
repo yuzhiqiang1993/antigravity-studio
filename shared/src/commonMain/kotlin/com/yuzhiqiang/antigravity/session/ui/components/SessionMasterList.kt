@@ -38,12 +38,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
+import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.session.domain.model.*
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionUiState
 import com.yuzhiqiang.antigravity.ui.components.*
+import com.yuzhiqiang.antigravity.ui.screens.models.AiTitleModelOption
+import com.yuzhiqiang.antigravity.ui.screens.models.DEFAULT_OFFICIAL_GEMINI_TITLE_OPTIONS
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
@@ -68,6 +71,11 @@ fun SessionMasterList(
     onOpenMoveWorkspaceDialog: (SessionSummary) -> Unit,
     onOpenDeleteConfirmDialog: (List<String>) -> Unit,
     onOpenCleanupRuleDialog: () -> Unit,
+    currentAiTitleModel: String = "gemini-3.8-flash-high",
+    availableGeminiModels: List<AiTitleModelOption> = DEFAULT_OFFICIAL_GEMINI_TITLE_OPTIONS,
+    hasLoggedInAccount: Boolean = true,
+    onNavigateToAccounts: () -> Unit = {},
+    onUpdateAiTitleModel: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val s = strings()
@@ -79,6 +87,7 @@ fun SessionMasterList(
     var showSortMenu by remember { mutableStateOf(false) }
     var showProjectFilterMenu by remember { mutableStateOf(false) }
     var showAutoRefreshDropdown by remember { mutableStateOf(false) }
+    var showAiModelDropdown by remember { mutableStateOf(false) }
 
     // 各工程对应的主会话数量映射
     val workspaceSessionCounts = remember(state.sessions) {
@@ -253,7 +262,86 @@ fun SessionMasterList(
                         }
                     }
 
-                    // 3. 动作微按钮组 (34dp x 34dp 规格，圆角 8dp，与 StudioDropdownTrigger 严格一致)
+                    // 3. AI 会话生成模型选择器 (统一 34dp 规格，与模型管理官方 Gemini 严格对齐)
+                    val activeAiModel = currentAiTitleModel.ifBlank { "gemini-3.8-flash-high" }
+                    val currentOption = availableGeminiModels.find { it.id == activeAiModel }
+                    val displayLabel = currentOption?.displayName ?: activeAiModel
+
+                    val tooltipText = if (!hasLoggedInAccount) {
+                        "未检测到登录账号，AI 生成会话功能暂不可用（点击切换或前往登录）"
+                    } else {
+                        "AI 会话标题提炼模型: $displayLabel（点击可切换）"
+                    }
+
+                    Box {
+                        StudioTooltip(
+                            text = tooltipText,
+                            enabled = !showAiModelDropdown
+                        ) {
+                            StudioDropdownTrigger(
+                                text = displayLabel,
+                                leadingIcon = if (!hasLoggedInAccount) Icons.Outlined.AccountCircle else Icons.Outlined.AutoAwesome,
+                                isActive = showAiModelDropdown,
+                                onClick = { showAiModelDropdown = !showAiModelDropdown }
+                            )
+                        }
+
+                        StudioDropdownMenu(
+                            expanded = showAiModelDropdown,
+                            onDismissRequest = { showAiModelDropdown = false },
+                            modifier = Modifier.widthIn(min = 230.dp)
+                        ) {
+                            if (!hasLoggedInAccount) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                        .clickable {
+                                            showAiModelDropdown = false
+                                            onNavigateToAccounts()
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Warning,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "未登录账号，点击前往登录",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 4.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                )
+                            }
+
+                            availableGeminiModels.forEach { option ->
+                                StudioDropdownMenuItem(
+                                    text = option.displayName,
+                                    isSelected = activeAiModel == option.id,
+                                    onClick = {
+                                        onUpdateAiTitleModel(option.id)
+                                        showAiModelDropdown = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // 4. 动作微按钮组 (34dp x 34dp 规格，圆角 8dp，与 StudioDropdownTrigger 严格一致)
                     // 3.1 清理规则
                     val isCustomActive = state.currentFilter.cleanupRule.isCustomActive
                     StudioTooltip(text = if (isCustomActive) "已激活清理过滤规则，点击调整" else "自定义沉睡与低互动清理筛选") {

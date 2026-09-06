@@ -79,7 +79,7 @@ data class AppConfig(
     @SerialName("custom_pricing_path")
     val customPricingPath: String? = null,
     @SerialName("ai_title_model")
-    val aiTitleModel: String = "gemini-3.7-flash-high",
+    val aiTitleModel: String = "gemini-3.8-flash-high",
     @SerialName("has_completed_onboarding")
     val hasCompletedOnboarding: Boolean = false
 ) {
@@ -91,11 +91,17 @@ data class AppConfig(
         const val CURRENT_SCHEMA_VERSION = 2
 
         val OFFICIAL_GEMINI_TITLE_MODELS = listOf(
+            "gemini-3.8-flash-high",
+            "gemini-3.8-flash-medium",
+            "gemini-3.8-flash-low",
             "gemini-3.7-flash-high",
             "gemini-3.7-flash-medium",
+            "gemini-3.7-flash-low",
             "gemini-3.6-flash-high",
-            "gemini-2.5-flash",
-            "gemini-1.5-flash"
+            "gemini-3.6-flash-medium",
+            "gemini-3.6-flash-low",
+            "gemini-3.1-pro-high",
+            "gemini-3.1-pro-low"
         )
     }
 }

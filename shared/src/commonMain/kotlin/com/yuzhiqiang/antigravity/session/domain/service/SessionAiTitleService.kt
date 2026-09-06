@@ -127,7 +127,10 @@ class SessionAiTitleService(
      * 多层级账号嗅探与 Token 智能刷新，发起云端大模型调用
      */
     private suspend fun tryGenerateWithLlm(contextText: String, currentTitle: String?): String? {
-        val account = resolveAvailableAccount() ?: return null
+        val account = resolveAvailableAccount() ?: run {
+            AppLog.w(TAG) { "未检测到已登录的有效账号，无法发起云端 AI 提炼标题请求" }
+            return null
+        }
         var token = account.tokens.accessToken
         val nowSec = System.currentTimeMillis() / 1000L
         val isExpired = account.tokens.expiryTimestamp <= (nowSec + 60L)
@@ -151,9 +154,9 @@ class SessionAiTitleService(
 
         val prompt = buildPrompt(contextText, currentTitle)
 
-        // 优先使用用户在设置中指定的官方 Gemini 模型
+        // 优先使用用户指定的官方 Gemini 模型
         val preferredModel = configStore?.currentConfig?.aiTitleModel?.trim()
-        val modelsToTry = if (!preferredModel.isNullOrBlank() && preferredModel in CANDIDATE_MODELS) {
+        val modelsToTry = if (!preferredModel.isNullOrBlank()) {
             listOf(preferredModel) + (CANDIDATE_MODELS - preferredModel)
         } else {
             CANDIDATE_MODELS

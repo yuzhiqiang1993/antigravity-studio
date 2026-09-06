@@ -52,3 +52,76 @@ fun groupOfficialModels(models: List<OfficialCatalogModel>): List<GroupedOfficia
         )
     }
 }
+
+/**
+ * 结构化的会话生成可用官方模型项（与模型管理官方默认模型保持 100% 动态对齐）
+ */
+data class AiTitleModelOption(
+    val id: String,
+    val displayName: String,
+    val groupName: String,
+    val variantLabel: String = ""
+)
+
+val DEFAULT_OFFICIAL_GEMINI_TITLE_OPTIONS = listOf(
+    AiTitleModelOption("gemini-3.8-flash-high", "Gemini 3.8 Flash (High)", "Gemini 3.8 Flash", "High"),
+    AiTitleModelOption("gemini-3.8-flash-medium", "Gemini 3.8 Flash (Medium)", "Gemini 3.8 Flash", "Medium"),
+    AiTitleModelOption("gemini-3.8-flash-low", "Gemini 3.8 Flash (Low)", "Gemini 3.8 Flash", "Low"),
+    AiTitleModelOption("gemini-3.7-flash-high", "Gemini 3.7 Flash (High)", "Gemini 3.7 Flash", "High"),
+    AiTitleModelOption("gemini-3.7-flash-medium", "Gemini 3.7 Flash (Medium)", "Gemini 3.7 Flash", "Medium"),
+    AiTitleModelOption("gemini-3.7-flash-low", "Gemini 3.7 Flash (Low)", "Gemini 3.7 Flash", "Low"),
+    AiTitleModelOption("gemini-3.6-flash-high", "Gemini 3.6 Flash (High)", "Gemini 3.6 Flash", "High"),
+    AiTitleModelOption("gemini-3.6-flash-medium", "Gemini 3.6 Flash (Medium)", "Gemini 3.6 Flash", "Medium"),
+    AiTitleModelOption("gemini-3.6-flash-low", "Gemini 3.6 Flash (Low)", "Gemini 3.6 Flash", "Low"),
+    AiTitleModelOption("gemini-3.1-pro-high", "Gemini 3.1 Pro (High)", "Gemini 3.1 Pro", "High"),
+    AiTitleModelOption("gemini-3.1-pro-low", "Gemini 3.1 Pro (Low)", "Gemini 3.1 Pro", "Low")
+)
+
+/**
+ * 动态提取与「模型管理 -> 官方默认」完全一致的 Gemini 系列可用模型（自动剔除 Claude 等非 Gemini 系列）
+ */
+fun resolveOfficialGeminiTitleOptions(models: List<OfficialCatalogModel>): List<AiTitleModelOption> {
+    if (models.isEmpty()) return DEFAULT_OFFICIAL_GEMINI_TITLE_OPTIONS
+
+    // 与模型管理官方默认视图采用完全一致的分组解析，且严格只保留 Gemini 系列
+    val geminiGroups = groupOfficialModels(models).filter { group ->
+        group.baseName.contains("gemini", ignoreCase = true) ||
+            group.baseItem.catalogModelId.contains("gemini", ignoreCase = true)
+    }
+
+    if (geminiGroups.isEmpty()) return DEFAULT_OFFICIAL_GEMINI_TITLE_OPTIONS
+
+    val options = mutableListOf<AiTitleModelOption>()
+    for (group in geminiGroups) {
+        if (group.variants.isNotEmpty()) {
+            for (variant in group.variants) {
+                val model = variant.model
+                val name = if (model.displayName.isNotBlank()) {
+                    model.displayName
+                } else if (variant.label.isNotBlank() && variant.label != "Default") {
+                    "${group.baseName} (${variant.label})"
+                } else {
+                    group.baseName
+                }
+                options.add(
+                    AiTitleModelOption(
+                        id = model.catalogModelId,
+                        displayName = name,
+                        groupName = group.baseName,
+                        variantLabel = variant.label
+                    )
+                )
+            }
+        } else {
+            options.add(
+                AiTitleModelOption(
+                    id = group.baseItem.catalogModelId,
+                    displayName = group.baseItem.displayName.ifBlank { group.baseName },
+                    groupName = group.baseName,
+                    variantLabel = ""
+                )
+            )
+        }
+    }
+    return if (options.isNotEmpty()) options.distinctBy { it.id } else DEFAULT_OFFICIAL_GEMINI_TITLE_OPTIONS
+}

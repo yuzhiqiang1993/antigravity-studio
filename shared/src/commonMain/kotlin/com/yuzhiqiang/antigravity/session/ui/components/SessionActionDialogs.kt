@@ -37,7 +37,13 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.ui.components.StudioCheckbox
+import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenu
+import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem
+import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
+import com.yuzhiqiang.antigravity.ui.screens.models.AiTitleModelOption
+import com.yuzhiqiang.antigravity.ui.screens.models.DEFAULT_OFFICIAL_GEMINI_TITLE_OPTIONS
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 
 /**
@@ -51,6 +57,11 @@ fun SessionRenameDialog(
     targetSession: SessionSummary,
     isAiGenerating: Boolean = false,
     suggestedTitle: String? = null,
+    currentAiTitleModel: String = "gemini-3.8-flash-high",
+    availableGeminiModels: List<AiTitleModelOption> = DEFAULT_OFFICIAL_GEMINI_TITLE_OPTIONS,
+    hasLoggedInAccount: Boolean = true,
+    onNavigateToAccounts: () -> Unit = {},
+    onUpdateAiTitleModel: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
     onConfirmRename: (String) -> Unit,
     onTriggerAiSuggest: () -> Unit
@@ -59,9 +70,11 @@ fun SessionRenameDialog(
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     var renameText by remember { mutableStateOf(targetSession.title) }
 
-    // 1. 打开弹窗时，自动执行 AI 智能提炼
-    LaunchedEffect(targetSession.id) {
-        onTriggerAiSuggest()
+    // 1. 打开弹窗时，仅当已登录账号时自动执行 AI 智能提炼
+    LaunchedEffect(targetSession.id, hasLoggedInAccount) {
+        if (hasLoggedInAccount) {
+            onTriggerAiSuggest()
+        }
     }
 
     // 当 AI 提炼出新标题时，自动智能填入输入框供用户检阅与微调
@@ -220,7 +233,38 @@ fun SessionRenameDialog(
                             .weight(1f)
                             .padding(end = 12.dp)
                     ) {
-                        if (isAiGenerating) {
+                        if (!hasLoggedInAccount) {
+                            Icon(
+                                Icons.Outlined.AccountCircle,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = AppStatusColors.warning
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f, fill = false)
+                            ) {
+                                Text(
+                                    text = "未登录账号，AI 生成会话功能暂不可用",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "前往登录",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .clickable {
+                                            onDismiss()
+                                            onNavigateToAccounts()
+                                        }
+                                )
+                            }
+                        } else if (isAiGenerating) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
@@ -285,14 +329,84 @@ fun SessionRenameDialog(
                         }
                     }
 
-                    // 智能提炼动作按钮 (高度固定 32dp，生成中保持占位与禁用状态防止尺寸突变)
-                    StudioTonalButton(
-                        text = if (isAiGenerating) "提炼中..." else if (!suggestedTitle.isNullOrBlank()) "重新提炼" else "✨ AI 生成",
-                        icon = if (!isAiGenerating && !suggestedTitle.isNullOrBlank()) Icons.Outlined.Refresh else null,
-                        enabled = !isAiGenerating,
-                        onClick = onTriggerAiSuggest,
-                        height = 32.dp
-                    )
+                    // 智能提炼操作区 (模型选择胶囊 + 提炼按钮，高度固定 32dp 保持视觉稳定)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        var showModelMenu by remember { mutableStateOf(false) }
+                        val activeModel = currentAiTitleModel.ifBlank { "gemini-3.8-flash-high" }
+                        val currentOption = availableGeminiModels.find { it.id == activeModel }
+                        val displayLabel = currentOption?.displayName ?: activeModel
+
+                        Box {
+                            StudioTooltip(text = "提炼模型: $displayLabel (点击可切换)") {
+                                Surface(
+                                    onClick = { if (!isAiGenerating) showModelMenu = !showModelMenu },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                    modifier = Modifier.height(32.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = displayLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                        Icon(
+                                            Icons.Outlined.ArrowDropDown,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+
+                            StudioDropdownMenu(
+                                expanded = showModelMenu,
+                                onDismissRequest = { showModelMenu = false },
+                                modifier = Modifier.widthIn(min = 220.dp)
+                            ) {
+                                availableGeminiModels.forEach { option ->
+                                    StudioDropdownMenuItem(
+                                        text = option.displayName,
+                                        isSelected = activeModel == option.id,
+                                        onClick = {
+                                            onUpdateAiTitleModel?.invoke(option.id)
+                                            showModelMenu = false
+                                            if (hasLoggedInAccount) {
+                                                onTriggerAiSuggest()
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        val canGenerate = hasLoggedInAccount && !isAiGenerating
+                        StudioTooltip(
+                            text = if (!hasLoggedInAccount) "未检测到登录账号，请先登录账号" else if (isAiGenerating) "提炼中..." else "✨ 点击让 AI 生成标题",
+                            enabled = !canGenerate
+                        ) {
+                            StudioTonalButton(
+                                text = if (isAiGenerating) "提炼中..." else if (!suggestedTitle.isNullOrBlank()) "重新提炼" else "✨ AI 生成",
+                                icon = if (!isAiGenerating && !suggestedTitle.isNullOrBlank()) Icons.Outlined.Refresh else null,
+                                enabled = canGenerate,
+                                onClick = {
+                                    if (hasLoggedInAccount) onTriggerAiSuggest()
+                                },
+                                height = 32.dp
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -365,10 +479,14 @@ fun SessionMoveWorkspaceDialog(
                         val isSelected = moveWorkspacePathText == ws
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(
+                                alpha = 0.45f
+                            ),
                             border = BorderStroke(
                                 1.dp,
-                                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(
+                                    alpha = 0.4f
+                                )
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -419,28 +537,29 @@ fun SessionCleanupRuleDialog(
     var maxInteractions by remember { mutableIntStateOf(currentRule.maxInteractions) }
     var abnormalEnabled by remember { mutableStateOf(currentRule.abnormalEnabled) }
 
-    val matchedSessions = remember(allSessions, inactiveEnabled, inactiveDays, lowInteractionEnabled, maxInteractions, abnormalEnabled) {
-        val now = System.currentTimeMillis()
-        val isRuleActive = inactiveEnabled || lowInteractionEnabled || abnormalEnabled
-        if (!isRuleActive) {
-            emptyList()
-        } else {
-            allSessions.filter { session ->
-                var match = false
-                if (inactiveEnabled) {
-                    val days = (now - session.updatedAtEpochMillis) / 86_400_000L
-                    if (days >= inactiveDays) match = true
+    val matchedSessions =
+        remember(allSessions, inactiveEnabled, inactiveDays, lowInteractionEnabled, maxInteractions, abnormalEnabled) {
+            val now = System.currentTimeMillis()
+            val isRuleActive = inactiveEnabled || lowInteractionEnabled || abnormalEnabled
+            if (!isRuleActive) {
+                emptyList()
+            } else {
+                allSessions.filter { session ->
+                    var match = false
+                    if (inactiveEnabled) {
+                        val days = (now - session.updatedAtEpochMillis) / 86_400_000L
+                        if (days >= inactiveDays) match = true
+                    }
+                    if (lowInteractionEnabled) {
+                        if (session.stepCount <= maxInteractions) match = true
+                    }
+                    if (abnormalEnabled) {
+                        if (session.isAbnormal) match = true
+                    }
+                    match
                 }
-                if (lowInteractionEnabled) {
-                    if (session.stepCount <= maxInteractions) match = true
-                }
-                if (abnormalEnabled) {
-                    if (session.isAbnormal) match = true
-                }
-                match
             }
         }
-    }
     val matchedCount = matchedSessions.size
     val matchedSizeBytes = remember(matchedSessions) { matchedSessions.sumOf { it.sizeBytes } }
     val isAnyRuleActive = inactiveEnabled || lowInteractionEnabled || abnormalEnabled
@@ -850,7 +969,9 @@ private fun FilterRuleCard(
                                 fontSize = StudioDesignTokens.TextSize.body
                             ),
                             fontWeight = FontWeight.SemiBold,
-                            color = if (isEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                            color = if (isEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(
+                                alpha = 0.85f
+                            )
                         )
                         Text(
                             text = subtitle,

@@ -15,6 +15,8 @@ import com.yuzhiqiang.antigravity.session.ui.components.*
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
 import com.yuzhiqiang.antigravity.ui.components.*
 import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.NavTab
+import com.yuzhiqiang.antigravity.ui.screens.models.resolveOfficialGeminiTitleOptions
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 
@@ -34,6 +36,17 @@ fun SessionScreen(
 ) {
     val s = strings()
     val state by viewModel.sessionUiState.collectAsState()
+    val appConfig by viewModel.config.collectAsState()
+    val accounts by viewModel.accounts.collectAsState()
+    val officialModels by viewModel.officialModels.collectAsState()
+
+    val hasLoggedInAccount = accounts.isNotEmpty()
+    val availableGeminiModels = remember(officialModels) {
+        resolveOfficialGeminiTitleOptions(officialModels)
+    }
+    val onNavigateToAccounts: () -> Unit = {
+        viewModel.selectTab(NavTab.ACCOUNTS)
+    }
 
     // 局部交互对话框状态持有
     var showDeleteConfirmIds by remember { mutableStateOf<List<String>?>(null) }
@@ -74,6 +87,11 @@ fun SessionScreen(
             onOpenMoveWorkspaceDialog = { moveWorkspaceTargetSession = it },
             onOpenDeleteConfirmDialog = { showDeleteConfirmIds = it },
             onOpenCleanupRuleDialog = { showCleanupRuleDialog = true },
+            currentAiTitleModel = appConfig.aiTitleModel,
+            availableGeminiModels = availableGeminiModels,
+            hasLoggedInAccount = hasLoggedInAccount,
+            onNavigateToAccounts = onNavigateToAccounts,
+            onUpdateAiTitleModel = viewModel::updateAiTitleModel,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
@@ -82,11 +100,17 @@ fun SessionScreen(
 
     // 3. 交互动作对话框挂载 (一体化修改标题与 AI 智能生成)
     renameTargetSession?.let { targetSession ->
-        val isAiGenerating = targetSession.id in state.generatingTitleSessionIds || state.isGeneratingTitleId == targetSession.id
+        val isAiGenerating =
+            targetSession.id in state.generatingTitleSessionIds || state.isGeneratingTitleId == targetSession.id
         SessionRenameDialog(
             targetSession = targetSession,
             isAiGenerating = isAiGenerating,
             suggestedTitle = state.suggestedTitles[targetSession.id],
+            currentAiTitleModel = appConfig.aiTitleModel,
+            availableGeminiModels = availableGeminiModels,
+            hasLoggedInAccount = hasLoggedInAccount,
+            onNavigateToAccounts = onNavigateToAccounts,
+            onUpdateAiTitleModel = viewModel::updateAiTitleModel,
             onDismiss = { renameTargetSession = null },
             onConfirmRename = { newTitle ->
                 viewModel.onSessionIntent(SessionIntent.RenameSession(targetSession.id, newTitle))
