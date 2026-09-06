@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -52,26 +54,26 @@ import kotlin.math.roundToInt
  */
 @Immutable
 data class StudioScrollbarStyle(
-    val normalThickness: Dp = 4.dp,
-    val activeThickness: Dp = 6.dp,
-    val minThumbLength: Dp = 32.dp,
+    val normalThickness: Dp = 3.dp,
+    val activeThickness: Dp = 5.dp,
+    val minThumbLength: Dp = 36.dp,
     val shape: Shape = RoundedCornerShape(AppTokens.Radius.pill),
-    val unhoverColor: Color,
+    val unhoverColor: Color = Color.Transparent,
     val hoverColor: Color,
     val trackColor: Color = Color.Transparent
 )
 
 /**
- * 获取符合当前主题的 Studio 滚动条样式。
+ * 获取符合当前主题的 Studio 滚动条样式 (默认未交互时完全透明，交互/滚动时呈现柔和半透明药丸)。
  */
 @Composable
 fun rememberStudioScrollbarStyle(
-    normalThickness: Dp = 4.dp,
-    activeThickness: Dp = 6.dp,
-    minThumbLength: Dp = 32.dp,
+    normalThickness: Dp = 3.dp,
+    activeThickness: Dp = 5.dp,
+    minThumbLength: Dp = 36.dp,
     shape: Shape = RoundedCornerShape(AppTokens.Radius.pill),
-    unhoverColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
-    hoverColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+    unhoverColor: Color = Color.Transparent,
+    hoverColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
     trackColor: Color = Color.Transparent
 ): StudioScrollbarStyle {
     return StudioScrollbarStyle(
@@ -105,7 +107,19 @@ fun StudioVerticalScrollbar(
     val isHovered by interactionSource.collectIsHoveredAsState()
     var isDragging by remember { mutableStateOf(false) }
 
-    val isActive = isHovered || isDragging
+    val isScrolling = scrollState.isScrollInProgress
+    var isRecentScrolling by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isScrolling) {
+        if (isScrolling) {
+            isRecentScrolling = true
+        } else {
+            delay(800L)
+            isRecentScrolling = false
+        }
+    }
+
+    val isActive = isHovered || isDragging || isRecentScrolling
     val density = LocalDensity.current
 
     // 动态宽度与颜色平滑过渡动画
@@ -209,7 +223,19 @@ fun StudioVerticalScrollbar(
     val isHovered by interactionSource.collectIsHoveredAsState()
     var isDragging by remember { mutableStateOf(false) }
 
-    val isActive = isHovered || isDragging
+    val isScrolling = lazyListState.isScrollInProgress
+    var isRecentScrolling by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isScrolling) {
+        if (isScrolling) {
+            isRecentScrolling = true
+        } else {
+            delay(800L)
+            isRecentScrolling = false
+        }
+    }
+
+    val isActive = isHovered || isDragging || isRecentScrolling
     val density = LocalDensity.current
 
     val thumbWidth by animateDpAsState(
