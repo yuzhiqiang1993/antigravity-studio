@@ -292,4 +292,85 @@ class AccountPoolManagerTest {
         assertEquals("acc_a", servingWhenRestored.id, "主账号恢复后自动恢复主账号服务")
         assertNull(poolManager.servingAccountId.value, "切回主账号后替补标记自动解除")
     }
+
+    @Test
+    fun testMultiHostClientSourceIsolationAndRelay() = runBlocking {
+        // 配置提前换号阈值 5%
+        configStore.saveConfig(
+            configStore.currentConfig.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    enablePreemptiveRelay = true,
+                    preemptiveThresholdPercent = 5,
+                    candidateMinPercent = 15
+                )
+            )
+        )
+
+        // 模拟多宿主环境:
+        // - IDE 活跃账号: accountA (额度 100%)
+        // - App&CLI 活跃账号: accountB (额度见底 3%)
+        // - 候选备用账号: accountC (额度 100%)
+        poolManager.ideActiveEmailProvider = { accountA.email }
+        poolManager.appCliActiveEmailProvider = { accountB.email }
+
+        val mockQuotas = mutableMapOf<String, com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot>()
+        poolManager.quotasProvider = { mockQuotas }
+
+        mockQuotas["acc_a"] = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+            accountId = "acc_a",
+            email = accountA.email,
+            models = listOf(
+                com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
+                    id = "gemini-2.5-pro",
+                    displayName = "Gemini 2.5 Pro",
+                    family = "gemini",
+                    remainingFraction = 1.0,
+                    percentage = 100
+                )
+            )
+        )
+        mockQuotas["acc_b"] = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+            accountId = "acc_b",
+            email = accountB.email,
+            models = listOf(
+                com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
+                    id = "gemini-2.5-pro",
+                    displayName = "Gemini 2.5 Pro",
+                    family = "gemini",
+                    remainingFraction = 0.03,
+                    percentage = 3
+                )
+            )
+        )
+        mockQuotas["acc_c"] = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+            accountId = "acc_c",
+            email = accountC.email,
+            models = listOf(
+                com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
+                    id = "gemini-2.5-pro",
+                    displayName = "Gemini 2.5 Pro",
+                    family = "gemini",
+                    remainingFraction = 1.0,
+                    percentage = 100
+                )
+            )
+        )
+
+        // 1. App 发起请求: 对应宿主账号 accountB (额度 3% ≤ 5%)，应自动切换至备用账号 accountC
+        val appServing = poolManager.getOrSelectServingAccount(clientSource = "Antigravity App")
+        assertNotNull(appServing)
+        assertEquals("acc_c", appServing.id, "App 账号额度不足时必须自动切换至备用账号 accountC")
+        assertEquals("acc_c", poolManager.servingAccountId.value)
+
+        // 2. IDE 发起请求: 对应宿主账号 accountA (额度 100%)，必须走 accountA 原生服务，且绝不能冲掉 App 的替补
+        val ideServing = poolManager.getOrSelectServingAccount(clientSource = "Antigravity IDE")
+        assertNotNull(ideServing)
+        assertEquals("acc_a", ideServing.id, "IDE 账号额度充裕时必须走原生账号 accountA")
+
+        // 3. App 再次发起后续请求: 依然稳定由 accountC 替补服务，未被 IDE 的健康请求冲掉
+        val appServingAgain = poolManager.getOrSelectServingAccount(clientSource = "Antigravity App")
+        assertNotNull(appServingAgain)
+        assertEquals("acc_c", appServingAgain.id, "App 的后续请求必须持续稳定由替补账号响应")
+    }
 }

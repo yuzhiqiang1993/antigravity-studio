@@ -53,6 +53,11 @@ class AccountPoolManager(
      * 宿主（IDE 与 App&CLI）当前登录主账号提供者
      */
     var activeHostAccountsProvider: (() -> List<AccountInfo>)? = null
+    var ideActiveEmailProvider: (() -> String?)? = null
+    var appCliActiveEmailProvider: (() -> String?)? = null
+
+    // 记录各宿主主账号独立的接力服务映射 (hostAccountId -> servingAccountId)
+    private val hostServingMap = ConcurrentHashMap<String, String>()
 
     // 记录各账号 429 冷却截止时间戳 (accountId -> coolingUntilMs)
     private val coolingUntilMap = ConcurrentHashMap<String, Long>()
@@ -98,36 +103,83 @@ class AccountPoolManager(
     }
 
     /**
-     * 根据请求头中的 Access Token 匹配对应的已知账号
+     * 根据请求头中的 Token 匹配对应的已知账号 (支持 AccessToken、IdToken 及 JWT Payload 邮箱匹配)
      */
     fun findAccountByToken(token: String): AccountInfo? {
         if (token.isBlank()) return null
-        return accountStore.currentAccounts().firstOrNull { it.tokens.accessToken == token }
+        val accounts = accountStore.currentAccounts()
+        accounts.firstOrNull { it.tokens.accessToken == token }?.let { return it }
+        accounts.firstOrNull { it.tokens.idToken == token }?.let { return it }
+
+        if (token.startsWith("ey") && token.contains(".")) {
+            try {
+                val parts = token.split(".")
+                if (parts.size >= 2) {
+                    val payloadBytes = java.util.Base64.getUrlDecoder().decode(parts[1])
+                    val payloadJson = String(payloadBytes, Charsets.UTF_8)
+                    val email = """"email"\s*:\s*"([^"]+)"""".toRegex().find(payloadJson)?.groupValues?.get(1)
+                    if (!email.isNullOrBlank()) {
+                        accounts.firstOrNull { it.email.equals(email, ignoreCase = true) }?.let { return it }
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
+        return null
     }
 
     /**
-     * 解析当前环境下的有效宿主主账号（IDE / App&CLI）
+     * 解析当前环境或指定客户端来源下的有效宿主主账号（IDE / App&CLI）
      */
-    fun getEffectiveHostAccount(hintAccount: AccountInfo? = null): AccountInfo? {
+    fun getEffectiveHostAccount(
+        hintAccount: AccountInfo? = null,
+        clientSource: String? = null
+    ): AccountInfo? {
         if (hintAccount != null) return hintAccount
+        val allAccounts = accountStore.currentAccounts()
+
+        // 1. 若指明了客户端来源，精准定位对应宿主绑定的活跃账号
+        if (!clientSource.isNullOrBlank()) {
+            val isAppOrCli = clientSource.contains("App", ignoreCase = true) || clientSource.contains("CLI", ignoreCase = true)
+            val isIde = clientSource.contains("IDE", ignoreCase = true) || clientSource.contains("Plugin", ignoreCase = true) || clientSource.contains("Cockpit", ignoreCase = true)
+
+            if (isAppOrCli) {
+                val appCliEmail = appCliActiveEmailProvider?.invoke()
+                if (!appCliEmail.isNullOrBlank()) {
+                    allAccounts.firstOrNull { it.email.equals(appCliEmail, ignoreCase = true) }?.let { return it }
+                }
+            } else if (isIde) {
+                val ideEmail = ideActiveEmailProvider?.invoke()
+                if (!ideEmail.isNullOrBlank()) {
+                    allAccounts.firstOrNull { it.email.equals(ideEmail, ignoreCase = true) }?.let { return it }
+                }
+            }
+        }
+
+        // 2. 回退到首个已知活跃宿主
         val hosts = activeHostAccountsProvider?.invoke().orEmpty()
         return hosts.firstOrNull()
             ?: accountStore.currentActiveAccount()
-            ?: accountStore.currentAccounts().firstOrNull()
+            ?: allAccounts.firstOrNull()
     }
 
     /**
      * 获取当前用于转发的有效账号。
-     * 核心规则：仅当主账号处于 429 冷却中或额度低于用户设置的临界阈值时，替补账号才会介入接管；
-     * 否则严格优先使用主账号原生服务。
+     * 核心规则：
+     * - 各宿主主账号（如 IDE 宿主 vs App&CLI 宿主）接力状态彼此隔离，互不踩踏；
+     * - 仅当对应宿主主账号处于 429 冷却中或额度低于用户设置的临界阈值时，替补账号才会介入接管；
+     * - 只要对应宿主账号额度充足，严格使用该宿主主账号原生服务。
      */
-    fun getOrSelectServingAccount(hostAccount: AccountInfo? = null): AccountInfo? {
+    fun getOrSelectServingAccount(
+        hostAccount: AccountInfo? = null,
+        clientSource: String? = null
+    ): AccountInfo? {
         val allAccounts = accountStore.currentAccounts()
         if (allAccounts.isEmpty()) return null
 
-        val effectiveHost = getEffectiveHostAccount(hostAccount)
+        val effectiveHost = getEffectiveHostAccount(hostAccount, clientSource)
 
         if (!isRelayEnabled) {
+            hostServingMap.clear()
             _servingAccountId.value = null
             return effectiveHost
         }
@@ -140,11 +192,11 @@ class AccountPoolManager(
             if (manualId != null) {
                 val manualAccount = allAccounts.firstOrNull { it.id == manualId }
                 if (manualAccount != null && !isAccountInCooldown(manualAccount.id)) {
-                    // 若手动指定的备用号也低于临界阈值，继续级联接力到下一个
                     if (isAccountBelowThreshold(manualAccount.id)) {
                         val next = selectCandidate(failedAccountId = manualAccount.id, hostAccountId = effectiveHost?.id)
                         if (next != null && next.id != manualAccount.id) {
                             _servingAccountId.value = next.id
+                            effectiveHost?.let { hostServingMap[it.id] = next.id }
                             val threshold = configStore.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent
                             _relayEvents.tryEmit(
                                 AccountRelayEvent(
@@ -161,28 +213,34 @@ class AccountPoolManager(
             }
         }
 
-        // 2. 检查宿主主账号当前的健康状态
-        val isHostInCooldown = effectiveHost != null && isAccountInCooldown(effectiveHost.id)
-        val isHostBelowThreshold = effectiveHost != null && isAccountBelowThreshold(effectiveHost.id)
+        if (effectiveHost == null) {
+            return selectCandidate(failedAccountId = null, hostAccountId = null)
+        }
 
-        // 2.1 主账号状态健康 (未受限 429 且额度高于临界阈值)：替补账号绝不生效，直接走主账号
+        // 2. 检查当前宿主主账号当前的健康状态
+        val isHostInCooldown = isAccountInCooldown(effectiveHost.id)
+        val isHostBelowThreshold = isAccountBelowThreshold(effectiveHost.id)
+
+        // 2.1 当前宿主主账号状态健康 (未受限 429 且额度高于临界阈值)：
         if (!isHostInCooldown && !isHostBelowThreshold) {
-            if (_servingAccountId.value != null && !isManualOverride.get()) {
-                AppLog.i(logTag) { "主账号 ${effectiveHost?.email} 状态健康，恢复由主账号服务" }
-                _servingAccountId.value = null
+            // 如果该宿主此前处于被替补状态，现在已完全恢复健康，仅解除该宿主自己的替补，绝不影响其他宿主
+            if (hostServingMap.remove(effectiveHost.id) != null && !isManualOverride.get()) {
+                AppLog.i(logTag) { "宿主主账号 ${effectiveHost.email} 状态健康，恢复由主账号服务" }
+                _servingAccountId.value = hostServingMap.values.firstOrNull()
             }
             return effectiveHost
         }
 
-        // 2.2 主账号受限 (处于 429 冷却中 或 额度低于临界阈值)：替补账号生效接管
-        val currentRelayId = _servingAccountId.value
-        if (currentRelayId != null && currentRelayId != effectiveHost?.id) {
+        // 2.2 当前宿主主账号受限 (处于 429 冷却中 或 额度低于临界阈值)：替补账号生效接管
+        val currentRelayId = hostServingMap[effectiveHost.id] ?: _servingAccountId.value
+        if (currentRelayId != null && currentRelayId != effectiveHost.id) {
             val currentRelay = allAccounts.firstOrNull { it.id == currentRelayId }
             if (currentRelay != null && !isAccountInCooldown(currentRelay.id)) {
                 // 检查当前替补账号是否自身也需要交接
                 if (isAccountBelowThreshold(currentRelay.id)) {
-                    val next = selectCandidate(failedAccountId = currentRelay.id, hostAccountId = effectiveHost?.id)
+                    val next = selectCandidate(failedAccountId = currentRelay.id, hostAccountId = effectiveHost.id)
                     if (next != null && next.id != currentRelay.id) {
+                        hostServingMap[effectiveHost.id] = next.id
                         _servingAccountId.value = next.id
                         val threshold = configStore.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent
                         _relayEvents.tryEmit(
@@ -195,22 +253,25 @@ class AccountPoolManager(
                         return next
                     }
                 }
+                hostServingMap[effectiveHost.id] = currentRelay.id
+                _servingAccountId.value = currentRelay.id
                 return currentRelay
             }
         }
 
-        // 首次为该主账号挑选替补账号
-        val candidate = selectCandidate(failedAccountId = effectiveHost?.id, hostAccountId = effectiveHost?.id)
+        // 首次为该宿主主账号挑选替补账号
+        val candidate = selectCandidate(failedAccountId = effectiveHost.id, hostAccountId = effectiveHost.id)
         if (candidate != null) {
+            hostServingMap[effectiveHost.id] = candidate.id
             _servingAccountId.value = candidate.id
             val threshold = configStore.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent
             val reason = if (isHostInCooldown) "额度耗尽(429)" else "额度见底(≤$threshold%)"
             AppLog.i(logTag) {
-                "⚡️ 主账号 ${effectiveHost?.email} $reason，自动换由备用账号 ${candidate.email} 替补服务"
+                "⚡️ 宿主主账号 ${effectiveHost.email}${if (clientSource != null) " [$clientSource]" else ""} $reason，自动换由备用账号 ${candidate.email} 替补服务"
             }
             _relayEvents.tryEmit(
                 AccountRelayEvent(
-                    fromAccount = effectiveHost ?: candidate,
+                    fromAccount = effectiveHost,
                     toAccount = candidate,
                     reason = reason
                 )
@@ -219,14 +280,19 @@ class AccountPoolManager(
         }
 
         // 池内无可用备用账号，回退由主账号勉力响应
-        _servingAccountId.value = null
+        hostServingMap.remove(effectiveHost.id)
+        _servingAccountId.value = hostServingMap.values.firstOrNull()
         return effectiveHost
     }
 
     /**
      * 当遇到 429 或需要强制换号时，将指定账号标记为冷却，并立即获取下一个可用备用账号。
      */
-    fun handle429AndSelectNext(failedAccountId: String, retryAfterSeconds: Long? = null): AccountInfo? {
+    fun handle429AndSelectNext(
+        failedAccountId: String,
+        retryAfterSeconds: Long? = null,
+        hostAccountId: String? = null
+    ): AccountInfo? {
         val config = configStore.currentConfig.accountPoolRelayConfig
         val cooldownMs = if (retryAfterSeconds != null && retryAfterSeconds > 0) {
             retryAfterSeconds * 1000L
@@ -238,10 +304,13 @@ class AccountPoolManager(
 
         val allAccounts = accountStore.currentAccounts()
         val fromAccount = allAccounts.firstOrNull { it.id == failedAccountId }
-        val effectiveHost = getEffectiveHostAccount()
-        val nextAccount = selectCandidate(failedAccountId = failedAccountId, hostAccountId = effectiveHost?.id)
+        val effectiveHostId = hostAccountId ?: hostServingMap.entries.firstOrNull { it.value == failedAccountId }?.key
+        val nextAccount = selectCandidate(failedAccountId = failedAccountId, hostAccountId = effectiveHostId)
 
         if (nextAccount != null) {
+            if (effectiveHostId != null) {
+                hostServingMap[effectiveHostId] = nextAccount.id
+            }
             _servingAccountId.value = nextAccount.id
             if (fromAccount != null && fromAccount.id != nextAccount.id) {
                 AppLog.i(logTag) {
@@ -257,7 +326,10 @@ class AccountPoolManager(
             }
         } else {
             AppLog.w(logTag) { "⚠️ 账号池所有备用账号均处于冷却或已被排除，无可用候选账号！" }
-            _servingAccountId.value = null
+            if (effectiveHostId != null) {
+                hostServingMap.remove(effectiveHostId)
+            }
+            _servingAccountId.value = hostServingMap.values.firstOrNull()
         }
 
         return nextAccount
@@ -307,8 +379,20 @@ class AccountPoolManager(
 
         pruneExpiredCooldowns()
 
+        val activeHostIds = mutableSetOf<String>()
+        if (hostAccountId != null) activeHostIds.add(hostAccountId)
+        activeHostAccountsProvider?.invoke()?.map { it.id }?.let { activeHostIds.addAll(it) }
+        val ideEmail = ideActiveEmailProvider?.invoke()
+        if (!ideEmail.isNullOrBlank()) {
+            allAccounts.firstOrNull { it.email.equals(ideEmail, ignoreCase = true) }?.let { activeHostIds.add(it.id) }
+        }
+        val appCliEmail = appCliActiveEmailProvider?.invoke()
+        if (!appCliEmail.isNullOrBlank()) {
+            allAccounts.firstOrNull { it.email.equals(appCliEmail, ignoreCase = true) }?.let { activeHostIds.add(it.id) }
+        }
+
         val candidates = allAccounts.filter { account ->
-            (hostAccountId == null || account.id != hostAccountId) &&
+            !activeHostIds.contains(account.id) &&
                     !excludedIds.contains(account.id) &&
                     !isAccountInCooldown(account.id) &&
                     account.tokens.refreshToken.isNotBlank()
@@ -402,6 +486,7 @@ class AccountPoolManager(
      */
     fun resetToHostActive() {
         isManualOverride.set(false)
+        hostServingMap.clear()
         _servingAccountId.value = null
         AppLog.i(logTag) { "已重置代理层出口，恢复由主账号原生服务" }
     }

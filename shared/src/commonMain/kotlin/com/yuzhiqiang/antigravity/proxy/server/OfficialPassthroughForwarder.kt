@@ -50,9 +50,12 @@ internal class OfficialPassthroughForwarder(
 
         val clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call)
         val hostAccount = hostFromToken
-            ?: accountPoolManager?.getEffectiveHostAccount()
+            ?: accountPoolManager?.getEffectiveHostAccount(clientSource = clientSource)
 
-        var currentAccount = accountPoolManager?.getOrSelectServingAccount(hostAccount = hostAccount) ?: hostAccount
+        var currentAccount = accountPoolManager?.getOrSelectServingAccount(
+            hostAccount = hostAccount,
+            clientSource = clientSource
+        ) ?: hostAccount
         var isRelayed = currentAccount != null && hostAccount != null && currentAccount.id != hostAccount.id
 
         val fallbackEmail = if (currentAccount == null && hostAccount == null) {
@@ -152,7 +155,11 @@ internal class OfficialPassthroughForwarder(
                         val failedId = currentAccount?.id ?: hostAccount?.id
                         if (failedId != null) {
                             val retryAfterSec = response.headers[HttpHeaders.RetryAfter]?.toLongOrNull()
-                            val nextAccount = accountPoolManager.handle429AndSelectNext(failedId, retryAfterSec)
+                            val nextAccount = accountPoolManager.handle429AndSelectNext(
+                                failedAccountId = failedId,
+                                retryAfterSeconds = retryAfterSec,
+                                hostAccountId = hostAccount?.id
+                            )
                             if (nextAccount != null) {
                                 currentAccount = nextAccount
                                 isRelayed = true
@@ -181,7 +188,10 @@ internal class OfficialPassthroughForwarder(
                                 errorSource = StreamErrorSource.UPSTREAM_RESPONSE
                             )
                         } else {
-                            val nextAccount = accountPoolManager.handle429AndSelectNext(currentAccount!!.id)
+                            val nextAccount = accountPoolManager.handle429AndSelectNext(
+                                failedAccountId = currentAccount!!.id,
+                                hostAccountId = hostAccount?.id
+                            )
                             if (nextAccount != null) {
                                 currentAccount = nextAccount
                                 isRelayed = true
