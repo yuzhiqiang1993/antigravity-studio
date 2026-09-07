@@ -2,37 +2,33 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
-## [1.4.1] - 2026-09-06
+## [1.4.1] - 2026-09-07
 
 ### 🇨🇳 中文
 
-#### ✨ 核心功能与体验升级
-- **代理层自动换号与备用账号接力**：遭遇 429 限流报错时，本地代理在毫秒级内自动换用备用号原地重试，会话不断连、代码不被打断；开箱默认保持关闭，不影响原有冷切习惯
-- **额度见底前提前换号**：不用等彻底被限流，可自定义剩余额度阈值（如 ≤5%），额度见底前提前切到备用号，省去报错等待；若多个备用号陆续用尽支持自动级联接力
-- **备用号展示置顶与高频刷新对齐**：处于使用中的备用账号自动排在账号列表前排（紧跟 App 和 IDE 之后）；其配额轮询周期自动与活跃宿主对齐，保持高频刷新
-- **活动日志归因追溯**：活动日志中新增显示实际服务的路由账号与 Session ID，哪次请求由哪个账号响应一目了然
-- **会话管理 0ms 乐观更新**：会话重命名与移动工作区支持即时响应，遇到异常自动回滚；会话卡片新增一键复制会话 ID 与绝对工作区路径
-
-#### 🎨 界面与工程优化
-- **精致微型开关与弹窗排版重构**：抽离通用的 38x22dp 桌面端微型开关 `StudioSwitch`，换号设置弹窗按宽屏黄金比例重构，排版清爽不截断
-- **新手引导步骤对齐**：调整新手漫游引导层级，按侧边栏展示顺序精准对齐指引卡片
-- **CI/CD 发布流水线完善**：修复 release 工作流生成 `latest.json` 时的语法问题，适配公开仓库发布体系并清理本地代码图谱缓存
+#### ✨ 核心功能与体验优化
+- **代理层 429 自动换号**：遇到 429 限流时，本地代理自动切换至健康备用账号并原地重试，无需重启客户端；支持按请求来源（IDE / App）独立切换，互不干扰。默认关闭，保持原有使用习惯
+- **额度告警前提前换号**：支持设置剩余额度阈值（如 ≤5%），额度耗尽前提前切到备用账号，避免报错中断；支持多个备用号级联接力
+- **账号列表排序与实时刷新**：优先置顶当前正在登录的账号，其次展示正在服务与待命的备用号，其他账号正常展示；备用号配额刷新频率与主号保持一致
+- **卡片选中边框与徽章优化**：当前登录账号与备用号卡片增加彩色高光选中边框；备用徽章移除表情图标，提升明暗主题下的文字对比度
+- **补齐多语言翻译**：修复换号状态栏、待命标签、操作按钮及换号设置弹窗在英文环境下的硬编码中文，支持完整中英文双语
+- **调用日志记录出口账号**：日志中新增显示实际响应请求的账号与会话 ID；账号显示遵循全局隐私脱敏设置
+- **会话管理秒级响应**：会话重命名与移动工作区支持乐观更新，操作即时生效；卡片增加一键复制会话 ID 与路径功能
+- **弹窗与界面细节优化**：换号设置弹窗按宽屏比例重构，避免内容截断；新增轻量级微型开关组件；完善 CI/CD 打包流水线
 
 ---
 
 ### 🌐 English
 
 #### ✨ Features & Improvements
-- **Proxy-Level Automatic Account Failover**: When hitting a 429 quota limit, the local proxy instantly switches to a healthy backup account and retries within milliseconds without restarting the app or breaking the active session; disabled by default to preserve classic workflow.
-- **Preemptive Handover Before Depletion**: Automatically hand off requests to backup accounts before your current quota completely runs out (e.g. at ≤5%), saving you the wait on rate limit errors, with multi-account cascading fallback support.
-- **Top Priority & Active Quota Polling for Backup Accounts**: Actively serving backup accounts are pinned to the front of the account list (right after App and IDE accounts) and polled at the same high frequency as active host accounts.
-- **Activity Log Attribution**: Activity logs now track and display the exact routed account email and session ID for every request, giving you full visibility into quota consumption.
-- **0ms Optimistic Session Updates**: Session renaming and workspace migrations now reflect instantly with automatic error rollback; added one-click actions to copy session IDs and workspace file paths.
-
-#### 🎨 UI & Infrastructure
-- **Compact Switch & Proportional Dialogs**: Extracted the lightweight 38x22dp `StudioSwitch` component and redesigned the relay configuration dialog with responsive wide-screen proportions to eliminate scrolling truncation.
-- **Onboarding Tour Refinement**: Realigned tour spotlight steps with the sidebar navigation sequence.
-- **CI/CD & Pipeline Fixes**: Resolved Python boolean syntax in `latest.json` generation and added support for public repository distribution pipelines while ignoring local codegraph caches.
+- **Automatic 429 Failover**: Local proxy automatically switches to a healthy backup account and retries on 429 errors without restarting; separates relay state by client source (IDE vs App). Disabled by default.
+- **Preemptive Handover**: Switch to backup accounts before quota runs out (e.g. ≤5%) to prevent rate-limit interruptions; supports multi-account cascade.
+- **Account Priority & Sync Refresh**: Prioritizes actively logged-in accounts, followed by serving and standby backup accounts; backup account quotas now refresh at the same active interval as the host.
+- **Selection Borders & Clean Badges**: Adds status-colored 1.5dp selection borders to active and backup accounts; polished badge contrast and removed emojis.
+- **Complete Localization**: Fixed hardcoded Chinese strings in status banners, standby badges, and configuration dialogs for full English support.
+- **Activity Log Attribution**: Displays the routed account and session ID for each request; honors global privacy masking.
+- **Optimistic Session Updates**: Instant UI response for session renaming and folder moves; added one-click actions to copy session IDs and paths.
+- **UI & Pipeline Polish**: Redesigned relay configuration dialog for widescreen layouts; added lightweight switch component; improved multiplatform release workflow.
 
 ---
 
