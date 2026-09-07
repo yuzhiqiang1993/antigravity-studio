@@ -3,6 +3,9 @@ package com.yuzhiqiang.antigravity.network
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.serialization.json.Json
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import java.util.concurrent.TimeUnit
@@ -93,6 +96,13 @@ object StudioHttpClientFactory {
             }
             install(io.ktor.client.plugins.HttpRequestRetry) {
                 noRetry()
+            }
+            install(ContentNegotiation) {
+                json(Json {
+                    ignoreUnknownKeys = true
+                    isLenient = true
+                    encodeDefaults = true
+                })
             }
         }
     }

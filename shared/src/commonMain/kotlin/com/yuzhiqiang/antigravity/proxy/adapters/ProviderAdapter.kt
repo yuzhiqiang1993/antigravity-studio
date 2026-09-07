@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.proxy.adapters
 import com.yuzhiqiang.antigravity.domain.model.ParameterOverrides
 import com.yuzhiqiang.antigravity.domain.model.Provider
 import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
+import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 import com.yuzhiqiang.antigravity.proxy.catalog.DiscoveredModelInfo
 import com.yuzhiqiang.antigravity.proxy.model.NeutralChatRequest
 import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
@@ -58,59 +59,19 @@ interface ProviderAdapter {
         /** 针对长思考推理模型与大 Prompt Prefill，默认最小请求超时保底为 600 秒（10 分钟）。 */
         const val DEFAULT_MINIMUM_REQUEST_TIMEOUT_MS: Long = 600_000L
 
-        /** Provider 与官方请求统一使用 OkHttp，并按 Studio 上游网络设置动态选择直连或代理路由。 */
-        val sharedHttpClient = createHttpClient(useSystemProxy = true)
-        val officialHttpClient = createHttpClient(useSystemProxy = true)
+        /** Provider 与官方请求统一复用全局 StudioHttpClientFactory 网关连接池。 */
+        val sharedHttpClient: HttpClient
+            get() = StudioHttpClientFactory.gatewayClient
+
+        val officialHttpClient: HttpClient
+            get() = StudioHttpClientFactory.gatewayClient
 
         fun closeAll() {
-            runCatching { sharedHttpClient.close() }
-            runCatching { officialHttpClient.close() }
+            // 资源生命周期由 StudioHttpClientFactory 统一管理
         }
 
-        /** 回环官方地址不能再经过系统代理，否则会破坏本地调试端点。 */
         fun officialClientFor(url: String): HttpClient {
-            val uri = runCatching { URI(url) }.getOrNull()
-            val host = uri?.host?.lowercase()
-            val isLoopback = host == "localhost" || host == "127.0.0.1" || host == "::1"
-            return if (isLoopback) sharedHttpClient else officialHttpClient
-        }
-
-        private fun createHttpClient(useSystemProxy: Boolean = true): HttpClient {
-            return HttpClient(OkHttp) {
-                engine {
-                    config {
-                        val dispatcher = okhttp3.Dispatcher().apply {
-                            maxRequests = 256
-                            maxRequestsPerHost = 64
-                        }
-                        dispatcher(dispatcher)
-                        connectTimeout(60, TimeUnit.SECONDS)
-                        readTimeout(900, TimeUnit.SECONDS)
-                        writeTimeout(900, TimeUnit.SECONDS)
-                        if (useSystemProxy) {
-                            proxySelector(PlatformNetworkConfig.createSmartProxySelector())
-                        } else {
-                            proxy(Proxy.NO_PROXY)
-                        }
-                    }
-                }
-                // 整体超时上限放宽至 900 秒（15 分钟），满足复杂推理模型深度思考与长上下文场景。
-                install(HttpTimeout) {
-                    connectTimeoutMillis = 60_000L
-                    requestTimeoutMillis = 900_000L
-                }
-                install(HttpRequestRetry) {
-                    // 全局禁用对生成/转发请求的自动隐式重试，避免向已计费或产生中间状态的上游发起重复并发请求
-                    noRetry()
-                }
-                install(ContentNegotiation) {
-                    json(Json {
-                        ignoreUnknownKeys = true
-                        isLenient = true
-                        encodeDefaults = true
-                    })
-                }
-            }
+            return StudioHttpClientFactory.gatewayClient
         }
 
         /**
