@@ -38,6 +38,7 @@ fun ActivityScreen(
     val config by viewModel.config.collectAsState()
     val logs by viewModel.activityLogs.collectAsState()
     val officialModels by viewModel.officialModels.collectAsState()
+    val isPrivacyMode by viewModel.isPrivacyMode.collectAsState()
     val autoScroll = config.activityAutoScroll
     val listState = rememberLazyListState()
     var searchQuery by remember { mutableStateOf("") }
@@ -261,7 +262,8 @@ fun ActivityScreen(
                                 log = log,
                                 s = s,
                                 searchQuery = searchQuery,
-                                onClick = { selectedLog = log }
+                                onClick = { selectedLog = log },
+                                isPrivacyMode = isPrivacyMode
                             )
                         }
                     }
@@ -276,7 +278,8 @@ fun ActivityScreen(
             onDismiss = { selectedLog = null },
             onCopyNotice = { viewModel.showNotice(it) },
             onOpenNetworkSettings = viewModel::openNetworkSettings,
-            isDebugMode = config.isDebugMode
+            isDebugMode = config.isDebugMode,
+            isPrivacyMode = isPrivacyMode
         )
     }
 

@@ -64,7 +64,8 @@ internal fun ActivityLogRow(
     log: ActivityLog,
     s: Strings,
     searchQuery: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    isPrivacyMode: Boolean = false
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
@@ -305,7 +306,8 @@ internal fun ActivityLogRow(
                             AccountBadge(
                                 email = email,
                                 isRelayed = log.isRelayed,
-                                relayLabel = s.activityAccountBadgeRelayed
+                                relayLabel = s.activityAccountBadgeRelayed,
+                                isPrivacyMode = isPrivacyMode
                             )
                         }
                         val sid = log.sessionId
@@ -517,9 +519,10 @@ private fun AccountBadge(
     email: String,
     isRelayed: Boolean,
     relayLabel: String,
+    isPrivacyMode: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val maskedEmail = AppLog.maskEmail(email)
+    val displayEmail = if (isPrivacyMode) AppLog.maskEmail(email) else email
     val containerColor = if (isRelayed) {
         MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
     } else {
@@ -549,7 +552,7 @@ private fun AccountBadge(
                 tint = contentColor
             )
             Text(
-                text = if (isRelayed) "$relayLabel: $maskedEmail" else maskedEmail,
+                text = if (isRelayed) "$relayLabel: $displayEmail" else displayEmail,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 10.5.sp,
                     fontWeight = if (isRelayed) FontWeight.Bold else FontWeight.Medium

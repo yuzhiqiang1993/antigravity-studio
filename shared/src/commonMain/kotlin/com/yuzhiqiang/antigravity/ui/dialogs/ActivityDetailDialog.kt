@@ -44,7 +44,8 @@ fun ActivityDetailDialog(
     onDismiss: () -> Unit,
     onCopyNotice: (String) -> Unit,
     onOpenNetworkSettings: (() -> Unit)? = null,
-    isDebugMode: Boolean = false
+    isDebugMode: Boolean = false,
+    isPrivacyMode: Boolean = false
 ) {
     val s = strings()
     val statusTone = when {
@@ -187,15 +188,18 @@ fun ActivityDetailDialog(
                         log.clientSource?.let { DetailItemRow(s.activityDetailClientSource, it) }
                         log.sessionId?.let { DetailItemRow(s.activitySessionId, it, isMonospace = true) }
                         if (log.isRelayed) {
-                            log.hostAccountEmail?.let { DetailItemRow("宿主主账号", it) }
-                            log.routedAccountEmail?.let { DetailItemRow("替补服务账号", it) }
+                            val host = if (isPrivacyMode) com.yuzhiqiang.antigravity.logging.AppLog.maskEmail(log.hostAccountEmail) else log.hostAccountEmail
+                            val routed = if (isPrivacyMode) com.yuzhiqiang.antigravity.logging.AppLog.maskEmail(log.routedAccountEmail) else log.routedAccountEmail
+                            host?.let { DetailItemRow("宿主主账号", it) }
+                            routed?.let { DetailItemRow("替补服务账号", it) }
                             DetailItemRow(
                                 s.activityDetailRelayed,
                                 "⚡️ 替补生效",
                                 highlightColor = MaterialTheme.colorScheme.tertiary
                             )
                         } else {
-                            log.routedAccountEmail?.let { DetailItemRow(s.activityDetailRoutedAccount, it) }
+                            val routed = if (isPrivacyMode) com.yuzhiqiang.antigravity.logging.AppLog.maskEmail(log.routedAccountEmail) else log.routedAccountEmail
+                            routed?.let { DetailItemRow(s.activityDetailRoutedAccount, it) }
                         }
                         log.routedAccountId?.takeIf { it != log.routedAccountEmail }?.let {
                             DetailItemRow(s.activityDetailRoutedAccountId, it, isMonospace = true)
