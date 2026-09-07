@@ -198,7 +198,7 @@ internal class OfficialPassthroughForwarder(
                                 return@execute OfficialResponseHandlingResult(
                                     status = 401,
                                     retryNeeded = true,
-                                    errorMessage = "Token 刷新失败，已接力切换至 ${nextAccount.email}",
+                                    errorMessage = "Token 刷新失败，已切换至替补账号 ${nextAccount.email}",
                                     errorSource = StreamErrorSource.UPSTREAM_RESPONSE
                                 )
                             }
