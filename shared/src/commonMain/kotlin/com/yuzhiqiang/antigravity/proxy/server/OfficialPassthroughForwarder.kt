@@ -128,6 +128,8 @@ internal class OfficialPassthroughForwarder(
         var lastErrorMessage: String? = null
         var lastErrorSource: StreamErrorSource? = null
 
+        var tokenRefreshed = false
+
         while (attempt <= maxRetries) {
             attempt++
             if (attempt > 1 && logId != null) {
@@ -135,7 +137,7 @@ internal class OfficialPassthroughForwarder(
             }
             var retryNeeded = false
             try {
-                val overrideToken = if (isRelayed && currentAccount != null) {
+                val overrideToken = if ((isRelayed || tokenRefreshed) && currentAccount != null) {
                     currentAccount?.tokens?.accessToken
                 } else {
                     null
@@ -181,6 +183,7 @@ internal class OfficialPassthroughForwarder(
                         val refreshResult = accountPoolManager.refreshAccountToken(currentAccount!!.id)
                         if (refreshResult.isSuccess) {
                             currentAccount = refreshResult.getOrThrow()
+                            tokenRefreshed = true
                             return@execute OfficialResponseHandlingResult(
                                 status = 401,
                                 retryNeeded = true,
@@ -231,18 +234,6 @@ internal class OfficialPassthroughForwarder(
                 if (result.errorSource != null) lastErrorSource = result.errorSource
 
                 if (responseStarted || !retryNeeded) {
-                    if (logId != null) {
-                        ActivityRecorder.finishActivity(
-                            id = logId,
-                            statusCode = lastStatus,
-                            durationMs = System.currentTimeMillis() - startTime,
-                            sessionId = sessionId,
-                            hostAccountEmail = hostEmail,
-                            routedAccountId = currentAccount?.id ?: effectiveAccountId,
-                            routedAccountEmail = currentAccount?.email ?: effectiveAccountEmail,
-                            isRelayed = isRelayed || (currentAccount?.id != hostAccount?.id)
-                        )
-                    }
                     return
                 }
             } catch (error: Exception) {
