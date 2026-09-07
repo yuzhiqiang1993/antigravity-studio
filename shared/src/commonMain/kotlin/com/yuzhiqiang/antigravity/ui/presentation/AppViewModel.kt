@@ -174,7 +174,8 @@ class AppViewModel(
         val confirmLabel: String? = null,
         val cancelLabel: String? = null,
         val isDestructive: Boolean = false,
-        val onConfirm: () -> Unit
+        val onConfirm: () -> Unit,
+        val onDismiss: (() -> Unit)? = null
     )
 
     private val _confirmDialog = MutableStateFlow<ConfirmDialogState?>(null)

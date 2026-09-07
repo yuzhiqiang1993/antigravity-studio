@@ -71,14 +71,16 @@ private fun RelayPresetChip(
         border = BorderStroke(1.dp, borderClr)
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = label,
                 fontSize = 12.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = textColor
+                color = textColor,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
@@ -99,8 +101,9 @@ fun AccountPoolRelayConfigDialog(
 
     var enabled by remember { mutableStateOf(config.enabled) }
     var strategy by remember { mutableStateOf(config.strategy) }
-    var enablePreemptive by remember { mutableStateOf(config.enablePreemptiveRelay) }
-    var thresholdPercent by remember { mutableStateOf(config.preemptiveThresholdPercent) }
+    var thresholdPercent by remember {
+        mutableStateOf(if (config.enablePreemptiveRelay) config.preemptiveThresholdPercent else 0)
+    }
     var candidateMinPercent by remember { mutableStateOf(config.candidateMinPercent) }
     var cooldownMinutes by remember { mutableStateOf(config.defaultCooldownMinutes) }
     var notifyOnRelay by remember { mutableStateOf(config.notifyOnRelay) }
@@ -112,9 +115,9 @@ fun AccountPoolRelayConfigDialog(
     ) {
         StudioDialogSurface(
             modifier = Modifier
-                .widthIn(min = 600.dp, max = 660.dp)
-                .heightIn(max = 760.dp)
-                .fillMaxWidth(0.88f)
+                .widthIn(min = 680.dp, max = 740.dp)
+                .heightIn(max = 780.dp)
+                .fillMaxWidth(0.92f)
                 .padding(16.dp),
             shape = RoundedCornerShape(24.dp)
         ) {
@@ -271,51 +274,42 @@ fun AccountPoolRelayConfigDialog(
                         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
 
-                            // 1. 临界值提前接力配置
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(
+                            // 换号规则与门槛设置 (精致内聚面板卡片，三行严整对齐)
+                            val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.22f else 0.32f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.4f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .clickable { enablePreemptive = !enablePreemptive }
-                                        .padding(vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(13.dp)
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "额度见底前提前换号",
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 13.5.sp
-                                            )
-                                        )
-                                        Text(
-                                            text = "不用等彻底被限流，额度只剩一点时就提前换到备用号，省去报错等待。",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(16.dp))
-                                    StudioSwitch(
-                                        checked = enablePreemptive,
-                                        onCheckedChange = { enablePreemptive = it }
-                                    )
-                                }
-
-                                if (enablePreemptive) {
+                                    // 1. 提前换号阈值
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = "剩余额度低于：",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            text = "提前换号阈值：",
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.5.sp
+                                            )
                                         )
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            listOf(3 to "≤ 3%", 5 to "≤ 5% (推荐)", 10 to "≤ 10%", 15 to "≤ 15%", 20 to "≤ 20%").forEach { (pct, label) ->
+                                            listOf(
+                                                0 to "仅限流 (429)",
+                                                3 to "≤ 3%",
+                                                5 to "≤ 5% (推荐)",
+                                                10 to "≤ 10%",
+                                                15 to "≤ 15%",
+                                                20 to "≤ 20%"
+                                            ).forEach { (pct, label) ->
                                                 RelayPresetChip(
                                                     selected = thresholdPercent == pct,
                                                     label = label,
@@ -324,55 +318,56 @@ fun AccountPoolRelayConfigDialog(
                                             }
                                         }
                                     }
-                                }
-                            }
 
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.2f else 0.3f))
 
-                            // 2. 备用号门槛与冷却设置 (宽屏左右对齐排版)
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "备用号最低剩余额度：",
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.5.sp
-                                        )
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        listOf(10 to "≥ 10%", 15 to "≥ 15% (推荐)", 20 to "≥ 20%", 30 to "≥ 30%", 50 to "≥ 50%").forEach { (minPct, label) ->
-                                            RelayPresetChip(
-                                                selected = candidateMinPercent == minPct,
-                                                label = label,
-                                                onClick = { candidateMinPercent = minPct }
+                                    // 2. 备用号最低剩余额度
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "备用号最低剩余额度：",
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.5.sp
                                             )
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            listOf(10 to "≥ 10%", 15 to "≥ 15% (推荐)", 20 to "≥ 20%", 30 to "≥ 30%", 50 to "≥ 50%").forEach { (minPct, label) ->
+                                                RelayPresetChip(
+                                                    selected = candidateMinPercent == minPct,
+                                                    label = label,
+                                                    onClick = { candidateMinPercent = minPct }
+                                                )
+                                            }
                                         }
                                     }
-                                }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "被限流后冷却多久：",
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.5.sp
-                                        )
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        listOf(10 to "10 分钟", 15 to "15 分钟 (推荐)", 30 to "30 分钟", 60 to "1 小时").forEach { (mins, label) ->
-                                            RelayPresetChip(
-                                                selected = cooldownMinutes == mins,
-                                                label = label,
-                                                onClick = { cooldownMinutes = mins }
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.2f else 0.3f))
+
+                                    // 3. 被限流后冷却多久
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "被限流后冷却多久：",
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.5.sp
                                             )
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            listOf(10 to "10 分钟", 15 to "15 分钟 (推荐)", 30 to "30 分钟", 60 to "1 小时").forEach { (mins, label) ->
+                                                RelayPresetChip(
+                                                    selected = cooldownMinutes == mins,
+                                                    label = label,
+                                                    onClick = { cooldownMinutes = mins }
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -493,7 +488,6 @@ fun AccountPoolRelayConfigDialog(
                     TextButton(
                         onClick = {
                             enabled = false
-                            enablePreemptive = false
                             thresholdPercent = 5
                             candidateMinPercent = 15
                             cooldownMinutes = 15
@@ -522,8 +516,8 @@ fun AccountPoolRelayConfigDialog(
                                     AccountPoolRelayConfig(
                                         enabled = enabled,
                                         strategy = strategy,
-                                        enablePreemptiveRelay = enablePreemptive,
-                                        preemptiveThresholdPercent = thresholdPercent,
+                                        enablePreemptiveRelay = thresholdPercent > 0,
+                                        preemptiveThresholdPercent = if (thresholdPercent > 0) thresholdPercent else 5,
                                         candidateMinPercent = candidateMinPercent,
                                         defaultCooldownMinutes = cooldownMinutes,
                                         notifyOnRelay = notifyOnRelay,

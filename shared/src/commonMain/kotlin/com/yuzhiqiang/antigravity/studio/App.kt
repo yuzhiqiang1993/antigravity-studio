@@ -180,7 +180,10 @@ fun App(
                         cancelLabel = state.cancelLabel,
                         isDestructive = state.isDestructive,
                         onConfirm = state.onConfirm,
-                        onDismiss = { viewModel.dismissConfirmDialog() }
+                        onDismiss = {
+                            state.onDismiss?.invoke()
+                            viewModel.dismissConfirmDialog()
+                        }
                     )
                 }
 

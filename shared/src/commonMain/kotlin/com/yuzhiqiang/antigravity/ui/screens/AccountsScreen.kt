@@ -10,13 +10,18 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.ui.theme.isDark
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -103,7 +108,6 @@ fun AccountsScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var showQuotaRefreshConfigDialog by remember { mutableStateOf(false) }
     var showAccountPoolRelayConfigDialog by remember { mutableStateOf(false) }
-    var accountToDelete by remember { mutableStateOf<AccountInfo?>(null) }
     var accountToSwitch by remember { mutableStateOf<AccountInfo?>(null) }
 
     val isDark = MaterialTheme.isDark
@@ -448,59 +452,187 @@ fun AccountsScreen(
             }
         }
 
-        // 动态接力运行态横幅：对齐 Cockpit 插件规范，仅在当前实际发生接力且服务账号不等于主账号时展示
+        // 自动换号运行态看板横条：只要开启了自动换号即常驻展示当前替补账号、下个替补账号以及当前激活状态
         val isRelayEnabled = config.accountPoolRelayConfig.enabled
-        val servingAccount = accounts.firstOrNull { it.id == servingAccountId } ?: activeAccount
-        val isCurrentlyRelaying = isRelayEnabled && servingAccountId != null && servingAccountId != activeAccount?.id
+        val effectiveHostAccount = activeAccount ?: accounts.firstOrNull()
+        val backupCandidates = remember(accounts, quotas, config.accountPoolRelayConfig, effectiveHostAccount, servingAccountId) {
+            viewModel.accountPoolManager.getRankedBackupCandidates(effectiveHostAccount?.id)
+        }
+        val isCurrentlyRelaying = isRelayEnabled && servingAccountId != null && servingAccountId != effectiveHostAccount?.id
+
+        val currentRelayAccount: AccountInfo? = if (isCurrentlyRelaying) {
+            accounts.firstOrNull { it.id == servingAccountId } ?: backupCandidates.firstOrNull()
+        } else {
+            backupCandidates.firstOrNull()
+        }
+
+        val nextRelayAccount: AccountInfo? = if (isCurrentlyRelaying) {
+            backupCandidates.firstOrNull { it.id != servingAccountId }
+        } else {
+            backupCandidates.getOrNull(1)
+        }
+
+        fun formatEmail(email: String?): String {
+            if (email.isNullOrBlank()) return "无可用账号"
+            return if (isPrivacyMode) AppLog.maskEmail(email) else email
+        }
+
         AnimatedVisibility(
-            visible = isCurrentlyRelaying,
+            visible = isRelayEnabled,
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically()
         ) {
-            if (servingAccount != null) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
+                color = if (isCurrentlyRelaying) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.32f else 0.2f)
+                } else {
+                    MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.65f else 0.95f)
+                },
+                border = BorderStroke(
+                    1.dp,
+                    if (isCurrentlyRelaying) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.5f)
+                    }
+                )
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    // 左侧：Pipeline 状态与接力梯队流水线 (使用 indication = null 消除生硬难看的深灰 hover 遮罩)
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { showAccountPoolRelayConfigDialog = true }
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { showAccountPoolRelayConfigDialog = true }
+                        Icon(
+                            imageVector = if (isCurrentlyRelaying) Icons.Outlined.Bolt else Icons.Outlined.SyncAlt,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = if (isCurrentlyRelaying) "替补运行中" else "自动换号就绪",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "·",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+
+                        // 1. 当前替补账号胶囊 (含激活状态指示)
+                        Surface(
+                            shape = RoundedCornerShape(AppTokens.Radius.pill),
+                            color = if (isCurrentlyRelaying) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.45f else 0.6f)
+                            },
+                            border = BorderStroke(
+                                0.5.dp,
+                                if (isCurrentlyRelaying) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.6f)
+                                }
+                            )
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Bolt,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "正在使用备用号 ${servingAccount.email}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            val threshold = config.accountPoolRelayConfig.preemptiveThresholdPercent
-                            val enablePreemptive = config.accountPoolRelayConfig.enablePreemptiveRelay
-                            if (enablePreemptive && threshold > 0) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.8f)
+                                        )
+                                )
                                 Text(
-                                    text = "（剩余不足 $threshold% 自动换下一个）",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.primary
+                                    text = if (isCurrentlyRelaying) {
+                                        "当前: ${formatEmail(currentRelayAccount?.email)}"
+                                    } else {
+                                        "首选: ${formatEmail(currentRelayAccount?.email)}"
+                                    },
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (isCurrentlyRelaying) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (isCurrentlyRelaying) "(正在服务)" else "(待命中)",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        // 2. 流向箭头指示
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                            contentDescription = null,
+                            modifier = Modifier.size(12.dp),
+                            tint = MaterialTheme.colorScheme.outlineVariant
+                        )
+
+                        // 3. 下一个接力生效账号胶囊
+                        Surface(
+                            shape = RoundedCornerShape(AppTokens.Radius.pill),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.25f else 0.35f),
+                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.45f))
                         ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = if (nextRelayAccount != null) {
+                                        "下个: ${formatEmail(nextRelayAccount.email)}"
+                                    } else {
+                                        "下个: 无后续备用"
+                                    },
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        // 4. 阈值规则辅助提示
+                        val threshold = config.accountPoolRelayConfig.preemptiveThresholdPercent
+                        val enablePreemptive = config.accountPoolRelayConfig.enablePreemptiveRelay
+                        val ruleText = if (enablePreemptive && threshold > 0) "剩余 ≤$threshold% 自动换号" else "429 自动避让"
+                        Text(
+                            text = "· $ruleText",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    // 右侧：快捷操作区
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (isCurrentlyRelaying) {
                             TextButton(
                                 onClick = { viewModel.resetRelayToHostActive() },
                                 modifier = Modifier.height(28.dp),
@@ -508,13 +640,13 @@ fun AccountsScreen(
                             ) {
                                 Text("切回主号", fontSize = 11.5.sp)
                             }
-                            TextButton(
-                                onClick = { showAccountPoolRelayConfigDialog = true },
-                                modifier = Modifier.height(28.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                            ) {
-                                Text("换号设置", fontSize = 11.5.sp)
-                            }
+                        }
+                        TextButton(
+                            onClick = { showAccountPoolRelayConfigDialog = true },
+                            modifier = Modifier.height(28.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text("换号设置", fontSize = 11.5.sp)
                         }
                     }
                 }
@@ -620,7 +752,19 @@ fun AccountsScreen(
                                                         viewModel.showNotice(s.accountsCopyToken, NoticeKind.SUCCESS)
                                                     }
                                                 },
-                                                onDelete = { accountToDelete = acc }
+                                                onDelete = {
+                                                    viewModel.showConfirmDialog(
+                                                        AppViewModel.ConfirmDialogState(
+                                                            title = s.accountsDeleteConfirmTitle,
+                                                            message = s.accountsDeleteConfirmMsg(acc.email),
+                                                            confirmLabel = s.accountsDeleteConfirmBtn,
+                                                            isDestructive = true,
+                                                            onConfirm = {
+                                                                viewModel.removeAccount(acc.id)
+                                                            }
+                                                        )
+                                                    )
+                                                }
                                             )
                                         }
                                     }
@@ -694,21 +838,6 @@ fun AccountsScreen(
                     accountToSwitch = null
                 }
             }
-        )
-    }
-
-    accountToDelete?.let { acc ->
-        viewModel.showConfirmDialog(
-            AppViewModel.ConfirmDialogState(
-                title = s.accountsDeleteConfirmTitle,
-                message = s.accountsDeleteConfirmMsg(acc.email),
-                confirmLabel = s.accountsDeleteConfirmBtn,
-                isDestructive = true,
-                onConfirm = {
-                    viewModel.removeAccount(acc.id)
-                    accountToDelete = null
-                }
-            )
         )
     }
 }

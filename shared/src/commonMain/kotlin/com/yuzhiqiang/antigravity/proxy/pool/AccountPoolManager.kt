@@ -298,9 +298,9 @@ class AccountPoolManager(
     }
 
     /**
-     * 从候选池中选出下一个可用备用账号（自动排除失败账号与主账号自身）
+     * 获取当前按优先级排序的可用备用账号队列（自动排除宿主主账号、已排除账号及冷却中账号）
      */
-    private fun selectCandidate(failedAccountId: String?, hostAccountId: String? = null): AccountInfo? {
+    fun getRankedBackupCandidates(hostAccountId: String? = null): List<AccountInfo> {
         val config = configStore.currentConfig.accountPoolRelayConfig
         val allAccounts = accountStore.currentAccounts()
         val excludedIds = config.excludedAccountIds.toSet()
@@ -308,15 +308,14 @@ class AccountPoolManager(
         pruneExpiredCooldowns()
 
         val candidates = allAccounts.filter { account ->
-            account.id != failedAccountId &&
-                    (hostAccountId == null || account.id != hostAccountId) &&
+            (hostAccountId == null || account.id != hostAccountId) &&
                     !excludedIds.contains(account.id) &&
                     !isAccountInCooldown(account.id) &&
                     account.tokens.refreshToken.isNotBlank()
         }
 
         if (candidates.isEmpty()) {
-            return null
+            return emptyList()
         }
 
         // 优先筛选高于临界阈值且满足备用号最低额度门槛的健康备用账号
@@ -328,19 +327,29 @@ class AccountPoolManager(
 
         val effectiveCandidates = if (aboveThreshold.isNotEmpty()) aboveThreshold else candidates
 
+        return effectiveCandidates.sortedByDescending { acc ->
+            val snapshot = quotasProvider()[acc.id] ?: return@sortedByDescending 0.0
+            snapshot.primaryQuotas().map { it.remainingFraction }.minOrNull() ?: 0.0
+        }
+    }
+
+    /**
+     * 从候选池中选出下一个可用备用账号（自动排除失败账号与主账号自身）
+     */
+    private fun selectCandidate(failedAccountId: String?, hostAccountId: String? = null): AccountInfo? {
+        val candidates = getRankedBackupCandidates(hostAccountId).filter { it.id != failedAccountId }
+        if (candidates.isEmpty()) return null
+
+        val config = configStore.currentConfig.accountPoolRelayConfig
         return when (config.strategy) {
             AccountPoolRelayStrategy.FAILOVER_RELAY,
             AccountPoolRelayStrategy.STICKY_SESSION -> {
-                // 优先挑选配额最充足的备用账号，若无快照则按列表首个
-                effectiveCandidates.maxByOrNull { acc ->
-                    val snapshot = quotasProvider()[acc.id] ?: return@maxByOrNull 0.0
-                    snapshot.primaryQuotas().map { it.remainingFraction }.minOrNull() ?: 0.0
-                } ?: effectiveCandidates.firstOrNull()
+                candidates.firstOrNull()
             }
 
             AccountPoolRelayStrategy.ROUND_ROBIN -> {
-                val idx = (roundRobinCounter.getAndIncrement() and Int.MAX_VALUE) % effectiveCandidates.size
-                effectiveCandidates[idx]
+                val idx = (roundRobinCounter.getAndIncrement() and Int.MAX_VALUE) % candidates.size
+                candidates[idx]
             }
         }
     }
