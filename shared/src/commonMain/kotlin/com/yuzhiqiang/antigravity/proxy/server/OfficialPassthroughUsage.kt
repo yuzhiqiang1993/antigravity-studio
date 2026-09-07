@@ -118,15 +118,28 @@ internal object OfficialPassthroughUsage {
     }
 
     private fun processRawSseEvent(rawEvent: String): OfficialSseObservation {
-        val dataLines = rawEvent.lineSequence()
-            .map { it.removeSuffix("\r").trimStart() }
-            .filter { it.startsWith("data:") }
-            .map { it.removePrefix("data:").trimStart() }
-            .toList()
-        val data = if (dataLines.isNotEmpty()) {
-            dataLines.joinToString("\n").trim()
+        val trimmed = rawEvent.trim()
+        if (trimmed.isEmpty() || trimmed == "data: [DONE]" || trimmed == "[DONE]") return OfficialSseObservation()
+
+        // 绝大多数 SSE 事件为单行 data: ...，快速提取 payload 字符串，避免构建 Sequence、多次闭包与 List
+        val data = if (trimmed.startsWith("data:")) {
+            val firstLf = trimmed.indexOf('\n')
+            if (firstLf < 0) {
+                trimmed.removePrefix("data:").trim()
+            } else {
+                val lines = trimmed.split('\n')
+                val sb = java.lang.StringBuilder()
+                for (line in lines) {
+                    val lineTrimmed = line.trim()
+                    if (lineTrimmed.startsWith("data:")) {
+                        if (sb.isNotEmpty()) sb.append('\n')
+                        sb.append(lineTrimmed.removePrefix("data:").trim())
+                    }
+                }
+                sb.toString()
+            }
         } else {
-            rawEvent.trim().takeIf { it.startsWith("{") || it.startsWith("[") }.orEmpty()
+            trimmed.takeIf { it.startsWith("{") || it.startsWith("[") }.orEmpty()
         }
         if (data.isEmpty() || data == "[DONE]") return OfficialSseObservation()
 
@@ -134,8 +147,8 @@ internal object OfficialPassthroughUsage {
             OfficialPassthroughJson.catalog.parseToJsonElement(data)
         }.getOrNull() ?: return OfficialSseObservation()
         return OfficialSseObservation(
-            usage = runCatching { parseGeminiUsage(jsonElement) }.getOrNull(),
-            responseModelId = runCatching { parseResponseModelId(jsonElement) }.getOrNull(),
+            usage = if (data.contains("usageMetadata", ignoreCase = true)) runCatching { parseGeminiUsage(jsonElement) }.getOrNull() else null,
+            responseModelId = if (data.contains("modelVersion", ignoreCase = true)) runCatching { parseResponseModelId(jsonElement) }.getOrNull() else null,
             hasMeaningfulContent = runCatching { containsMeaningfulContent(jsonElement) }.getOrDefault(false)
         )
     }

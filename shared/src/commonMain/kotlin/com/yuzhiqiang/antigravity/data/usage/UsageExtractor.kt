@@ -40,6 +40,13 @@ object UsageExtractor {
             val trimmed = line.trim()
             if (trimmed.isEmpty() || !trimmed.startsWith("{")) continue
 
+            // 极速快径：跳过绝大多数不包含用量特征的超长文本行（如用户 Prompt、大代码块执行结果等）
+            if (!trimmed.contains("usage", ignoreCase = true) &&
+                !trimmed.contains("tokens", ignoreCase = true) &&
+                !trimmed.contains("tool_calls") &&
+                !trimmed.contains("toolCalls")
+            ) continue
+
             try {
                 val element = json.parseToJsonElement(trimmed)
                 if (element !is JsonObject) continue
