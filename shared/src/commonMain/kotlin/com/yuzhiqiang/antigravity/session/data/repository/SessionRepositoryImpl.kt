@@ -10,6 +10,7 @@ import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
@@ -186,8 +187,10 @@ class SessionRepositoryImpl(
             val success = source.renameSession(sessionId, newTitle)
             if (!success) return@withContext Result.failure(IllegalStateException("修改会话标题失败"))
 
-            _sessionsFlow.value = _sessionsFlow.value.map {
-                if (it.id == sessionId) it.copy(title = newTitle) else it
+            _sessionsFlow.update { current ->
+                current.map {
+                    if (it.id == sessionId) it.copy(title = newTitle) else it
+                }
             }
             detailCache.remove(sessionId)
             Result.success(Unit)
@@ -212,14 +215,16 @@ class SessionRepositoryImpl(
             if (!success) return@withContext Result.failure(IllegalStateException("迁移工作区失败"))
 
             val newName = File(clean).name.ifBlank { clean }
-            _sessionsFlow.value = _sessionsFlow.value.map {
-                if (it.id == sessionId) {
-                    it.copy(
-                        workspacePath = clean,
-                        workspacePaths = listOf(clean),
-                        workspaceName = newName
-                    )
-                } else it
+            _sessionsFlow.update { current ->
+                current.map {
+                    if (it.id == sessionId) {
+                        it.copy(
+                            workspacePath = clean,
+                            workspacePaths = listOf(clean),
+                            workspaceName = newName
+                        )
+                    } else it
+                }
             }
             detailCache.remove(sessionId)
             Result.success(Unit)
@@ -279,14 +284,14 @@ class SessionRepositoryImpl(
             val success = source.togglePin(sessionId)
             if (!success) return@withContext Result.failure(IllegalStateException("切换置顶失败"))
 
-            val updated = _sessionsFlow.value.map {
-                if (it.id == sessionId) it.copy(isPinned = !it.isPinned) else it
-            }.sortedWith(
-                compareByDescending<SessionSummary> { it.isPinned }
-                    .thenByDescending { it.updatedAtEpochMillis }
-            )
-
-            _sessionsFlow.value = updated
+            _sessionsFlow.update { current ->
+                current.map {
+                    if (it.id == sessionId) it.copy(isPinned = !it.isPinned) else it
+                }.sortedWith(
+                    compareByDescending<SessionSummary> { it.isPinned }
+                        .thenByDescending { it.updatedAtEpochMillis }
+                )
+            }
             detailCache.remove(sessionId)
             Result.success(Unit)
         } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -318,7 +323,9 @@ class SessionRepositoryImpl(
                 detailCache.remove(id)
             }
         }
-        _sessionsFlow.value = _sessionsFlow.value.filterNot { it.id in deleted }
+        _sessionsFlow.update { current ->
+            current.filterNot { it.id in deleted }
+        }
         Result.success(deleted)
     }
 

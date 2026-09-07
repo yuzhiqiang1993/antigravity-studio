@@ -724,7 +724,7 @@ object SessionHostSyncService {
      * 运行时热重载广播：遍历运行中的 Language Server，通过 ConnectRPC UpdateConversationAnnotations 触发内存与 UI 实时重绘。
      * 优先复用 30s 内已验证的活跃端点，未命中时优先广播 Global LS（负责 cascade 全局对话），并发竞速探活。
      */
-    fun broadcastHotReload(sessionId: String, newTitle: String) {
+    suspend fun broadcastHotReload(sessionId: String, newTitle: String) {
         val payload = """{"cascade_id":"$sessionId","annotations":{"title":"$newTitle"},"merge_annotations":true}"""
 
         // 1. 优先快通道：若缓存中存在有效端点，直接推送
@@ -765,7 +765,7 @@ object SessionHostSyncService {
     /**
      * 运行时删除广播：向运行中的 Language Server 发送 DeleteCascadeTrajectory 或重置注解，促使宿主释放内存会话
      */
-    fun broadcastDeleteEvent(sessionId: String) {
+    suspend fun broadcastDeleteEvent(sessionId: String) {
         val candidates = discoverRunningLanguageServers()
         if (candidates.isEmpty()) return
 
@@ -789,18 +789,18 @@ object SessionHostSyncService {
                         appDataDir = cand.appDataDir,
                         timestamp = System.currentTimeMillis()
                     )
-                    AppLog.i(TAG) { "成功向宿主 LS (pid=${cand.pid}, port=$port, appData=${cand.appDataDir}) 推送会话删除事件: $sessionId" }
+                    AppLog.i(TAG) { "成功向宿主 LS (pid=${cand.pid}, port=$port) 推送会话删除事件: $sessionId" }
                 }
             }
         }
     }
 
     /**
-     * 对候选进程的监听端口进行协程并发竞速探活，首个响应 HTTP 协议的有效端口胜出
+     * 并发竞速探测候选端口，命中首个健康端点立即返回
      */
-    private fun findActiveRpcPort(cand: LsProcessCandidate): Pair<Int, String>? {
+    private suspend fun findActiveRpcPort(cand: LsProcessCandidate): Pair<Int, String>? = kotlinx.coroutines.coroutineScope {
         val ports = getListeningPortsForPid(cand.pid)
-        if (ports.isEmpty()) return null
+        if (ports.isEmpty()) return@coroutineScope null
 
         // 优先排列 49970..60000 范围的典型 IDE (50xxx) 与 App (49980) 端口
         val sortedPorts = ports.sortedWith(
@@ -810,20 +810,18 @@ object SessionHostSyncService {
             )
         )
 
-        return runBlocking(Dispatchers.IO) {
-            val deferreds = sortedPorts.map { port ->
-                async {
-                    if (probePort("https", port, cand.csrfToken)) {
-                        Pair(port, "https")
-                    } else if (probePort("http", port, cand.csrfToken)) {
-                        Pair(port, "http")
-                    } else {
-                        null
-                    }
+        val deferreds = sortedPorts.map { port ->
+            async(Dispatchers.IO) {
+                if (probePort("https", port, cand.csrfToken)) {
+                    Pair(port, "https")
+                } else if (probePort("http", port, cand.csrfToken)) {
+                    Pair(port, "http")
+                } else {
+                    null
                 }
             }
-            deferreds.firstNotNullOfOrNull { it.await() }
         }
+        deferreds.firstNotNullOfOrNull { it.await() }
     }
 
     private fun probePort(protocol: String, port: Int, csrfToken: String): Boolean {

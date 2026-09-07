@@ -26,6 +26,10 @@ import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
 import com.yuzhiqiang.antigravity.ui.screens.settings.*
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
@@ -151,7 +155,7 @@ fun SettingsScreen(
                 onTestOutboundProxy = viewModel::testOutboundProxy,
                 onClearOutboundProxyTestResult = viewModel::clearOutboundProxyTestResult,
                 onOpenDirectory = {
-                    openDirectoryError = openConfigDirectory(viewModel)
+                    openConfigDirectory(viewModel) { openDirectoryError = it }
                 },
                 onUpdateCustomPricing = { viewModel.updateCustomPricingPath(it) },
                 onUpdateCollectNonChatLogs = { viewModel.updateCollectNonChatLogs(it) },
@@ -250,14 +254,19 @@ private fun SettingsContent(
     }
 }
 
-private fun openConfigDirectory(viewModel: AppViewModel): String? {
+private fun openConfigDirectory(viewModel: AppViewModel, onResult: (String?) -> Unit) {
     val s = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
-    return try {
-        val dir = viewModel.configStore.configFile.parentFile ?: File(System.getProperty("user.home"))
-        if (!dir.exists()) dir.mkdirs()
-        val opened = DesktopPlatformService.openDirectory(dir)
-        if (opened) null else s.settingsUnsupportedPlatform
-    } catch (e: Exception) {
-        s.settingsOpenDirFailed(e.message ?: s.commonUnknown)
+    viewModel.viewModelScope.launch(Dispatchers.IO) {
+        val err = try {
+            val dir = viewModel.configStore.configFile.parentFile ?: File(System.getProperty("user.home"))
+            if (!dir.exists()) dir.mkdirs()
+            val opened = DesktopPlatformService.openDirectory(dir)
+            if (opened) null else s.settingsUnsupportedPlatform
+        } catch (e: Exception) {
+            s.settingsOpenDirFailed(e.message ?: s.commonUnknown)
+        }
+        withContext(Dispatchers.Main) {
+            onResult(err)
+        }
     }
 }

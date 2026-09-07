@@ -18,8 +18,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.ui.theme.isDark
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.*
@@ -928,13 +931,19 @@ private fun exportAccountsToFile(
         val finalFile = if (targetFile.name.endsWith(".json", ignoreCase = true)) targetFile else File(targetFile.parentFile, "${targetFile.name}.json")
         val count = viewModel.accounts.value.count { it.tokens.refreshToken.isNotBlank() }
         val exportedJson = viewModel.exportAccountsJson()
-        AtomicFileWriter.writeText(
-            target = finalFile,
-            content = exportedJson,
-            permissionPolicy = AtomicFileWriter.PermissionPolicy.OWNER_ONLY,
-            disallowSymlinks = true
-        ).getOrThrow()
-        viewModel.showNotice(s.accountsExportSuccessNotice(count, finalFile.name), NoticeKind.SUCCESS)
+        viewModel.viewModelScope.launch(Dispatchers.IO) {
+            try {
+                AtomicFileWriter.writeText(
+                    target = finalFile,
+                    content = exportedJson,
+                    permissionPolicy = AtomicFileWriter.PermissionPolicy.OWNER_ONLY,
+                    disallowSymlinks = true
+                ).getOrThrow()
+                viewModel.showNotice(s.accountsExportSuccessNotice(count, finalFile.name), NoticeKind.SUCCESS)
+            } catch (e: Exception) {
+                viewModel.showNotice(s.accountsExportFailedNotice(e.message ?: s.commonUnknown), NoticeKind.ERROR)
+            }
+        }
     } catch (e: Exception) {
         viewModel.showNotice(s.accountsExportFailedNotice(e.message ?: s.commonUnknown), NoticeKind.ERROR)
     }

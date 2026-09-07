@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -239,26 +240,21 @@ class ProviderModelDelegate(
 
     fun testSingleModel(binding: ProviderModelBinding, provider: Provider) {
         scope.launch(Dispatchers.IO) {
-            val updatedMap = modelTestStatusesFlow.value.toMutableMap()
-            updatedMap[binding.bindingId] = AppViewModel.ModelTestStatus(AppViewModel.ModelTestStatusKind.PENDING)
-            modelTestStatusesFlow.value = updatedMap
+            modelTestStatusesFlow.update { current ->
+                current + (binding.bindingId to AppViewModel.ModelTestStatus(AppViewModel.ModelTestStatusKind.PENDING))
+            }
 
             val result = ConnectionTester.testProvider(provider, binding)
-            val finalMap = modelTestStatusesFlow.value.toMutableMap()
-            if (result.success) {
-                finalMap[binding.bindingId] = AppViewModel.ModelTestStatus(
-                    status = AppViewModel.ModelTestStatusKind.SUCCESS,
-                    latencyMs = result.latencyMs
-                )
+            val finalStatus = if (result.success) {
                 showNotice(
                     s.modelsModelTestSuccess(binding.effectiveName, result.latencyMs),
                     NoticeKind.SUCCESS
                 )
-            } else {
-                finalMap[binding.bindingId] = AppViewModel.ModelTestStatus(
-                    status = AppViewModel.ModelTestStatusKind.ERROR,
-                    error = result.error ?: "HTTP ${result.statusCode}"
+                AppViewModel.ModelTestStatus(
+                    status = AppViewModel.ModelTestStatusKind.SUCCESS,
+                    latencyMs = result.latencyMs
                 )
+            } else {
                 showNotice(
                     s.modelsModelTestFailed(
                         binding.effectiveName,
@@ -266,8 +262,14 @@ class ProviderModelDelegate(
                     ),
                     NoticeKind.ERROR
                 )
+                AppViewModel.ModelTestStatus(
+                    status = AppViewModel.ModelTestStatusKind.ERROR,
+                    error = result.error ?: "HTTP ${result.statusCode}"
+                )
             }
-            modelTestStatusesFlow.value = finalMap
+            modelTestStatusesFlow.update { current ->
+                current + (binding.bindingId to finalStatus)
+            }
         }
     }
 
@@ -278,44 +280,39 @@ class ProviderModelDelegate(
         if (models.isEmpty()) return
 
         scope.launch(Dispatchers.IO) {
-            providerTestingIdsFlow.value = providerTestingIdsFlow.value + providerId
-            val pendingMap = modelTestStatusesFlow.value.toMutableMap()
-            models.forEach {
-                pendingMap[it.bindingId] = AppViewModel.ModelTestStatus(AppViewModel.ModelTestStatusKind.PENDING)
+            providerTestingIdsFlow.update { it + providerId }
+            modelTestStatusesFlow.update { current ->
+                current + models.associate { it.bindingId to AppViewModel.ModelTestStatus(AppViewModel.ModelTestStatusKind.PENDING) }
             }
-            modelTestStatusesFlow.value = pendingMap
 
             var successCount = 0
-            val updatedMap = modelTestStatusesFlow.value.toMutableMap()
+            val countMutex = Mutex()
             val semaphore = kotlinx.coroutines.sync.Semaphore(3)
-            val testMutex = Mutex()
             val jobs = models.map { model ->
                 launch {
                     semaphore.acquire()
                     try {
                         val result = ConnectionTester.testProvider(provider, model)
-                        testMutex.withLock {
-                            if (result.success) {
-                                successCount++
-                                updatedMap[model.bindingId] = AppViewModel.ModelTestStatus(
-                                    status = AppViewModel.ModelTestStatusKind.SUCCESS,
-                                    latencyMs = result.latencyMs
-                                )
-                            } else {
-                                updatedMap[model.bindingId] = AppViewModel.ModelTestStatus(
-                                    status = AppViewModel.ModelTestStatusKind.ERROR,
-                                    error = result.error ?: "HTTP ${result.statusCode}"
-                                )
-                            }
-                            modelTestStatusesFlow.value = updatedMap.toMap()
+                        val status = if (result.success) {
+                            countMutex.withLock { successCount++ }
+                            AppViewModel.ModelTestStatus(
+                                status = AppViewModel.ModelTestStatusKind.SUCCESS,
+                                latencyMs = result.latencyMs
+                            )
+                        } else {
+                            AppViewModel.ModelTestStatus(
+                                status = AppViewModel.ModelTestStatusKind.ERROR,
+                                error = result.error ?: "HTTP ${result.statusCode}"
+                            )
                         }
+                        modelTestStatusesFlow.update { it + (model.bindingId to status) }
                     } finally {
                         semaphore.release()
                     }
                 }
             }
             jobs.forEach { it.join() }
-            providerTestingIdsFlow.value = providerTestingIdsFlow.value - providerId
+            providerTestingIdsFlow.update { it - providerId }
 
             val total = models.size
             if (successCount == total) {
