@@ -33,7 +33,7 @@ internal class BoundedDebugTextBuffer(
     }
 
     private companion object {
-        const val DEFAULT_MAX_CHARS = 1_000_000
+        const val DEFAULT_MAX_CHARS = 100_000
         const val INITIAL_CAPACITY = 16_384
         const val TRUNCATION_MARKER_CAPACITY = 80
     }

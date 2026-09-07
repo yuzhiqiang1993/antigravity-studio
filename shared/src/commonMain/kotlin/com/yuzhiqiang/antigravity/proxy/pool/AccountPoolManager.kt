@@ -117,7 +117,7 @@ class AccountPoolManager(
                 if (parts.size >= 2) {
                     val payloadBytes = java.util.Base64.getUrlDecoder().decode(parts[1])
                     val payloadJson = String(payloadBytes, Charsets.UTF_8)
-                    val email = """"email"\s*:\s*"([^"]+)"""".toRegex().find(payloadJson)?.groupValues?.get(1)
+                    val email = JWT_EMAIL_REGEX.find(payloadJson)?.groupValues?.get(1)
                     if (!email.isNullOrBlank()) {
                         accounts.firstOrNull { it.email.equals(email, ignoreCase = true) }?.let { return it }
                     }
@@ -544,5 +544,9 @@ class AccountPoolManager(
         isManualOverride.set(true)
         _servingAccountId.value = accountId
         AppLog.i(logTag) { "已手动指定代理层出口服务账号: $accountId" }
+    }
+
+    private companion object {
+        val JWT_EMAIL_REGEX = Regex(""""email"\s*:\s*"([^"]+)"""")
     }
 }

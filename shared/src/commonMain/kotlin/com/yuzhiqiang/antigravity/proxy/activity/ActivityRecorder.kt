@@ -16,8 +16,19 @@ object ActivityRecorder {
     private val _logs = MutableStateFlow<List<ActivityLog>>(emptyList())
     val logs: StateFlow<List<ActivityLog>> = _logs.asStateFlow()
 
-    private const val MAX_PAYLOAD_CHARS = 1_000_000 // 约 1MB 字符限制，避免大 Payload 导致内存暴涨
+    private const val MAX_PAYLOAD_CHARS = 100_000 // 约 100KB 字符限制，避免大 Payload 导致老年代内存暴涨
     private const val IGNORED_LOG_ID = "__ignored_probe__"
+
+    private inline fun updateLogById(id: String, crossinline transform: (ActivityLog) -> ActivityLog) {
+        if (id == IGNORED_LOG_ID) return
+        _logs.update { current ->
+            val index = current.indexOfFirst { it.id == id }
+            if (index < 0) return@update current
+            val next = ArrayList(current)
+            next[index] = transform(current[index])
+            next
+        }
+    }
 
     internal fun isIgnoredProbe(method: String, path: String): Boolean {
         val trimmed = path.trim().lowercase()
@@ -86,35 +97,22 @@ object ActivityRecorder {
      * 流式产生首字时，原位更新首字耗时
      */
     fun updateFirstToken(id: String, firstTokenMs: Long) {
-        if (id == IGNORED_LOG_ID) return
-        _logs.update { current ->
-            current.map { log ->
-                if (log.id == id) log.copy(firstTokenMs = firstTokenMs) else log
-            }
-        }
+        updateLogById(id) { it.copy(firstTokenMs = firstTokenMs) }
     }
 
     /**
      * 触发重试时，原位更新该条请求的已重试次数
      */
     fun updateRetryCount(id: String, retryCount: Int) {
-        if (id == IGNORED_LOG_ID) return
-        _logs.update { current ->
-            current.map { log ->
-                if (log.id == id) log.copy(retryCount = retryCount) else log
-            }
-        }
+        updateLogById(id) { it.copy(retryCount = retryCount) }
     }
 
     /**
      * 触发故障转移换号重试时，原位更新该条请求的服务账号与接力状态
      */
     fun updateRoutedAccount(id: String, accountId: String?, accountEmail: String?, isRelayed: Boolean) {
-        if (id == IGNORED_LOG_ID) return
-        _logs.update { current ->
-            current.map { log ->
-                if (log.id == id) log.copy(routedAccountId = accountId, routedAccountEmail = accountEmail, isRelayed = isRelayed) else log
-            }
+        updateLogById(id) {
+            it.copy(routedAccountId = accountId, routedAccountEmail = accountEmail, isRelayed = isRelayed)
         }
     }
 
@@ -146,57 +144,50 @@ object ActivityRecorder {
         responseHeaders: Map<String, String>? = null,
         responseBody: String? = null
     ) {
-        if (id == IGNORED_LOG_ID) return
-        _logs.update { current ->
-            current.map { log ->
-                if (log.id == id) {
-                    val resolvedFirstTokenMs = firstTokenMs ?: log.firstTokenMs
-                    val resolvedLastTokenMs = lastTokenMs ?: log.lastTokenMs
-                    val resolvedOutputTokens = usage?.outputTokens ?: log.outputTokens
-                    val speedMetrics = calculateSpeedMetrics(
-                        outputTokens = resolvedOutputTokens,
-                        firstTokenMs = resolvedFirstTokenMs,
-                        lastTokenMs = resolvedLastTokenMs,
-                        durationMs = durationMs
-                    )
-                    log.copy(
-                        statusCode = statusCode,
-                        durationMs = durationMs,
-                        modelIdentity = (modelIdentity ?: log.modelIdentity)
-                            ?.withResponseModelId(responseModelId),
-                        providerName = providerName ?: log.providerName,
-                        errorMessage = errorMessage,
-                        errorSource = errorSource,
-                        inputTokens = usage?.inputTokens ?: log.inputTokens,
-                        outputTokens = resolvedOutputTokens,
-                        cacheReadTokens = usage?.cacheReadTokens ?: log.cacheReadTokens,
-                        cacheWriteTokens = usage?.cacheWriteTokens ?: log.cacheWriteTokens,
-                        reasoningTokens = usage?.reasoningTokens ?: log.reasoningTokens,
-                        unattributedTokens = usage?.unattributedTokens ?: log.unattributedTokens,
-                        totalTokens = usage?.totalTokens ?: log.totalTokens,
-                        firstByteMs = firstByteMs ?: log.firstByteMs,
-                        firstTokenMs = resolvedFirstTokenMs,
-                        lastTokenMs = resolvedLastTokenMs,
-                        generationDurationMs = speedMetrics.generationDurationMs,
-                        tokensPerSecond = speedMetrics.tokensPerSecond,
-                        timePerOutputTokenMs = speedMetrics.timePerOutputTokenMs,
-                        maxChunkGapMs = maxChunkGapMs ?: log.maxChunkGapMs,
-                        stallCount = (stallCount ?: log.stallCount).coerceAtLeast(0),
-                        stallDurationMs = (stallDurationMs ?: log.stallDurationMs)?.coerceAtLeast(0L),
-                        retryCount = if (retryCount > 0) retryCount else log.retryCount,
-                        sessionId = sessionId ?: log.sessionId,
-                        hostAccountEmail = hostAccountEmail ?: log.hostAccountEmail,
-                        routedAccountId = routedAccountId ?: log.routedAccountId,
-                        routedAccountEmail = routedAccountEmail ?: log.routedAccountEmail,
-                        isRelayed = isRelayed || log.isRelayed,
-                        responseHeaders = responseHeaders ?: log.responseHeaders,
-                        responseBody = sanitizePayload(responseBody) ?: log.responseBody,
-                        isPending = false
-                    )
-                } else {
-                    log
-                }
-            }
+        updateLogById(id) { log ->
+            val resolvedFirstTokenMs = firstTokenMs ?: log.firstTokenMs
+            val resolvedLastTokenMs = lastTokenMs ?: log.lastTokenMs
+            val resolvedOutputTokens = usage?.outputTokens ?: log.outputTokens
+            val speedMetrics = calculateSpeedMetrics(
+                outputTokens = resolvedOutputTokens,
+                firstTokenMs = resolvedFirstTokenMs,
+                lastTokenMs = resolvedLastTokenMs,
+                durationMs = durationMs
+            )
+            log.copy(
+                statusCode = statusCode,
+                durationMs = durationMs,
+                modelIdentity = (modelIdentity ?: log.modelIdentity)
+                    ?.withResponseModelId(responseModelId),
+                providerName = providerName ?: log.providerName,
+                errorMessage = errorMessage,
+                errorSource = errorSource,
+                inputTokens = usage?.inputTokens ?: log.inputTokens,
+                outputTokens = resolvedOutputTokens,
+                cacheReadTokens = usage?.cacheReadTokens ?: log.cacheReadTokens,
+                cacheWriteTokens = usage?.cacheWriteTokens ?: log.cacheWriteTokens,
+                reasoningTokens = usage?.reasoningTokens ?: log.reasoningTokens,
+                unattributedTokens = usage?.unattributedTokens ?: log.unattributedTokens,
+                totalTokens = usage?.totalTokens ?: log.totalTokens,
+                firstByteMs = firstByteMs ?: log.firstByteMs,
+                firstTokenMs = resolvedFirstTokenMs,
+                lastTokenMs = resolvedLastTokenMs,
+                generationDurationMs = speedMetrics.generationDurationMs,
+                tokensPerSecond = speedMetrics.tokensPerSecond,
+                timePerOutputTokenMs = speedMetrics.timePerOutputTokenMs,
+                maxChunkGapMs = maxChunkGapMs ?: log.maxChunkGapMs,
+                stallCount = (stallCount ?: log.stallCount).coerceAtLeast(0),
+                stallDurationMs = (stallDurationMs ?: log.stallDurationMs)?.coerceAtLeast(0L),
+                retryCount = if (retryCount > 0) retryCount else log.retryCount,
+                sessionId = sessionId ?: log.sessionId,
+                hostAccountEmail = hostAccountEmail ?: log.hostAccountEmail,
+                routedAccountId = routedAccountId ?: log.routedAccountId,
+                routedAccountEmail = routedAccountEmail ?: log.routedAccountEmail,
+                isRelayed = isRelayed || log.isRelayed,
+                responseHeaders = responseHeaders ?: log.responseHeaders,
+                responseBody = sanitizePayload(responseBody) ?: log.responseBody,
+                isPending = false
+            )
         }
     }
 
