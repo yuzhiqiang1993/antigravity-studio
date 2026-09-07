@@ -144,7 +144,7 @@ fun AccountPoolRelayConfigDialog(
                                 modifier = Modifier.size(22.dp)
                             )
                             Text(
-                                text = "自动换号与备用账号",
+                                text = s.relayDialogTitle,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 18.sp
@@ -152,7 +152,7 @@ fun AccountPoolRelayConfigDialog(
                             )
                         }
                         Text(
-                            text = "当前账号额度用尽或被限流时，自动用备用账号顶上，写代码不被打断",
+                            text = s.relayDialogSubtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -197,7 +197,7 @@ fun AccountPoolRelayConfigDialog(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "一键切到最佳账号",
+                                        text = s.relayDialogImmediateTitle,
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.5.sp
@@ -205,7 +205,7 @@ fun AccountPoolRelayConfigDialog(
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = "自动挑选当前剩余额度最多、没被限流的账号（免重启 App 直接生效）",
+                                        text = s.relayDialogImmediateDesc,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -226,7 +226,7 @@ fun AccountPoolRelayConfigDialog(
                                         modifier = Modifier.size(15.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("立即切号", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text(s.relayDialogImmediateBtn, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -244,7 +244,7 @@ fun AccountPoolRelayConfigDialog(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "开启自动换号",
+                                text = s.relayDialogEnableTitle,
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp
@@ -253,7 +253,7 @@ fun AccountPoolRelayConfigDialog(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "额度见底或遇到 429 时，后台自动换备用号继续跑，不用手动去切。",
+                                text = s.relayDialogEnableDesc,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -295,7 +295,7 @@ fun AccountPoolRelayConfigDialog(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = "提前换号阈值：",
+                                            text = s.relayDialogThresholdLabel,
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 13.5.sp
@@ -303,9 +303,9 @@ fun AccountPoolRelayConfigDialog(
                                         )
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             listOf(
-                                                0 to "仅限流 (429)",
+                                                0 to s.relayDialogThresholdRateLimitOnly,
                                                 3 to "≤ 3%",
-                                                5 to "≤ 5% (推荐)",
+                                                5 to "≤ 5% ${s.relayDialogRecommendedSuffix}",
                                                 10 to "≤ 10%",
                                                 15 to "≤ 15%",
                                                 20 to "≤ 20%"
@@ -328,14 +328,14 @@ fun AccountPoolRelayConfigDialog(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = "备用号最低剩余额度：",
+                                            text = s.relayDialogCandidateMinLabel,
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 13.5.sp
                                             )
                                         )
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            listOf(10 to "≥ 10%", 15 to "≥ 15% (推荐)", 20 to "≥ 20%", 30 to "≥ 30%", 50 to "≥ 50%").forEach { (minPct, label) ->
+                                            listOf(10 to "≥ 10%", 15 to "≥ 15% ${s.relayDialogRecommendedSuffix}", 20 to "≥ 20%", 30 to "≥ 30%", 50 to "≥ 50%").forEach { (minPct, label) ->
                                                 RelayPresetChip(
                                                     selected = candidateMinPercent == minPct,
                                                     label = label,
@@ -354,14 +354,19 @@ fun AccountPoolRelayConfigDialog(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = "被限流后冷却多久：",
+                                            text = s.relayDialogCooldownLabel,
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 13.5.sp
                                             )
                                         )
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            listOf(10 to "10 分钟", 15 to "15 分钟 (推荐)", 30 to "30 分钟", 60 to "1 小时").forEach { (mins, label) ->
+                                            listOf(
+                                                10 to s.relayDialogMinutes(10),
+                                                15 to "${s.relayDialogMinutes(15)} ${s.relayDialogRecommendedSuffix}",
+                                                30 to s.relayDialogMinutes(30),
+                                                60 to s.relayDialogHours(1)
+                                            ).forEach { (mins, label) ->
                                                 RelayPresetChip(
                                                     selected = cooldownMinutes == mins,
                                                     label = label,
@@ -387,14 +392,14 @@ fun AccountPoolRelayConfigDialog(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "换号时发送桌面通知",
+                                        text = s.relayDialogNotifyTitle,
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.5.sp
                                         )
                                     )
                                     Text(
-                                        text = "后台自动换用其他账号时，弹窗提醒当前使用的是哪一个",
+                                        text = s.relayDialogNotifyDesc,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -411,7 +416,7 @@ fun AccountPoolRelayConfigDialog(
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
-                                        text = "允许轮换的备用账号：",
+                                        text = s.relayDialogAllowedAccountsLabel,
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.5.sp
@@ -496,7 +501,7 @@ fun AccountPoolRelayConfigDialog(
                         }
                     ) {
                         Text(
-                            text = "恢复默认 (关闭)",
+                            text = s.relayDialogResetDefault,
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -283,7 +283,7 @@ fun StudioAccountCard(
                             border = BorderStroke(1.dp, servingBadgeStyle.border)
                         ) {
                             Text(
-                                text = "正在替补",
+                                text = s.accountsBadgeRelayServing,
                                 fontSize = StudioDesignTokens.TextSize.badge,
                                 fontWeight = FontWeight.Bold,
                                 color = servingBadgeStyle.text,

@@ -445,7 +445,7 @@ fun AccountSwitchDialog(
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                             ) {
                                 Text(
-                                    text = "⚡️ 立即换用 (免重启)",
+                                    text = s.accountsSwitchImmediatelyNoRestart,
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold

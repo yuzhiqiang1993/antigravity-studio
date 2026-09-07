@@ -390,7 +390,7 @@ fun AccountsScreen(
 
                             // 自动换号设置 (对齐 Cockpit 插件规范)
                             StudioTooltip(
-                                text = if (config.accountPoolRelayConfig.enabled) "自动换号设置 (已开启)" else "自动换号设置 (未开启)"
+                                text = if (config.accountPoolRelayConfig.enabled) s.accountsRelaySettingsTooltipEnabled else s.accountsRelaySettingsTooltipDisabled
                             ) {
                                 IconButton(
                                     onClick = { showAccountPoolRelayConfigDialog = true },
@@ -398,7 +398,7 @@ fun AccountsScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.SyncAlt,
-                                        contentDescription = "自动换号设置",
+                                        contentDescription = s.accountsRelaySettingsContentDesc,
                                         modifier = Modifier.size(StudioDesignTokens.Sizes.topIconInnerSize),
                                         tint = if (config.accountPoolRelayConfig.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -488,7 +488,7 @@ fun AccountsScreen(
 
         // 自动换号运行态看板横条：只要开启了自动换号即常驻展示当前替补账号、下个替补账号以及当前激活状态
         fun formatEmail(email: String?): String {
-            if (email.isNullOrBlank()) return "无可用账号"
+            if (email.isNullOrBlank()) return s.accountsRelayNoAccount
             return if (isPrivacyMode) AppLog.maskEmail(email) else email
         }
 
@@ -538,7 +538,7 @@ fun AccountsScreen(
                             tint = if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = if (isCurrentlyRelaying) "替补运行中" else "自动换号就绪",
+                            text = if (isCurrentlyRelaying) s.accountsRelayBannerRunning else s.accountsRelayBannerReady,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
@@ -582,16 +582,16 @@ fun AccountsScreen(
                                 )
                                 Text(
                                     text = if (isCurrentlyRelaying) {
-                                        "当前: ${formatEmail(currentRelayAccount?.email)}"
+                                        s.accountsRelayCurrent(formatEmail(currentRelayAccount?.email))
                                     } else {
-                                        "首选: ${formatEmail(currentRelayAccount?.email)}"
+                                        s.accountsRelayPrimary(formatEmail(currentRelayAccount?.email))
                                     },
                                     fontSize = 11.5.sp,
                                     fontWeight = if (isCurrentlyRelaying) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = if (isCurrentlyRelaying) "(正在服务)" else "(待命中)",
+                                    text = if (isCurrentlyRelaying) s.accountsRelayServingStatus else s.accountsRelayStandbyStatus,
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -620,9 +620,9 @@ fun AccountsScreen(
                             ) {
                                 Text(
                                     text = if (nextRelayAccount != null) {
-                                        "下个: ${formatEmail(nextRelayAccount.email)}"
+                                        s.accountsRelayNext(formatEmail(nextRelayAccount.email))
                                     } else {
-                                        "下个: 无后续备用"
+                                        s.accountsRelayNextNone
                                     },
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Normal,
@@ -634,7 +634,7 @@ fun AccountsScreen(
                         // 4. 阈值规则辅助提示
                         val threshold = config.accountPoolRelayConfig.preemptiveThresholdPercent
                         val enablePreemptive = config.accountPoolRelayConfig.enablePreemptiveRelay
-                        val ruleText = if (enablePreemptive && threshold > 0) "剩余 ≤$threshold% 自动换号" else "429 自动避让"
+                        val ruleText = if (enablePreemptive && threshold > 0) s.accountsRelayRuleThreshold(threshold) else s.accountsRelayRule429
                         Text(
                             text = "· $ruleText",
                             fontSize = 11.sp,
@@ -653,7 +653,7 @@ fun AccountsScreen(
                                 modifier = Modifier.height(28.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                             ) {
-                                Text("切回主号", fontSize = 11.5.sp)
+                                Text(s.accountsRelaySwitchToHost, fontSize = 11.5.sp)
                             }
                         }
                         TextButton(
@@ -661,7 +661,7 @@ fun AccountsScreen(
                             modifier = Modifier.height(28.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                         ) {
-                            Text("换号设置", fontSize = 11.5.sp)
+                            Text(s.accountsRelaySettingsBtn, fontSize = 11.5.sp)
                         }
                     }
                 }
@@ -744,8 +744,8 @@ fun AccountsScreen(
 
                                         val standbyLabel = when {
                                             !isRelayEnabled || matchesIde || matchesAppCli || isFallbackHost || isServingThis -> null
-                                            currentRelayAccount != null && acc.id == currentRelayAccount.id -> "首选待命"
-                                            nextRelayAccount != null && acc.id == nextRelayAccount.id -> if (isCurrentlyRelaying) "下个待命" else "次选待命"
+                                            currentRelayAccount != null && acc.id == currentRelayAccount.id -> s.accountsBadgePrimaryStandby
+                                            nextRelayAccount != null && acc.id == nextRelayAccount.id -> if (isCurrentlyRelaying) s.accountsBadgeNextStandby else s.accountsBadgeSecondaryStandby
                                             else -> null
                                         }
 

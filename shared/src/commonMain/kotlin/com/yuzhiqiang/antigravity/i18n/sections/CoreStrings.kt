@@ -41,6 +41,45 @@ interface CoreStrings {
     val accountsAuthFailed: String
     val accountsCopiedEmail: String
     fun accountsEmailTooltip(email: String): String
+    val accountsBadgeRelayServing: String
+    val accountsBadgePrimaryStandby: String
+    val accountsBadgeNextStandby: String
+    val accountsBadgeSecondaryStandby: String
+    val accountsRelayBannerRunning: String
+    val accountsRelayBannerReady: String
+    fun accountsRelayCurrent(email: String): String
+    fun accountsRelayPrimary(email: String): String
+    val accountsRelayServingStatus: String
+    val accountsRelayStandbyStatus: String
+    fun accountsRelayNext(email: String): String
+    val accountsRelayNextNone: String
+    val accountsRelayNoAccount: String
+    fun accountsRelayRuleThreshold(threshold: Int): String
+    val accountsRelayRule429: String
+    val accountsRelaySwitchToHost: String
+    val accountsRelaySettingsBtn: String
+    val accountsRelaySettingsTooltipEnabled: String
+    val accountsRelaySettingsTooltipDisabled: String
+    val accountsRelaySettingsContentDesc: String
+    val accountsSwitchImmediatelyNoRestart: String
+    val relayDialogTitle: String
+    val relayDialogSubtitle: String
+    val relayDialogImmediateTitle: String
+    val relayDialogImmediateDesc: String
+    val relayDialogImmediateBtn: String
+    val relayDialogEnableTitle: String
+    val relayDialogEnableDesc: String
+    val relayDialogThresholdLabel: String
+    val relayDialogThresholdRateLimitOnly: String
+    val relayDialogRecommendedSuffix: String
+    val relayDialogCandidateMinLabel: String
+    val relayDialogCooldownLabel: String
+    fun relayDialogMinutes(mins: Int): String
+    fun relayDialogHours(hours: Int): String
+    val relayDialogNotifyTitle: String
+    val relayDialogNotifyDesc: String
+    val relayDialogAllowedAccountsLabel: String
+    val relayDialogResetDefault: String
 
 
     // Overview & Proxy Card
@@ -300,6 +339,45 @@ object CoreStringsZh : CoreStrings {
     override val accountsAuthFailed = "账号授权失败"
     override val accountsCopiedEmail = "已复制账号邮箱"
     override fun accountsEmailTooltip(email: String) = "账号邮箱: $email (点击复制)"
+    override val accountsBadgeRelayServing = "正在替补"
+    override val accountsBadgePrimaryStandby = "首选待命"
+    override val accountsBadgeNextStandby = "下个待命"
+    override val accountsBadgeSecondaryStandby = "次选待命"
+    override val accountsRelayBannerRunning = "替补运行中"
+    override val accountsRelayBannerReady = "自动换号就绪"
+    override fun accountsRelayCurrent(email: String) = "当前: $email"
+    override fun accountsRelayPrimary(email: String) = "首选: $email"
+    override val accountsRelayServingStatus = "(正在服务)"
+    override val accountsRelayStandbyStatus = "(待命中)"
+    override fun accountsRelayNext(email: String) = "下个: $email"
+    override val accountsRelayNextNone = "下个: 无后续备用"
+    override val accountsRelayNoAccount = "无可用账号"
+    override fun accountsRelayRuleThreshold(threshold: Int) = "剩余 ≤$threshold% 自动换号"
+    override val accountsRelayRule429 = "429 自动避让"
+    override val accountsRelaySwitchToHost = "切回主号"
+    override val accountsRelaySettingsBtn = "换号设置"
+    override val accountsRelaySettingsTooltipEnabled = "自动换号设置 (已开启)"
+    override val accountsRelaySettingsTooltipDisabled = "自动换号设置 (未开启)"
+    override val accountsRelaySettingsContentDesc = "自动换号设置"
+    override val accountsSwitchImmediatelyNoRestart = "⚡️ 立即换用 (免重启)"
+    override val relayDialogTitle = "自动换号与备用账号"
+    override val relayDialogSubtitle = "当前账号额度用尽或被限流时，自动用备用账号顶上，写代码不被打断"
+    override val relayDialogImmediateTitle = "一键切到最佳账号"
+    override val relayDialogImmediateDesc = "自动挑选当前剩余额度最多、没被限流的账号（免重启 App 直接生效）"
+    override val relayDialogImmediateBtn = "立即切号"
+    override val relayDialogEnableTitle = "开启自动换号"
+    override val relayDialogEnableDesc = "额度见底或遇到 429 时，后台自动换备用号继续跑，不用手动去切。"
+    override val relayDialogThresholdLabel = "提前换号阈值："
+    override val relayDialogThresholdRateLimitOnly = "仅限流 (429)"
+    override val relayDialogRecommendedSuffix = "(推荐)"
+    override val relayDialogCandidateMinLabel = "备用号最低剩余额度："
+    override val relayDialogCooldownLabel = "被限流后冷却多久："
+    override fun relayDialogMinutes(mins: Int) = "$mins 分钟"
+    override fun relayDialogHours(hours: Int) = "$hours 小时"
+    override val relayDialogNotifyTitle = "换号时发送桌面通知"
+    override val relayDialogNotifyDesc = "后台自动换用其他账号时，弹窗提醒当前使用的是哪一个"
+    override val relayDialogAllowedAccountsLabel = "允许轮换的备用账号："
+    override val relayDialogResetDefault = "恢复默认 (关闭)"
 
 
     override val overviewProxyCardTitle = "本地代理服务"
@@ -591,6 +669,45 @@ object CoreStringsEn : CoreStrings {
     override val accountsAuthFailed = "Authorization failed"
     override val accountsCopiedEmail = "Account email copied to clipboard"
     override fun accountsEmailTooltip(email: String) = "Account email: $email (Click to copy)"
+    override val accountsBadgeRelayServing = "Serving"
+    override val accountsBadgePrimaryStandby = "Primary Standby"
+    override val accountsBadgeNextStandby = "Next Standby"
+    override val accountsBadgeSecondaryStandby = "Secondary Standby"
+    override val accountsRelayBannerRunning = "Failover Active"
+    override val accountsRelayBannerReady = "Auto-Switch Ready"
+    override fun accountsRelayCurrent(email: String) = "Current: $email"
+    override fun accountsRelayPrimary(email: String) = "Primary: $email"
+    override val accountsRelayServingStatus = "(Serving)"
+    override val accountsRelayStandbyStatus = "(Standby)"
+    override fun accountsRelayNext(email: String) = "Next: $email"
+    override val accountsRelayNextNone = "Next: None"
+    override val accountsRelayNoAccount = "No Account Available"
+    override fun accountsRelayRuleThreshold(threshold: Int) = "Auto-switch at ≤$threshold%"
+    override val accountsRelayRule429 = "Auto-switch on 429"
+    override val accountsRelaySwitchToHost = "Switch to Host"
+    override val accountsRelaySettingsBtn = "Switch Settings"
+    override val accountsRelaySettingsTooltipEnabled = "Auto-Switch Settings (Enabled)"
+    override val accountsRelaySettingsTooltipDisabled = "Auto-Switch Settings (Disabled)"
+    override val accountsRelaySettingsContentDesc = "Auto-Switch Settings"
+    override val accountsSwitchImmediatelyNoRestart = "⚡️ Switch Now (No Restart)"
+    override val relayDialogTitle = "Auto-Switch & Backup Accounts"
+    override val relayDialogSubtitle = "Automatically failover to healthy backup accounts when quota is exhausted or rate-limited."
+    override val relayDialogImmediateTitle = "Switch to Best Account"
+    override val relayDialogImmediateDesc = "Select the account with the highest quota and no rate limits (applies immediately)."
+    override val relayDialogImmediateBtn = "Switch Now"
+    override val relayDialogEnableTitle = "Enable Auto-Switch"
+    override val relayDialogEnableDesc = "Automatically switch to backup accounts when quota runs out or on 429 errors."
+    override val relayDialogThresholdLabel = "Preemptive Threshold:"
+    override val relayDialogThresholdRateLimitOnly = "429 Only"
+    override val relayDialogRecommendedSuffix = "(Recommended)"
+    override val relayDialogCandidateMinLabel = "Min Backup Quota:"
+    override val relayDialogCooldownLabel = "Cooldown Duration:"
+    override fun relayDialogMinutes(mins: Int) = "$mins min"
+    override fun relayDialogHours(hours: Int) = "$hours hr"
+    override val relayDialogNotifyTitle = "Desktop Notifications"
+    override val relayDialogNotifyDesc = "Notify when an account switch happens in the background."
+    override val relayDialogAllowedAccountsLabel = "Allowed Backup Accounts:"
+    override val relayDialogResetDefault = "Reset to Default (Disabled)"
 
 
     override val overviewProxyCardTitle = "Local Proxy Server"
