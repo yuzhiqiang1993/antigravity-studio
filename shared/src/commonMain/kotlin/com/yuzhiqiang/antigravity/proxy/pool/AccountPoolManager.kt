@@ -314,7 +314,7 @@ class AccountPoolManager(
             _servingAccountId.value = nextAccount.id
             if (fromAccount != null && fromAccount.id != nextAccount.id) {
                 AppLog.i(logTag) {
-                    "⚡️ 触发自动接力：账号 ${fromAccount.email} 额度耗尽(429)，已自动切换至 ${nextAccount.email} 替补服务"
+                    "⚡️ 触发自动替补：账号 ${fromAccount.email} 额度耗尽(429)，已自动切换至 ${nextAccount.email} 替补服务"
                 }
                 _relayEvents.tryEmit(
                     AccountRelayEvent(
@@ -415,6 +415,45 @@ class AccountPoolManager(
             val snapshot = quotasProvider()[acc.id] ?: return@sortedByDescending 0.0
             snapshot.primaryQuotas().map { it.remainingFraction }.minOrNull() ?: 0.0
         }
+    }
+
+    /**
+     * 获取当前处于高优先级的替补账号梯队（包含当前最高替补账号与下一个待命替补账号）
+     */
+    fun getTopRelayBackupAccounts(hostAccountId: String? = null): List<AccountInfo> {
+        val config = configStore.currentConfig.accountPoolRelayConfig
+        if (!config.enabled) return emptyList()
+
+        val allAccounts = accountStore.currentAccounts()
+        val candidates = getRankedBackupCandidates(hostAccountId)
+        val servingId = _servingAccountId.value
+
+        // 判断当前是否正在替补 (非主账号提供替补服务)
+        val isCurrentlyRelaying = servingId != null && servingId != hostAccountId
+
+        val result = mutableListOf<AccountInfo>()
+
+        // 1. 最高替补账号: 优先取当前正在提供替补服务的账号，否则取候选池首位
+        val topRelay = if (isCurrentlyRelaying) {
+            allAccounts.firstOrNull { it.id == servingId } ?: candidates.firstOrNull()
+        } else {
+            candidates.firstOrNull()
+        }
+        if (topRelay != null) {
+            result.add(topRelay)
+        }
+
+        // 2. 下一个替补账号: 排除当前最高替补账号后的下一顺位账号
+        val nextRelay = if (isCurrentlyRelaying) {
+            candidates.firstOrNull { it.id != servingId }
+        } else {
+            candidates.getOrNull(1)
+        }
+        if (nextRelay != null && nextRelay.id != topRelay?.id) {
+            result.add(nextRelay)
+        }
+
+        return result
     }
 
     /**

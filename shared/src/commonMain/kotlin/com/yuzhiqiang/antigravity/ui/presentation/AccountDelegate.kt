@@ -41,7 +41,8 @@ class AccountDelegate(
     private val showNotice: (String, NoticeKind) -> Unit,
     private val onRefreshHostStatus: () -> Unit,
     private val onFetchOfficialModels: () -> Job,
-    private val servingAccountIdProvider: (() -> String?)? = null
+    private val servingAccountIdProvider: (() -> String?)? = null,
+    private val backupAccountsProvider: (() -> List<AccountInfo>)? = null
 ) {
 
     private val accountSwitchRequestActive = AtomicBoolean(false)
@@ -504,14 +505,17 @@ class AccountDelegate(
     }
 
     /**
-     * 获取所有需要高频轮询的活跃账号列表（包含宿主主账号与当前生效的接力备用账号）
+     * 获取所有需要高频轮询的活跃账号列表（包含宿主正在登录的主账号与替补账号，替补账号与登录账号保持相同刷新周期）
      */
     fun currentActiveAccounts(): List<AccountInfo> {
         val list = currentHostActiveAccounts().toMutableList()
+        val hostIds = list.map { it.id }.toSet()
         val servingId = servingAccountIdProvider?.invoke()
-        if (!servingId.isNullOrBlank()) {
+        if (!servingId.isNullOrBlank() && servingId !in hostIds) {
             accountStore.currentAccounts().firstOrNull { it.id == servingId }?.let { list.add(it) }
         }
+        val backups = backupAccountsProvider?.invoke().orEmpty()
+        list.addAll(backups)
         return list.distinctBy { it.id }
     }
 

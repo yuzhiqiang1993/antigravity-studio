@@ -427,7 +427,8 @@ class AppViewModel(
         showNotice = ::showNotice,
         onRefreshHostStatus = ::refreshHostStatus,
         onFetchOfficialModels = providerModelDelegate::fetchOfficialModels,
-        servingAccountIdProvider = { accountPoolManager.servingAccountId.value }
+        servingAccountIdProvider = { accountPoolManager.servingAccountId.value },
+        backupAccountsProvider = { accountPoolManager.getTopRelayBackupAccounts() }
     )
 
     private val sessionDelegate = SessionDelegate(

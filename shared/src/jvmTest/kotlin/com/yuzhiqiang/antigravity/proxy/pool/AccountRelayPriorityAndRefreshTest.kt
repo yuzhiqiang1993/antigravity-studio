@@ -97,10 +97,11 @@ class AccountRelayPriorityAndRefreshTest {
             showNotice = { _, _ -> },
             onRefreshHostStatus = {},
             onFetchOfficialModels = { Job() },
-            servingAccountIdProvider = { currentServingId }
+            servingAccountIdProvider = { currentServingId },
+            backupAccountsProvider = { listOf(accountRelay) }
         )
 
-        // 1. 当正在使用备用号 acc_relay 时，currentActiveAccounts 必须同时包含 IDE账号、App账号和正在使用的备用账号
+        // 1. 替补账号和当前登录账号必须都包含在 currentActiveAccounts 中，刷新周期保持一致
         val activeAccounts = accountDelegate.currentActiveAccounts()
         val activeIds = activeAccounts.map { it.id }.toSet()
 
@@ -108,43 +109,44 @@ class AccountRelayPriorityAndRefreshTest {
         assertTrue(activeIds.contains("acc_app"), "必须包含 App 活跃账号")
         assertTrue(activeIds.contains("acc_relay"), "处于正在使用的备用号必须作为活跃账号，以保证额度刷新周期同 App/IDE 完全一致")
         assertEquals(3, activeAccounts.size, "普通闲置账号不应进入高频活跃刷新列表")
-
-        // 2. 当切回主号（无备用号接力）时，备用号不再作为高频活跃刷新对象
-        currentServingId = "acc_app"
-        val activeAfterReset = accountDelegate.currentActiveAccounts()
-        val idsAfterReset = activeAfterReset.map { it.id }.toSet()
-        assertEquals(2, activeAfterReset.size)
-        assertTrue(idsAfterReset.contains("acc_ide"))
-        assertTrue(idsAfterReset.contains("acc_app"))
     }
 
     @Test
     fun testRelayAccountSortedDirectlyAfterAppAndIde() {
         val ideActiveEmail = "ide@example.com"
         val appCliActiveEmail = "app@example.com"
-        val servingAccountId = "acc_relay"
+        val currentRelayAccount = accountRelay
+        val nextRelayAccount = accountIdle
+
+        val hasExplicitHostLogin = !ideActiveEmail.isNullOrBlank() || !appCliActiveEmail.isNullOrBlank()
 
         fun hostActiveRank(acc: AccountInfo): Int {
             val isIde = !ideActiveEmail.isNullOrBlank() && acc.email.equals(ideActiveEmail, ignoreCase = true)
             val isAppCli = !appCliActiveEmail.isNullOrBlank() && acc.email.equals(appCliActiveEmail, ignoreCase = true)
-            val isRelayServing = acc.id == servingAccountId && !isIde && !isAppCli
 
-            return when {
-                isIde && isAppCli -> 0
-                isIde -> 1
-                isAppCli -> 2
-                isRelayServing -> 3
-                else -> 4
-            }
+            // 1. 优先展示 App&CLI, IDE 正在登录的账号
+            if (isIde && isAppCli) return 0
+            if (isIde) return 1
+            if (isAppCli) return 2
+
+            // 未登录账号绝不抢占替补账号的前排
+            if (!hasExplicitHostLogin && acc.isActive) return 2
+
+            // 2. 然后显示最高的替补账号，然后展示下一个替补的账号
+            if (acc.id == currentRelayAccount.id) return 3
+            if (acc.id == nextRelayAccount.id) return 4
+
+            // 3. 其他账号正常展示
+            return 5
         }
 
         val allList = listOf(accountIdle, accountRelay, accountApp, accountIde)
         val sortedList = allList.sortedBy { hostActiveRank(it) }
 
-        // 验证最终展现顺序：IDE(1) -> App(2) -> 正在接力的备用号(3) -> 普通闲置号(4)
-        assertEquals("acc_ide", sortedList[0].id, "第 1 位应为 IDE 活跃账号")
-        assertEquals("acc_app", sortedList[1].id, "第 2 位应为 App 活跃账号")
-        assertEquals("acc_relay", sortedList[2].id, "第 3 位应为正在接力的备用账号 (排在 App 和 IDE 之后)")
-        assertEquals("acc_idle", sortedList[3].id, "第 4 位应为普通闲置账号")
+        // 验证最终展现顺序：IDE(1) -> App(2) -> 最高替补账号(3) -> 下一个替补账号(4)
+        assertEquals("acc_ide", sortedList[0].id, "第 1 位应为 IDE 正在登录账号")
+        assertEquals("acc_app", sortedList[1].id, "第 2 位应为 App 正在登录账号")
+        assertEquals("acc_relay", sortedList[2].id, "第 3 位应为最高替补账号")
+        assertEquals("acc_idle", sortedList[3].id, "第 4 位应为下一个替补账号")
     }
 }
