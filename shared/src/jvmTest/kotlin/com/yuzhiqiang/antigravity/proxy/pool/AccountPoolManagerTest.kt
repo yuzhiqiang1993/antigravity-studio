@@ -129,6 +129,27 @@ class AccountPoolManagerTest {
     }
 
     @Test
+    fun testCachedServingAccountEvictedWhenExcludedLater() = runBlocking {
+        val hostA = accountStore.currentAccounts().first { it.id == "acc_a" }
+        val b = poolManager.handle429AndSelectNext("acc_a")
+        assertEquals("acc_b", b?.id)
+        assertEquals("acc_b", poolManager.getOrSelectServingAccount(hostAccount = hostA)?.id)
+
+        configStore.saveConfig(
+            configStore.currentConfig.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    excludedAccountIds = listOf("acc_b")
+                )
+            )
+        )
+
+        val candidate = poolManager.getOrSelectServingAccount(hostAccount = hostA)
+        assertNotNull(candidate)
+        assertEquals("acc_c", candidate.id)
+    }
+
+    @Test
     fun testForceServingAccountImmediately() {
         // 手动立即切换至账号 C
         poolManager.forceServingAccount("acc_c")

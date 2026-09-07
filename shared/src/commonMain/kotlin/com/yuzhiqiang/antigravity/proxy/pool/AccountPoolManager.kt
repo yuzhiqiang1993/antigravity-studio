@@ -235,7 +235,8 @@ class AccountPoolManager(
         val currentRelayId = hostServingMap[effectiveHost.id] ?: _servingAccountId.value
         if (currentRelayId != null && currentRelayId != effectiveHost.id) {
             val currentRelay = allAccounts.firstOrNull { it.id == currentRelayId }
-            if (currentRelay != null && !isAccountInCooldown(currentRelay.id)) {
+            val isExcluded = configStore.currentConfig.accountPoolRelayConfig.excludedAccountIds.contains(currentRelayId)
+            if (currentRelay != null && !isAccountInCooldown(currentRelay.id) && !isExcluded) {
                 // 检查当前替补账号是否自身也需要交接
                 if (isAccountBelowThreshold(currentRelay.id)) {
                     val next = selectCandidate(failedAccountId = currentRelay.id, hostAccountId = effectiveHost.id)
@@ -256,6 +257,11 @@ class AccountPoolManager(
                 hostServingMap[effectiveHost.id] = currentRelay.id
                 _servingAccountId.value = currentRelay.id
                 return currentRelay
+            } else if (isExcluded) {
+                hostServingMap.remove(effectiveHost.id)
+                if (_servingAccountId.value == currentRelayId) {
+                    _servingAccountId.value = null
+                }
             }
         }
 
