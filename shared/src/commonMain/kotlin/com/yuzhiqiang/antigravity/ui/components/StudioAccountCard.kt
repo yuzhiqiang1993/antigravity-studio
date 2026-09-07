@@ -107,8 +107,60 @@ fun StudioAccountCard(
     val cardInteractionSource = remember { MutableInteractionSource() }
     val isCardHovered by cardInteractionSource.collectIsHoveredAsState()
 
-    val borderColor by androidx.compose.animation.animateColorAsState(
-        targetValue = StudioGlassTokens.cleanBorderColor(isDark, isCardHovered),
+    val isSelected = isAnyActive || isRelayServing || relayStandbyLabel != null
+
+    val targetBorderWidth = if (isSelected) {
+        StudioGlassTokens.activeBorderWidth
+    } else {
+        StudioGlassTokens.borderWidth
+    }
+
+    val animatedBorderWidth by androidx.compose.animation.core.animateDpAsState(
+        targetValue = targetBorderWidth,
+        animationSpec = androidx.compose.animation.core.tween(150)
+    )
+
+    val targetBorderColor = when {
+        isRelayServing -> {
+            // 正在替补服务账号: 专属琥珀金选中边框
+            if (isDark) {
+                if (isCardHovered) Color(0xFFFBBF24) else Color(0xFFF59E0B).copy(alpha = 0.75f)
+            } else {
+                if (isCardHovered) Color(0xFFD97706) else Color(0xFFF59E0B).copy(alpha = 0.70f)
+            }
+        }
+        relayStandbyLabel != null -> {
+            // 待命候补账号: 专属天青蓝选中边框
+            if (isDark) {
+                if (isCardHovered) Color(0xFF38BDF8) else Color(0xFF0284C7).copy(alpha = 0.70f)
+            } else {
+                if (isCardHovered) Color(0xFF0284C7) else Color(0xFF0284C7).copy(alpha = 0.60f)
+            }
+        }
+        isDualActive -> {
+            // 多宿主同时激活: 沉稳翡翠绿选中边框
+            if (isDark) {
+                if (isCardHovered) Color(0xFF34D399) else Color(0xFF059669).copy(alpha = 0.75f)
+            } else {
+                if (isCardHovered) Color(0xFF059669) else Color(0xFF047857).copy(alpha = 0.65f)
+            }
+        }
+        isAnyActive -> {
+            // 宿主激活 (IDE / App / CLI): 品牌强调色选中边框
+            if (isDark) {
+                if (isCardHovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.80f)
+            } else {
+                if (isCardHovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.70f)
+            }
+        }
+        else -> {
+            // 普通账号: 默认微轮廓边框
+            StudioGlassTokens.cleanBorderColor(isDark, isCardHovered)
+        }
+    }
+
+    val animatedBorderColor by androidx.compose.animation.animateColorAsState(
+        targetValue = targetBorderColor,
         animationSpec = androidx.compose.animation.core.tween(150)
     )
 
@@ -118,8 +170,8 @@ fun StudioAccountCard(
         modifier = modifier
             .fillMaxWidth()
             .border(
-                width = StudioGlassTokens.borderWidth,
-                color = borderColor,
+                width = animatedBorderWidth,
+                color = animatedBorderColor,
                 shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card)
             )
             .hoverable(cardInteractionSource),
@@ -224,30 +276,32 @@ fun StudioAccountCard(
                     }
 
                     if (isRelayServing && !isDualActive) {
+                        val servingBadgeStyle = StudioBadgeColors.relayServingBadge(isDark)
                         Surface(
                             shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                            color = servingBadgeStyle.bg,
+                            border = BorderStroke(1.dp, servingBadgeStyle.border)
                         ) {
                             Text(
-                                text = "⚡️ 正在替补",
+                                text = "正在替补",
                                 fontSize = StudioDesignTokens.TextSize.badge,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                color = servingBadgeStyle.text,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                     } else if (relayStandbyLabel != null && activeHostLabel == null) {
+                        val standbyBadgeStyle = StudioBadgeColors.relayStandbyBadge(isDark)
                         Surface(
                             shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.55f else 0.75f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = if (isDark) 0.40f else 0.30f))
+                            color = standbyBadgeStyle.bg,
+                            border = BorderStroke(1.dp, standbyBadgeStyle.border)
                         ) {
                             Text(
                                 text = relayStandbyLabel,
                                 fontSize = StudioDesignTokens.TextSize.badge,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                color = standbyBadgeStyle.text,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }

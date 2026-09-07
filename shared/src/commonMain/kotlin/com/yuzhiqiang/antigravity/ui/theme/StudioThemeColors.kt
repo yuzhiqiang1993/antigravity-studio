@@ -106,6 +106,46 @@ object StudioBadgeColors {
             )
         }
     }
+
+    /**
+     * 正在替补服务徽章 (对比度强化，专业沉稳的琥珀暖金)
+     */
+    @Composable
+    fun relayServingBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
+        return if (isDark) {
+            BadgeStyle(
+                bg = Color(0xFFD97706).copy(alpha = 0.26f),
+                text = Color(0xFFFDE68A), // Amber-200，在深色卡片上极高对比度
+                border = Color(0xFFF59E0B).copy(alpha = 0.55f)
+            )
+        } else {
+            BadgeStyle(
+                bg = Color(0xFFFEF3C7), // Amber-100 柔和暖底
+                text = Color(0xFFB45309), // Amber-700 清晰深金，对比度强
+                border = Color(0xFFF59E0B).copy(alpha = 0.50f)
+            )
+        }
+    }
+
+    /**
+     * 待命候补徽章 (下个待命/首选待命/次选待命，清晰对比度的高级天青蓝)
+     */
+    @Composable
+    fun relayStandbyBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
+        return if (isDark) {
+            BadgeStyle(
+                bg = Color(0xFF0284C7).copy(alpha = 0.24f),
+                text = Color(0xFFBAE6FD), // Sky-200，在深色卡片上极高对比度
+                border = Color(0xFF38BDF8).copy(alpha = 0.50f)
+            )
+        } else {
+            BadgeStyle(
+                bg = Color(0xFFE0F2FE), // Sky-100 清爽天蓝底
+                text = Color(0xFF0369A1), // Sky-700 清晰深天蓝，绝不泛灰
+                border = Color(0xFF0284C7).copy(alpha = 0.42f)
+            )
+        }
+    }
 }
 
 /**
