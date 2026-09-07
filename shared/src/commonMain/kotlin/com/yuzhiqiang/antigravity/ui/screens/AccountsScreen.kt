@@ -112,7 +112,31 @@ fun AccountsScreen(
 
     val isDark = MaterialTheme.isDark
 
-    // 过滤与排序 (将 App & CLI 和 IDE 活跃账号固定置顶在前面，紧随其后为正在接力使用的备用账号)
+    // 自动换号运行态状态与候选排序
+    val isRelayEnabled = config.accountPoolRelayConfig.enabled
+    val effectiveHostAccount = activeAccount ?: accounts.firstOrNull()
+    val backupCandidates = remember(accounts, quotas, config.accountPoolRelayConfig, effectiveHostAccount, servingAccountId) {
+        if (isRelayEnabled) {
+            viewModel.accountPoolManager.getRankedBackupCandidates(effectiveHostAccount?.id)
+        } else {
+            emptyList()
+        }
+    }
+    val isCurrentlyRelaying = isRelayEnabled && servingAccountId != null && servingAccountId != effectiveHostAccount?.id
+
+    val currentRelayAccount: AccountInfo? = if (isCurrentlyRelaying) {
+        accounts.firstOrNull { it.id == servingAccountId } ?: backupCandidates.firstOrNull()
+    } else {
+        backupCandidates.firstOrNull()
+    }
+
+    val nextRelayAccount: AccountInfo? = if (isCurrentlyRelaying) {
+        backupCandidates.firstOrNull { it.id != servingAccountId }
+    } else {
+        backupCandidates.getOrNull(1)
+    }
+
+    // 过滤与排序 (宿主登录/活跃主账号排在最前，紧随其后为待命/接力的两个账号)
     val displayAccounts = remember(
         accounts,
         searchQuery,
@@ -121,7 +145,10 @@ fun AccountsScreen(
         activeAccount,
         appCliActiveEmail,
         ideActiveEmail,
-        servingAccountId
+        servingAccountId,
+        isRelayEnabled,
+        currentRelayAccount,
+        nextRelayAccount
     ) {
         val query = searchQuery.trim().lowercase()
         val list = if (query.isEmpty()) {
@@ -136,15 +163,26 @@ fun AccountsScreen(
         fun hostActiveRank(acc: AccountInfo): Int {
             val isIde = !ideActiveEmail.isNullOrBlank() && acc.email.equals(ideActiveEmail, ignoreCase = true)
             val isAppCli = !appCliActiveEmail.isNullOrBlank() && acc.email.equals(appCliActiveEmail, ignoreCase = true)
-            val isRelayServing = servingAccountId != null && acc.id == servingAccountId && !isIde && !isAppCli
+            val isHostActive = (effectiveHostAccount != null && acc.id == effectiveHostAccount.id) || acc.isActive
 
-            return when {
-                isIde && isAppCli -> 0 // 多宿主共同活跃排第 1 位
-                isIde -> 1             // IDE 活跃排前
-                isAppCli -> 2          // App & CLI 活跃排前
-                isRelayServing -> 3    // 正在接力的备用号排在 App 和 IDE 之后
-                else -> 4              // 普通账号排在后续
+            // 1. 宿主登录/活跃主账号排在最前
+            if (isIde && isAppCli) return 0 // 多宿主共同活跃排第 1 位
+            if (isIde) return 1             // IDE 活跃
+            if (isAppCli) return 2          // App & CLI 活跃
+            if (isHostActive) return 2      // 宿主当前活跃主账号
+
+            // 2. 若开启了自动换号，待命/接力的两个账号紧随宿主账号之后
+            if (isRelayEnabled) {
+                if (currentRelayAccount != null && acc.id == currentRelayAccount.id) {
+                    return 3 // 当前生效 / 首选待命账号
+                }
+                if (nextRelayAccount != null && acc.id == nextRelayAccount.id) {
+                    return 4 // 下一个备用待命账号
+                }
             }
+
+            // 3. 普通账号排在后续
+            return 5
         }
 
         when (sortMode) {
@@ -453,25 +491,6 @@ fun AccountsScreen(
         }
 
         // 自动换号运行态看板横条：只要开启了自动换号即常驻展示当前替补账号、下个替补账号以及当前激活状态
-        val isRelayEnabled = config.accountPoolRelayConfig.enabled
-        val effectiveHostAccount = activeAccount ?: accounts.firstOrNull()
-        val backupCandidates = remember(accounts, quotas, config.accountPoolRelayConfig, effectiveHostAccount, servingAccountId) {
-            viewModel.accountPoolManager.getRankedBackupCandidates(effectiveHostAccount?.id)
-        }
-        val isCurrentlyRelaying = isRelayEnabled && servingAccountId != null && servingAccountId != effectiveHostAccount?.id
-
-        val currentRelayAccount: AccountInfo? = if (isCurrentlyRelaying) {
-            accounts.firstOrNull { it.id == servingAccountId } ?: backupCandidates.firstOrNull()
-        } else {
-            backupCandidates.firstOrNull()
-        }
-
-        val nextRelayAccount: AccountInfo? = if (isCurrentlyRelaying) {
-            backupCandidates.firstOrNull { it.id != servingAccountId }
-        } else {
-            backupCandidates.getOrNull(1)
-        }
-
         fun formatEmail(email: String?): String {
             if (email.isNullOrBlank()) return "无可用账号"
             return if (isPrivacyMode) AppLog.maskEmail(email) else email
@@ -723,6 +742,14 @@ fun AccountsScreen(
                                             ignoreCase = true
                                         )
 
+                                        val isServingThis = isRelayEnabled && servingAccountId != null && acc.id == servingAccountId && !matchesIde && !matchesAppCli
+                                        val standbyLabel = when {
+                                            !isRelayEnabled || matchesIde || matchesAppCli || isServingThis -> null
+                                            currentRelayAccount != null && acc.id == currentRelayAccount.id -> "首选待命"
+                                            nextRelayAccount != null && acc.id == nextRelayAccount.id -> if (isCurrentlyRelaying) "下个待命" else "次选待命"
+                                            else -> null
+                                        }
+
                                         Box(
                                             modifier = Modifier.weight(1f)
                                         ) {
@@ -733,7 +760,8 @@ fun AccountsScreen(
                                                 isPrivacyMode = isPrivacyMode,
                                                 isIdeActive = matchesIde,
                                                 isAppCliActive = matchesAppCli,
-                                                isRelayServing = (isRelayEnabled && servingAccountId != null && acc.id == servingAccountId && !matchesIde && !matchesAppCli),
+                                                isRelayServing = isServingThis,
+                                                relayStandbyLabel = standbyLabel,
                                                 isSwitching = isAccountSwitching,
                                                 onSetActive = {
                                                     if (!isAccountSwitching) {

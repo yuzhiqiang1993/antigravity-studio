@@ -82,6 +82,7 @@ fun StudioAccountCard(
     isCliActive: Boolean = false,
     isSwitching: Boolean = false,
     isRelayServing: Boolean = false,
+    relayStandbyLabel: String? = null,
     onSetActive: () -> Unit,
     onRefresh: () -> Unit,
     onCopyToken: () -> Unit,
@@ -233,6 +234,20 @@ fun StudioAccountCard(
                                 fontSize = StudioDesignTokens.TextSize.badge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    } else if (relayStandbyLabel != null && activeHostLabel == null) {
+                        Surface(
+                            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.55f else 0.75f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = if (isDark) 0.40f else 0.30f))
+                        ) {
+                            Text(
+                                text = relayStandbyLabel,
+                                fontSize = StudioDesignTokens.TextSize.badge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
