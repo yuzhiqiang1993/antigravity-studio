@@ -49,6 +49,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -343,6 +344,38 @@ private fun SmoothUsagePlot(
         textMeasurer.measure(text = UsageNumberFormatter.formatTokens(label2Tokens), style = yAxisTextStyle)
     }
 
+    val density = LocalDensity.current
+    val dashEffect = remember(density) {
+        with(density) {
+            PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()), 0f)
+        }
+    }
+    val indicatorDashEffect = remember(density) {
+        with(density) {
+            PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()), 0f)
+        }
+    }
+
+    val activeIndices = remember(buckets) {
+        buckets.indices
+            .filter { buckets[it].totalTokens > 0L }
+            .sortedByDescending { buckets[it].totalTokens }
+    }
+
+    val cachedMeasuredBadges = remember(buckets, peakBadgeStyle, nodeBadgeStyle) {
+        val peakIdx = buckets.indices.maxByOrNull { buckets[it].totalTokens }?.takeIf { buckets[it].totalTokens > 0L }
+        buckets.mapIndexed { idx, bucket ->
+            if (bucket.totalTokens <= 0L) null
+            else {
+                val isPeak = idx == peakIdx
+                textMeasurer.measure(
+                    text = UsageNumberFormatter.formatTokens(bucket.totalTokens),
+                    style = if (isPeak) peakBadgeStyle else nodeBadgeStyle
+                )
+            }
+        }
+    }
+
     Canvas(modifier = modifier) {
         val activeRatios = currentRatios.value
         val activeMaxTokens = currentAnimatedMaxTokens.value
@@ -355,7 +388,6 @@ private fun SmoothUsagePlot(
         val chartHeight = (plotBottom - chartTop).coerceAtLeast(1f)
         val xStep = if (buckets.size <= 1) 0f else plotWidth / (buckets.size - 1)
         val sliceWidth = (plotWidth / maxOf(1, buckets.size)).coerceAtLeast(4f)
-        val dashEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()), 0f)
 
         for (line in 0..3) {
             val y = chartTop + chartHeight * line / 3f
@@ -398,7 +430,7 @@ private fun SmoothUsagePlot(
                         start = Offset(point.x, plotTop),
                         end = Offset(point.x, plotBottom),
                         strokeWidth = 1.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()), 0f)
+                        pathEffect = indicatorDashEffect
                     )
                 }
             }
@@ -468,21 +500,12 @@ private fun SmoothUsagePlot(
                 }
             }
 
-            val activeIndices = buckets.indices
-                .filter { buckets[it].totalTokens > 0L }
-                .sortedByDescending { buckets[it].totalTokens }
-
             val occupiedRanges = mutableListOf<ClosedFloatingPointRange<Float>>()
 
             for (idx in activeIndices) {
+                val measured = cachedMeasuredBadges.getOrNull(idx) ?: continue
                 val pt = points[idx]
-                val tokens = buckets[idx].totalTokens
                 val isPeak = idx == peakIndex
-                val badgeText = UsageNumberFormatter.formatTokens(tokens)
-                val measured = textMeasurer.measure(
-                    text = badgeText,
-                    style = if (isPeak) peakBadgeStyle else nodeBadgeStyle
-                )
                 val paddingH = if (isPeak) 6.dp.toPx() else 4.5.dp.toPx()
                 val paddingV = if (isPeak) 2.dp.toPx() else 1.5.dp.toPx()
                 val badgeW = measured.size.width + paddingH * 2

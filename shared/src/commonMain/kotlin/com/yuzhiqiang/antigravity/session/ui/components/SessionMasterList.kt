@@ -766,8 +766,7 @@ fun SessionMasterList(
                         state.groups.forEach { group ->
                             @OptIn(ExperimentalFoundationApi::class)
                             stickyHeader(key = "group_${group.groupKey}") {
-                                val groupSessionIds = group.items.map { it.id }.toSet()
-                                val isAllGroupSelected = groupSessionIds.isNotEmpty() && state.selectedSessionIds.containsAll(groupSessionIds)
+                                val isAllGroupSelected = group.items.isNotEmpty() && group.items.all { it.id in state.selectedSessionIds }
 
                                 SessionGroupHeader(
                                     group = group,
