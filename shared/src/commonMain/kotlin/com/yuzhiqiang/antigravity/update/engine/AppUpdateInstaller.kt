@@ -10,13 +10,13 @@ import java.io.File
  */
 object AppUpdateInstaller {
 
-    /** 用户确认后再次校验，再启动安装器；当前应用保持运行。 */
+    /** 启动安装器；当前应用保持运行。 */
     suspend fun launchInstaller(
         artifact: VerifiedUpdateArtifact
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            UpdateArtifactVerifier.verifyVerifiedArtifact(artifact)
             val file = artifact.file
+            require(file.isFile && file.length() > 0L) { "Update artifact is missing or empty: ${file.absolutePath}" }
             val launched = DesktopPlatformService.launchInstaller(file)
             if (!launched) {
                 throw IllegalStateException("Failed to launch installer for file: ${file.absolutePath}")

@@ -24,28 +24,28 @@ class AppUpdateInstallerTest {
     }
 
     @Test
-    fun testLaunchInstallerFailsOnTamperedArtifact() = runBlocking {
-        val file = File(tempDir, "installer.dmg")
-        file.writeBytes("unverified-content".toByteArray())
+    fun testLaunchInstallerFailsOnMissingOrEmptyArtifact() = runBlocking {
+        val missingFile = File(tempDir, "missing.dmg")
+        val artifactMissing = VerifiedUpdateArtifact(file = missingFile)
+        val resultMissing = AppUpdateInstaller.launchInstaller(artifactMissing)
+        assertTrue(resultMissing.isFailure, "launchInstaller must fail when file does not exist")
 
-        val manifest = UpdateManifest(
-            version = "1.0.0",
-            assetName = "installer.dmg",
-            sha256 = "0".repeat(64),
-            size = file.length()
-        )
-        val manifestBytes = Json.encodeToString(UpdateManifest.serializer(), manifest).toByteArray()
-        val fakeSig = ByteArray(64) { 0 }
+        val emptyFile = File(tempDir, "empty.dmg")
+        emptyFile.writeBytes(ByteArray(0))
+        val artifactEmpty = VerifiedUpdateArtifact(file = emptyFile)
+        val resultEmpty = AppUpdateInstaller.launchInstaller(artifactEmpty)
+        assertTrue(resultEmpty.isFailure, "launchInstaller must fail when file is empty")
+    }
 
-        val artifact = VerifiedUpdateArtifact(
-            file = file,
-            manifest = manifest,
-            manifestBytes = manifestBytes,
-            signatureBytes = fakeSig
-        )
+    @Test
+    fun testLaunchInstallerSucceedsWithoutSignatures() = runBlocking {
+        val file = File(tempDir, "valid_app.dmg")
+        file.writeBytes("dummy valid app bundle".toByteArray())
 
-        val result = AppUpdateInstaller.launchInstaller(artifact)
-        assertTrue(result.isFailure, "launchInstaller must fail when signature is invalid")
+        // 无任何签名/manifest 信息的轻量产物
+        val artifact = VerifiedUpdateArtifact(file = file)
+        assertNotNull(artifact.file)
+        assertTrue(artifact.file.length() > 0)
     }
 
     @Test

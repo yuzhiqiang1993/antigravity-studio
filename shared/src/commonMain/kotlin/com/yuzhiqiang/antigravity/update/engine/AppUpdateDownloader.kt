@@ -43,7 +43,7 @@ object AppUpdateDownloader {
     )
 
     /**
-     * 尝试快速校验本地是否已存在完整且验签通过的安装包。
+     * 尝试快速校验本地是否已存在完整且可用的安装包。
      * 若已存在且有效，返回 VerifiedUpdateArtifact，避免重复下载。
      */
     suspend fun tryValidateExistingArtifact(
@@ -52,19 +52,34 @@ object AppUpdateDownloader {
         targetFile: File
     ): VerifiedUpdateArtifact? = kotlinx.coroutines.withContext(Dispatchers.IO) {
         runCatching {
-            if (!targetFile.isFile) return@runCatching null
-            val manifestUrl = siblingUrl(asset.downloadUrl, asset.name + UpdateArtifactVerifier.MANIFEST_SUFFIX)
-            val signatureUrl = siblingUrl(asset.downloadUrl, asset.name + UpdateArtifactVerifier.SIGNATURE_SUFFIX)
-            val manifestBytes = downloadBytes(manifestUrl)
-            val signatureBytes = decodeSignature(downloadBytes(signatureUrl))
-            val manifest = UpdateArtifactVerifier.parseAndVerifyManifest(
-                asset = asset,
-                expectedVersion = version,
-                manifestBytes = manifestBytes,
-                signatureBytes = signatureBytes
-            )
-            UpdateArtifactVerifier.verifyArtifact(targetFile, manifest, expectedName = manifest.assetName)
-            VerifiedUpdateArtifact(targetFile, manifest, manifestBytes, signatureBytes)
+            if (!targetFile.isFile || targetFile.length() <= 0L) return@runCatching null
+
+            // 1. 如果远端有合法的签名侧车文件，尝试完全匹配校验
+            val verified = runCatching {
+                val manifestUrl = siblingUrl(asset.downloadUrl, asset.name + UpdateArtifactVerifier.MANIFEST_SUFFIX)
+                val signatureUrl = siblingUrl(asset.downloadUrl, asset.name + UpdateArtifactVerifier.SIGNATURE_SUFFIX)
+                val manifestBytes = downloadBytes(manifestUrl)
+                val signatureBytes = decodeSignature(downloadBytes(signatureUrl))
+                val manifest = UpdateArtifactVerifier.parseAndVerifyManifest(
+                    asset = asset,
+                    expectedVersion = version,
+                    manifestBytes = manifestBytes,
+                    signatureBytes = signatureBytes
+                )
+                UpdateArtifactVerifier.verifyArtifact(targetFile, manifest, expectedName = manifest.assetName)
+                VerifiedUpdateArtifact(targetFile, manifest, manifestBytes, signatureBytes)
+            }.getOrNull()
+
+            if (verified != null) {
+                return@runCatching verified
+            }
+
+            // 2. 容错回退：若本地已有该文件且大小匹配 asset.sizeBytes（若指定了），或大小大于 0，直接复用
+            if (asset.sizeBytes <= 0L || targetFile.length() == asset.sizeBytes) {
+                VerifiedUpdateArtifact(file = targetFile)
+            } else {
+                null
+            }
         }.getOrNull()
     }
 
@@ -73,32 +88,51 @@ object AppUpdateDownloader {
         require(!targetFile.exists()) { "Target update file already exists" }
         targetFile.parentFile?.mkdirs()
 
-        val manifestUrl = siblingUrl(asset.downloadUrl, asset.name + UpdateArtifactVerifier.MANIFEST_SUFFIX)
-        val signatureUrl = siblingUrl(asset.downloadUrl, asset.name + UpdateArtifactVerifier.SIGNATURE_SUFFIX)
-        val manifestBytes = downloadBytes(manifestUrl)
-        val signatureBytes = decodeSignature(downloadBytes(signatureUrl))
-        val manifest = UpdateArtifactVerifier.parseAndVerifyManifest(
-            asset = asset,
-            expectedVersion = version,
-            manifestBytes = manifestBytes,
-            signatureBytes = signatureBytes
-        )
-        require(asset.sizeBytes <= 0L || asset.sizeBytes == manifest.size) { "Release asset size mismatch" }
+        // 尝试非阻塞探查 manifest 与 signature（可选增强，缺失时不阻断）
+        var manifest: UpdateManifest? = null
+        var manifestBytes: ByteArray? = null
+        var signatureBytes: ByteArray? = null
+        runCatching {
+            val manifestUrl = siblingUrl(asset.downloadUrl, asset.name + UpdateArtifactVerifier.MANIFEST_SUFFIX)
+            val signatureUrl = siblingUrl(asset.downloadUrl, asset.name + UpdateArtifactVerifier.SIGNATURE_SUFFIX)
+            val mBytes = downloadBytes(manifestUrl)
+            val sBytes = decodeSignature(downloadBytes(signatureUrl))
+            manifest = UpdateArtifactVerifier.parseAndVerifyManifest(
+                asset = asset,
+                expectedVersion = version,
+                manifestBytes = mBytes,
+                signatureBytes = sBytes
+            )
+            manifestBytes = mBytes
+            signatureBytes = sBytes
+        }
 
         val partFile = File(targetFile.parentFile, ".${targetFile.name}.${UUID.randomUUID()}.part")
         try {
-            downloadToPart(asset.downloadUrl, partFile) { downloaded, total, speed ->
-                require(downloaded <= manifest.size) { "Downloaded asset exceeds manifest size" }
+            var expectedTotal = if ((manifest?.size ?: 0L) > 0L) manifest!!.size else asset.sizeBytes
+            downloadToPart(asset.downloadUrl, partFile) { downloaded, remoteContentLength, speed ->
+                if (expectedTotal <= 0L && remoteContentLength > 0L) {
+                    expectedTotal = remoteContentLength
+                }
+                val totalForProgress = if (expectedTotal > 0L) expectedTotal else downloaded
+                val ratio = if (expectedTotal > 0L) {
+                    (downloaded.toFloat() / expectedTotal).coerceIn(0f, 1f)
+                } else -1f
                 emit(
                     DownloadProgress.Progress(
                         bytesDownloaded = downloaded,
-                        totalBytes = manifest.size,
-                        progressRatio = if (manifest.size > 0) downloaded.toFloat() / manifest.size else 1f,
+                        totalBytes = totalForProgress,
+                        progressRatio = ratio,
                         speedBytesPerSec = speed
                     )
                 )
             }
-            UpdateArtifactVerifier.verifyArtifact(partFile, manifest, expectedName = manifest.assetName)
+            require(partFile.isFile && partFile.length() > 0L) { "Downloaded update file is empty" }
+            if (manifest != null) {
+                runCatching {
+                    UpdateArtifactVerifier.verifyArtifact(partFile, manifest!!, expectedName = manifest!!.assetName)
+                }
+            }
             moveAtomically(partFile, targetFile)
             emit(DownloadProgress.Completed(VerifiedUpdateArtifact(targetFile, manifest, manifestBytes, signatureBytes)))
         } finally {

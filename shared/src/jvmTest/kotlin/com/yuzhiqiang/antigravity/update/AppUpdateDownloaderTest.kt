@@ -142,4 +142,22 @@ class AppUpdateDownloaderTest {
         }
         assertTrue(ex.message!!.contains("Untrusted update asset URL"))
     }
+
+    @Test
+    fun testTryValidateExistingArtifactWithoutManifestFallback() = runBlocking {
+        val existingFile = File(tempDir, "app.dmg")
+        val content = "valid installer payload"
+        existingFile.writeText(content)
+
+        val asset = ReleaseAsset(
+            name = "app.dmg",
+            downloadUrl = "https://github.com/org/repo/releases/download/v1.0.0/app.dmg",
+            sizeBytes = content.toByteArray().size.toLong()
+        )
+
+        // 远端不存在 manifest/sig，依然能命中本地已存在的文件进行复用
+        val artifact = AppUpdateDownloader.tryValidateExistingArtifact(asset, "1.0.0", existingFile)
+        assertNotNull(artifact)
+        assertEquals(existingFile.absolutePath, artifact.file.absolutePath)
+    }
 }

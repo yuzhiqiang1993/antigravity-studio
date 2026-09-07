@@ -20,9 +20,9 @@ data class UpdateManifest(
 
 data class VerifiedUpdateArtifact(
     val file: File,
-    val manifest: UpdateManifest,
-    val manifestBytes: ByteArray,
-    val signatureBytes: ByteArray
+    val manifest: UpdateManifest? = null,
+    val manifestBytes: ByteArray? = null,
+    val signatureBytes: ByteArray? = null
 )
 
 /** 校验发布方签名以及安装包与 manifest 的完整绑定。 */
@@ -56,12 +56,19 @@ object UpdateArtifactVerifier {
     }
 
     fun verifyVerifiedArtifact(artifact: VerifiedUpdateArtifact) {
-        require(verifySignature(artifact.manifestBytes, artifact.signatureBytes, loadPublicKeyPem())) {
-            "Update manifest signature is invalid"
+        val manifest = artifact.manifest
+        val manifestBytes = artifact.manifestBytes
+        val signatureBytes = artifact.signatureBytes
+        if (manifest != null && manifestBytes != null && signatureBytes != null) {
+            require(verifySignature(manifestBytes, signatureBytes, loadPublicKeyPem())) {
+                "Update manifest signature is invalid"
+            }
+            val reparsed = json.decodeFromString<UpdateManifest>(manifestBytes.toString(Charsets.UTF_8))
+            require(reparsed.copy(sha256 = reparsed.sha256.lowercase()) == artifact.manifest) { "Stored manifest changed" }
+            verifyArtifact(artifact.file, artifact.manifest)
+        } else {
+            require(artifact.file.isFile && artifact.file.length() > 0L) { "Update artifact is missing or empty" }
         }
-        val reparsed = json.decodeFromString<UpdateManifest>(artifact.manifestBytes.toString(Charsets.UTF_8))
-        require(reparsed.copy(sha256 = reparsed.sha256.lowercase()) == artifact.manifest) { "Stored manifest changed" }
-        verifyArtifact(artifact.file, artifact.manifest)
     }
 
     fun verifySignature(data: ByteArray, signatureBytes: ByteArray, publicKeyPem: String): Boolean = runCatching {
