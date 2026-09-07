@@ -520,25 +520,7 @@ class SessionDelegate(
         if (oldTitle == trimmed) return
 
         // 1. 0ms 立即执行前端乐观更新 (Optimistic UI Update)
-        _uiState.update { state ->
-            val updatedSessions = state.sessions.map { if (it.id == sessionId) it.copy(title = trimmed) else it }
-            val updatedFiltered = state.filteredSessions.map { if (it.id == sessionId) it.copy(title = trimmed) else it }
-            val updatedGroups = state.groups.map { group ->
-                group.copy(items = group.items.map { if (it.id == sessionId) it.copy(title = trimmed) else it })
-            }
-            val updatedActive = if (state.activeSession?.id == sessionId) state.activeSession.copy(title = trimmed) else state.activeSession
-            val updatedDetail = if (state.activeSessionDetail?.summary?.id == sessionId) {
-                state.activeSessionDetail.copy(summary = state.activeSessionDetail.summary.copy(title = trimmed))
-            } else state.activeSessionDetail
-
-            state.copy(
-                sessions = updatedSessions,
-                filteredSessions = updatedFiltered,
-                groups = updatedGroups,
-                activeSession = updatedActive,
-                activeSessionDetail = updatedDetail
-            )
-        }
+        _uiState.update { applySessionTransform(it, sessionId) { session -> session.copy(title = trimmed) } }
 
         // 2. 后台异步执行持久化写盘与物理同步，失败时自动回滚
         scope.launch(dispatchers.io) {
@@ -547,26 +529,7 @@ class SessionDelegate(
             if (result.isSuccess) {
                 showNotice(s.sessionsRenameSuccess(trimmed), NoticeKind.SUCCESS)
             } else {
-                // 自动回滚状态
-                _uiState.update { state ->
-                    val rollbackSessions = state.sessions.map { if (it.id == sessionId) it.copy(title = oldTitle) else it }
-                    val rollbackFiltered = state.filteredSessions.map { if (it.id == sessionId) it.copy(title = oldTitle) else it }
-                    val rollbackGroups = state.groups.map { group ->
-                        group.copy(items = group.items.map { if (it.id == sessionId) it.copy(title = oldTitle) else it })
-                    }
-                    val rollbackActive = if (state.activeSession?.id == sessionId) state.activeSession.copy(title = oldTitle) else state.activeSession
-                    val rollbackDetail = if (state.activeSessionDetail?.summary?.id == sessionId) {
-                        state.activeSessionDetail.copy(summary = state.activeSessionDetail.summary.copy(title = oldTitle))
-                    } else state.activeSessionDetail
-
-                    state.copy(
-                        sessions = rollbackSessions,
-                        filteredSessions = rollbackFiltered,
-                        groups = rollbackGroups,
-                        activeSession = rollbackActive,
-                        activeSessionDetail = rollbackDetail
-                    )
-                }
+                _uiState.update { applySessionTransform(it, sessionId) { session -> session.copy(title = oldTitle) } }
                 showNotice(s.sessionsRenameFailed, NoticeKind.ERROR)
             }
         }
@@ -584,37 +547,10 @@ class SessionDelegate(
         val newName = File(cleanPath).name.ifBlank { cleanPath }
 
         // 1. 0ms 乐观更新
-        _uiState.update { state ->
-            val updatedSessions = state.sessions.map {
-                if (it.id == sessionId) it.copy(workspacePath = cleanPath, workspacePaths = listOf(cleanPath), workspaceName = newName) else it
+        _uiState.update {
+            applySessionTransform(it, sessionId) { session ->
+                session.copy(workspacePath = cleanPath, workspacePaths = listOf(cleanPath), workspaceName = newName)
             }
-            val updatedFiltered = state.filteredSessions.map {
-                if (it.id == sessionId) it.copy(workspacePath = cleanPath, workspacePaths = listOf(cleanPath), workspaceName = newName) else it
-            }
-            val isSearching = state.currentFilter.query.isNotBlank()
-            val updatedGroups = if (state.currentFilter.groupByPath) {
-                computeGroups(updatedFiltered, state.collapsedGroupKeys, isSearching = isSearching)
-            } else emptyList()
-            val updatedActive = if (state.activeSession?.id == sessionId) {
-                state.activeSession.copy(workspacePath = cleanPath, workspacePaths = listOf(cleanPath), workspaceName = newName)
-            } else state.activeSession
-            val updatedDetail = if (state.activeSessionDetail?.summary?.id == sessionId) {
-                state.activeSessionDetail.copy(
-                    summary = state.activeSessionDetail.summary.copy(
-                        workspacePath = cleanPath,
-                        workspacePaths = listOf(cleanPath),
-                        workspaceName = newName
-                    )
-                )
-            } else state.activeSessionDetail
-
-            state.copy(
-                sessions = updatedSessions,
-                filteredSessions = updatedFiltered,
-                groups = updatedGroups,
-                activeSession = updatedActive,
-                activeSessionDetail = updatedDetail
-            )
         }
 
         scope.launch(dispatchers.io) {
@@ -626,42 +562,39 @@ class SessionDelegate(
                 val folderName = File(cleanPath).name.ifBlank { cleanPath }
                 showNotice(s.sessionsMoveWorkspaceSuccess(folderName), NoticeKind.SUCCESS)
             } else {
-                // 回滚
-                _uiState.update { state ->
-                    val rollbackSessions = state.sessions.map {
-                        if (it.id == sessionId) it.copy(workspacePath = oldPath, workspacePaths = oldPaths, workspaceName = oldName) else it
+                _uiState.update {
+                    applySessionTransform(it, sessionId) { session ->
+                        session.copy(workspacePath = oldPath, workspacePaths = oldPaths, workspaceName = oldName)
                     }
-                    val rollbackFiltered = state.filteredSessions.map {
-                        if (it.id == sessionId) it.copy(workspacePath = oldPath, workspacePaths = oldPaths, workspaceName = oldName) else it
-                    }
-                    val isSearching = state.currentFilter.query.isNotBlank()
-                    val rollbackGroups = if (state.currentFilter.groupByPath) {
-                        computeGroups(rollbackFiltered, state.collapsedGroupKeys, isSearching = isSearching)
-                    } else emptyList()
-                    val rollbackActive = if (state.activeSession?.id == sessionId) {
-                        state.activeSession.copy(workspacePath = oldPath, workspacePaths = oldPaths, workspaceName = oldName)
-                    } else state.activeSession
-                    val rollbackDetail = if (state.activeSessionDetail?.summary?.id == sessionId) {
-                        state.activeSessionDetail.copy(
-                            summary = state.activeSessionDetail.summary.copy(
-                                workspacePath = oldPath,
-                                workspacePaths = oldPaths,
-                                workspaceName = oldName
-                            )
-                        )
-                    } else state.activeSessionDetail
-
-                    state.copy(
-                        sessions = rollbackSessions,
-                        filteredSessions = rollbackFiltered,
-                        groups = rollbackGroups,
-                        activeSession = rollbackActive,
-                        activeSessionDetail = rollbackDetail
-                    )
                 }
                 showNotice(s.sessionsMoveWorkspaceFailed, NoticeKind.ERROR)
             }
         }
+    }
+
+    private fun applySessionTransform(
+        state: SessionUiState,
+        sessionId: String,
+        transform: (SessionSummary) -> SessionSummary
+    ): SessionUiState {
+        val updatedSessions = state.sessions.map { if (it.id == sessionId) transform(it) else it }
+        val updatedFiltered = state.filteredSessions.map { if (it.id == sessionId) transform(it) else it }
+        val isSearching = state.currentFilter.query.isNotBlank()
+        val updatedGroups = if (state.currentFilter.groupByPath) {
+            computeGroups(updatedFiltered, state.collapsedGroupKeys, isSearching = isSearching)
+        } else emptyList()
+        val updatedActive = if (state.activeSession?.id == sessionId) transform(state.activeSession) else state.activeSession
+        val updatedDetail = if (state.activeSessionDetail?.summary?.id == sessionId) {
+            state.activeSessionDetail.copy(summary = transform(state.activeSessionDetail.summary))
+        } else state.activeSessionDetail
+
+        return state.copy(
+            sessions = updatedSessions,
+            filteredSessions = updatedFiltered,
+            groups = updatedGroups,
+            activeSession = updatedActive,
+            activeSessionDetail = updatedDetail
+        )
     }
 
     private fun batchMoveWorkspace(sessionIds: List<String>, newWorkspacePath: String) {

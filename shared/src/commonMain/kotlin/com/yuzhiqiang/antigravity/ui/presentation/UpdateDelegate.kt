@@ -121,7 +121,7 @@ class UpdateDelegate(
         val asset = release.resolvePlatformAsset() ?: return
         val targetFile = AppUpdateDownloader.resolveTargetFile(asset.name)
         if (targetFile.isFile) {
-            scope.launch {
+            scope.launch(Dispatchers.IO) {
                 val artifact = AppUpdateDownloader.tryValidateExistingArtifact(asset, release.cleanVersion, targetFile)
                 if (artifact != null) {
                     downloadStateFlow.value = AppUpdateDownloadState.Completed(artifact)
@@ -205,7 +205,7 @@ class UpdateDelegate(
     }
 
     fun installUpdate(artifact: com.yuzhiqiang.antigravity.update.engine.VerifiedUpdateArtifact) {
-        scope.launch {
+        scope.launch(Dispatchers.IO) {
             val result = AppUpdateInstaller.launchInstaller(artifact)
             result.onFailure { error ->
                 showNotice(s.updateDownloadFailed(error.message ?: s.commonUnknown), NoticeKind.ERROR)
@@ -214,7 +214,7 @@ class UpdateDelegate(
     }
 
     fun showDownloadedFileInFolder(file: File) {
-        scope.launch {
+        scope.launch(Dispatchers.IO) {
             AppUpdateInstaller.showInFolder(file)
         }
     }

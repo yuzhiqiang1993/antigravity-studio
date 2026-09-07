@@ -616,7 +616,9 @@ class SessionDataSource(
                     }
                 }
             }
-        } catch (_: Throwable) {}
+        } catch (e: Exception) {
+            AppLog.d("Session/DataSource") { "更新 IDE DB 工作区失败: ${e.message}" }
+        }
     }
 
     private fun replaceField7InBlob(data: ByteArray, newUri: String): ByteArray? {

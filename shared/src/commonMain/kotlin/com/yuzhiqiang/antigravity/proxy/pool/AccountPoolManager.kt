@@ -122,7 +122,7 @@ class AccountPoolManager(
                         accounts.firstOrNull { it.email.equals(email, ignoreCase = true) }?.let { return it }
                     }
                 }
-            } catch (_: Throwable) {}
+            } catch (_: Exception) {}
         }
         return null
     }
