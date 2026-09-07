@@ -428,6 +428,9 @@ class AppViewModel(
         backupAccountsProvider = { accountPoolManager.getTopRelayBackupAccounts() }
     )
 
+    fun getTopRelayBackupAccounts(hostAccountId: String? = null): List<AccountInfo> =
+        accountPoolManager.getTopRelayBackupAccounts(hostAccountId)
+
     private val sessionDelegate = SessionDelegate(
         scope = viewModelScope,
         sessionRepository = sessionRepository,

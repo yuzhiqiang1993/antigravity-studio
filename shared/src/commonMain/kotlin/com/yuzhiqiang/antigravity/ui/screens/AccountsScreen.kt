@@ -20,6 +20,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.logging.AppLog
+import com.yuzhiqiang.antigravity.ui.presentation.AccountDisplaySorter
 import com.yuzhiqiang.antigravity.ui.theme.isDark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -68,7 +69,7 @@ private enum class AccountsViewMode {
     LIST
 }
 
-private enum class AccountsSortMode {
+enum class AccountsSortMode {
     DEFAULT,
     QUOTA_DESC,
     EMAIL_ASC
@@ -80,7 +81,7 @@ fun AccountsScreen(
     viewModel: AppViewModel,
     modifier: Modifier = Modifier
 ) {
-    val s = strings()
+    val s = com.yuzhiqiang.antigravity.i18n.currentStrings()
     val tourManager = LocalSpotlightTourManager.current
     val accounts by viewModel.accounts.collectAsState()
     val activeAccount by viewModel.activeAccount.collectAsState()
@@ -98,6 +99,8 @@ fun AccountsScreen(
     val isCliInstalled by viewModel.isCliInstalled.collectAsState()
     val isAccountSwitching by viewModel.isAccountSwitching.collectAsState()
     val servingAccountId by viewModel.servingAccountId.collectAsState()
+    val lastSwitchApplyToIde = config.lastSwitchApplyToIde
+    val lastSwitchApplyToAppCli = config.lastSwitchApplyToAppCli
 
     LaunchedEffect(Unit) {
         viewModel.syncHostAccounts()
@@ -120,7 +123,7 @@ fun AccountsScreen(
     val effectiveHostAccount = activeAccount ?: accounts.firstOrNull()
     val topRelayAccounts = remember(accounts, quotas, config.accountPoolRelayConfig, effectiveHostAccount, servingAccountId) {
         if (isRelayEnabled) {
-            viewModel.accountPoolManager.getTopRelayBackupAccounts(effectiveHostAccount?.id)
+            viewModel.getTopRelayBackupAccounts(effectiveHostAccount?.id)
         } else {
             emptyList()
         }
@@ -130,83 +133,29 @@ fun AccountsScreen(
     val currentRelayAccount: AccountInfo? = topRelayAccounts.firstOrNull()
     val nextRelayAccount: AccountInfo? = topRelayAccounts.getOrNull(1)
 
-    // 过滤与排序 (宿主登录/活跃主账号排在最前，紧随其后为最高替补与下一个替补账号)
+    // 过滤与排序 (交由纯函数计算，解耦 UI 渲染层)
     val displayAccounts = remember(
         accounts,
         searchQuery,
         sortMode,
         quotas,
-        activeAccount,
+        effectiveHostAccount,
         appCliActiveEmail,
         ideActiveEmail,
-        servingAccountId,
         isRelayEnabled,
-        currentRelayAccount,
-        nextRelayAccount
+        topRelayAccounts
     ) {
-        val query = searchQuery.trim().lowercase()
-        val list = if (query.isEmpty()) {
-            accounts
-        } else {
-            accounts.filter { acc ->
-                acc.email.lowercase().contains(query) ||
-                        acc.displayName.lowercase().contains(query)
-            }
-        }
-
-        val hasExplicitHostLogin = !ideActiveEmail.isNullOrBlank() || !appCliActiveEmail.isNullOrBlank()
-
-        fun hostActiveRank(acc: AccountInfo): Int {
-            val isIde = !ideActiveEmail.isNullOrBlank() && acc.email.equals(ideActiveEmail, ignoreCase = true)
-            val isAppCli = !appCliActiveEmail.isNullOrBlank() && acc.email.equals(appCliActiveEmail, ignoreCase = true)
-
-            // 1. 优先展示 App&CLI, IDE 正在登录的账号
-            if (isIde && isAppCli) return 0 // 多宿主共同活跃排第 1 位
-            if (isIde) return 1             // IDE 登录
-            if (isAppCli) return 2          // App & CLI 登录
-
-            // 若宿主未检测到任何明确的 IDE/CLI 登录，则以系统主账号作为兜底展示
-            if (!hasExplicitHostLogin && ((effectiveHostAccount != null && acc.id == effectiveHostAccount.id) || acc.isActive)) {
-                return 2
-            }
-
-            // 2. 然后显示最高的替补账号，然后展示下一个替补的账号
-            if (isRelayEnabled) {
-                if (currentRelayAccount != null && acc.id == currentRelayAccount.id) {
-                    return 3 // 最高的替补账号（当前替补服务中或首选待命）
-                }
-                if (nextRelayAccount != null && acc.id == nextRelayAccount.id) {
-                    return 4 // 下一个替补账号（下个待命或次选待命）
-                }
-            }
-
-            // 3. 其他账号正常展示
-            return 5
-        }
-
-        when (sortMode) {
-            AccountsSortMode.DEFAULT -> {
-                list.sortedWith(
-                    compareBy<AccountInfo> { hostActiveRank(it) }
-                        .thenByDescending { it.isActive }
-                        .thenBy { it.addedAt }
-                )
-            }
-
-            AccountsSortMode.QUOTA_DESC -> {
-                list.sortedWith(
-                    compareBy<AccountInfo> { hostActiveRank(it) }
-                        .thenByDescending { quotas[it.id]?.lowestQuotaPct() ?: 0 }
-                )
-            }
-
-            AccountsSortMode.EMAIL_ASC -> {
-                list.sortedWith(
-                    compareBy<AccountInfo> { hostActiveRank(it) }
-                        .thenBy { it.email.lowercase() }
-                )
-            }
-        }
+        AccountDisplaySorter.calculateDisplayAccounts(
+            accounts = accounts,
+            searchQuery = searchQuery,
+            sortMode = sortMode,
+            quotas = quotas,
+            effectiveHostAccount = effectiveHostAccount,
+            ideActiveEmail = ideActiveEmail,
+            appCliActiveEmail = appCliActiveEmail,
+            isRelayEnabled = isRelayEnabled,
+            topRelayAccounts = topRelayAccounts
+        )
     }
 
 
