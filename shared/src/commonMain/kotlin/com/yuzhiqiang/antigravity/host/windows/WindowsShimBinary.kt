@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.host.windows
 
+import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.logging.AppLog
 import java.io.File
 import kotlin.io.encoding.Base64
@@ -50,17 +51,12 @@ object WindowsShimBinary {
     fun writeShimBinary(targetFile: File): Boolean {
         return try {
             val bytes = getShimBinaryBytes()
-            val tempFile = File(targetFile.parentFile, "${targetFile.name}.tmp_${System.currentTimeMillis()}")
-            tempFile.writeBytes(bytes)
-            if (targetFile.exists()) {
-                targetFile.delete()
-            }
-            val renamed = tempFile.renameTo(targetFile)
-            if (!renamed) {
-                targetFile.writeBytes(bytes)
-                tempFile.delete()
-            }
-            isShimBinary(targetFile)
+            val result = AtomicFileWriter.writeBytes(
+                target = targetFile,
+                content = bytes,
+                permissionPolicy = AtomicFileWriter.PermissionPolicy.DEFAULT
+            )
+            result.isSuccess && isShimBinary(targetFile)
         } catch (error: Exception) {
             AppLog.e("Host/WindowsShim", error) { "写入 Windows Shim 二进制失败：${targetFile.absolutePath}" }
             false

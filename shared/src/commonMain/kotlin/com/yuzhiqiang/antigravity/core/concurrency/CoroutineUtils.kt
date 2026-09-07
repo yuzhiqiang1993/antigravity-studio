@@ -30,3 +30,11 @@ inline fun <T, R> T.runCatchingCancellable(block: T.() -> R): Result<R> {
         Result.failure(e)
     }
 }
+
+/**
+ * 计算带上限的指数退避延迟毫秒数。
+ */
+fun calculateExponentialBackoff(attempt: Int, baseDelayMs: Long, maxDelayMs: Long = 5_000L): Long {
+    val factor = 1L shl (attempt - 1).coerceAtLeast(0).coerceAtMost(6)
+    return (baseDelayMs * factor).coerceAtMost(maxDelayMs)
+}

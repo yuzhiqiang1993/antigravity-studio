@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.host.cli
 
+import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore
 import java.io.File
 
@@ -421,8 +422,7 @@ object CliHostManager {
         if (os.contains("win")) {
             val cmdScript = generateWindowsLauncherScript(executable.absolutePath, receiptFile)
                 .replace("\r\n", "\n")
-                .replace("\n", "\r\n")
-            destination.writeText(cmdScript, Charsets.UTF_8)
+            AtomicFileWriter.writeText(destination, cmdScript).getOrThrow()
             // 清理可能遗留的历史 agy-studio.ps1，防止 PowerShell 优先匹配 .ps1 触发安全策略拦截
             val legacyPs1File = File(destination.parentFile, "agy-studio.ps1")
             if (legacyPs1File.exists()) {
@@ -430,7 +430,7 @@ object CliHostManager {
             }
         } else {
             val posixScript = generatePosixLauncherScript(executable.absolutePath, receiptFile)
-            destination.writeText(posixScript, Charsets.UTF_8)
+            AtomicFileWriter.writeText(destination, posixScript).getOrThrow()
             destination.setExecutable(true, false)
         }
         destination

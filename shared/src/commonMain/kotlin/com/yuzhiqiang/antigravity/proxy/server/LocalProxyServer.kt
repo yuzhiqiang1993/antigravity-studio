@@ -57,10 +57,14 @@ class LocalProxyServer(
     private val generationSemaphore = Semaphore(4)
     private val controlPlaneSemaphore = Semaphore(8)
 
-    private val passthroughHandler = OfficialPassthroughHandler(
+    private val officialForwarder = OfficialPassthroughForwarder(
         configStore = configStore,
         actualPortProvider = { _actualPort.value },
         accountPoolManager = accountPoolManager
+    )
+    private val officialCatalogHandler = OfficialPassthroughCatalogHandler(
+        configStore = configStore,
+        actualPortProvider = { _actualPort.value }
     )
     private val byokHandler = ByokForwardHandler(configStore)
 
@@ -255,7 +259,7 @@ class LocalProxyServer(
         }
 
         if (isOfficialCatalogFetchPath(path)) {
-            passthroughHandler.forwardOfficialCatalog(call, path, rawBody, startTime, queueWaitMs)
+            officialCatalogHandler.forwardOfficialCatalog(call, path, rawBody, startTime, queueWaitMs)
             return
         }
 
@@ -353,7 +357,7 @@ class LocalProxyServer(
             return
         }
 
-        passthroughHandler.forwardOfficial(
+        officialForwarder.forwardOfficial(
             call,
             path,
             rawBody.toByteArray(Charsets.UTF_8),
@@ -398,7 +402,7 @@ class LocalProxyServer(
             body
         }
 
-        passthroughHandler.forwardOfficial(
+        officialForwarder.forwardOfficial(
             call = call,
             path = path,
             rawBody = rawBody,

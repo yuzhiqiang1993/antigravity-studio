@@ -241,7 +241,7 @@ internal class OfficialPassthroughForwarder(
                 lastErrorMessage = error.message ?: "Official Cloud Code passthrough failed"
                 lastErrorSource = StreamErrorSource.UPSTREAM_TRANSPORT
                 if (attempt <= maxRetries) {
-                    val backoffMs = ByokForwardHandler.calculateBackoff(attempt, baseDelayMs)
+                    val backoffMs = com.yuzhiqiang.antigravity.core.concurrency.calculateExponentialBackoff(attempt, baseDelayMs)
                     delay(backoffMs)
                     continue
                 }
@@ -250,7 +250,7 @@ internal class OfficialPassthroughForwarder(
 
             if (retryNeeded && attempt <= maxRetries) {
                 // 若发生账号接力换号，仅做 50ms 极短平滑延迟，立即重新发请求
-                val backoffMs = if (isRelayed) 50L else ByokForwardHandler.calculateBackoff(attempt, baseDelayMs)
+                val backoffMs = if (isRelayed) 50L else com.yuzhiqiang.antigravity.core.concurrency.calculateExponentialBackoff(attempt, baseDelayMs)
                 delay(backoffMs)
                 continue
             }

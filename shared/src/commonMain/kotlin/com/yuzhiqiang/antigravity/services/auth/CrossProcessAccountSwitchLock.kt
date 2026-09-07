@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -150,25 +151,11 @@ class CrossProcessAccountSwitchLock(
                 lastHeartbeat = now
             )
             val bytes = json.encodeToString(LockPayload.serializer(), payload).toByteArray(Charsets.UTF_8)
-            val tempFile = File(file.parentFile, "${file.name}.tmp-${UUID.randomUUID()}")
-            Files.write(tempFile.toPath(), bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
-            runCatching {
-                Files.setPosixFilePermissions(tempFile.toPath(), PosixFilePermissions.fromString("rw-------"))
-            }
-            try {
-                Files.move(
-                    tempFile.toPath(),
-                    file.toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
-                )
-            } catch (e: Exception) {
-                Files.move(
-                    tempFile.toPath(),
-                    file.toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
-                )
-            }
+            AtomicFileWriter.writeBytes(
+                target = file,
+                content = bytes,
+                permissionPolicy = AtomicFileWriter.PermissionPolicy.OWNER_ONLY
+            ).getOrThrow()
         }
     }
 
