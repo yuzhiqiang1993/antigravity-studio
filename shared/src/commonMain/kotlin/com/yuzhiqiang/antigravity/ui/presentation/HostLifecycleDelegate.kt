@@ -21,7 +21,10 @@ class HostLifecycleDelegate(
     private val scope: CoroutineScope,
     private val configStore: ConfigStore,
     private val proxyServer: LocalProxyServer,
-    private val ideDetailedStatusFlow: MutableStateFlow<HostDetailedStatus> = MutableStateFlow(
+    private val showNotice: (String, NoticeKind) -> Unit,
+    private val showConfirmDialog: (AppViewModel.ConfirmDialogState) -> Unit
+) {
+    private val _ideDetailedStatus = MutableStateFlow(
         HostDetailedStatus(
             HostType.IDE,
             isInstalled = false,
@@ -29,8 +32,10 @@ class HostLifecycleDelegate(
             integrationState = ClientIntegrationState.UNAVAILABLE,
             configurationState = ClientConfigurationState.UNAVAILABLE
         )
-    ),
-    private val appDetailedStatusFlow: MutableStateFlow<HostDetailedStatus> = MutableStateFlow(
+    )
+    val ideDetailedStatus: StateFlow<HostDetailedStatus> = _ideDetailedStatus.asStateFlow()
+
+    private val _appDetailedStatus = MutableStateFlow(
         HostDetailedStatus(
             HostType.APP,
             isInstalled = false,
@@ -38,8 +43,10 @@ class HostLifecycleDelegate(
             integrationState = ClientIntegrationState.UNAVAILABLE,
             configurationState = ClientConfigurationState.UNAVAILABLE
         )
-    ),
-    private val cliDetailedStatusFlow: MutableStateFlow<HostDetailedStatus> = MutableStateFlow(
+    )
+    val appDetailedStatus: StateFlow<HostDetailedStatus> = _appDetailedStatus.asStateFlow()
+
+    private val _cliDetailedStatus = MutableStateFlow(
         HostDetailedStatus(
             HostType.CLI,
             isInstalled = false,
@@ -47,19 +54,11 @@ class HostLifecycleDelegate(
             integrationState = ClientIntegrationState.UNAVAILABLE,
             configurationState = ClientConfigurationState.UNAVAILABLE
         )
-    ),
-    private val isIdeHostActiveFlow: MutableStateFlow<Boolean>,
-    private val isIdeInstalledFlow: MutableStateFlow<Boolean>,
-    private val isIdeRunningFlow: MutableStateFlow<Boolean>,
-    private val ideHostErrorFlow: MutableStateFlow<String?>,
-    private val isAppHostActiveFlow: MutableStateFlow<Boolean>,
-    private val isAppInstalledFlow: MutableStateFlow<Boolean>,
-    private val isAppRunningFlow: MutableStateFlow<Boolean>,
-    private val isCliInstalledFlow: MutableStateFlow<Boolean>,
-    private val isCliHostActiveFlow: MutableStateFlow<Boolean>,
-    private val showNotice: (String, NoticeKind) -> Unit,
-    private val showConfirmDialog: (AppViewModel.ConfirmDialogState) -> Unit
-) {
+    )
+    val cliDetailedStatus: StateFlow<HostDetailedStatus> = _cliDetailedStatus.asStateFlow()
+
+    private val _ideHostError = MutableStateFlow<String?>(null)
+    val ideHostError: StateFlow<String?> = _ideHostError.asStateFlow()
 
     private val _operatingHostKeys = MutableStateFlow<Set<String>>(emptySet())
     val operatingHostKeys: StateFlow<Set<String>> = _operatingHostKeys.asStateFlow()
@@ -70,10 +69,7 @@ class HostLifecycleDelegate(
             val isProxyRunning = proxyServer.isRunning.value
 
             val ideStatus = IdeHostManager.inspect(actualPort, isProxyRunning, hostPaths["ide"])
-            ideDetailedStatusFlow.value = ideStatus
-            isIdeHostActiveFlow.value = ideStatus.isProxyActive
-            isIdeInstalledFlow.value = ideStatus.isInstalled
-            isIdeRunningFlow.value = ideStatus.isRunning
+            _ideDetailedStatus.value = ideStatus
 
             if (ideStatus.isRunning) {
                 com.yuzhiqiang.antigravity.services.events.HostProcessWatcher.trackPids(
@@ -83,10 +79,7 @@ class HostLifecycleDelegate(
             }
 
             val appStatus = AppHostManager.inspect(actualPort, isProxyRunning, hostPaths["app"])
-            appDetailedStatusFlow.value = appStatus
-            isAppHostActiveFlow.value = appStatus.isProxyActive
-            isAppInstalledFlow.value = appStatus.isInstalled
-            isAppRunningFlow.value = appStatus.isRunning
+            _appDetailedStatus.value = appStatus
 
             if (appStatus.isRunning) {
                 com.yuzhiqiang.antigravity.services.events.HostProcessWatcher.trackPids(
@@ -96,16 +89,14 @@ class HostLifecycleDelegate(
             }
 
             val cliStatus = CliHostManager.inspect(actualPort, isProxyRunning, hostPaths["cli"])
-            cliDetailedStatusFlow.value = cliStatus
-            isCliInstalledFlow.value = cliStatus.isInstalled
-            isCliHostActiveFlow.value = cliStatus.isProxyActive
+            _cliDetailedStatus.value = cliStatus
         }
     }
 
     private val s get() = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
 
     fun requestToggleIdeHost(actualPort: Int) {
-        val currentStatus = ideDetailedStatusFlow.value
+        val currentStatus = _ideDetailedStatus.value
         val isRunning = currentStatus.isRunning
         val needsUpdate = currentStatus.needsUpdate
 
@@ -167,10 +158,9 @@ class HostLifecycleDelegate(
                 val operationSucceeded = IdeHostManager.enable(actualPort)
                 val restartSucceeded = if (isCurrentlyRunning) IdeHostManager.restart(customInstallation) else true
                 val newStatus = IdeHostManager.inspect(actualPort, proxyServer.isRunning.value, customInstallation)
-                ideDetailedStatusFlow.value = newStatus
-                isIdeHostActiveFlow.value = newStatus.isProxyActive
+                _ideDetailedStatus.value = newStatus
                 val succeeded = operationSucceeded && restartSucceeded && newStatus.isProxyActive
-                ideHostErrorFlow.value = if (succeeded) null else "host_update_failed"
+                _ideHostError.value = if (succeeded) null else "host_update_failed"
                 showNotice(
                     when {
                         succeeded && isCurrentlyRunning && isUpdate -> s.hostIdeUpdatedAndRestarted
@@ -197,10 +187,9 @@ class HostLifecycleDelegate(
                 val operationSucceeded = IdeHostManager.disable(actualPort)
                 val restartSucceeded = if (isCurrentlyRunning) IdeHostManager.restart(customInstallation) else true
                 val newStatus = IdeHostManager.inspect(actualPort, proxyServer.isRunning.value, customInstallation)
-                ideDetailedStatusFlow.value = newStatus
-                isIdeHostActiveFlow.value = newStatus.isProxyActive
+                _ideDetailedStatus.value = newStatus
                 val succeeded = operationSucceeded && restartSucceeded && !newStatus.isProxyActive
-                ideHostErrorFlow.value = if (succeeded) null else "host_update_failed"
+                _ideHostError.value = if (succeeded) null else "host_update_failed"
                 showNotice(
                     when {
                         succeeded && isCurrentlyRunning -> s.hostIdeRestoredAndRestarted
@@ -218,7 +207,7 @@ class HostLifecycleDelegate(
     }
 
     fun requestToggleAppHost(actualPort: Int) {
-        val currentStatus = appDetailedStatusFlow.value
+        val currentStatus = _appDetailedStatus.value
         if (!currentStatus.isInstalled) {
             showNotice(s.hostAppNotInstalled, NoticeKind.ERROR)
             return
@@ -305,7 +294,7 @@ class HostLifecycleDelegate(
     }
 
     fun requestToggleCliHost(actualPort: Int) {
-        val currentStatus = cliDetailedStatusFlow.value
+        val currentStatus = _cliDetailedStatus.value
         if (!currentStatus.isInstalled) {
             showNotice(s.hostCliNotInstalled, NoticeKind.ERROR)
             return
@@ -448,7 +437,7 @@ class HostLifecycleDelegate(
 
     private fun forceResetHostInternal(hostKey: String, actualPort: Int) {
         if (hostKey == "app") {
-            disableAppHostInternal(appDetailedStatusFlow.value.isRunning, actualPort)
+            disableAppHostInternal(_appDetailedStatus.value.isRunning, actualPort)
             return
         }
         if (hostKey == "cli") {

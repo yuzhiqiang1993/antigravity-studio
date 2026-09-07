@@ -141,18 +141,6 @@ class AppViewModel(
     private val _openProviderEditorRequest = MutableStateFlow(false)
     val openProviderEditorRequest: StateFlow<Boolean> = _openProviderEditorRequest.asStateFlow()
 
-    private val _isIdeHostActive = MutableStateFlow(false)
-    val isIdeHostActive: StateFlow<Boolean> = _isIdeHostActive.asStateFlow()
-
-    private val _isIdeRunning = MutableStateFlow(false)
-    val isIdeRunning: StateFlow<Boolean> = _isIdeRunning.asStateFlow()
-
-    private val _isIdeInstalled = MutableStateFlow(false)
-    val isIdeInstalled: StateFlow<Boolean> = _isIdeInstalled.asStateFlow()
-
-    private val _ideHostError = MutableStateFlow<String?>(null)
-    val ideHostError: StateFlow<String?> = _ideHostError.asStateFlow()
-
     private val _doctorReport = MutableStateFlow<DoctorReport?>(null)
     val doctorReport: StateFlow<DoctorReport?> = _doctorReport.asStateFlow()
 
@@ -178,57 +166,7 @@ class AppViewModel(
     private val _confirmDialog = MutableStateFlow<ConfirmDialogState?>(null)
     val confirmDialog: StateFlow<ConfirmDialogState?> = _confirmDialog.asStateFlow()
 
-    private val _isCliHostActive = MutableStateFlow(false)
-    val isCliHostActive: StateFlow<Boolean> = _isCliHostActive.asStateFlow()
-
-    private val _isCliInstalled = MutableStateFlow(false)
-    val isCliInstalled: StateFlow<Boolean> = _isCliInstalled.asStateFlow()
-
-    private val _isAppHostActive = MutableStateFlow(false)
-    val isAppHostActive: StateFlow<Boolean> = _isAppHostActive.asStateFlow()
-
-    private val _isAppRunning = MutableStateFlow(false)
-    val isAppRunning: StateFlow<Boolean> = _isAppRunning.asStateFlow()
-
-    private val _isAppInstalled = MutableStateFlow(false)
-    val isAppInstalled: StateFlow<Boolean> = _isAppInstalled.asStateFlow()
-
-    private val _ideDetailedStatus = MutableStateFlow(
-        com.yuzhiqiang.antigravity.host.model.HostDetailedStatus(
-            com.yuzhiqiang.antigravity.host.model.HostType.IDE,
-            isInstalled = false,
-            isRunning = false,
-            integrationState = com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.UNAVAILABLE,
-            configurationState = com.yuzhiqiang.antigravity.host.model.ClientConfigurationState.UNAVAILABLE
-        )
-    )
-    val ideDetailedStatus: StateFlow<com.yuzhiqiang.antigravity.host.model.HostDetailedStatus> =
-        _ideDetailedStatus.asStateFlow()
-
-    private val _appDetailedStatus = MutableStateFlow(
-        com.yuzhiqiang.antigravity.host.model.HostDetailedStatus(
-            com.yuzhiqiang.antigravity.host.model.HostType.APP,
-            isInstalled = false,
-            isRunning = false,
-            integrationState = com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.UNAVAILABLE,
-            configurationState = com.yuzhiqiang.antigravity.host.model.ClientConfigurationState.UNAVAILABLE
-        )
-    )
-    val appDetailedStatus: StateFlow<com.yuzhiqiang.antigravity.host.model.HostDetailedStatus> =
-        _appDetailedStatus.asStateFlow()
-
-    private val _cliDetailedStatus = MutableStateFlow(
-        com.yuzhiqiang.antigravity.host.model.HostDetailedStatus(
-            com.yuzhiqiang.antigravity.host.model.HostType.CLI,
-            isInstalled = false,
-            isRunning = false,
-            integrationState = com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.UNAVAILABLE,
-            configurationState = com.yuzhiqiang.antigravity.host.model.ClientConfigurationState.UNAVAILABLE
-        )
-    )
-    val cliDetailedStatus: StateFlow<com.yuzhiqiang.antigravity.host.model.HostDetailedStatus> =
-        _cliDetailedStatus.asStateFlow()
-
+    
     private val _isTestingConnection = MutableStateFlow(false)
     val isTestingConnection: StateFlow<Boolean> = _isTestingConnection.asStateFlow()
 
@@ -274,25 +212,29 @@ class AppViewModel(
         showNotice = ::showNotice
     )
 
-    private val hostDelegate = HostLifecycleDelegate(
+    val hostDelegate = HostLifecycleDelegate(
         scope = viewModelScope,
         configStore = configStore,
         proxyServer = proxyServer,
-        ideDetailedStatusFlow = _ideDetailedStatus,
-        appDetailedStatusFlow = _appDetailedStatus,
-        cliDetailedStatusFlow = _cliDetailedStatus,
-        isIdeHostActiveFlow = _isIdeHostActive,
-        isIdeInstalledFlow = _isIdeInstalled,
-        isIdeRunningFlow = _isIdeRunning,
-        ideHostErrorFlow = _ideHostError,
-        isAppHostActiveFlow = _isAppHostActive,
-        isAppInstalledFlow = _isAppInstalled,
-        isAppRunningFlow = _isAppRunning,
-        isCliInstalledFlow = _isCliInstalled,
-        isCliHostActiveFlow = _isCliHostActive,
         showNotice = ::showNotice,
         showConfirmDialog = ::showConfirmDialog
     )
+
+    val ideDetailedStatus: StateFlow<com.yuzhiqiang.antigravity.host.model.HostDetailedStatus> get() = hostDelegate.ideDetailedStatus
+    val appDetailedStatus: StateFlow<com.yuzhiqiang.antigravity.host.model.HostDetailedStatus> get() = hostDelegate.appDetailedStatus
+    val cliDetailedStatus: StateFlow<com.yuzhiqiang.antigravity.host.model.HostDetailedStatus> get() = hostDelegate.cliDetailedStatus
+    val ideHostError: StateFlow<String?> get() = hostDelegate.ideHostError
+
+    val isIdeHostActive: StateFlow<Boolean> = hostDelegate.ideDetailedStatus.map { it.isProxyActive }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val isIdeRunning: StateFlow<Boolean> = hostDelegate.ideDetailedStatus.map { it.isRunning }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val isIdeInstalled: StateFlow<Boolean> = hostDelegate.ideDetailedStatus.map { it.isInstalled }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val isAppHostActive: StateFlow<Boolean> = hostDelegate.appDetailedStatus.map { it.isProxyActive }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val isAppRunning: StateFlow<Boolean> = hostDelegate.appDetailedStatus.map { it.isRunning }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val isAppInstalled: StateFlow<Boolean> = hostDelegate.appDetailedStatus.map { it.isInstalled }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val isCliInstalled: StateFlow<Boolean> = hostDelegate.cliDetailedStatus.map { it.isInstalled }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val isCliHostActive: StateFlow<Boolean> = hostDelegate.cliDetailedStatus.map { it.isProxyActive }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val operatingHostKeys: StateFlow<Set<String>> = hostDelegate.operatingHostKeys
     private val _isSidebarCollapsed = MutableStateFlow(false)
     val isSidebarCollapsed: StateFlow<Boolean> = _isSidebarCollapsed.asStateFlow()
