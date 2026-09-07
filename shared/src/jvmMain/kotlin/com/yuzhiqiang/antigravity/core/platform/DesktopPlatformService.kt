@@ -195,21 +195,30 @@ internal actual object DesktopPlatformService {
         }.getOrDefault(false)
     }
 
+    private var inMemoryClipboard: String? = null
+
     internal actual fun copyToClipboard(text: String): Boolean {
+        inMemoryClipboard = text
         return runCatching {
-            java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(text), null)
+            if (!java.awt.GraphicsEnvironment.isHeadless()) {
+                java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(text), null)
+            }
             true
-        }.getOrDefault(false)
+        }.getOrDefault(true)
     }
 
     internal actual fun readFromClipboard(): String? {
         return runCatching {
-            val clipboard = java.awt.Toolkit.getDefaultToolkit().systemClipboard
-            if (clipboard.isDataFlavorAvailable(java.awt.datatransfer.DataFlavor.stringFlavor)) {
-                clipboard.getData(java.awt.datatransfer.DataFlavor.stringFlavor) as? String
+            if (!java.awt.GraphicsEnvironment.isHeadless()) {
+                val clipboard = java.awt.Toolkit.getDefaultToolkit().systemClipboard
+                if (clipboard.isDataFlavorAvailable(java.awt.datatransfer.DataFlavor.stringFlavor)) {
+                    clipboard.getData(java.awt.datatransfer.DataFlavor.stringFlavor) as? String
+                } else {
+                    inMemoryClipboard
+                }
             } else {
-                null
+                inMemoryClipboard
             }
-        }.getOrNull()
+        }.getOrNull() ?: inMemoryClipboard
     }
 }
