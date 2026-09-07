@@ -32,8 +32,6 @@ import com.yuzhiqiang.antigravity.update.model.AppUpdateDownloadState
 import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
 import com.yuzhiqiang.antigravity.update.model.UpdateState
 import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
-import com.yuzhiqiang.antigravity.session.domain.manager.DefaultSessionManager
-import com.yuzhiqiang.antigravity.session.domain.manager.SessionManager
 import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
 import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionDelegate
@@ -64,8 +62,7 @@ class AppViewModel(
         accountStore = accountStore,
         googleAuthService = googleAuthService,
         configStore = configStore
-    ),
-    val sessionManager: SessionManager = DefaultSessionManager()
+    )
 ) : ViewModel() {
 
 
@@ -434,7 +431,6 @@ class AppViewModel(
     private val sessionDelegate = SessionDelegate(
         scope = viewModelScope,
         sessionRepository = sessionRepository,
-        sessionManager = sessionManager,
         dispatchers = DefaultAppDispatchers(),
         showNotice = ::showNotice
     )

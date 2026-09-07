@@ -2,7 +2,6 @@ package com.yuzhiqiang.antigravity.session
 
 import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
 import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
-import com.yuzhiqiang.antigravity.session.domain.manager.DefaultSessionManager
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionDelegate
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
@@ -49,7 +48,6 @@ class SessionDelegateTest {
             val delegate = SessionDelegate(
                 scope = testScope,
                 sessionRepository = repository,
-                sessionManager = DefaultSessionManager(),
                 dispatchers = DefaultAppDispatchers(),
                 showNotice = { _, _ -> }
             )
@@ -107,7 +105,6 @@ class SessionDelegateTest {
             val delegate = SessionDelegate(
                 scope = testScope,
                 sessionRepository = repository,
-                sessionManager = DefaultSessionManager(),
                 dispatchers = DefaultAppDispatchers(),
                 showNotice = { _, _ -> }
             )
@@ -167,7 +164,6 @@ class SessionDelegateTest {
             val delegate = SessionDelegate(
                 scope = testScope,
                 sessionRepository = repository,
-                sessionManager = DefaultSessionManager(),
                 dispatchers = DefaultAppDispatchers(),
                 showNotice = { _, _ -> }
             )
@@ -228,7 +224,6 @@ class SessionDelegateTest {
             val delegate = SessionDelegate(
                 scope = testScope,
                 sessionRepository = repository,
-                sessionManager = DefaultSessionManager(),
                 dispatchers = DefaultAppDispatchers(),
                 showNotice = { msg, kind ->
                     noticeMessage = msg
@@ -249,6 +244,35 @@ class SessionDelegateTest {
             // 验证 notice 被成功唤起
             assertNotNull(noticeMessage, "复制成功后必须弹出 Toast 提示")
             assertEquals(com.yuzhiqiang.antigravity.ui.components.NoticeKind.SUCCESS, noticeKind)
+        } finally {
+            testScope.cancel()
+        }
+    }
+
+    @Test
+    fun testQuickSearchClearResetsDebounceQuery() = runBlocking {
+        val repository = SessionRepositoryImpl(
+            dispatchers = DefaultAppDispatchers(),
+            customUserHome = tempUserHome
+        )
+        val testScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + DefaultAppDispatchers().default)
+        try {
+            val delegate = SessionDelegate(
+                scope = testScope,
+                sessionRepository = repository,
+                dispatchers = DefaultAppDispatchers(),
+                showNotice = { _, _ -> }
+            )
+            delegate.onIntent(SessionIntent.SearchQueryChanged("hello"))
+            assertEquals("hello", delegate.uiState.value.currentFilter.query)
+
+            // 快速清空输入
+            delegate.onIntent(SessionIntent.SearchQueryChanged(""))
+            assertEquals("", delegate.uiState.value.currentFilter.query)
+
+            // 等待超过 200ms 防抖周期，断言旧词绝不会被防抖收集器复活
+            delay(300)
+            assertEquals("", delegate.uiState.value.currentFilter.query)
         } finally {
             testScope.cancel()
         }

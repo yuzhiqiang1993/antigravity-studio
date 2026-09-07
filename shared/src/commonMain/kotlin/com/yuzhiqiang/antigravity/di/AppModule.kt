@@ -53,9 +53,6 @@ val appModule = module {
             configStore = get()
         )
     }
-    single<com.yuzhiqiang.antigravity.session.domain.manager.SessionManager> {
-        com.yuzhiqiang.antigravity.session.domain.manager.DefaultSessionManager()
-    }
     viewModel {
         AppViewModel(
             configStore = get(),
@@ -66,8 +63,7 @@ val appModule = module {
             googleAuthService = get(),
             quotaFetchService = get(),
             usageRepository = get(),
-            sessionRepository = get(),
-            sessionManager = get()
+            sessionRepository = get()
         )
     }
 }

@@ -11,7 +11,6 @@ import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
 import com.yuzhiqiang.antigravity.services.quota.QuotaFetchService
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
-import com.yuzhiqiang.antigravity.session.domain.manager.DefaultSessionManager
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionDelegate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,8 +49,7 @@ class AppBootstrapperTest {
         val quotaPoller = QuotaPoller(quotaFetchService, testScope)
         val usageDelegate = UsageDelegate(testScope, usageRepository) { _, _ -> }
         val sessionRepository = SessionRepositoryImpl(DefaultAppDispatchers(), customUserHome = tempRoot)
-        val sessionManager = DefaultSessionManager()
-        val sessionDelegate = SessionDelegate(testScope, sessionRepository, sessionManager, DefaultAppDispatchers()) { _, _ -> }
+        val sessionDelegate = SessionDelegate(testScope, sessionRepository, DefaultAppDispatchers()) { _, _ -> }
 
         val hotSwitchCoordinator = HotSwitchCoordinator(accountStore, { configStore.currentConfig.customHostPaths }, { 0 }, googleAuthService)
         val accountDelegate = AccountDelegate(

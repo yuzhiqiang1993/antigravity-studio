@@ -3,7 +3,6 @@ package com.yuzhiqiang.antigravity.session.ui.presentation
 import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
 import com.yuzhiqiang.antigravity.i18n.currentStrings
 import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
-import com.yuzhiqiang.antigravity.session.domain.manager.SessionManager
 import com.yuzhiqiang.antigravity.session.domain.model.*
 import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
@@ -30,7 +29,6 @@ import java.util.concurrent.atomic.AtomicInteger
 class SessionDelegate(
     private val scope: CoroutineScope,
     private val sessionRepository: SessionRepository,
-    private val sessionManager: SessionManager,
     private val dispatchers: AppDispatchers,
     private val showNotice: (String, NoticeKind) -> Unit
 ) {
@@ -372,16 +370,12 @@ class SessionDelegate(
                 )
             }
         }
-        if (query.isNotBlank()) {
-            searchQueryFlow.value = query
-        }
+        searchQueryFlow.value = query
     }
 
     private fun selectSession(sessionId: String?) {
         val currentGen = sessionGeneration.incrementAndGet()
         detailLoadingJob?.cancel()
-
-        sessionManager.selectSession(sessionId)
 
         if (sessionId == null) {
             _uiState.update {
