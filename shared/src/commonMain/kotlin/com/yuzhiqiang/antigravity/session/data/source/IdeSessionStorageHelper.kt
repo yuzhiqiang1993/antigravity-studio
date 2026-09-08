@@ -1,0 +1,223 @@
+package com.yuzhiqiang.antigravity.session.data.source
+
+import com.yuzhiqiang.antigravity.data.usage.ProtobufLite
+import com.yuzhiqiang.antigravity.i18n.AppLanguage
+import com.yuzhiqiang.antigravity.i18n.I18nManager
+import com.yuzhiqiang.antigravity.logging.AppLog
+import com.yuzhiqiang.antigravity.session.domain.model.MessageRole
+import com.yuzhiqiang.antigravity.session.domain.model.SessionMessage
+import com.yuzhiqiang.antigravity.session.domain.model.StepType
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.sql.DriverManager
+
+internal object IdeSessionStorageHelper {
+
+    fun parseStepsFromDb(dbFile: File, offset: Int, limit: Int): List<SessionMessage> {
+        val result = mutableListOf<SessionMessage>()
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+                conn.createStatement().use { stmt ->
+                    stmt.queryTimeout = 3
+                    stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
+                    val sql = "SELECT idx, step_type, status FROM steps ORDER BY idx LIMIT $limit OFFSET $offset"
+                    stmt.executeQuery(sql).use { rs ->
+                        while (rs.next()) {
+                            val idx = rs.getInt("idx")
+                            val rawStepType = rs.getInt("step_type")
+                            val stepType = StepType.fromRawCode(rawStepType)
+                            val role = if (stepType == StepType.USER_INPUT) MessageRole.USER else MessageRole.ASSISTANT
+                            val isZh = I18nManager.currentLanguage == AppLanguage.ZH_CN
+                            val stepWord = if (isZh) "步骤" else "Step"
+                            result.add(
+                                SessionMessage(
+                                    id = "${dbFile.nameWithoutExtension}_$idx",
+                                    stepIndex = idx,
+                                    stepType = stepType,
+                                    role = role,
+                                    label = "$stepWord #$idx (${stepType.name})",
+                                    content = if (isZh) "（步骤类型：${stepType.name}）" else "(Step Type: ${stepType.name})"
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        } catch (_: Throwable) {}
+        return result
+    }
+
+    fun readWorkspaceFromDb(dbFile: File): String {
+        return try {
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+                conn.createStatement().use { stmt ->
+                    stmt.queryTimeout = 3
+                    stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
+                    stmt.executeQuery("SELECT data FROM trajectory_metadata_blob WHERE id = 'main'").use { rs ->
+                        if (rs.next()) {
+                            val blob = rs.getBytes("data")
+                            if (blob != null && blob.isNotEmpty()) {
+                                val fields = ProtobufLite.readFields(blob)
+                                val rawUri = ProtobufLite.findField(fields, 7, 2)?.asString().orEmpty()
+                                WorkspacePathUtils.sanitizeWorkspacePath(rawUri)
+                            } else ""
+                        } else ""
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    fun readStepCountFromDb(dbFile: File): Int {
+        return try {
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+                conn.createStatement().use { stmt ->
+                    stmt.queryTimeout = 3
+                    stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
+                    stmt.executeQuery("SELECT COUNT(*) as cnt FROM steps WHERE step_type = 14").use { rs ->
+                        if (rs.next()) rs.getInt("cnt") else 0
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            0
+        }
+    }
+
+
+    fun updateWorkspaceInDb(dbFile: File, newWorkspacePath: String) {
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+                conn.createStatement().use { stmt ->
+                    stmt.queryTimeout = 3
+                    stmt.execute("PRAGMA busy_timeout = 3000;")
+                    var existingBlob: ByteArray? = null
+                    stmt.executeQuery("SELECT data FROM trajectory_metadata_blob WHERE id = 'main'").use { rs ->
+                        if (rs.next()) {
+                            existingBlob = rs.getBytes("data")
+                        }
+                    }
+                    val blob = existingBlob
+                    if (blob != null && blob.isNotEmpty()) {
+                        val newUri = if (newWorkspacePath.startsWith("file://") || newWorkspacePath.startsWith("vscode-remote://") || newWorkspacePath.startsWith("ssh://")) {
+                            newWorkspacePath
+                        } else {
+                            "file://$newWorkspacePath"
+                        }
+                        val updatedBlob = replaceField7InBlob(blob, newUri)
+                        if (updatedBlob != null) {
+                            conn.prepareStatement("UPDATE trajectory_metadata_blob SET data = ? WHERE id = 'main'").use { pstmt ->
+                                pstmt.setBytes(1, updatedBlob)
+                                pstmt.executeUpdate()
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            AppLog.d("Session/DataSource") { "更新 IDE DB 工作区失败: ${e.message}" }
+        }
+    }
+
+    fun replaceField7InBlob(data: ByteArray, newUri: String): ByteArray? {
+        return try {
+            val out = java.io.ByteArrayOutputStream()
+            val uriBytes = newUri.toByteArray(Charsets.UTF_8)
+            var pos = 0
+            var replaced = false
+
+            while (pos < data.size) {
+                val tagPos = pos
+                val tagResult = ProtobufLite.decodeVarint(data, pos, data.size) ?: break
+                val tag = tagResult.first
+                pos = tagResult.second
+                val fieldNumber = (tag ushr 3).toInt()
+                val wireType = (tag and 0x7).toInt()
+
+                if (fieldNumber == 7 && wireType == 2) {
+                    val lenResult = ProtobufLite.decodeVarint(data, pos, data.size) ?: break
+                    val len = lenResult.first.toInt()
+                    pos = lenResult.second + len
+                    out.write(58) // 0x3A = (7 shl 3) or 2
+                    writeVarintToStream(out, uriBytes.size.toLong())
+                    out.write(uriBytes)
+                    replaced = true
+                } else {
+                    val len = when (wireType) {
+                        0 -> {
+                            val v = ProtobufLite.decodeVarint(data, pos, data.size) ?: break
+                            v.second - pos
+                        }
+                        1 -> 8
+                        2 -> {
+                            val l = ProtobufLite.decodeVarint(data, pos, data.size) ?: break
+                            (l.second - pos) + l.first.toInt()
+                        }
+                        5 -> 4
+                        else -> break
+                    }
+                    val fieldRawEnd = pos + len
+                    if (fieldRawEnd > data.size) break
+                    out.write(data, tagPos, fieldRawEnd - tagPos)
+                    pos = fieldRawEnd
+                }
+            }
+
+            if (!replaced) {
+                out.write(58)
+                writeVarintToStream(out, uriBytes.size.toLong())
+                out.write(uriBytes)
+            }
+            out.toByteArray()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun writeVarintToStream(out: java.io.ByteArrayOutputStream, value: Long) {
+        var v = value
+        while (true) {
+            if ((v and 0x7FL.inv()) == 0L) {
+                out.write(v.toInt())
+                break
+            } else {
+                out.write(((v.toInt() and 0x7F) or 0x80))
+                v = v ushr 7
+            }
+        }
+    }
+
+
+    fun loadIdeStateDbSummaries(stateDb: File): Map<String, TrajectorySummaryItem> {
+        val summaries = mutableMapOf<String, TrajectorySummaryItem>()
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${stateDb.absolutePath}").use { conn ->
+                conn.createStatement().use { stmt ->
+                    stmt.queryTimeout = 3
+                    stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
+                    // 优先读取 antigravityIdeUnifiedStateSync.trajectorySummaries，次选 antigravityUnifiedStateSync.trajectorySummaries
+                    val sql = "SELECT key, value FROM ItemTable WHERE key LIKE '%trajectorySummaries%' ORDER BY CASE WHEN key LIKE '%Ide%' THEN 0 ELSE 1 END"
+                    stmt.executeQuery(sql).use { rs ->
+                        while (rs.next()) {
+                            val rawBase64 = rs.getString("value")
+                            if (!rawBase64.isNullOrBlank()) {
+                                val cleaned = rawBase64.trim().removeSurrounding("\"").replace("\r", "").replace("\n", "")
+                                val decoded = TrajectorySummariesDecoder.decode(cleaned)
+                                for ((id, item) in decoded) {
+                                    if (!summaries.containsKey(id)) {
+                                        summaries[id] = item
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (_: Throwable) {}
+        return summaries
+    }
+
+
+}
