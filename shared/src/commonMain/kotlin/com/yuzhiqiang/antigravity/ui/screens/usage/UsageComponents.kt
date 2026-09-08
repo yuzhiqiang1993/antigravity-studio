@@ -340,13 +340,7 @@ fun UsageKpiGrid(
                                 value = tokenFormatter.formatTokens(stats.totalInput),
                                 dotColor = colors.input
                             )
-                            if (stats.totalCacheWrite > 0L) {
-                                SubmetricTag(
-                                    label = s.usageCacheWriteLabel,
-                                    value = tokenFormatter.formatTokens(stats.totalCacheWrite),
-                                    dotColor = colors.cacheWrite
-                                )
-                            }
+
                         }
                     }
                 }
@@ -572,9 +566,8 @@ private fun TokenCompositionBar(stats: DeepUsageStats, colors: UsageTokenColors)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.46f))
     ) {
         if (stats.totalTokens > 0L) {
-            TokenCompositionSegment(stats.totalInput, colors.input)
+            TokenCompositionSegment(stats.totalInput + stats.totalCacheWrite, colors.input)
             TokenCompositionSegment(stats.totalCacheRead, colors.cacheRead)
-            TokenCompositionSegment(stats.totalCacheWrite, colors.cacheWrite)
             TokenCompositionSegment(stats.totalOutput, colors.output)
             TokenCompositionSegment(stats.totalReasoning, colors.reasoning)
             TokenCompositionSegment(stats.totalUnattributed, colors.unattributed)
@@ -693,10 +686,9 @@ fun TopModelsBreakdownCard(
                             bucket = item,
                             costFormatted = modelCostLabel(item, s),
                             tokensFormatted = UsageNumberFormatter.formatTokens(item.totalTokens),
-                            inputFormatted = formatUsageValue(item.input),
+                            inputFormatted = formatUsageValue(item.input + item.cacheWrite),
                             outputFormatted = formatUsageValue(item.output),
                             cacheFormatted = formatUsageValue(item.cacheRead),
-                            cacheWriteFormatted = formatUsageValue(item.cacheWrite),
                             reasoningFormatted = formatUsageValue(item.reasoning),
                             cnyRate = cnyRate,
                             tokenColors = tokenColors
@@ -739,7 +731,6 @@ private fun ModelBreakdownRow(
     inputFormatted: String,
     outputFormatted: String,
     cacheFormatted: String,
-    cacheWriteFormatted: String,
     reasoningFormatted: String,
     cnyRate: Double,
     tokenColors: UsageTokenColors
@@ -848,7 +839,7 @@ private fun ModelBreakdownRow(
                 }
             }
 
-            // 输入、缓存读取、缓存写入、输出、思考与未归因 Token 使用独立分段。
+            // 缓存创建并入输入展示，保持分段之和与总量一致。
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -856,9 +847,8 @@ private fun ModelBreakdownRow(
                     .clip(RoundedCornerShape(AppTokens.Radius.xs))
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
             ) {
-                TokenCompositionSegment(bucket.input, tokenColors.input)
+                TokenCompositionSegment(bucket.input + bucket.cacheWrite, tokenColors.input)
                 TokenCompositionSegment(bucket.cacheRead, tokenColors.cacheRead)
-                TokenCompositionSegment(bucket.cacheWrite, tokenColors.cacheWrite)
                 TokenCompositionSegment(bucket.output, tokenColors.output)
                 TokenCompositionSegment(bucket.reasoning, tokenColors.reasoning)
                 TokenCompositionSegment(bucket.unattributed, tokenColors.unattributed)
@@ -870,7 +860,7 @@ private fun ModelBreakdownRow(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                if (bucket.input > 0L || bucket.totalTokens == 0L) {
+                if (bucket.input + bucket.cacheWrite > 0L || bucket.totalTokens == 0L) {
                     ModelTokenDimensionItem(
                         label = s.usageTokenPromptInput,
                         value = inputFormatted,
@@ -884,13 +874,7 @@ private fun ModelBreakdownRow(
                         dotColor = tokenColors.cacheRead
                     )
                 }
-                if (bucket.cacheWrite > 0L) {
-                    ModelTokenDimensionItem(
-                        label = s.usageTokenCacheWrite,
-                        value = cacheWriteFormatted,
-                        dotColor = tokenColors.cacheWrite
-                    )
-                }
+
                 if (bucket.output > 0L) {
                     ModelTokenDimensionItem(
                         label = s.usageTokenModelOutput,

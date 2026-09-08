@@ -587,7 +587,6 @@ private fun FloatingTrendTooltip(
         bucket.costLowerBound,
         s
     )
-    val cacheTotal = bucket.cacheRead + bucket.cacheWrite
     val arrowWidth = UsageVisualTokens.Tooltip.arrowWidth
     val arrowHeight = UsageVisualTokens.Tooltip.arrowHeight
     val arrowOffsetX = (anchorX - leftOffset - arrowWidth / 2).coerceIn(8.dp, tooltipWidth - 8.dp - arrowWidth)
@@ -672,27 +671,12 @@ private fun FloatingTrendTooltip(
                     // 输入
                     TooltipLine(
                         label = s.usageTokenPromptInput,
-                        value = UsageNumberFormatter.formatTokens(bucket.input)
+                        value = UsageNumberFormatter.formatTokens(bucket.input + bucket.cacheWrite)
                     )
 
-                    // 缓存总计
                     TooltipLine(
-                        label = s.usageTokenCacheTotal,
-                        value = UsageNumberFormatter.formatTokens(cacheTotal)
-                    )
-
-                    // 缓存读取 (缩进)
-                    TooltipLine(
-                        label = "  ${s.usageTokenCacheRead}",
-                        value = UsageNumberFormatter.formatTokens(bucket.cacheRead),
-                        subdued = true
-                    )
-
-                    // 缓存写入 (缩进)
-                    TooltipLine(
-                        label = "  ${s.usageTokenCacheWrite}",
-                        value = UsageNumberFormatter.formatTokens(bucket.cacheWrite),
-                        subdued = true
+                        label = s.usageTokenCacheRead,
+                        value = UsageNumberFormatter.formatTokens(bucket.cacheRead)
                     )
 
                     // 输出

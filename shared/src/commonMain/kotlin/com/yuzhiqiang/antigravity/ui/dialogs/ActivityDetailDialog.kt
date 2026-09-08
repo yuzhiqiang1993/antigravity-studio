@@ -265,11 +265,7 @@ fun ActivityDetailDialog(
                                         log.cacheReadTokens?.let(::formatTokens) ?: "—",
                                         Modifier.weight(1f)
                                     )
-                                    TokenMetricBadge(
-                                        s.activityDetailCacheWriteTokens,
-                                        log.cacheWriteTokens?.let(::formatTokens) ?: "—",
-                                        Modifier.weight(1f)
-                                    )
+
                                     log.unattributedTokens?.takeIf { it > 0L }?.let { unattributed ->
                                         TokenMetricBadge(
                                             s.activityDetailUnattributedTokens,

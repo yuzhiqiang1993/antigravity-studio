@@ -125,7 +125,6 @@ interface ActivityStrings {
     val activityDetailTotalTokens: String
     val activityDetailReasoningTokens: String
     val activityDetailCacheReadTokens: String
-    val activityDetailCacheWriteTokens: String
     val activityDetailUnattributedTokens: String
     val activityDetailErrorSection: String
     val activityDetailErrorSource: String
@@ -302,7 +301,6 @@ object ActivityStringsZh : ActivityStrings {
     override val activityDetailTotalTokens = "总计 (Total)"
     override val activityDetailReasoningTokens = "推理 (Thinking)"
     override val activityDetailCacheReadTokens = "缓存读取 (Read)"
-    override val activityDetailCacheWriteTokens = "缓存写入 (Write)"
     override val activityDetailUnattributedTokens = "未归因 (Unattributed)"
     override val activityDetailErrorSection = "错误详情与服务端原始响应"
     override val activityDetailErrorSource = "错误来源"
@@ -482,7 +480,6 @@ object ActivityStringsEn : ActivityStrings {
     override val activityDetailTotalTokens = "Total Tokens"
     override val activityDetailReasoningTokens = "Thinking Tokens"
     override val activityDetailCacheReadTokens = "Cache Read Tokens"
-    override val activityDetailCacheWriteTokens = "Cache Write Tokens"
     override val activityDetailUnattributedTokens = "Unattributed Tokens"
     override val activityDetailErrorSection = "Error Details & Upstream Response"
     override val activityDetailErrorSource = "Error Source"

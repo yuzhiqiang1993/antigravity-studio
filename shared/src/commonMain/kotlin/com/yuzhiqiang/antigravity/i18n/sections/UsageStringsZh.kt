@@ -67,7 +67,6 @@ object UsageStringsZh : UsageStrings {
     override val usageSavedAmountLabel: String = "已省成本"
     override val usageUncachedInputLabel: String = "普通输入"
     override val usageCacheHitLabel: String = "缓存读取"
-    override val usageCacheWriteLabel: String = "缓存创建"
     override val usageGenerationLabel: String = "内容生成"
     override val usageKpiTokensDetail: (input: String, output: String, reasoning: String) -> String =
         { input, output, reasoning ->
@@ -99,7 +98,6 @@ object UsageStringsZh : UsageStrings {
     override val usageTokenPromptInput: String = "Prompt 输入"
     override val usageTokenCacheTotal: String = "缓存总量"
     override val usageTokenCacheRead: String = "缓存读取"
-    override val usageTokenCacheWrite: String = "缓存写入"
     override val usageTokenModelOutput: String = "模型输出"
     override val usageTokenThinking: String = "思考推理"
     override val usageTokenUnattributed: String = "未归因"

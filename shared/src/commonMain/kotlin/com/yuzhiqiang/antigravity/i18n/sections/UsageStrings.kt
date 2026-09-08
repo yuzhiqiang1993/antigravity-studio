@@ -62,7 +62,6 @@ interface UsageStrings {
     val usageSavedAmountLabel: String
     val usageUncachedInputLabel: String
     val usageCacheHitLabel: String
-    val usageCacheWriteLabel: String
     val usageGenerationLabel: String
     val usageKpiTokensDetail: (input: String, output: String, reasoning: String) -> String
     val usageKpiCacheHitRatioTitle: String
@@ -92,7 +91,6 @@ interface UsageStrings {
     val usageTokenPromptInput: String
     val usageTokenCacheTotal: String
     val usageTokenCacheRead: String
-    val usageTokenCacheWrite: String
     val usageTokenModelOutput: String
     val usageTokenThinking: String
     val usageTokenUnattributed: String

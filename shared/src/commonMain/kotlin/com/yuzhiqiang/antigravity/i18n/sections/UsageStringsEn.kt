@@ -67,7 +67,6 @@ object UsageStringsEn : UsageStrings {
     override val usageSavedAmountLabel: String = "Cost Saved"
     override val usageUncachedInputLabel: String = "Uncached Input"
     override val usageCacheHitLabel: String = "Cache Read"
-    override val usageCacheWriteLabel: String = "Cache Write"
     override val usageGenerationLabel: String = "Generation"
     override val usageKpiTokensDetail: (input: String, output: String, reasoning: String) -> String =
         { input, output, reasoning ->
@@ -100,7 +99,6 @@ object UsageStringsEn : UsageStrings {
     override val usageTokenPromptInput: String = "Prompt Input"
     override val usageTokenCacheTotal: String = "Cache Total"
     override val usageTokenCacheRead: String = "Cache Read"
-    override val usageTokenCacheWrite: String = "Cache Write"
     override val usageTokenModelOutput: String = "Model Output"
     override val usageTokenThinking: String = "Thinking"
     override val usageTokenUnattributed: String = "Unattributed"
