@@ -10,7 +10,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,7 +24,6 @@ import com.yuzhiqiang.antigravity.ui.theme.isDark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -75,7 +73,7 @@ enum class AccountsSortMode {
     EMAIL_ASC
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AccountsScreen(
     viewModel: AppViewModel,
@@ -466,155 +464,120 @@ fun AccountsScreen(
                     }
                 )
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // 左侧：Pipeline 状态与接力梯队流水线 (使用 indication = null 消除生硬难看的深灰 hover 遮罩)
+                    // 状态与操作单独一层，避免长邮箱挤压操作入口。
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .pointerHoverIcon(PointerIcon.Hand)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) { showAccountPoolRelayConfigDialog = true }
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Icon(
                             imageVector = if (isCurrentlyRelaying) Icons.Outlined.Bolt else Icons.Outlined.SyncAlt,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(18.dp),
                             tint = if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
                             text = if (isCurrentlyRelaying) s.accountsRelayBannerRunning else s.accountsRelayBannerReady,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
                             color = if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                         )
-                        Text(
-                            text = "·",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.outlineVariant
-                        )
-
-                        // 1. 当前替补账号胶囊 (含激活状态指示)
-                        Surface(
-                            shape = RoundedCornerShape(AppTokens.Radius.pill),
-                            color = if (isCurrentlyRelaying) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.45f else 0.6f)
-                            },
-                            border = BorderStroke(
-                                0.5.dp,
-                                if (isCurrentlyRelaying) {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                                } else {
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.6f)
-                                }
-                            )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            if (isCurrentlyRelaying) {
+                                TextButton(
+                                    onClick = { viewModel.resetRelayToHostActive() },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(s.accountsRelaySwitchToHost, fontSize = 12.sp)
+                                }
+                            }
+                            TextButton(
+                                onClick = { showAccountPoolRelayConfigDialog = true },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.8f)
-                                        )
-                                )
-                                Text(
-                                    text = if (isCurrentlyRelaying) {
-                                        s.accountsRelayCurrent(formatEmail(currentRelayAccount?.email))
-                                    } else {
-                                        s.accountsRelayPrimary(formatEmail(currentRelayAccount?.email))
-                                    },
-                                    fontSize = 11.5.sp,
-                                    fontWeight = if (isCurrentlyRelaying) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = if (isCurrentlyRelaying) s.accountsRelayServingStatus else s.accountsRelayStandbyStatus,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Icon(Icons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(s.accountsRelaySettingsBtn, fontSize = 12.sp)
                             }
                         }
+                    }
 
-                        // 2. 流向箭头指示
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                            contentDescription = null,
-                            modifier = Modifier.size(12.dp),
-                            tint = MaterialTheme.colorScheme.outlineVariant
-                        )
-
-                        // 3. 下一个接力生效账号胶囊
-                        Surface(
-                            shape = RoundedCornerShape(AppTokens.Radius.pill),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.25f else 0.35f),
-                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.45f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    // 账号胶囊按可用宽度换行，规则保持为完整的信息项。
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val currentLabel = if (isCurrentlyRelaying) {
+                            s.accountsRelayCurrent(formatEmail(currentRelayAccount?.email))
+                        } else {
+                            s.accountsRelayPrimary(formatEmail(currentRelayAccount?.email))
+                        }
+                        StudioTooltip(text = currentLabel) {
+                            Surface(
+                                shape = RoundedCornerShape(AppTokens.Radius.pill),
+                                color = if (isCurrentlyRelaying) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.widthIn(max = 360.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        Modifier.size(6.dp).clip(CircleShape).background(
+                                            if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.outline
+                                        )
+                                    )
+                                    Text(
+                                        text = currentLabel,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (isCurrentlyRelaying) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                        val nextLabel = if (nextRelayAccount != null) {
+                            s.accountsRelayNext(formatEmail(nextRelayAccount.email))
+                        } else {
+                            s.accountsRelayNextNone
+                        }
+                        StudioTooltip(text = nextLabel) {
+                            Surface(
+                                shape = RoundedCornerShape(AppTokens.Radius.pill),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
                             ) {
                                 Text(
-                                    text = if (nextRelayAccount != null) {
-                                        s.accountsRelayNext(formatEmail(nextRelayAccount.email))
-                                    } else {
-                                        s.accountsRelayNextNone
-                                    },
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Normal,
+                                    text = nextLabel,
+                                    modifier = Modifier.widthIn(max = 340.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
-
-                        // 4. 阈值规则辅助提示
                         val threshold = config.accountPoolRelayConfig.preemptiveThresholdPercent
                         val enablePreemptive = config.accountPoolRelayConfig.enablePreemptiveRelay
-                        val ruleText = if (enablePreemptive && threshold > 0) s.accountsRelayRuleThreshold(threshold) else s.accountsRelayRule429
                         Text(
-                            text = "· $ruleText",
-                            fontSize = 11.sp,
+                            text = if (enablePreemptive && threshold > 0) s.accountsRelayRuleThreshold(threshold) else s.accountsRelayRule429,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-
-                    // 右侧：快捷操作区
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (isCurrentlyRelaying) {
-                            TextButton(
-                                onClick = { viewModel.resetRelayToHostActive() },
-                                modifier = Modifier.height(28.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                            ) {
-                                Text(s.accountsRelaySwitchToHost, fontSize = 11.5.sp)
-                            }
-                        }
-                        TextButton(
-                            onClick = { showAccountPoolRelayConfigDialog = true },
-                            modifier = Modifier.height(28.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                        ) {
-                            Text(s.accountsRelaySettingsBtn, fontSize = 11.5.sp)
-                        }
                     }
                 }
             }
