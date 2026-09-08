@@ -18,6 +18,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
@@ -88,6 +93,7 @@ fun StudioAccountCard(
     onCopyToken: () -> Unit,
     onDelete: () -> Unit,
     onCopyEmail: (() -> Unit)? = null,
+    onResetToHost: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val s = strings()
@@ -121,14 +127,7 @@ fun StudioAccountCard(
     )
 
     val targetBorderColor = when {
-        isRelayServing -> {
-            // 正在替补服务账号: 专属琥珀金选中边框
-            if (isDark) {
-                if (isCardHovered) Color(0xFFFBBF24) else Color(0xFFF59E0B).copy(alpha = 0.75f)
-            } else {
-                if (isCardHovered) Color(0xFFD97706) else Color(0xFFF59E0B).copy(alpha = 0.70f)
-            }
-        }
+        isRelayServing -> MaterialTheme.colorScheme.primary.copy(alpha = if (isCardHovered) 0.8f else 0.4f)
         relayStandbyLabel != null -> {
             // 待命候补账号: 专属天青蓝选中边框
             if (isDark) {
@@ -174,6 +173,7 @@ fun StudioAccountCard(
                 color = animatedBorderColor,
                 shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card)
             )
+            .then(if (isRelayServing) servingBorder() else Modifier)
             .hoverable(cardInteractionSource),
         shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card),
         color = animatedCardBg,
@@ -275,7 +275,7 @@ fun StudioAccountCard(
                         }
                     }
 
-                    if (isRelayServing && !isDualActive) {
+                    if (isRelayServing) {
                         val servingBadgeStyle = StudioBadgeColors.relayServingBadge(isDark)
                         Surface(
                             shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
@@ -405,6 +405,30 @@ fun StudioAccountCard(
                         }
                     }
 
+                    if (onResetToHost != null) {
+                        var showRelayMenu by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(
+                                onClick = { showRelayMenu = true },
+                                modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionSize)
+                            ) {
+                                Icon(Icons.Outlined.MoreVert, contentDescription = s.accountsRelaySwitchToHost)
+                            }
+                            DropdownMenu(
+                                expanded = showRelayMenu,
+                                onDismissRequest = { showRelayMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(s.accountsRelaySwitchToHost) },
+                                    onClick = {
+                                        showRelayMenu = false
+                                        onResetToHost()
+                                    }
+                                )
+                            }
+                        }
+                    }
+
                     // 2. 复制 Token (使用钥匙图标增强语义)
                     StudioTooltip(text = s.accountsCopyToken) {
                         IconButton(
@@ -459,3 +483,42 @@ fun StudioAccountCard(
 }
 
 
+
+@Composable
+private fun servingBorder(): Modifier {
+    val phase = rememberInfiniteTransition(label = "servingBorder").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(3600, easing = LinearEasing)),
+        label = "servingBorderPhase"
+    )
+    val color = MaterialTheme.colorScheme.primary
+    val radius = StudioDesignTokens.CornerRadius.card
+    return Modifier.drawWithCache {
+        val width = 2.dp.toPx()
+        val inset = width / 2
+        val path = Path().apply {
+            addRoundRect(RoundRect(
+                left = inset, top = inset,
+                right = size.width - inset, bottom = size.height - inset,
+                cornerRadius = CornerRadius((radius.toPx() - inset).coerceAtLeast(0f))
+            ))
+        }
+        val measure = PathMeasure().apply { setPath(path, true) }
+        val segment = Path()
+        onDrawWithContent {
+            drawContent()
+            // 分段渐亮的短光带沿圆角路径移动，跨过路径起点时保持连续。
+            repeat(12) { index ->
+                val start = (phase.value + index * 0.012f) % 1f * measure.length
+                val end = start + measure.length * 0.013f
+                segment.reset()
+                measure.getSegment(start, minOf(end, measure.length), segment)
+                if (end > measure.length) {
+                    measure.getSegment(0f, end - measure.length, segment)
+                }
+                drawPath(segment, color.copy(alpha = (index + 1) / 12f), style = Stroke(width, cap = StrokeCap.Round))
+            }
+        }
+    }
+}

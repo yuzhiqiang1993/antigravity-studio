@@ -166,198 +166,178 @@ fun AccountsScreen(
     }
 
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = AppTokens.Spacing.pageHorizontal, vertical = AppTokens.Spacing.pageVertical),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        // 1. 顶部主标题
-        val accountsBadge = if (searchQuery.isNotBlank() && displayAccounts.size != accounts.size) {
-            "${displayAccounts.size}/${accounts.size}"
-        } else {
-            "${accounts.size}"
-        }
-        PageHeader(
-            title = s.navAccounts,
-            badge = accountsBadge
-        )
-
-        // 2. 现代毛玻璃浮岛顶栏操作栏
-        AccountsTopBar(
-            searchQuery = searchQuery,
-            onSearchQueryChange = { searchQuery = it },
-            sortMode = sortMode,
-            onSortModeChange = { sortMode = it },
-            onAddAccountClick = { showAddDialog = true },
-            isRefreshingQuotas = isRefreshingQuotas,
-            onRefreshAllQuotas = { viewModel.refreshAllQuotas() },
-            config = config,
-            onOpenQuotaRefreshConfigDialog = { showQuotaRefreshConfigDialog = true },
-            onOpenAccountPoolRelayConfigDialog = { showAccountPoolRelayConfigDialog = true },
-            isPrivacyMode = isPrivacyMode,
-            onTogglePrivacyMode = { viewModel.togglePrivacyMode() },
-            viewModel = viewModel,
-            s = s,
-            tourManager = tourManager
-        )
-
-        // 智能接力看板 (Smart Relay Hub Banner)
-        AnimatedVisibility(
-            visible = isRelayEnabled,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically()
-        ) {
-            RelayHubBanner(
-                isCurrentlyRelaying = isCurrentlyRelaying,
-                currentRelayAccount = currentRelayAccount,
-                nextRelayAccount = nextRelayAccount,
-                quotas = quotas,
-                threshold = config.accountPoolRelayConfig.preemptiveThresholdPercent,
-                enablePreemptive = config.accountPoolRelayConfig.enablePreemptiveRelay,
-                isPrivacyMode = isPrivacyMode,
-                isDark = isDark,
-                s = s,
-                onResetToHost = { viewModel.resetRelayToHostActive() },
-                onOpenSettings = { showAccountPoolRelayConfigDialog = true },
-                onCopyEmail = { email ->
-                    if (copyToClipboard(email)) {
-                        viewModel.showNotice(s.accountsCopiedEmail, NoticeKind.SUCCESS)
-                    }
-                }
-            )
-        }
-
-        // 3. 底部虚拟化滚动区域 (账号列表 + 响应式网格)
-        BoxWithConstraints(
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+                .fillMaxSize()
+                .padding(horizontal = AppTokens.Spacing.pageHorizontal, vertical = AppTokens.Spacing.pageVertical),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            val availableWidth = maxWidth
-            // 动态计算最佳列数 (正常桌面窗口默认一行显示 3 个卡片)
-            val columns = if (viewMode == AccountsViewMode.GRID) {
-                when {
-                    availableWidth >= 1480.dp -> 4 // 宽屏/4K: 4 列
-                    availableWidth >= 880.dp -> 3 // 正常桌面窗口: 一行显示 3 个
-                    availableWidth >= 580.dp -> 2 // 分屏窗口: 2 列
-                    else -> 1                      // 紧凑窄窗口: 1 列
-                }
+            // 1. 顶部主标题
+            val accountsBadge = if (searchQuery.isNotBlank() && displayAccounts.size != accounts.size) {
+                "${displayAccounts.size}/${accounts.size}"
             } else {
-                1 // 列表模式始终单列全宽
+                "${accounts.size}"
             }
+            PageHeader(
+                title = s.navAccounts,
+                badge = accountsBadge
+            )
 
-            val accountRows = remember(displayAccounts, columns) {
-                displayAccounts.chunked(columns)
-            }
+            // 2. 现代毛玻璃浮岛顶栏操作栏
+            AccountsTopBar(
+                searchQuery = searchQuery,
+                onSearchQueryChange = { searchQuery = it },
+                sortMode = sortMode,
+                onSortModeChange = { sortMode = it },
+                onAddAccountClick = { showAddDialog = true },
+                isRefreshingQuotas = isRefreshingQuotas,
+                onRefreshAllQuotas = { viewModel.refreshAllQuotas() },
+                config = config,
+                onOpenQuotaRefreshConfigDialog = { showQuotaRefreshConfigDialog = true },
+                onOpenAccountPoolRelayConfigDialog = { showAccountPoolRelayConfigDialog = true },
+                isPrivacyMode = isPrivacyMode,
+                onTogglePrivacyMode = { viewModel.togglePrivacyMode() },
+                viewModel = viewModel,
+                s = s,
+                tourManager = tourManager
+            )
 
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+            // 3. 底部虚拟化滚动区域 (账号列表 + 响应式网格)
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
             ) {
-                if (accounts.isEmpty()) {
-                    item(key = "empty_accounts") {
-                        EmptyAccountsCard(onAddClick = { showAddDialog = true })
-                    }
-                } else if (displayAccounts.isEmpty()) {
-                    item(key = "empty_search") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
-                                .padding(36.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = s.accountsSearchNoMatch(searchQuery),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                val availableWidth = maxWidth
+                // 动态计算最佳列数 (正常桌面窗口默认一行显示 3 个卡片)
+                val columns = if (viewMode == AccountsViewMode.GRID) {
+                    when {
+                        availableWidth >= 1480.dp -> 4 // 宽屏/4K: 4 列
+                        availableWidth >= 880.dp -> 3 // 正常桌面窗口: 一行显示 3 个
+                        availableWidth >= 580.dp -> 2 // 分屏窗口: 2 列
+                        else -> 1                      // 紧凑窄窗口: 1 列
                     }
                 } else {
-                    items(
-                        items = accountRows,
-                        key = { row -> row.joinToString("_") { it.id } }
-                    ) { rowAccounts ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            for (i in 0 until columns) {
-                                if (i < rowAccounts.size) {
-                                    val acc = rowAccounts[i]
-                                    key(acc.id) {
-                                        val matchesIde = !ideActiveEmail.isNullOrBlank() && acc.email.equals(
-                                            ideActiveEmail,
-                                            ignoreCase = true
-                                        )
-                                        val matchesAppCli = !appCliActiveEmail.isNullOrBlank() && acc.email.equals(
-                                            appCliActiveEmail,
-                                            ignoreCase = true
-                                        )
+                    1 // 列表模式始终单列全宽
+                }
 
-                                        val isServingThis = isRelayEnabled && servingAccountId != null && acc.id == servingAccountId && !matchesIde && !matchesAppCli
-                                        val hasExplicitHost = !ideActiveEmail.isNullOrBlank() || !appCliActiveEmail.isNullOrBlank()
-                                        val isFallbackHost = !hasExplicitHost && ((effectiveHostAccount != null && acc.id == effectiveHostAccount.id) || acc.isActive)
+                val accountRows = remember(displayAccounts, columns) {
+                    displayAccounts.chunked(columns)
+                }
 
-                                        val standbyLabel = when {
-                                            !isRelayEnabled || matchesIde || matchesAppCli || isFallbackHost || isServingThis -> null
-                                            currentRelayAccount != null && acc.id == currentRelayAccount.id -> s.accountsBadgePrimaryStandby
-                                            nextRelayAccount != null && acc.id == nextRelayAccount.id -> if (isCurrentlyRelaying) s.accountsBadgeNextStandby else s.accountsBadgeSecondaryStandby
-                                            else -> null
-                                        }
-
-                                        Box(
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            StudioAccountCard(
-                                                account = acc,
-                                                quotaSnapshot = quotas[acc.id],
-                                                isRefreshing = refreshingAccountIds.contains(acc.id),
-                                                isPrivacyMode = isPrivacyMode,
-                                                isIdeActive = matchesIde,
-                                                isAppCliActive = matchesAppCli,
-                                                isAppActive = isFallbackHost,
-                                                isRelayServing = isServingThis,
-                                                relayStandbyLabel = standbyLabel,
-                                                isSwitching = isAccountSwitching,
-                                                onSetActive = {
-                                                    if (!isAccountSwitching) {
-                                                        accountToSwitch = acc
-                                                    }
-                                                },
-                                                onRefresh = {
-                                                    viewModel.refreshSingleAccountQuota(acc.id)
-                                                    viewModel.refreshAccountTokens(acc.email)
-                                                },
-                                                onCopyEmail = {
-                                                    viewModel.showNotice(s.accountsCopiedEmail, NoticeKind.SUCCESS)
-                                                },
-                                                onCopyToken = {
-                                                    if (copyToClipboard(acc.tokens.refreshToken)) {
-                                                        viewModel.showNotice(s.accountsCopyToken, NoticeKind.SUCCESS)
-                                                    }
-                                                },
-                                                onDelete = {
-                                                    viewModel.showConfirmDialog(
-                                                        AppViewModel.ConfirmDialogState(
-                                                            title = s.accountsDeleteConfirmTitle,
-                                                            message = s.accountsDeleteConfirmMsg(acc.email),
-                                                            confirmLabel = s.accountsDeleteConfirmBtn,
-                                                            isDestructive = true,
-                                                            onConfirm = {
-                                                                viewModel.removeAccount(acc.id)
-                                                            }
-                                                        )
-                                                    )
-                                                }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = if (isRelayEnabled) 64.dp else 0.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    if (accounts.isEmpty()) {
+                        item(key = "empty_accounts") {
+                            EmptyAccountsCard(onAddClick = { showAddDialog = true })
+                        }
+                    } else if (displayAccounts.isEmpty()) {
+                        item(key = "empty_search") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+                                    .padding(36.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = s.accountsSearchNoMatch(searchQuery),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    } else {
+                        items(
+                            items = accountRows,
+                            key = { row -> row.joinToString("_") { it.id } }
+                        ) { rowAccounts ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                for (i in 0 until columns) {
+                                    if (i < rowAccounts.size) {
+                                        val acc = rowAccounts[i]
+                                        key(acc.id) {
+                                            val matchesIde = !ideActiveEmail.isNullOrBlank() && acc.email.equals(
+                                                ideActiveEmail,
+                                                ignoreCase = true
                                             )
+                                            val matchesAppCli = !appCliActiveEmail.isNullOrBlank() && acc.email.equals(
+                                                appCliActiveEmail,
+                                                ignoreCase = true
+                                            )
+
+                                            val isServingThis = isRelayEnabled && servingAccountId != null && acc.id == servingAccountId
+                                            val hasExplicitHost = !ideActiveEmail.isNullOrBlank() || !appCliActiveEmail.isNullOrBlank()
+                                            val isFallbackHost = !hasExplicitHost && ((effectiveHostAccount != null && acc.id == effectiveHostAccount.id) || acc.isActive)
+
+                                            val standbyLabel = when {
+                                                !isRelayEnabled || matchesIde || matchesAppCli || isFallbackHost || isServingThis -> null
+                                                currentRelayAccount != null && acc.id == currentRelayAccount.id -> s.accountsBadgePrimaryStandby
+                                                nextRelayAccount != null && acc.id == nextRelayAccount.id -> if (isCurrentlyRelaying) s.accountsBadgeNextStandby else s.accountsBadgeSecondaryStandby
+                                                else -> null
+                                            }
+
+                                            Box(
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                StudioAccountCard(
+                                                    account = acc,
+                                                    quotaSnapshot = quotas[acc.id],
+                                                    isRefreshing = refreshingAccountIds.contains(acc.id),
+                                                    isPrivacyMode = isPrivacyMode,
+                                                    isIdeActive = matchesIde,
+                                                    isAppCliActive = matchesAppCli,
+                                                    isAppActive = isFallbackHost,
+                                                    isRelayServing = isServingThis,
+                                                    onResetToHost = if (isServingThis && isCurrentlyRelaying) {
+                                                        { viewModel.resetRelayToHostActive() }
+                                                    } else null,
+                                                    relayStandbyLabel = standbyLabel,
+                                                    isSwitching = isAccountSwitching,
+                                                    onSetActive = {
+                                                        if (!isAccountSwitching) {
+                                                            accountToSwitch = acc
+                                                        }
+                                                    },
+                                                    onRefresh = {
+                                                        viewModel.refreshSingleAccountQuota(acc.id)
+                                                        viewModel.refreshAccountTokens(acc.email)
+                                                    },
+                                                    onCopyEmail = {
+                                                        viewModel.showNotice(s.accountsCopiedEmail, NoticeKind.SUCCESS)
+                                                    },
+                                                    onCopyToken = {
+                                                        if (copyToClipboard(acc.tokens.refreshToken)) {
+                                                            viewModel.showNotice(s.accountsCopyToken, NoticeKind.SUCCESS)
+                                                        }
+                                                    },
+                                                    onDelete = {
+                                                        viewModel.showConfirmDialog(
+                                                            AppViewModel.ConfirmDialogState(
+                                                                title = s.accountsDeleteConfirmTitle,
+                                                                message = s.accountsDeleteConfirmMsg(acc.email),
+                                                                confirmLabel = s.accountsDeleteConfirmBtn,
+                                                                isDestructive = true,
+                                                                onConfirm = {
+                                                                    viewModel.removeAccount(acc.id)
+                                                                }
+                                                            )
+                                                        )
+                                                    }
+                                                )
+                                            }
                                         }
+                                    } else {
+                                        Spacer(modifier = Modifier.weight(1f))
                                     }
-                                } else {
-                                    Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
                         }
