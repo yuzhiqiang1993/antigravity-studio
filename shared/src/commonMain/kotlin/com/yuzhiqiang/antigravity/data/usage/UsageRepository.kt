@@ -24,7 +24,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-private const val USAGE_DISK_CACHE_VERSION = 8
+private const val USAGE_DISK_CACHE_VERSION = 9
 
 @Serializable
 data class UsageDiskCache(
@@ -408,6 +408,9 @@ class UsageRepository(
             val startMs = System.currentTimeMillis()
             val cache = json.decodeFromString<UsageDiskCache>(cacheFile.readText(Charsets.UTF_8))
             if (cache.version != USAGE_DISK_CACHE_VERSION) {
+                // 旧归一化结果不可逆；留存副本供缺失原始文件时核对，再从原始数据重建。
+                val backup = File(cacheFile.parentFile, "${cacheFile.name}.v${cache.version}.bak")
+                if (!backup.exists()) cacheFile.copyTo(backup)
                 diskCacheDirty = true
                 AppLog.d("Usage/Repository") { "磁盘用量缓存版本过期 (cache.version=${cache.version}, current=$USAGE_DISK_CACHE_VERSION), 忽略旧缓存" }
                 return

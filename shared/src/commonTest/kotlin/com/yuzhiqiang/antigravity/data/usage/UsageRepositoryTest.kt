@@ -57,7 +57,7 @@ class UsageRepositoryTest {
             File(root, ".deep_stats_cache.json").writeText(
                 """
                 {
-                  "version": 6,
+                  "version": 8,
                   "updatedAt": 1,
                   "sourceMtimes": {"ide:cached": 1},
                   "conversations": [
@@ -71,9 +71,11 @@ class UsageRepositoryTest {
                 """.trimIndent()
             )
 
+            val originalCache = File(root, ".deep_stats_cache.json").readText()
             val repository = repository(root)
             repository.setTimeRange(com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange.ALL_TIME)
 
+            assertEquals(originalCache, File(root, ".deep_stats_cache.json.v8.bak").readText())
             assertEquals(0L, repository.usageStats.value.totalInput)
             assertEquals(0L, repository.usageStats.value.totalConversations)
         } finally {

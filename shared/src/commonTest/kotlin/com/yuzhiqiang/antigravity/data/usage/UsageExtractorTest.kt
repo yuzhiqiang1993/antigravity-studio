@@ -8,6 +8,39 @@ import kotlin.test.assertEquals
 class UsageExtractorTest {
 
     @Test
+    fun cacheAndReasoningDetailsReplaceTheirAggregateGroups() {
+        val partial = """{"usage":{"response_id":"same","prompt_tokens":1000,"completion_tokens":300,"total_tokens":1300}}"""
+        val complete = """{"usage":{"response_id":"same","prompt_tokens":1000,"prompt_tokens_details":{"cached_tokens":600},"completion_tokens":300,"completion_tokens_details":{"reasoning_tokens":100},"total_tokens":1300}}"""
+        for (lines in listOf(listOf(partial, complete), listOf(complete, partial), listOf(partial, complete, complete))) {
+            val entry = UsageExtractor.extractFromTranscript(lines.asSequence(), "test").single()
+            assertEquals(400L, entry.input)
+            assertEquals(600L, entry.cacheRead)
+            assertEquals(200L, entry.output)
+            assertEquals(100L, entry.reasoning)
+            assertEquals(1300L, entry.totalTokens)
+            assertEquals(listOf("cacheWrite"), entry.missingUsageFields)
+        }
+    }
+
+    @Test
+    fun nestedReasoningHandlesZeroExplicitResponseAndInvalidCounts() {
+        fun parse(usage: String) = UsageExtractor.extractFromTranscript(
+            sequenceOf("""{"usage":$usage}"""), "test"
+        ).single()
+        val zero = parse("""{"input_tokens":10,"output_tokens":30,"output_tokens_details":{"reasoning_tokens":0}}""")
+        assertEquals(30L, zero.output)
+        assertEquals(0L, zero.reasoning)
+        assertEquals(false, "reasoning" in zero.missingUsageFields)
+        val explicit = parse("""{"input_tokens":10,"output_tokens":30,"response_output_tokens":20,"output_tokens_details":{"reasoning_tokens":10}}""")
+        assertEquals(20L, explicit.output)
+        assertEquals(40L, explicit.totalTokens)
+        val invalid = parse("""{"input_tokens":10,"output_tokens":30,"output_tokens_details":{"reasoning_tokens":50}}""")
+        assertEquals(30L, invalid.output)
+        assertEquals(0L, invalid.reasoning)
+        assertEquals(true, "inconsistentOutput" in invalid.missingUsageFields)
+    }
+
+    @Test
     fun testExtractPlannerResponseUsage() {
         val lines = sequenceOf(
             """{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"hello"}""",

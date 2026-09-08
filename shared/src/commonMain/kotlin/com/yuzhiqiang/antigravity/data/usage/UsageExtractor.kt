@@ -226,7 +226,7 @@ object UsageExtractor {
             "cacheCreationInputTokens",
             "cache_write"
         )
-        val reasoning = readTokenField(
+        val flatReasoning = readTokenField(
             usage,
             "thinking_output_tokens",
             "thinkingOutputTokens",
@@ -236,6 +236,12 @@ object UsageExtractor {
             "thoughtsTokenCount",
             "thinking"
         )
+        val detailedReasoning = readNestedTokenField(
+            usage,
+            objectKeys = arrayOf("completion_tokens_details", "completionTokensDetails", "output_tokens_details", "outputTokensDetails"),
+            tokenKeys = arrayOf("reasoning_tokens", "reasoningTokens")
+        )
+        val reportedReasoning = if (detailedReasoning.known) detailedReasoning else flatReasoning
         val reportedTotal = readTokenField(
             usage,
             "total_tokens",
@@ -288,12 +294,16 @@ object UsageExtractor {
         val cacheWrite = if (cacheWithinReportedInput) rawCacheWrite else TokenFieldValue(0L, known = false)
 
         val rawOutputValue = aggregateOutput.value
-        val reasoningValue = reasoning.value
+        val reasoningValue = reportedReasoning.value
         val outputIncludesReasoning = reasoningValue > 0L && (
-                hasAnyKey(usage, "thinking_output_tokens", "thinkingOutputTokens") ||
+                detailedReasoning.known || hasAnyKey(usage, "thinking_output_tokens", "thinkingOutputTokens") ||
                         (reportedTotal.known && reportedTotal.value == reportedInput.value + rawOutputValue)
                 )
+        val inconsistentOutput = !responseOutput.known && aggregateOutput.known &&
+                outputIncludesReasoning && reasoningValue > rawOutputValue
+        val reasoning = if (inconsistentOutput) TokenFieldValue(0L, known = false) else reportedReasoning
         val effectiveOutputValue = when {
+            inconsistentOutput -> rawOutputValue
             responseOutput.known -> responseOutput.value
             aggregateOutput.known && outputIncludesReasoning -> maxOf(0L, rawOutputValue - reasoningValue)
             else -> rawOutputValue
@@ -307,7 +317,7 @@ object UsageExtractor {
             effectiveOutputValue,
             cacheRead.value,
             cacheWrite.value,
-            reasoningValue
+            reasoning.value
         )
         val unattributed = reportedTotal.value
             .takeIf { reportedTotal.known && it > attributedTotal }
@@ -373,7 +383,8 @@ object UsageExtractor {
             reasoning = reasoning.value,
             unattributed = unattributed,
             modelObservation = observation,
-            missingUsageFields = missingUsageFields(input, output, cacheRead, cacheWrite, reasoning),
+            missingUsageFields = missingUsageFields(input, output, cacheRead, cacheWrite, reasoning) +
+                    if (inconsistentOutput) listOf("inconsistentOutput") else emptyList(),
             provider = provider.orEmpty(),
             timestamp = ts,
             conversationId = conversationId,
@@ -462,16 +473,25 @@ object UsageExtractor {
         .takeIf(String::isNotEmpty)
 
     private fun mergeTokenEntry(first: TokenEntry, second: TokenEntry): TokenEntry {
-        val missing = if (first.missingUsageFields.isEmpty() || second.missingUsageFields.isEmpty()) {
-            emptyList()
-        } else {
-            first.missingUsageFields.intersect(second.missingUsageFields.toSet()).toList()
+        // 输入与缓存、输出与思考存在包含关系，必须整组选择，不能逐项取最大值。
+        fun selectGroup(fields: Set<String>, values: (TokenEntry) -> List<Long>): TokenEntry {
+            val comparator = compareBy<TokenEntry> { entry -> -fields.count { it in entry.missingUsageFields } }
+                .thenBy { entry -> saturatedSum(*values(entry).toLongArray()) }
+                .thenBy { entry -> values(entry).joinToString(":") }
+            return maxOf(first, second, comparator)
         }
-        val input = maxOf(first.input, second.input)
-        val output = maxOf(first.output, second.output)
-        val cacheRead = maxOf(first.cacheRead, second.cacheRead)
-        val cacheWrite = maxOf(first.cacheWrite, second.cacheWrite)
-        val reasoning = maxOf(first.reasoning, second.reasoning)
+        val inputFields = setOf("input", "cache", "cacheWrite")
+        val outputFields = setOf("output", "reasoning", "inconsistentOutput")
+        val inputEntry = selectGroup(inputFields) { listOf(it.input, it.cacheRead, it.cacheWrite) }
+        val outputEntry = selectGroup(outputFields) { listOf(it.output, it.reasoning) }
+        val missing = (inputEntry.missingUsageFields.filter { it in inputFields } +
+                outputEntry.missingUsageFields.filter { it in outputFields } +
+                (first.missingUsageFields + second.missingUsageFields).filter { it !in inputFields && it !in outputFields }).distinct()
+        val input = inputEntry.input
+        val output = outputEntry.output
+        val cacheRead = inputEntry.cacheRead
+        val cacheWrite = inputEntry.cacheWrite
+        val reasoning = outputEntry.reasoning
         val reportedTotal = maxOf(first.totalTokens, second.totalTokens)
         val unattributed = (reportedTotal - saturatedSum(input, output, cacheRead, cacheWrite, reasoning))
             .coerceAtLeast(0L)
