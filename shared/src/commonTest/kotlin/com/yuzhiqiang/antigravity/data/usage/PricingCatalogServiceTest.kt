@@ -10,6 +10,35 @@ import kotlin.test.assertTrue
 class PricingCatalogServiceTest {
 
     @Test
+    fun testPricingRevisionTracksEffectiveChangesAndInvalidatesResolvedPrices() = runBlocking {
+        val root = tempRoot()
+        try {
+            val service = PricingCatalogService(customRootDir = root)
+            val file = File(root, "custom.json")
+            file.writeText("""{"vendor/model":{"input_cost_per_token":0.000001}}""")
+            val initialRevision = service.stateRevision
+            assertFalse(service.resolvePricing("vendor/model").matched)
+            service.setCustomPricingSource(file.absolutePath)
+            assertTrue(service.stateRevision > initialRevision)
+            assertEquals(1.0, service.resolveRate("vendor/model").input)
+            val loadedRevision = service.stateRevision
+            service.setCustomPricingSource(file.absolutePath)
+            assertEquals(loadedRevision, service.stateRevision)
+
+            file.writeText("""{"vendor/model":{"input_cost_per_token":0.000002}}""")
+            service.setCustomPricingSource(file.absolutePath)
+            assertTrue(service.stateRevision > loadedRevision)
+            assertEquals(2.0, service.resolveRate("vendor/model").input)
+            val changedRevision = service.stateRevision
+            service.setCustomPricingSource(null)
+            assertTrue(service.stateRevision > changedRevision)
+            assertFalse(service.resolvePricing("vendor/model").matched)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun testParsesLiteLlmReasoningCacheWriteFallbackAndLongContextTier() = runBlocking {
         val root = tempRoot()
         val pricingFile = File(root, "pricing.json")

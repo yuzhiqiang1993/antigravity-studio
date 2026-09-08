@@ -27,6 +27,7 @@ class UsageAggregatorTest {
 
     private companion object {
         const val TEST_PROVIDER_CONFIG_ID = "test-provider"
+        const val SHARED_PROVIDER_MODEL_ID = "shared-provider-model"
     }
 
     private val registeredModelIds = listOf(
@@ -566,6 +567,68 @@ class UsageAggregatorTest {
                 bucket.variantBuckets.mapNotNull { it.variantId }
             }.toSet()
         )
+    }
+
+    @Test
+    fun testIdentityCacheUsesCompleteObservationForProviderScopedModels() {
+        updateSharedProviderRegistry("provider-a" to "model-a", "provider-b" to "model-b")
+
+        val stats = UsageAggregator.aggregate(
+            conversations = listOf(
+                ConversationUsageData(
+                    conversationId = "provider-scoped-cache",
+                    entries = listOf(
+                        createSharedProviderEntry("provider-a", 100, "2026-08-31T00:00:00Z"),
+                        createSharedProviderEntry("provider-a", 200, "2026-08-31T00:01:00Z"),
+                        createSharedProviderEntry("provider-b", 300, "2026-08-31T00:02:00Z")
+                    )
+                )
+            ),
+            pricingService = createTestPricingService(),
+            timeRange = UsageTimeRange.ALL_TIME,
+            zoneId = ZoneId.of("UTC")
+        )
+
+        val buckets = stats.modelBuckets.associateBy { it.canonicalModelId }
+        assertEquals(setOf("model-a", "model-b"), buckets.keys)
+        assertEquals(2L, buckets.getValue("model-a").calls)
+        assertEquals(1L, buckets.getValue("model-b").calls)
+        assertEquals(300L, buckets.getValue("model-a").totalTokens)
+        assertEquals(300L, buckets.getValue("model-b").totalTokens)
+    }
+
+    @Test
+    fun testIdentityCacheDoesNotSurviveRegistryUpdateBetweenAggregates() {
+        val observation = ModelObservation(
+            providerConfigId = "provider",
+            responseModelId = SHARED_PROVIDER_MODEL_ID
+        )
+        val conversations = listOf(
+            ConversationUsageData(
+                conversationId = "registry-update-cache",
+                entries = listOf(createSharedProviderEntry("provider", 100, observation = observation))
+            )
+        )
+        val pricingService = createTestPricingService()
+
+        updateSharedProviderRegistry("provider" to "model-a")
+        val first = UsageAggregator.aggregate(
+            conversations = conversations,
+            pricingService = pricingService,
+            timeRange = UsageTimeRange.ALL_TIME,
+            zoneId = ZoneId.of("UTC")
+        )
+
+        updateSharedProviderRegistry("provider" to "model-b")
+        val second = UsageAggregator.aggregate(
+            conversations = conversations,
+            pricingService = pricingService,
+            timeRange = UsageTimeRange.ALL_TIME,
+            zoneId = ZoneId.of("UTC")
+        )
+
+        assertEquals("model-a", first.modelBuckets.single().canonicalModelId)
+        assertEquals("model-b", second.modelBuckets.single().canonicalModelId)
     }
 
     @Test
@@ -1117,5 +1180,51 @@ class UsageAggregatorTest {
             responseModelId = responseModelId
         ),
         timestamp = "2026-09-01T00:00:00Z"
+    )
+
+    private fun updateSharedProviderRegistry(vararg mappings: Pair<String, String>) {
+        ModelIdentityRegistryHolder.updateConfig(
+            AppConfig(
+                canonicalModels = mappings.map { (providerConfigId, canonicalModelId) ->
+                    CanonicalModel(
+                        canonicalModelId = canonicalModelId,
+                        providerVendor = providerConfigId,
+                        displayName = canonicalModelId
+                    )
+                },
+                providerModelBindings = mappings.map { (providerConfigId, canonicalModelId) ->
+                    ProviderModelBinding(
+                        bindingId = "binding-$providerConfigId",
+                        providerConfigId = providerConfigId,
+                        providerModelId = SHARED_PROVIDER_MODEL_ID,
+                        canonicalModelId = canonicalModelId,
+                        displayName = canonicalModelId
+                    )
+                },
+                modelRouteVariants = mappings.map { (providerConfigId, canonicalModelId) ->
+                    ModelRouteVariant(
+                        variantId = "variant-$providerConfigId",
+                        bindingId = "binding-$providerConfigId",
+                        catalogModelId = "catalog-$canonicalModelId",
+                        runtimeModelId = "runtime-$canonicalModelId",
+                        displayName = canonicalModelId
+                    )
+                }
+            )
+        )
+    }
+
+    private fun createSharedProviderEntry(
+        providerConfigId: String,
+        input: Long,
+        timestamp: String = "2026-08-31T00:00:00Z",
+        observation: ModelObservation = ModelObservation(
+            providerConfigId = providerConfigId,
+            responseModelId = SHARED_PROVIDER_MODEL_ID
+        )
+    ): TokenEntry = TokenEntry(
+        input = input,
+        modelObservation = observation,
+        timestamp = timestamp
     )
 }

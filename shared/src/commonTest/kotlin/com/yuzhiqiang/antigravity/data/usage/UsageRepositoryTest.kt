@@ -3,7 +3,10 @@ package com.yuzhiqiang.antigravity.data.usage
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.sql.DriverManager
+import java.time.Clock
 import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -200,10 +203,149 @@ class UsageRepositoryTest {
         }
     }
 
-    private fun repository(root: File): UsageRepository = UsageRepository(
+    @Test
+    fun testUnchangedRefreshDoesNotRewriteDiskCacheOrReaggregate() = runBlocking {
+        val root = createTempRoot()
+        val clock = MutableClock(Instant.parse("2026-09-08T08:00:00Z"))
+        try {
+            transcriptFile(root, "66666666-6666-4666-8666-666666666666").writeText(
+                usageLine("2026-09-08T07:00:00Z", input = 10, responseId = "stable")
+            )
+            val repository = repository(root, clock = clock, zoneIdProvider = { ZoneOffset.UTC })
+            repository.setTimeRange(com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange.ALL_TIME)
+            val first = repository.refresh(false).getOrThrow()
+            val cache = File(root, ".deep_stats_cache.json")
+            cache.setLastModified(1_000L)
+
+            clock.currentInstant = Instant.parse("2026-09-08T08:01:00Z")
+            val second = repository.refresh(false).getOrThrow()
+
+            assertEquals(1_000L, cache.lastModified())
+            assertEquals(first.generatedAt, second.generatedAt)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testFailedDiskCacheWriteIsRetriedWithoutSourceChange() = runBlocking {
+        val root = createTempRoot()
+        val cache = File(root, ".deep_stats_cache.json").apply { mkdirs() }
+        try {
+            transcriptFile(root, "77777777-7777-4777-8777-777777777777").writeText(
+                usageLine("2026-09-08T07:00:00Z", input = 20, responseId = "retry-cache")
+            )
+            val repository = repository(root)
+            repository.setTimeRange(com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange.ALL_TIME)
+
+            assertEquals(20L, repository.refresh(false).getOrThrow().totalInput)
+            assertTrue(cache.isDirectory)
+            assertTrue(cache.delete())
+            cache.writeText("stale-cache")
+
+            assertEquals(20L, repository.refresh(false).getOrThrow().totalInput)
+            assertTrue(cache.isFile)
+            assertTrue(cache.readText().contains("retry-cache"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testFutureTimestampEntersTodayWithoutSourceChange() = runBlocking {
+        val root = createTempRoot()
+        val clock = MutableClock(Instant.parse("2026-09-08T08:00:00Z"))
+        try {
+            transcriptFile(root, "88888888-8888-4888-8888-888888888888").writeText(
+                usageLine("2026-09-08T08:01:00Z", input = 30, responseId = "future")
+            )
+            val repository = repository(root, clock = clock, zoneIdProvider = { ZoneOffset.UTC })
+
+            assertEquals(0L, repository.refresh(false).getOrThrow().totalInput)
+            clock.currentInstant = Instant.parse("2026-09-08T08:02:00Z")
+            val entered = repository.refresh(false).getOrThrow()
+
+            assertEquals(30L, entered.totalInput)
+            assertEquals(30L, entered.todayInput)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testTimeZoneChangeInvalidatesCalendarToday() = runBlocking {
+        val root = createTempRoot()
+        val clock = MutableClock(Instant.parse("2026-09-08T01:00:00Z"))
+        var zoneId: ZoneId = ZoneOffset.UTC
+        try {
+            transcriptFile(root, "99999999-9999-4999-8999-999999999999").writeText(
+                usageLine("2026-09-07T23:30:00Z", input = 40, responseId = "zone")
+            )
+            val repository = repository(root, clock = clock, zoneIdProvider = { zoneId })
+
+            assertEquals(0L, repository.refresh(false).getOrThrow().totalInput)
+            zoneId = ZoneId.of("America/New_York")
+            val shifted = repository.refresh(false).getOrThrow()
+
+            assertEquals(40L, shifted.totalInput)
+            assertEquals("2026-09-07", shifted.dateRangeFrom)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testMidnightInvalidatesTodayStatsForAllTimeRange() = runBlocking {
+        val root = createTempRoot()
+        val clock = MutableClock(Instant.parse("2026-09-08T23:59:00Z"))
+        try {
+            transcriptFile(root, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa").writeText(
+                usageLine("2026-09-08T23:58:00Z", input = 50, responseId = "midnight")
+            )
+            val repository = repository(root, clock = clock, zoneIdProvider = { ZoneOffset.UTC })
+            repository.setTimeRange(com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange.ALL_TIME)
+
+            assertEquals(50L, repository.refresh(false).getOrThrow().todayInput)
+            clock.currentInstant = Instant.parse("2026-09-09T00:01:00Z")
+            val nextDay = repository.refresh(false).getOrThrow()
+
+            assertEquals(50L, nextDay.totalInput)
+            assertEquals(0L, nextDay.todayInput)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testRollingWindowExpiresEntryWithoutSourceChange() = runBlocking {
+        val root = createTempRoot()
+        val clock = MutableClock(Instant.parse("2026-09-08T08:00:00Z"))
+        try {
+            transcriptFile(root, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb").writeText(
+                usageLine("2026-09-07T08:01:00Z", input = 60, responseId = "rolling")
+            )
+            val repository = repository(root, clock = clock, zoneIdProvider = { ZoneOffset.UTC })
+            repository.setTimeRange(com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange.ROLLING_24H)
+
+            assertEquals(60L, repository.refresh(false).getOrThrow().totalInput)
+            clock.currentInstant = Instant.parse("2026-09-08T08:02:00Z")
+
+            assertEquals(0L, repository.refresh(false).getOrThrow().totalInput)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    private fun repository(
+        root: File,
+        clock: Clock = Clock.systemUTC(),
+        zoneIdProvider: () -> ZoneId = { ZoneId.systemDefault() }
+    ): UsageRepository = UsageRepository(
         pricingService = PricingCatalogService(customRootDir = root),
         customRootDir = root,
-        refreshPricingCatalog = false
+        refreshPricingCatalog = false,
+        clock = clock,
+        zoneIdProvider = zoneIdProvider
     )
 
     private fun repository(root: File, scanner: UsageLogScanner): UsageRepository = UsageRepository(
@@ -212,6 +354,18 @@ class UsageRepositoryTest {
         customRootDir = root,
         refreshPricingCatalog = false
     )
+
+    private fun usageLine(timestamp: String, input: Long, responseId: String): String =
+        """{"type":"MODEL","created_at":"$timestamp","usage":{"input_tokens":$input,"output_tokens":2,"model":"gpt-4o","response_id":"$responseId"}}""" + "\n"
+
+    private class MutableClock(
+        var currentInstant: Instant,
+        private val currentZone: ZoneId = ZoneOffset.UTC
+    ) : Clock() {
+        override fun getZone(): ZoneId = currentZone
+        override fun withZone(zone: ZoneId): Clock = MutableClock(currentInstant, zone)
+        override fun instant(): Instant = currentInstant
+    }
 
     private fun createTempRoot(): File = File.createTempFile("usage-repository-", "-root").apply {
         delete()

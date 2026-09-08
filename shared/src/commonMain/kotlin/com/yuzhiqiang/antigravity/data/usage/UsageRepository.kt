@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.data.usage
 
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.core.platform.AppDataPaths
+import com.yuzhiqiang.antigravity.domain.model.ModelIdentityRegistryHolder
 import com.yuzhiqiang.antigravity.domain.model.usage.ConversationUsageData
 import com.yuzhiqiang.antigravity.domain.model.usage.CustomDateRange
 import com.yuzhiqiang.antigravity.domain.model.usage.DeepUsageStats
@@ -18,6 +19,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 private const val USAGE_DISK_CACHE_VERSION = 8
 
@@ -41,7 +46,9 @@ class UsageRepository(
     exchangeRateService: ExchangeRateService? = null,
     scanner: UsageLogScanner? = null,
     private val customRootDir: File? = null,
-    private val refreshPricingCatalog: Boolean = true
+    private val refreshPricingCatalog: Boolean = true,
+    private val clock: Clock = Clock.systemUTC(),
+    private val zoneIdProvider: () -> ZoneId = { ZoneId.systemDefault() }
 ) {
     val exchangeRateService = exchangeRateService ?: ExchangeRateService(customRootDir = customRootDir)
     private val scanner = scanner ?: UsageLogScanner(customRootDir)
@@ -60,6 +67,9 @@ class UsageRepository(
     private val _conversations = MutableStateFlow<List<ConversationUsageData>>(emptyList())
     val conversations: StateFlow<List<ConversationUsageData>> = _conversations.asStateFlow()
     private val sourceMtimes = mutableMapOf<String, Long>()
+    private var diskCacheDirty = false
+    private val aggregationStateLock = Any()
+    private var maxEntryTimestamp = -1L
 
     private val _usageStats = MutableStateFlow(DeepUsageStats())
     val usageStats: StateFlow<DeepUsageStats> = _usageStats.asStateFlow()
@@ -79,6 +89,31 @@ class UsageRepository(
     private val _selectedSources = MutableStateFlow<Set<String>>(setOf("all"))
     val selectedSources: StateFlow<Set<String>> = _selectedSources.asStateFlow()
     private val aggregationRevision = java.util.concurrent.atomic.AtomicLong(0L)
+    private val dataRevision = java.util.concurrent.atomic.AtomicLong(0L)
+
+    private data class AggregationInput(
+        val dataRevision: Long,
+        val timeRange: UsageTimeRange,
+        val customDateRange: CustomDateRange?,
+        val selectedSources: Set<String>,
+        val selectedModel: String?,
+        val cnyRate: Double,
+        val pricingRevision: Long,
+        val identityRegistryRevision: Long,
+        val zoneId: String,
+        val localDate: LocalDate
+    )
+
+    private data class AggregationRequest(
+        val input: AggregationInput,
+        val conversations: List<ConversationUsageData>,
+        val nowInstant: Instant,
+        val zoneId: ZoneId
+    )
+
+    @Volatile
+    private var lastAggregationInput: AggregationInput? = null
+    private var lastAggregationAt = -1L
 
     private val _selectedModel = MutableStateFlow<String?>("all")
     val selectedModel: StateFlow<String?> = _selectedModel.asStateFlow()
@@ -91,25 +126,16 @@ class UsageRepository(
      * 切换时间范围：顶部选中状态立即生效，底部数据在后台异步极速聚合后顺滑刷新。
      */
     suspend fun setTimeRange(timeRange: UsageTimeRange, customRange: CustomDateRange? = null) {
-        val rev = aggregationRevision.incrementAndGet()
+        val (rev, request) = synchronized(aggregationStateLock) {
+            _selectedTimeRange.value = timeRange
+            _customDateRange.value = customRange
+            aggregationRevision.incrementAndGet() to captureAggregationRequest()
+        }
         AppLog.d("Usage/Repository") { "切换时间范围: $timeRange, customRange=$customRange, rev=$rev" }
-        _selectedTimeRange.value = timeRange
-        _customDateRange.value = customRange
         withContext(Dispatchers.Default) {
             if (rev != aggregationRevision.get()) return@withContext
-            val stats = UsageAggregator.aggregate(
-                conversations = _conversations.value,
-                pricingService = pricingService,
-                timeRange = timeRange,
-                customDateRange = customRange,
-                selectedSources = _selectedSources.value,
-                selectedModel = _selectedModel.value,
-                cnyRate = exchangeRateService.currentUsdToCny(),
-                isCancelled = { rev != aggregationRevision.get() }
-            )
-            if (rev == aggregationRevision.get()) {
-                _usageStats.value = stats
-            }
+            val stats = aggregate(request, isCancelled = { rev != aggregationRevision.get() })
+            publishAggregation(rev, request, stats)
         }
         AppLog.i("Usage/Repository") { "时间范围切换完成: $timeRange, 当前总Token=${_usageStats.value.totalTokens}, 调用=${_usageStats.value.totalCalls}" }
     }
@@ -118,25 +144,16 @@ class UsageRepository(
      * 切换数据来源筛选：顶部选中状态立即生效，底部数据在后台异步极速聚合后顺滑刷新。
      */
     suspend fun setSelectedSources(sources: Set<String>) {
-        val rev = aggregationRevision.incrementAndGet()
-        val nextSources = if (sources.isEmpty()) setOf("all") else sources
+        val nextSources = if (sources.isEmpty()) setOf("all") else sources.toSet()
+        val (rev, request) = synchronized(aggregationStateLock) {
+            _selectedSources.value = nextSources
+            aggregationRevision.incrementAndGet() to captureAggregationRequest()
+        }
         AppLog.d("Usage/Repository") { "切换数据来源: $nextSources, rev=$rev" }
-        _selectedSources.value = nextSources
         withContext(Dispatchers.Default) {
             if (rev != aggregationRevision.get()) return@withContext
-            val stats = UsageAggregator.aggregate(
-                conversations = _conversations.value,
-                pricingService = pricingService,
-                timeRange = _selectedTimeRange.value,
-                customDateRange = _customDateRange.value,
-                selectedSources = nextSources,
-                selectedModel = _selectedModel.value,
-                cnyRate = exchangeRateService.currentUsdToCny(),
-                isCancelled = { rev != aggregationRevision.get() }
-            )
-            if (rev == aggregationRevision.get()) {
-                _usageStats.value = stats
-            }
+            val stats = aggregate(request, isCancelled = { rev != aggregationRevision.get() })
+            publishAggregation(rev, request, stats)
         }
         AppLog.i("Usage/Repository") { "数据来源切换完成: ${_selectedSources.value}, 聚合会话数=${_usageStats.value.totalConversations}" }
     }
@@ -145,25 +162,16 @@ class UsageRepository(
      * 切换模型筛选：顶部选中状态立即生效，底部数据在后台异步极速聚合后顺滑刷新。
      */
     suspend fun setSelectedModel(model: String?) {
-        val rev = aggregationRevision.incrementAndGet()
         val nextModel = if (model.isNullOrBlank() || model == "all") "all" else model
+        val (rev, request) = synchronized(aggregationStateLock) {
+            _selectedModel.value = nextModel
+            aggregationRevision.incrementAndGet() to captureAggregationRequest()
+        }
         AppLog.d("Usage/Repository") { "切换模型筛选: $nextModel, rev=$rev" }
-        _selectedModel.value = nextModel
         withContext(Dispatchers.Default) {
             if (rev != aggregationRevision.get()) return@withContext
-            val stats = UsageAggregator.aggregate(
-                conversations = _conversations.value,
-                pricingService = pricingService,
-                timeRange = _selectedTimeRange.value,
-                customDateRange = _customDateRange.value,
-                selectedSources = _selectedSources.value,
-                selectedModel = nextModel,
-                cnyRate = exchangeRateService.currentUsdToCny(),
-                isCancelled = { rev != aggregationRevision.get() }
-            )
-            if (rev == aggregationRevision.get()) {
-                _usageStats.value = stats
-            }
+            val stats = aggregate(request, isCancelled = { rev != aggregationRevision.get() })
+            publishAggregation(rev, request, stats)
         }
         AppLog.i("Usage/Repository") { "模型筛选切换完成: $nextModel, 当前总Token=${_usageStats.value.totalTokens}, 调用=${_usageStats.value.totalCalls}" }
     }
@@ -214,7 +222,9 @@ class UsageRepository(
                 val incompleteSources = snapshot.incompleteSources
                 AppLog.d("Usage/Repository") { "目标解析完成: 成功解析=${parsed.successfulKeys.size}, 失败=${parsed.failedKeys.size}, 解析耗时=${System.currentTimeMillis() - parseStartMs}ms" }
 
-                val merged = _conversations.value
+                val previousConversations = _conversations.value
+                val previousSourceMtimes = sourceMtimes.toMap()
+                val merged = previousConversations
                     .filter { conversation ->
                         val key = sourceKey(conversation.appSource, conversation.conversationId)
                         val sourceIsProtected = normalizeSource(conversation.appSource) in incompleteSources
@@ -222,7 +232,15 @@ class UsageRepository(
                     }
                     .toMutableList()
                 merged += freshByKey.values
-                _conversations.value = merged
+                val conversationsChanged = merged != previousConversations
+                if (conversationsChanged) {
+                    val nextMaxEntryTimestamp = findMaxEntryTimestamp(merged)
+                    synchronized(aggregationStateLock) {
+                        _conversations.value = merged
+                        maxEntryTimestamp = nextMaxEntryTimestamp
+                        dataRevision.incrementAndGet()
+                    }
+                }
 
                 updateSourceMtimes(
                     targets = targets,
@@ -231,15 +249,35 @@ class UsageRepository(
                     retryKeys = parsed.retryKeys,
                     snapshot = snapshot
                 )
-                saveDiskCache(merged, sourceMtimes)
+                val checkpointsChanged = sourceMtimes != previousSourceMtimes
+                val cacheStateChanged = conversationsChanged || checkpointsChanged
+                if (cacheStateChanged) {
+                    diskCacheDirty = true
+                }
+                if (diskCacheDirty || !cacheFile.isFile) {
+                    diskCacheDirty = !saveDiskCache(merged, sourceMtimes)
+                }
 
-                val rev = aggregationRevision.incrementAndGet()
-                val stats = aggregateCurrent()
-                if (rev == aggregationRevision.get()) {
-                    _usageStats.value = stats
+                val (shouldAggregate, rev, request) = synchronized(aggregationStateLock) {
+                    val currentRequest = captureAggregationRequest()
+                    val shouldRecompute = force || conversationsChanged || requiresClockRefresh(currentRequest.input) ||
+                            currentRequest.nowInstant.toEpochMilli() < lastAggregationAt ||
+                            maxEntryTimestamp >= lastAggregationAt ||
+                            lastAggregationInput == null || lastAggregationInput != currentRequest.input
+                    Triple(
+                        shouldRecompute,
+                        if (shouldRecompute) aggregationRevision.incrementAndGet() else aggregationRevision.get(),
+                        currentRequest
+                    )
+                }
+                val stats = if (shouldAggregate) {
+                    val computed = aggregate(request, isCancelled = { rev != aggregationRevision.get() })
+                    if (publishAggregation(rev, request, computed)) computed else _usageStats.value
+                } else {
+                    _usageStats.value
                 }
                 val totalCostMs = System.currentTimeMillis() - startMs
-                AppLog.i("Usage/Repository") { "用量刷新全流程完成! 总耗时=${totalCostMs}ms, 最终会话总数=${merged.size}, 当前时间范围(${_selectedTimeRange.value})聚合Token=${stats.totalTokens}, 调用=${stats.totalCalls}" }
+                AppLog.i("Usage/Repository") { "用量刷新全流程完成! 总耗时=${totalCostMs}ms, 最终会话总数=${merged.size}, 当前时间范围(${_selectedTimeRange.value})聚合Token=${stats.totalTokens}, 调用=${stats.totalCalls}, 是否重新聚合=${shouldAggregate}" }
                 Result.success(stats)
             } catch (error: Exception) {
                 AppLog.e("Usage/Repository", error) { "用量刷新流程发生异常: ${error.message}" }
@@ -252,26 +290,90 @@ class UsageRepository(
     }
 
     suspend fun recomputeStats() {
-        val rev = aggregationRevision.incrementAndGet()
+        val (rev, request) = synchronized(aggregationStateLock) {
+            aggregationRevision.incrementAndGet() to captureAggregationRequest()
+        }
         withContext(Dispatchers.Default) {
             if (rev != aggregationRevision.get()) return@withContext
-            val stats = aggregateCurrent(isCancelled = { rev != aggregationRevision.get() })
-            if (rev == aggregationRevision.get()) {
+            val stats = aggregate(request, isCancelled = { rev != aggregationRevision.get() })
+            publishAggregation(rev, request, stats)
+        }
+    }
+
+    private fun aggregate(
+        request: AggregationRequest,
+        isCancelled: (() -> Boolean)? = null
+    ): DeepUsageStats = UsageAggregator.aggregate(
+        conversations = request.conversations,
+        pricingService = pricingService,
+        timeRange = request.input.timeRange,
+        customDateRange = request.input.customDateRange,
+        selectedSources = request.input.selectedSources,
+        selectedModel = request.input.selectedModel,
+        zoneId = request.zoneId,
+        nowInstant = request.nowInstant,
+        cnyRate = request.input.cnyRate,
+        isCancelled = isCancelled
+    )
+
+    private fun captureAggregationRequest(): AggregationRequest {
+        val nowInstant = clock.instant()
+        val zoneId = zoneIdProvider()
+        return AggregationRequest(
+            input = AggregationInput(
+                dataRevision = dataRevision.get(),
+                timeRange = _selectedTimeRange.value,
+                customDateRange = _customDateRange.value,
+                selectedSources = _selectedSources.value.toSet(),
+                selectedModel = _selectedModel.value,
+                cnyRate = exchangeRateService.currentUsdToCny(),
+                pricingRevision = pricingService.stateRevision,
+                identityRegistryRevision = ModelIdentityRegistryHolder.revision,
+                zoneId = zoneId.id,
+                localDate = nowInstant.atZone(zoneId).toLocalDate()
+            ),
+            conversations = _conversations.value,
+            nowInstant = nowInstant,
+            zoneId = zoneId
+        )
+    }
+
+    private fun requiresClockRefresh(input: AggregationInput): Boolean = when (input.timeRange) {
+        UsageTimeRange.ROLLING_24H,
+        UsageTimeRange.ROLLING_7D,
+        UsageTimeRange.ROLLING_14D,
+        UsageTimeRange.ROLLING_30D -> true
+
+        UsageTimeRange.CUSTOM -> {
+            val range = input.customDateRange
+            range == null || range.followNow || range.endDate.isBlank()
+        }
+
+        else -> false
+    }
+
+    private fun publishAggregation(
+        revision: Long,
+        request: AggregationRequest,
+        stats: DeepUsageStats
+    ): Boolean {
+        return synchronized(aggregationStateLock) {
+            val currentInput = captureAggregationRequest().input
+            if (revision != aggregationRevision.get() || request.input != currentInput) {
+                false
+            } else {
                 _usageStats.value = stats
+                lastAggregationInput = request.input
+                lastAggregationAt = stats.generatedAt
+                true
             }
         }
     }
 
-    private fun aggregateCurrent(isCancelled: (() -> Boolean)? = null): DeepUsageStats = UsageAggregator.aggregate(
-        conversations = _conversations.value,
-        pricingService = pricingService,
-        timeRange = _selectedTimeRange.value,
-        customDateRange = _customDateRange.value,
-        selectedSources = _selectedSources.value,
-        selectedModel = _selectedModel.value,
-        cnyRate = exchangeRateService.currentUsdToCny(),
-        isCancelled = isCancelled
-    )
+    private fun findMaxEntryTimestamp(conversations: List<ConversationUsageData>): Long =
+        conversations.maxOfOrNull { conversation ->
+            conversation.entries.maxOfOrNull { it.epochMillis } ?: -1L
+        } ?: -1L
 
     private fun updateSourceMtimes(
         targets: List<ScannedConversationTarget>,
@@ -306,19 +408,35 @@ class UsageRepository(
             val startMs = System.currentTimeMillis()
             val cache = json.decodeFromString<UsageDiskCache>(cacheFile.readText(Charsets.UTF_8))
             if (cache.version != USAGE_DISK_CACHE_VERSION) {
+                diskCacheDirty = true
                 AppLog.d("Usage/Repository") { "磁盘用量缓存版本过期 (cache.version=${cache.version}, current=$USAGE_DISK_CACHE_VERSION), 忽略旧缓存" }
                 return
             }
-            _conversations.value = cache.conversations
+            val restoredConversations = cache.conversations
                 .distinctBy { sourceKey(it.appSource, it.conversationId) }
+            val request = synchronized(aggregationStateLock) {
+                _conversations.value = restoredConversations
+                maxEntryTimestamp = findMaxEntryTimestamp(restoredConversations)
+                if (restoredConversations.isNotEmpty()) {
+                    dataRevision.incrementAndGet()
+                }
+                captureAggregationRequest()
+            }
             sourceMtimes.clear()
             sourceMtimes.putAll(cache.sourceMtimes)
-            _usageStats.value = aggregateCurrent()
+            val stats = aggregate(request)
+            synchronized(aggregationStateLock) {
+                _usageStats.value = stats
+                lastAggregationInput = request.input
+                lastAggregationAt = stats.generatedAt
+            }
+            diskCacheDirty = false
             if (_conversations.value.isNotEmpty()) {
                 _isInitialLoading.value = false
             }
             AppLog.i("Usage/Repository") { "成功恢复本地用量磁盘缓存: 会话数=${_conversations.value.size}, 缓存版本=${cache.version}, 耗时=${System.currentTimeMillis() - startMs}ms, 初始Token=${_usageStats.value.totalTokens}" }
         } catch (error: Exception) {
+            diskCacheDirty = true
             AppLog.w("Usage/Repository", error) { "读取本地用量磁盘缓存失败 (将回退至冷扫描): ${error.message}" }
         }
     }
@@ -326,7 +444,7 @@ class UsageRepository(
     private fun saveDiskCache(
         conversations: List<ConversationUsageData>,
         mtimes: Map<String, Long>
-    ) {
+    ): Boolean {
         try {
             val startMs = System.currentTimeMillis()
             val cache = UsageDiskCache(
@@ -343,12 +461,14 @@ class UsageRepository(
             )
             if (writeResult.isSuccess) {
                 AppLog.d("Usage/Repository") { "持久化用量磁盘缓存成功: 会话数=${conversations.size}, 耗时=${System.currentTimeMillis() - startMs}ms" }
+                return true
             } else {
                 AppLog.w("Usage/Repository", writeResult.exceptionOrNull()) { "持久化用量磁盘缓存失败: 原子写入失败" }
             }
         } catch (error: Exception) {
             AppLog.w("Usage/Repository", error) { "持久化用量磁盘缓存失败: ${error.message}" }
         }
+        return false
     }
 
     private fun sourceKey(appSource: String, conversationId: String): String =

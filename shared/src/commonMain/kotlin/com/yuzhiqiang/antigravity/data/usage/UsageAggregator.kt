@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.data.usage
 
 import com.yuzhiqiang.antigravity.domain.model.ModelIdentityRegistryHolder
 import com.yuzhiqiang.antigravity.domain.model.ModelIdentityStatus
+import com.yuzhiqiang.antigravity.domain.model.ModelObservation
 import com.yuzhiqiang.antigravity.domain.model.ResolvedModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.usage.*
 import java.time.DayOfWeek
@@ -44,6 +45,7 @@ object UsageAggregator {
         val toExclusiveMillis = timeBounds.toExclusive?.toEpochMilli()
 
         val identityRegistry = ModelIdentityRegistryHolder.snapshot()
+        val identityCache = HashMap<ModelObservation, ResolvedModelIdentity>()
         val normalizedSelectedSources = selectedSources.mapTo(mutableSetOf(), ::normalizeSource)
         val allowAllSources = normalizedSelectedSources.isEmpty() || normalizedSelectedSources.contains("all")
         val isModelFilterActive = !selectedModel.isNullOrBlank() && selectedModel != "all"
@@ -103,7 +105,9 @@ object UsageAggregator {
                 if (!allowAllSources && !normalizedSelectedSources.contains(entrySource)) continue
                 if (entry.totalTokens <= 0L) continue
 
-                val identity = identityRegistry.resolve(entry.modelObservation)
+                val identity = identityCache.getOrPut(entry.modelObservation) {
+                    identityRegistry.resolve(entry.modelObservation)
+                }
                 val modelGroupingKey = identity.groupingKey
 
                 val entryMillis = entry.epochMillis

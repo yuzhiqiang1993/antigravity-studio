@@ -104,6 +104,12 @@ class PricingCatalogService(
     private var pricingCatalog: Map<String, ModelPricingRate> = emptyMap()
     private var customOverrides: Map<String, ModelPricingRate> = emptyMap()
     private val resolutionCache = java.util.concurrent.ConcurrentHashMap<String, PricingResolution>()
+    private val pricingRevision = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /** 价格目录或自定义覆盖实际变化时递增，供聚合缓存判断输入是否失效。 */
+    val stateRevision: Long
+        @Synchronized
+        get() = pricingRevision.get()
 
     private var lastFetchedAt: Long = 0L
 
@@ -112,18 +118,27 @@ class PricingCatalogService(
     }
 
     suspend fun setCustomPricingSource(customPath: String?) = withContext(Dispatchers.IO) {
-        customOverrides = emptyMap()
-        resolutionCache.clear()
         val path = customPath?.trim().orEmpty()
-        if (path.isBlank()) return@withContext
-
-        try {
-            val file = File(path)
-            if (file.isFile) {
-                customOverrides = parsePricingJson(file.readText(Charsets.UTF_8), isCustomFile = true)
+        val nextOverrides = if (path.isBlank()) {
+            emptyMap()
+        } else {
+            try {
+                val file = File(path)
+                if (file.isFile) {
+                    parsePricingJson(file.readText(Charsets.UTF_8), isCustomFile = true)
+                } else {
+                    emptyMap()
+                }
+            } catch (_: Exception) {
+                emptyMap()
             }
-        } catch (_: Exception) {
-            customOverrides = emptyMap()
+        }
+        synchronized(this@PricingCatalogService) {
+            if (nextOverrides != customOverrides) {
+                customOverrides = nextOverrides
+                resolutionCache.clear()
+                pricingRevision.incrementAndGet()
+            }
         }
     }
 
@@ -155,9 +170,8 @@ class PricingCatalogService(
                     if (parsed.isEmpty()) {
                         throw IllegalStateException("Parsed pricing catalog is empty")
                     }
-                    pricingCatalog = parsed
+                    updateCatalog(parsed)
                     lastFetchedAt = now
-                    resolutionCache.clear()
                     saveToLocalCache(body)
                     com.yuzhiqiang.antigravity.logging.AppLog.i("Usage/Pricing") { "远端官方价格目录拉取成功并已更新本地缓存: 官方模型数=${parsed.size}, 耗时=${System.currentTimeMillis() - now}ms" }
                 }
@@ -178,6 +192,7 @@ class PricingCatalogService(
      * 按优先级解析费率：自定义 > 远端动态目录 (models.dev 官方数据及其本地快照) > 未匹配零费率。
      * 永远只使用远端官方真实数据，绝不硬编码假数据。
      */
+    @Synchronized
     fun resolvePricing(
         canonicalModelId: String?,
         registeredPricingIds: List<String> = emptyList()
@@ -611,15 +626,23 @@ class PricingCatalogService(
             if (!cacheFile.isFile) return
             val parsed = parsePricingJson(cacheFile.readText(Charsets.UTF_8))
             if (parsed.isNotEmpty()) {
-                pricingCatalog = parsed
+                updateCatalog(parsed)
                 lastFetchedAt = cacheFile.lastModified()
-                resolutionCache.clear()
             }
         } catch (_: Exception) {
             // 保留内存或已加载价格。
         }
     }
 
+
+    @Synchronized
+    private fun updateCatalog(parsed: Map<String, ModelPricingRate>) {
+        if (parsed != pricingCatalog) {
+            pricingCatalog = parsed
+            resolutionCache.clear()
+            pricingRevision.incrementAndGet()
+        }
+    }
 
     private fun saveToLocalCache(content: String) {
         try {
