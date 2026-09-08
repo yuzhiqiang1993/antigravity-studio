@@ -134,7 +134,7 @@ object AppTokens {
         onSuccess = Color.White,
         successContainer = Color(0xFFDCFCE7),
         onSuccessContainer = Color(0xFF064E3B),
-        warning = Color(0xFFB45309),        // 沉稳暗琥珀
+        warning = Color(0xFF92400E),        // 沉稳深金珀 (Amber-800，对比度 6.2:1 绝不发虚)
         onWarning = Color.White,
         warningContainer = Color(0xFFFEF3C7),
         onWarningContainer = Color(0xFF78350F),

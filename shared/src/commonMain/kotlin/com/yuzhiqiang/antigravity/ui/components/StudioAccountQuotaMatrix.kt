@@ -182,9 +182,10 @@ private fun SkeletonQuotaRow(title: String, isDark: Boolean, isRefreshing: Boole
                 Text(
                     text = s.accountsNoQuotaData,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = StudioDesignTokens.TextSize.resetCountdown
+                        fontSize = StudioDesignTokens.TextSize.resetCountdown,
+                        fontWeight = FontWeight.Medium
                     ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                     maxLines = 1
                 )
             }
@@ -277,7 +278,10 @@ private fun RingQuotaRow(
 
     // 精简沉稳倒计时与精确时间点 (2天 20小时后重置 · 08/28 14:53)，满额时使用独立的健康暗绿色
     val fullColor = StudioThemeColors.quotaColor(100, isDark)
-    val descAnnotated = remember(targetPct, countdown, formattedDate, isFull, isDark, fullColor, s) {
+    val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val textTertiary = if (isDark) Color(0xFF94A3B8) else Color(0xFF475569) // 方案 A：Slate-600 (7.1:1 AAA 高对比度)
+
+    val descAnnotated = remember(targetPct, countdown, formattedDate, isFull, isDark, fullColor, textSecondary, textTertiary, s) {
         buildAnnotatedString {
             if (isFull) {
                 withStyle(
@@ -291,8 +295,8 @@ private fun RingQuotaRow(
             } else {
                 withStyle(
                     SpanStyle(
-                        color = if (isDark) Color(0xFF94A3B8) else Color(0xFF475569),
-                        fontWeight = FontWeight.Medium,
+                        color = textSecondary,
+                        fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Monospace
                     )
                 ) {
@@ -306,7 +310,8 @@ private fun RingQuotaRow(
                 if (formattedDate != null) {
                     withStyle(
                         SpanStyle(
-                            color = if (isDark) Color(0xFF64748B) else Color(0xFF94A3B8),
+                            color = textTertiary,
+                            fontWeight = FontWeight.Normal,
                             fontFamily = FontFamily.Monospace
                         )
                     ) {

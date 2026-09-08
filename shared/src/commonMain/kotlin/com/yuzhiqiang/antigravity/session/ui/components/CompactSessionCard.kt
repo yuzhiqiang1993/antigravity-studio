@@ -327,7 +327,7 @@ fun CompactSessionCard(
                                     imageVector = Icons.Outlined.Schedule,
                                     contentDescription = null,
                                     modifier = Modifier.size(12.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 SessionRelativeTimeText(
                                     updatedAtEpochMillis = session.updatedAtEpochMillis
@@ -526,7 +526,7 @@ private fun SessionIdBadge(
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Normal
+                        fontWeight = FontWeight.Medium
                     ),
                     color = animatedColor,
                     maxLines = 1

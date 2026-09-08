@@ -279,7 +279,7 @@ private fun HeroStatItem(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(
             1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
         ),
         modifier = modifier
     ) {
@@ -301,7 +301,7 @@ private fun HeroStatItem(
                     text = title,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.SemiBold
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1

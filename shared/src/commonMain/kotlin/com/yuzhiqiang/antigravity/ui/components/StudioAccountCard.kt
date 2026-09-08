@@ -18,6 +18,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
@@ -389,20 +390,12 @@ fun StudioAccountCard(
                 ) {
                     // 单客户端激活时仍允许将账号同步到另一客户端。
                     if (!isDualActive) {
-                        StudioTooltip(text = if (isAnyActive) s.accountsSyncToOtherHost else s.accountsSetAsActiveTooltip) {
-                            IconButton(
-                                onClick = onSetActive,
-                                enabled = !isSwitching,
-                                modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionSize)
-                            ) {
-                                Icon(
-                                    imageVector = StudioIcons.SwitchAccount,
-                                    contentDescription = s.accountsSwitchDialogTitle,
-                                    modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                        StudioCardActionButton(
+                            icon = StudioIcons.SwitchAccount,
+                            tooltip = if (isAnyActive) s.accountsSyncToOtherHost else s.accountsSetAsActiveTooltip,
+                            enabled = !isSwitching,
+                            onClick = onSetActive
+                        )
                     }
 
                     if (onResetToHost != null) {
@@ -412,7 +405,11 @@ fun StudioAccountCard(
                                 onClick = { showRelayMenu = true },
                                 modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionSize)
                             ) {
-                                Icon(Icons.Outlined.MoreVert, contentDescription = s.accountsRelaySwitchToHost)
+                                Icon(
+                                    Icons.Outlined.MoreVert,
+                                    contentDescription = s.accountsRelaySwitchToHost,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                             DropdownMenu(
                                 expanded = showRelayMenu,
@@ -430,54 +427,74 @@ fun StudioAccountCard(
                     }
 
                     // 2. 复制 Token (使用钥匙图标增强语义)
-                    StudioTooltip(text = s.accountsCopyToken) {
-                        IconButton(
-                            onClick = onCopyToken,
-                            modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionSize)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Key,
-                                contentDescription = s.accountsCopyToken,
-                                modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize - 1.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                    StudioCardActionButton(
+                        icon = Icons.Outlined.Key,
+                        tooltip = s.accountsCopyToken,
+                        iconSize = StudioDesignTokens.Sizes.cardActionIconSize - 1.dp,
+                        onClick = onCopyToken
+                    )
 
                     // 4. 刷新 (复用 studioRotating 规范动效)
-                    StudioTooltip(text = if (isRefreshing) s.accountsRefreshingTooltip else s.accountsRefreshThisTooltip) {
-                        IconButton(
-                            onClick = { if (!isRefreshing) onRefresh() },
-                            enabled = !isRefreshing,
-                            modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionSize)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Refresh,
-                                contentDescription = s.commonRefresh,
-                                modifier = Modifier
-                                    .size(StudioDesignTokens.Sizes.cardActionIconSize)
-                                    .studioRotating(isRefreshing),
-                                tint = if (isRefreshing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                    StudioCardActionButton(
+                        icon = Icons.Outlined.Refresh,
+                        tooltip = if (isRefreshing) s.accountsRefreshingTooltip else s.accountsRefreshThisTooltip,
+                        enabled = !isRefreshing,
+                        rotating = isRefreshing,
+                        onClick = { if (!isRefreshing) onRefresh() }
+                    )
 
                     // 5. 删除账号
-                    StudioTooltip(text = s.accountsDeleteThisTooltip) {
-                        IconButton(
-                            onClick = onDelete,
-                            modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionSize)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Delete,
-                                contentDescription = s.commonDelete,
-                                modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
-                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f)
-                            )
-                        }
-                    }
+                    StudioCardActionButton(
+                        icon = Icons.Outlined.Delete,
+                        tooltip = s.accountsDeleteThisTooltip,
+                        isDestructive = true,
+                        onClick = onDelete
+                    )
                 }
             }
+        }
+    }
+}
+
+/**
+ * 账号卡片高品质轻量操作按钮 (支持 Hover 点亮，高对比度默认态，拒绝假禁用态)
+ */
+@Composable
+private fun StudioCardActionButton(
+    icon: ImageVector,
+    tooltip: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    isDestructive: Boolean = false,
+    rotating: Boolean = false,
+    iconSize: androidx.compose.ui.unit.Dp = StudioDesignTokens.Sizes.cardActionIconSize
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val baseTint = if (isDestructive) MaterialTheme.colorScheme.error.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val hoverTint = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    val animatedTint by androidx.compose.animation.animateColorAsState(
+        if (isHovered && enabled) hoverTint else baseTint,
+        androidx.compose.animation.core.tween(150),
+        label = "CardActionTint"
+    )
+
+    StudioTooltip(text = tooltip) {
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            interactionSource = interactionSource,
+            modifier = modifier.size(StudioDesignTokens.Sizes.cardActionSize)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = tooltip,
+                modifier = Modifier
+                    .size(iconSize)
+                    .then(if (rotating) Modifier.studioRotating(true) else Modifier),
+                tint = animatedTint
+            )
         }
     }
 }

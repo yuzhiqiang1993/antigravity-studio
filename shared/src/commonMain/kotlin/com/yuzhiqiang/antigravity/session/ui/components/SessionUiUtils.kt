@@ -44,7 +44,7 @@ fun SessionRelativeTimeText(
     Text(
         text = formatLastRefreshedText(updatedAtEpochMillis, now = currentTime),
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
         modifier = modifier
     )

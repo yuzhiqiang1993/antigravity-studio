@@ -254,9 +254,14 @@ fun HostCardItem(
                         text = data.integrationDetail,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontSize = 12.sp,
-                            lineHeight = 17.sp
+                            lineHeight = 17.sp,
+                            fontWeight = if (data.needsUpdate) FontWeight.SemiBold else FontWeight.Normal
                         ),
-                        color = if (data.needsUpdate) warningColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (data.needsUpdate) {
+                            if (isDark) Color(0xFFFDE68A) else Color(0xFF92400E) // Amber-800 扎实深琥珀色 (对比度 6.2:1)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -272,7 +277,7 @@ fun HostCardItem(
                     Icon(
                         Icons.Outlined.Folder,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(13.dp)
                     )
                     Text(
@@ -281,7 +286,7 @@ fun HostCardItem(
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace
                         ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
