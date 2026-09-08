@@ -78,20 +78,6 @@ fun SessionScreen(
         }
     }
 
-    val workspaceSessionCounts = remember(state.sessions, state.activeSourceTab) {
-        val targetSessions = if (state.activeSourceTab != null) {
-            state.sessions.filter { it.sourceType == state.activeSourceTab }
-        } else {
-            state.sessions
-        }
-        targetSessions
-            .flatMap { it.workspacePaths.ifEmpty { listOf(it.workspacePath) } }
-            .map { com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils.sanitizeWorkspacePath(it) }
-            .filter { it.isNotBlank() }
-            .groupingBy { it }
-            .eachCount()
-    }
-
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -147,6 +133,19 @@ fun SessionScreen(
     }
 
     moveWorkspaceTargetSessions?.let { targetSessions ->
+        val workspaceSessionCounts = remember(state.sessions, state.activeSourceTab) {
+            val targetList = if (state.activeSourceTab != null) {
+                state.sessions.filter { it.sourceType == state.activeSourceTab }
+            } else {
+                state.sessions
+            }
+            targetList
+                .flatMap { it.workspacePaths.ifEmpty { listOf(it.workspacePath) } }
+                .map { com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils.sanitizeWorkspacePath(it) }
+                .filter { it.isNotBlank() }
+                .groupingBy { it }
+                .eachCount()
+        }
         SessionMoveWorkspaceDialog(
             targetSessions = targetSessions,
             availableWorkspaces = state.availableWorkspaces,

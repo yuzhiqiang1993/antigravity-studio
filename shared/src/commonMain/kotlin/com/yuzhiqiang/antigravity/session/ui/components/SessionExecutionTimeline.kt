@@ -379,8 +379,14 @@ private fun ToolExecutionCard(
 
             // 折叠状态下的单行预览
             if (!isExpanded && msg.content.isNotBlank()) {
+                val firstLinePreview = remember(msg.content) {
+                    val trimmed = msg.content.trim()
+                    val newlineIndex = trimmed.indexOf('\n')
+                    val line = if (newlineIndex >= 0) trimmed.substring(0, newlineIndex) else trimmed
+                    line.trim().take(160)
+                }
                 Text(
-                    text = msg.content.trim().lines().firstOrNull()?.take(160) ?: "",
+                    text = firstLinePreview,
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),

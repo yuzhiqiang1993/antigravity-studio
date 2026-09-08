@@ -297,7 +297,7 @@ class SessionDataSource(
         val walFile = File(conversationsDir, "$sessionId.db-wal")
         if (walFile.exists()) sizeBytes += walFile.length()
         if (pbFile.exists()) sizeBytes += pbFile.length()
-        if (sessionBrainDir.exists()) sizeBytes += calculateDirectorySize(sessionBrainDir)
+        effectiveTranscriptFile?.let { sizeBytes += it.length() }
 
         val workspaceName = if (workspacePath.isNotBlank()) {
             val cleaned = WorkspacePathUtils.sanitizeWorkspacePath(workspacePath)
@@ -822,16 +822,6 @@ class SessionDataSource(
             }
         } catch (_: Throwable) {}
         return summaries
-    }
-
-    private fun calculateDirectorySize(dir: File): Long {
-        var size = 0L
-        try {
-            dir.walkTopDown().maxDepth(4).forEach { file ->
-                if (file.isFile) size += file.length()
-            }
-        } catch (_: Throwable) {}
-        return size
     }
 
     private fun isValidSessionId(id: String): Boolean {

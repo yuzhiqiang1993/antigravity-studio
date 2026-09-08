@@ -72,7 +72,6 @@ fun CompactSessionCard(
     onMoveWorkspace: () -> Unit,
     onDelete: () -> Unit,
     onCopySessionId: ((String) -> Unit)? = null,
-    currentTimeEpochMillis: Long = 0L,
     showWorkspaceBadge: Boolean = true,
     showSourceBadge: Boolean = false,
     modifier: Modifier = Modifier

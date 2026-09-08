@@ -1,8 +1,10 @@
 package com.yuzhiqiang.antigravity.domain.model
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+@Immutable
 @Serializable
 data class ActivityLog(
     @SerialName("id") val id: String,

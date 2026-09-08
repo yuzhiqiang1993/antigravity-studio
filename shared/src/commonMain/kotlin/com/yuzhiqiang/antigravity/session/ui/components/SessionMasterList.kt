@@ -804,8 +804,7 @@ fun SessionMasterList(
                                             onRename = { onOpenRenameDialog(session) },
                                             onMoveWorkspace = { onOpenMoveWorkspaceDialog(session) },
                                             onDelete = { onOpenDeleteConfirmDialog(listOf(session.id)) },
-                                            onCopySessionId = { onIntent(SessionIntent.CopySessionId(it)) },
-                                            currentTimeEpochMillis = state.currentTimeEpochMillis
+                                            onCopySessionId = { onIntent(SessionIntent.CopySessionId(it)) }
                                         )
                                     }
                                 }
@@ -835,8 +834,7 @@ fun SessionMasterList(
                                 onRename = { onOpenRenameDialog(session) },
                                 onMoveWorkspace = { onOpenMoveWorkspaceDialog(session) },
                                 onDelete = { onOpenDeleteConfirmDialog(listOf(session.id)) },
-                                onCopySessionId = { onIntent(SessionIntent.CopySessionId(it)) },
-                                currentTimeEpochMillis = state.currentTimeEpochMillis
+                                onCopySessionId = { onIntent(SessionIntent.CopySessionId(it)) }
                             )
                         }
                     }
