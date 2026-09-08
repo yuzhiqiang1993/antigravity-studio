@@ -92,6 +92,28 @@ class AppViewModel(
     val actualProxyPort: StateFlow<Int> = proxyServer.actualPort
     val activityLogs: StateFlow<List<ActivityLog>> = ActivityRecorder.logs
 
+    val proxySummaryMetrics: StateFlow<ProxySummaryMetrics> = ActivityRecorder.logs
+        .map { logs ->
+            if (logs.isEmpty()) {
+                ProxySummaryMetrics()
+            } else {
+                val total = logs.size
+                val failedCount = logs.count { it.statusCode >= 400 }
+                val rate = ((total - failedCount) * 100f / total).toInt()
+                val avgLatency = logs.map { it.durationMs }.average().toLong()
+                ProxySummaryMetrics(
+                    totalRequests = total,
+                    successRateText = "$rate%",
+                    avgLatencyText = com.yuzhiqiang.antigravity.ui.utils.formatDuration(avgLatency)
+                )
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = ProxySummaryMetrics()
+        )
+
     val accounts: StateFlow<List<AccountInfo>> = accountStore.accountsState
     val activeAccount: StateFlow<AccountInfo?> = accountStore.activeAccountState
 
@@ -957,3 +979,10 @@ class AppViewModel(
         super.onCleared()
     }
 }
+
+@androidx.compose.runtime.Immutable
+data class ProxySummaryMetrics(
+    val totalRequests: Int = 0,
+    val successRateText: String = "100%",
+    val avgLatencyText: String = "--"
+)

@@ -239,7 +239,7 @@ class LocalProxyServer(
         val isDebug = config.isDebugMode
         val reqHeaders = if (isDebug) extractRequestHeaders(call) else null
 
-        val rawBody = readRequestBody(call).getOrElse { error ->
+        val rawBytes = readRequestBodyBytes(call).getOrElse { error ->
             val isPayloadTooLarge = error is PayloadTooLargeException || error.cause is PayloadTooLargeException
             val status = if (isPayloadTooLarge) HttpStatusCode.PayloadTooLarge else HttpStatusCode.BadRequest
             val message = error.message ?: "Failed to read request body"
@@ -257,6 +257,7 @@ class LocalProxyServer(
             respondError(call, status, message)
             return
         }
+        val rawBody = rawBytes.toString(Charsets.UTF_8)
 
         if (isOfficialCatalogFetchPath(path)) {
             officialCatalogHandler.forwardOfficialCatalog(call, path, rawBody, startTime, queueWaitMs)
@@ -360,7 +361,7 @@ class LocalProxyServer(
         officialForwarder.forwardOfficial(
             call,
             path,
-            rawBody.toByteArray(Charsets.UTF_8),
+            rawBytes,
             requestedModelId,
             startTime,
             queueWaitMs

@@ -319,7 +319,7 @@ internal class OfficialPassthroughForwarder(
 private val SESSION_ID_JSON_REGEX = Regex("""["'](?:conversationId|sessionId|session_id)["']\s*:\s*["']([^"']+)["']""")
 private val CONVERSATION_PROMPT_REGEX = Regex("""Conversation ID:\s*([0-9a-fA-F\-]{36})""")
 
-internal fun extractSessionId(call: ApplicationCall, rawBody: ByteArray): String? {
+internal fun extractSessionId(call: ApplicationCall, rawBodySnippet: CharSequence?): String? {
     val fromHeader = call.request.headers["X-Conversation-Id"]
         ?: call.request.headers["X-Session-Id"]
         ?: call.request.headers["conversation-id"]
@@ -329,8 +329,8 @@ internal fun extractSessionId(call: ApplicationCall, rawBody: ByteArray): String
     if (!fromHeader.isNullOrBlank()) {
         return fromHeader.trim()
     }
-    if (rawBody.isNotEmpty()) {
-        val snippet = rawBody.decodeToString(0, minOf(rawBody.size, 65536))
+    if (!rawBodySnippet.isNullOrEmpty()) {
+        val snippet = if (rawBodySnippet.length > 65536) rawBodySnippet.subSequence(0, 65536) else rawBodySnippet
         SESSION_ID_JSON_REGEX.find(snippet)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }?.let {
             return it.trim()
         }
@@ -339,5 +339,11 @@ internal fun extractSessionId(call: ApplicationCall, rawBody: ByteArray): String
         }
     }
     return null
+}
+
+internal fun extractSessionId(call: ApplicationCall, rawBody: ByteArray): String? {
+    if (rawBody.isEmpty()) return extractSessionId(call, null as CharSequence?)
+    val snippet = rawBody.decodeToString(0, minOf(rawBody.size, 65536))
+    return extractSessionId(call, snippet)
 }
 

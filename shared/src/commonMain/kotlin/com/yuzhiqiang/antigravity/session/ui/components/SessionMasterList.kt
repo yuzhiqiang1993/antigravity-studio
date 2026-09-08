@@ -108,15 +108,17 @@ fun SessionMasterList(
         map
     }
 
-    // 按会话数倒序排列的工程列表
+    // 按会话数倒序排列的工程列表 (循环外单次 O(N) 预提取清洗元数据，比较器直接进行基本类型比对)
     val sortedWorkspaces = remember(state.availableWorkspaces, workspaceSessionCounts) {
-        state.availableWorkspaces.sortedWith(
-            compareByDescending<String> { ws ->
-                workspaceSessionCounts[WorkspacePathUtils.sanitizeWorkspacePath(ws)] ?: 0
-            }.thenBy { ws ->
-                File(ws.removePrefix("file://")).name.lowercase()
-            }
-        )
+        state.availableWorkspaces.map { ws ->
+            val clean = WorkspacePathUtils.sanitizeWorkspacePath(ws)
+            val count = workspaceSessionCounts[clean] ?: 0
+            val sortName = File(clean).name.takeIf { it.isNotEmpty() }?.lowercase() ?: ws.lowercase()
+            Triple(ws, count, sortName)
+        }.sortedWith(
+            compareByDescending<Triple<String, Int, String>> { it.second }
+                .thenBy { it.third }
+        ).map { it.first }
     }
 
     // Top 活跃常用工程 (优先展示当前宿主下有会话的活跃工程)

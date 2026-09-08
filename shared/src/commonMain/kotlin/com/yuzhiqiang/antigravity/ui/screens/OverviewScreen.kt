@@ -112,25 +112,13 @@ fun OverviewScreen(
     val cliDetailedStatus by viewModel.cliDetailedStatus.collectAsState()
     val config by viewModel.config.collectAsState()
     val operatingHostKeys by viewModel.operatingHostKeys.collectAsState()
-    val logs by viewModel.activityLogs.collectAsState()
+    val proxyMetrics by viewModel.proxySummaryMetrics.collectAsState()
     val scrollState = rememberScrollState()
     val address = "127.0.0.1:$actualPort"
 
-    val failedCount = remember(logs) { logs.count { it.statusCode >= 400 } }
-    val totalRequests = logs.size
-    val successRateText = remember(logs, failedCount) {
-        if (logs.isNotEmpty()) {
-            val rate = ((logs.size - failedCount) * 100f / logs.size).toInt()
-            "$rate%"
-        } else "100%"
-    }
-    val avgLatencyText = remember(logs) {
-        logs.takeIf { it.isNotEmpty() }
-            ?.map { it.durationMs }
-            ?.average()
-            ?.toLong()
-            ?.let { formatDuration(it) } ?: "--"
-    }
+    val totalRequests = proxyMetrics.totalRequests
+    val successRateText = proxyMetrics.successRateText
+    val avgLatencyText = proxyMetrics.avgLatencyText
     val upstreamSummary = remember(config, s) {
         val providerCount = config.providers.size
         val providerModelCount = config.providerModelBindings.size

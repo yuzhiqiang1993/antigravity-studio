@@ -103,6 +103,7 @@ class PricingCatalogService(
     // 动态目录与自定义目录分开保存，准确报告 pricing source。
     private var pricingCatalog: Map<String, ModelPricingRate> = emptyMap()
     private var customOverrides: Map<String, ModelPricingRate> = emptyMap()
+    private val resolutionCache = java.util.concurrent.ConcurrentHashMap<String, PricingResolution>()
 
     private var lastFetchedAt: Long = 0L
 
@@ -112,6 +113,7 @@ class PricingCatalogService(
 
     suspend fun setCustomPricingSource(customPath: String?) = withContext(Dispatchers.IO) {
         customOverrides = emptyMap()
+        resolutionCache.clear()
         val path = customPath?.trim().orEmpty()
         if (path.isBlank()) return@withContext
 
@@ -155,6 +157,7 @@ class PricingCatalogService(
                     }
                     pricingCatalog = parsed
                     lastFetchedAt = now
+                    resolutionCache.clear()
                     saveToLocalCache(body)
                     com.yuzhiqiang.antigravity.logging.AppLog.i("Usage/Pricing") { "远端官方价格目录拉取成功并已更新本地缓存: 官方模型数=${parsed.size}, 耗时=${System.currentTimeMillis() - now}ms" }
                 }
@@ -178,6 +181,22 @@ class PricingCatalogService(
     fun resolvePricing(
         canonicalModelId: String?,
         registeredPricingIds: List<String> = emptyList()
+    ): PricingResolution {
+        val cacheKey = buildString {
+            append(canonicalModelId.orEmpty())
+            if (registeredPricingIds.isNotEmpty()) {
+                append('|')
+                append(registeredPricingIds.joinToString(","))
+            }
+        }
+        return resolutionCache.getOrPut(cacheKey) {
+            doResolvePricing(canonicalModelId, registeredPricingIds)
+        }
+    }
+
+    private fun doResolvePricing(
+        canonicalModelId: String?,
+        registeredPricingIds: List<String>
     ): PricingResolution {
         val candidates = generateLookupCandidates(
             canonicalModelId,
@@ -594,6 +613,7 @@ class PricingCatalogService(
             if (parsed.isNotEmpty()) {
                 pricingCatalog = parsed
                 lastFetchedAt = cacheFile.lastModified()
+                resolutionCache.clear()
             }
         } catch (_: Exception) {
             // 保留内存或已加载价格。
