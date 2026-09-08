@@ -119,7 +119,6 @@ fun ModelsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(scrollState)
             .padding(
                 horizontal = AppTokens.Spacing.pageHorizontal,
                 vertical = AppTokens.Spacing.pageVertical
@@ -191,9 +190,21 @@ fun ModelsScreen(
             }
         }
 
-        AnimatedContent(
-            targetState = selectedTabId,
-            transitionSpec = {
+        // 3. 独立可滚动模型列表区域 (顶部固定，仅内容区滚动，参考 AccountsScreen/UsageScreen 规范)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(scrollState)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp)
+            ) {
+                AnimatedContent(
+                    targetState = selectedTabId,
+                    transitionSpec = {
                 val targetIndex = tabItems.indexOfFirst { it.id == targetState }.coerceAtLeast(0)
                 val initialIndex = tabItems.indexOfFirst { it.id == initialState }.coerceAtLeast(0)
                 val direction = if (targetIndex >= initialIndex) {
@@ -367,6 +378,8 @@ fun ModelsScreen(
             }
         }
     }
+}
+}
 
     if (showAddProviderDialog) {
         val currentModels = editingProvider?.let { provider ->
