@@ -41,6 +41,11 @@ interface CoreStrings {
     val accountsAuthFailed: String
     val accountsCopiedEmail: String
     fun accountsEmailTooltip(email: String): String
+    val accountsBadgeHostPrimary: String
+    val accountsBadgeNoCandidate: String
+    val accountsBadgeStandbyReady: String
+    val accountsBadgeServingActive: String
+    val accountsRelayQuotaUnknown: String
     val accountsBadgeRelayServing: String
     val accountsBadgePrimaryStandby: String
     val accountsBadgeNextStandby: String
@@ -347,6 +352,11 @@ object CoreStringsZh : CoreStrings {
     override val accountsAuthFailed = "账号授权失败"
     override val accountsCopiedEmail = "已复制账号邮箱"
     override fun accountsEmailTooltip(email: String) = "账号邮箱: $email (点击复制)"
+    override val accountsBadgeHostPrimary = "当前主号"
+    override val accountsBadgeNoCandidate = "暂无"
+    override val accountsBadgeStandbyReady = "待命中"
+    override val accountsBadgeServingActive = "接力承接中"
+    override val accountsRelayQuotaUnknown = "额度就绪"
     override val accountsBadgeRelayServing = "正在承接"
     override val accountsBadgePrimaryStandby = "首选备用"
     override val accountsBadgeNextStandby = "候选备用"
@@ -685,6 +695,11 @@ object CoreStringsEn : CoreStrings {
     override val accountsAuthFailed = "Authorization failed"
     override val accountsCopiedEmail = "Account email copied to clipboard"
     override fun accountsEmailTooltip(email: String) = "Account email: $email (Click to copy)"
+    override val accountsBadgeHostPrimary = "Signed-in Primary"
+    override val accountsBadgeNoCandidate = "None"
+    override val accountsBadgeStandbyReady = "Standby"
+    override val accountsBadgeServingActive = "Relaying"
+    override val accountsRelayQuotaUnknown = "Quota Ready"
     override val accountsBadgeRelayServing = "Relaying"
     override val accountsBadgePrimaryStandby = "Preferred Backup"
     override val accountsBadgeNextStandby = "Backup Candidate"
