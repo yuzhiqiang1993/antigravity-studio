@@ -265,6 +265,7 @@ private fun AppSidebarDrawerItem(
     modifier: Modifier = Modifier
 ) {
     val itemShape = RoundedCornerShape(10.dp)
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     NavigationDrawerItem(
         icon = {
@@ -295,8 +296,8 @@ private fun AppSidebarDrawerItem(
                 Text(
                     text = item.title,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 13.5.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        fontSize = 14.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -310,12 +311,12 @@ private fun AppSidebarDrawerItem(
             .height(44.dp),
         shape = itemShape,
         colors = NavigationDrawerItemDefaults.colors(
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.65f else 0.85f),
             unselectedContainerColor = Color.Transparent,
             selectedIconColor = MaterialTheme.colorScheme.primary,
-            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+            unselectedIconColor = MaterialTheme.colorScheme.onSurface,
+            selectedTextColor = MaterialTheme.colorScheme.primary,
+            unselectedTextColor = MaterialTheme.colorScheme.onSurface
         )
     )
 }
