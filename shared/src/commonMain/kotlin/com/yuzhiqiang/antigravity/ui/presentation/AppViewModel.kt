@@ -431,7 +431,7 @@ class AppViewModel(
         viewModelScope.launch {
             accountPoolManager.relayEvents.collect { event ->
                 showNotice(
-                    "⚡️ ${event.fromAccount.email} ${event.reason}，已自动换成 ${event.toAccount.email}",
+                    s.accountsRelayNotice(event.fromAccount.email, event.toAccount.email, event.reason),
                     NoticeKind.WARNING
                 )
                 // 正在使用的备用号发生切换时，立即对新备用号与活跃账号刷新一次配额！
@@ -470,7 +470,7 @@ class AppViewModel(
         configStore.saveConfig(
             configStore.currentConfig.copy(accountPoolRelayConfig = relayConfig)
         )
-        showNotice("自动换号配置已保存", NoticeKind.SUCCESS)
+        showNotice(s.accountsRelayConfigSaved, NoticeKind.SUCCESS)
     }
 
     fun toggleExcludeAccountFromRelay(accountId: String) {
@@ -495,7 +495,7 @@ class AppViewModel(
         accountPoolManager.forceServingAccount(targetAccount.id)
         quotaPoller.refreshActiveAccountsNow()
         showNotice(
-            "已切换由 ${targetAccount.email} 响应当前会话（免重启）",
+            s.accountsRelayAssigned(targetAccount.email),
             NoticeKind.SUCCESS
         )
     }
@@ -506,7 +506,7 @@ class AppViewModel(
     fun resetRelayToHostActive() {
         accountPoolManager.resetToHostActive()
         quotaPoller.refreshActiveAccountsNow()
-        showNotice("已恢复由主账号响应", NoticeKind.INFO)
+        showNotice(s.accountsRelayAutomaticRestored, NoticeKind.INFO)
     }
 
     /**

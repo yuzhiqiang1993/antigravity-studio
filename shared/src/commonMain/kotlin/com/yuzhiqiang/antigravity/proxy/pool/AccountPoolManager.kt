@@ -46,6 +46,7 @@ class AccountPoolManager(
     initialQuotasProvider: () -> Map<String, AccountQuotaSnapshot> = { emptyMap() }
 ) {
     private val logTag = "Proxy/AccountPool"
+    private val s get() = com.yuzhiqiang.antigravity.i18n.currentStrings()
 
     var quotasProvider: () -> Map<String, AccountQuotaSnapshot> = initialQuotasProvider
 
@@ -202,7 +203,7 @@ class AccountPoolManager(
                                 AccountRelayEvent(
                                     fromAccount = manualAccount,
                                     toAccount = next,
-                                    reason = "额度见底(≤$threshold%)"
+                                    reason = s.accountsRelayReasonThreshold(threshold)
                                 )
                             )
                             return next
@@ -248,7 +249,7 @@ class AccountPoolManager(
                             AccountRelayEvent(
                                 fromAccount = currentRelay,
                                 toAccount = next,
-                                reason = "额度见底(≤$threshold%)"
+                                reason = s.accountsRelayReasonThreshold(threshold)
                             )
                         )
                         return next
@@ -271,7 +272,7 @@ class AccountPoolManager(
             hostServingMap[effectiveHost.id] = candidate.id
             _servingAccountId.value = candidate.id
             val threshold = configStore.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent
-            val reason = if (isHostInCooldown) "额度耗尽(429)" else "额度见底(≤$threshold%)"
+            val reason = if (isHostInCooldown) s.accountsRelayReasonRateLimit else s.accountsRelayReasonThreshold(threshold)
             AppLog.i(logTag) {
                 "⚡️ 宿主主账号 ${effectiveHost.email}${if (clientSource != null) " [$clientSource]" else ""} $reason，自动换由备用账号 ${candidate.email} 替补服务"
             }
@@ -297,7 +298,8 @@ class AccountPoolManager(
     fun handle429AndSelectNext(
         failedAccountId: String,
         retryAfterSeconds: Long? = null,
-        hostAccountId: String? = null
+        hostAccountId: String? = null,
+        reason: String = s.accountsRelayReasonRateLimit
     ): AccountInfo? {
         val config = configStore.currentConfig.accountPoolRelayConfig
         val cooldownMs = if (retryAfterSeconds != null && retryAfterSeconds > 0) {
@@ -326,7 +328,7 @@ class AccountPoolManager(
                     AccountRelayEvent(
                         fromAccount = fromAccount,
                         toAccount = nextAccount,
-                        reason = "额度耗尽(429)"
+                        reason = reason
                     )
                 )
             }

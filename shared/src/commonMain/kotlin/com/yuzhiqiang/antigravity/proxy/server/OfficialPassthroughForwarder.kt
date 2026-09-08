@@ -25,6 +25,7 @@ internal class OfficialPassthroughForwarder(
     private val actualPortProvider: () -> Int,
     private val accountPoolManager: AccountPoolManager? = null
 ) {
+    private val s get() = com.yuzhiqiang.antigravity.i18n.currentStrings()
     private val responseHandler = OfficialPassthroughResponseHandler(actualPortProvider)
 
     suspend fun forwardOfficial(
@@ -151,6 +152,7 @@ internal class OfficialPassthroughForwarder(
                     )
                 }.execute { response ->
                     lastStatus = response.status.value
+                    val respondingAccountEmail = currentAccount?.email ?: hostEmail ?: s.commonUnknown
 
                     // 1. 首包前遭遇 429 ResourceExhausted：自动接力到账号池下一个健康备用号
                     if (lastStatus == 429 && accountPoolManager?.isRelayEnabled == true) {
@@ -171,7 +173,7 @@ internal class OfficialPassthroughForwarder(
                                 return@execute OfficialResponseHandlingResult(
                                     status = 429,
                                     retryNeeded = true,
-                                    errorMessage = "账号 429 限流，已自动切换至 ${nextAccount.email} 替补服务",
+                                    errorMessage = s.accountsRelayNotice(respondingAccountEmail, nextAccount.email, s.accountsRelayReasonRateLimit),
                                     errorSource = StreamErrorSource.UPSTREAM_RESPONSE
                                 )
                             }
@@ -187,13 +189,14 @@ internal class OfficialPassthroughForwarder(
                             return@execute OfficialResponseHandlingResult(
                                 status = 401,
                                 retryNeeded = true,
-                                errorMessage = "Token 过期，已自动刷新重试",
+                                errorMessage = s.accountsRelayTokenRefreshed,
                                 errorSource = StreamErrorSource.UPSTREAM_RESPONSE
                             )
                         } else {
                             val nextAccount = accountPoolManager.handle429AndSelectNext(
                                 failedAccountId = currentAccount!!.id,
-                                hostAccountId = hostAccount?.id
+                                hostAccountId = hostAccount?.id,
+                                reason = s.accountsRelayReasonAuth
                             )
                             if (nextAccount != null) {
                                 currentAccount = nextAccount
@@ -201,7 +204,7 @@ internal class OfficialPassthroughForwarder(
                                 return@execute OfficialResponseHandlingResult(
                                     status = 401,
                                     retryNeeded = true,
-                                    errorMessage = "Token 刷新失败，已切换至替补账号 ${nextAccount.email}",
+                                    errorMessage = s.accountsRelayNotice(respondingAccountEmail, nextAccount.email, s.accountsRelayReasonAuth),
                                     errorSource = StreamErrorSource.UPSTREAM_RESPONSE
                                 )
                             }
