@@ -135,6 +135,7 @@ class AnthropicAdapter : ProviderAdapter {
                     var streamEnded = false
                     var sawCompletion = false
                     var latestUsage: NeutralUsage? = null
+                    val tools = mutableMapOf<Int, NeutralStreamChunk.ToolCallDelta>()
                     while (!channel.isClosedForRead && !streamEnded) {
                         val event = ProviderAdapter.readSseDataEvent(channel)
                         if (event.isFailure) {
@@ -148,7 +149,7 @@ class AnthropicAdapter : ProviderAdapter {
                             return@execute
                         }
                         val data = event.getOrNull() ?: break
-                        val parsed = parseEvent(data, latestUsage)
+                        val parsed = parseEvent(data, latestUsage, tools)
                         if (parsed.isFailure) {
                             emit(
                                 NeutralStreamChunk.Error(
@@ -435,7 +436,8 @@ class AnthropicAdapter : ProviderAdapter {
 
     internal fun parseEvent(
         data: String,
-        previousUsage: NeutralUsage? = null
+        previousUsage: NeutralUsage? = null,
+        tools: MutableMap<Int, NeutralStreamChunk.ToolCallDelta> = mutableMapOf()
     ): Result<AnthropicStreamEventResult> {
         return try {
             val root = json.parseToJsonElement(data).jsonObject
@@ -472,7 +474,7 @@ class AnthropicAdapter : ProviderAdapter {
                                 id = block["id"]?.jsonPrimitive?.contentOrNull ?: "call_0_$index",
                                 name = block["name"]?.jsonPrimitive?.contentOrNull,
                                 argsText = ""
-                            )
+                            ).also { tools[index] = it }
                         )
                     } else if (block?.get("type")?.jsonPrimitive?.contentOrNull == "thinking") {
                         block["signature"]?.jsonPrimitive?.contentOrNull?.let { signature ->
@@ -508,6 +510,11 @@ class AnthropicAdapter : ProviderAdapter {
                             )
                         )
                     }
+                }
+
+                "content_block_stop" -> {
+                    val index = root["index"]?.jsonPrimitive?.intOrNull ?: 0
+                    tools.remove(index)?.let { chunks += it.copy(isComplete = true) }
                 }
 
                 "message_delta" -> {

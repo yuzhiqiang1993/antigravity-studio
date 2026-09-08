@@ -107,7 +107,9 @@ sealed class NeutralStreamChunk {
         val id: String?,
         val name: String?,
         val argsText: String,
-        val choiceIndex: Int = 0
+        val choiceIndex: Int = 0,
+        /** 本事件 argsText 仍是增量，追加后标记完成；重复完成应为空增量。 */
+        val isComplete: Boolean = false
     ) :
         NeutralStreamChunk()
 

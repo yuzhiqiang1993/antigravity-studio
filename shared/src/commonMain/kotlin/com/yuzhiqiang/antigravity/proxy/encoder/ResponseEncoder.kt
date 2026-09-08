@@ -269,6 +269,9 @@ object ResponseEncoder {
         private var modelVersion: String?
     ) {
         private val pendingToolCalls = linkedMapOf<Pair<Int, Int>, PendingToolCall>()
+        private val emittedToolCalls = mutableSetOf<Pair<Int, Int>>()
+        var emittedToolCallCount: Int = 0
+            private set
         private val finishReasons = linkedMapOf<Int, String?>()
         private var streamFinished = false
         private var lastUsage: NeutralUsage? = null
@@ -331,6 +334,7 @@ object ResponseEncoder {
                     frames.add(sse(wrapIfNeeded(errorPayload)))
                     val candidateIndexes = linkedSetOf<Int>().apply {
                         addAll(finishReasons.keys)
+                        addAll(pendingToolCalls.keys.map { it.first })
                         if (isEmpty()) add(0)
                     }
                     val finishPayload = buildJsonObject {
@@ -370,17 +374,50 @@ object ResponseEncoder {
                             ?: previous
                                     ?: chunk.usage?.let { "OTHER" }
                     }
-                    emptyList()
+                    if (chunk.finishReason != null) flushToolCalls(chunk.choiceIndex) else emptyList()
                 }
             }
         }
 
         private fun encodeToolCallDelta(chunk: NeutralStreamChunk.ToolCallDelta): List<String> {
-            val pending = pendingToolCalls.getOrPut(chunk.choiceIndex to chunk.index) { PendingToolCall() }
+            val key = chunk.choiceIndex to chunk.index
+            val pending = pendingToolCalls.getOrPut(key) { PendingToolCall() }
+            if (key in emittedToolCalls) {
+                if (chunk.argsText.isNotEmpty() ||
+                    (!chunk.id.isNullOrBlank() && chunk.id != pending.id) ||
+                    (!chunk.name.isNullOrBlank() && chunk.name != pending.name)
+                ) {
+                    return encode(NeutralStreamChunk.Error("工具调用完成后收到参数追加或元数据冲突", 502))
+                }
+                return emptyList()
+            }
             if (!chunk.id.isNullOrBlank()) pending.id = chunk.id
             if (!chunk.name.isNullOrBlank()) pending.name = chunk.name
             pending.arguments.append(chunk.argsText)
-            return emptyList()
+            return if (chunk.isComplete) flushToolCalls(chunk.choiceIndex, chunk.index) else emptyList()
+        }
+
+        private fun flushToolCalls(choiceIndex: Int? = null, toolIndex: Int? = null): List<String> {
+            val calls = pendingToolCalls.filter { (key, _) ->
+                key !in emittedToolCalls && (choiceIndex == null || key.first == choiceIndex) &&
+                        (toolIndex == null || key.second == toolIndex)
+            }.toSortedMap(compareBy<Pair<Int, Int>> { it.first }.thenBy { it.second })
+            val frames = mutableListOf<String>()
+            // 同批参数全部合法才释放，避免编码失败时把未写出的工具误记为已发送。
+            for ((key, pending) in calls) {
+                val arguments = parseArguments(pending.arguments.toString())
+                if (arguments.isFailure) {
+                    return encode(NeutralStreamChunk.Error(
+                        arguments.exceptionOrNull()?.message ?: "Invalid tool arguments", 502
+                    ))
+                }
+                frames.add(sse(wrapIfNeeded(toolCallPayload(
+                    key.first, pending.id, pending.name, arguments.getOrThrow()
+                ))))
+            }
+            emittedToolCalls.addAll(calls.keys)
+            emittedToolCallCount += calls.size
+            return frames
         }
 
         /** 结束上游流，刷新所有工具调用、候选 Finish、最终 usage 与 DONE。 */
@@ -393,72 +430,8 @@ object ResponseEncoder {
                 if (isEmpty()) add(0)
             }
             val toolCandidateIndexes = pendingToolCalls.keys.map { key -> key.first }.toSet()
-            pendingToolCalls.toSortedMap(compareBy<Pair<Int, Int>> { it.first }.thenBy { it.second })
-                .forEach { (key, pending) ->
-                    val arguments = parseArguments(pending.arguments.toString())
-                    if (arguments.isFailure) {
-                        failureStatusCode = 502
-                        failureMessage = arguments.exceptionOrNull()?.message ?: "Invalid tool arguments"
-                        pendingToolCalls.clear()
-                        streamFinished = true
-                        val errFrames = mutableListOf<String>()
-                        val errorText = "\n\n[Studio 代理异常 (502)]: ${failureMessage ?: "Invalid tool arguments"}"
-                        val errorPayload = buildJsonObject {
-                            put("candidates", buildJsonArray {
-                                add(buildJsonObject {
-                                    put("index", key.first)
-                                    put("content", buildJsonObject {
-                                        put("role", "model")
-                                        put("parts", buildJsonArray {
-                                            add(buildJsonObject { put("text", errorText) })
-                                        })
-                                    })
-                                })
-                            })
-                            put("error", buildJsonObject {
-                                put("code", 502)
-                                put("category", errorCategory(502, failureMessage ?: "Invalid tool arguments"))
-                                put("message", failureMessage ?: "Invalid tool arguments")
-                            })
-                            modelVersion?.takeIf { it.isNotBlank() }?.let { put("modelVersion", it) }
-                        }
-                        errFrames.add(sse(wrapIfNeeded(errorPayload)))
-                        val finishPayload = buildJsonObject {
-                            put("candidates", buildJsonArray {
-                                add(buildJsonObject {
-                                    put("index", key.first)
-                                    put("content", buildJsonObject {
-                                        put("role", "model")
-                                        put("parts", buildJsonArray {
-                                            add(buildJsonObject { put("text", "") })
-                                        })
-                                    })
-                                    put("finishReason", "OTHER")
-                                })
-                            })
-                            modelVersion?.takeIf { it.isNotBlank() }?.let { put("modelVersion", it) }
-                            lastUsage?.let { put("usageMetadata", usageMetadata(it)) }
-                        }
-                        errFrames.add(sse(wrapIfNeeded(finishPayload)))
-                        if (!cloudCodeEnvelope) {
-                            errFrames.add("data: [DONE]\n\n")
-                        }
-                        return errFrames
-                    }
-                    frames.add(
-                        sse(
-                            wrapIfNeeded(
-                                toolCallPayload(
-                                    key.first,
-                                    pending.id,
-                                    pending.name,
-                                    arguments.getOrThrow()
-                                )
-                            )
-                        )
-                    )
-                }
-            pendingToolCalls.clear()
+            frames.addAll(flushToolCalls())
+            if (failureStatusCode != null) return frames
             val finishPayload = buildJsonObject {
                 put("candidates", buildJsonArray {
                     candidateIndexes.toSortedSet().forEach { choiceIndex ->

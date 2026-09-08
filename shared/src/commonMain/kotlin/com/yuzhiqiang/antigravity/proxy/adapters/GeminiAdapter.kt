@@ -91,6 +91,7 @@ class GeminiAdapter : ProviderAdapter {
                         val channel: ByteReadChannel = response.body()
                         var streamEnded = false
                         var sawCompletion = false
+                        val toolIndices = mutableMapOf<Int, Int>()
                         while (!channel.isClosedForRead && !streamEnded) {
                             val event = ProviderAdapter.readSseDataEvent(channel)
                             if (event.isFailure) {
@@ -104,7 +105,7 @@ class GeminiAdapter : ProviderAdapter {
                                 return@execute
                             }
                             val data = event.getOrNull() ?: break
-                            val parsed = parseResponse(data)
+                            val parsed = parseResponse(data, toolIndices)
                             if (parsed.isFailure) {
                                 emit(
                                     NeutralStreamChunk.Error(
@@ -418,7 +419,10 @@ class GeminiAdapter : ProviderAdapter {
         return Result.success(ProviderAdapter.mergeSafeExtraBody(baseBody, request))
     }
 
-    internal fun parseResponse(data: String): Result<List<NeutralStreamChunk>> {
+    internal fun parseResponse(
+        data: String,
+        toolIndices: MutableMap<Int, Int>? = null
+    ): Result<List<NeutralStreamChunk>> {
         if (data == "[DONE]") return Result.success(listOf(NeutralStreamChunk.Completed()))
         return try {
             val root = json.parseToJsonElement(data).jsonObject
@@ -476,16 +480,19 @@ class GeminiAdapter : ProviderAdapter {
                         )
                     }
                     part["functionCall"]?.jsonObject?.let { call ->
+                        val toolIndex = toolIndices?.getOrElse(index) { 0 } ?: partIndex
+                        toolIndices?.set(index, toolIndex + 1)
                         chunks.add(
                             NeutralStreamChunk.ToolCallDelta(
-                                index = partIndex,
+                                index = toolIndex,
                                 id = call["id"]?.jsonPrimitive?.contentOrNull
-                                    ?: "call_${index}_$partIndex",
+                                    ?: "call_${index}_$toolIndex",
                                 name = call["name"]?.jsonPrimitive?.contentOrNull,
                                 argsText = (call["args"] as? JsonPrimitive)?.contentOrNull
                                     ?: call["args"]?.toString()
                                     ?: "{}",
-                                choiceIndex = index
+                                choiceIndex = index,
+                                isComplete = true
                             )
                         )
                     }

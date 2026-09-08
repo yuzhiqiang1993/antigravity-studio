@@ -171,4 +171,66 @@ class ResponseEncoderTest {
             assertTrue(frame.contains("\"candidates\""), "Frame must contain candidates array: $frame")
         }
     }
+    @Test
+    fun completedToolEmitsOnceAndRetainsCandidateAndUsage() {
+        val encoder = ResponseEncoder.newStreamEncoder()
+        assertTrue(encoder.encode(NeutralStreamChunk.ToolCallDelta(0, "id", "search", "{", choiceIndex = 3)).isEmpty())
+        val frames = encoder.encode(NeutralStreamChunk.ToolCallDelta(0, null, null, "}", choiceIndex = 3, isComplete = true))
+        assertEquals(1, frames.size)
+        assertTrue(frames.single().contains("\"index\":3"))
+        assertTrue(frames.single().contains("\"args\":{}"))
+        assertEquals(1, encoder.emittedToolCallCount)
+        assertTrue(encoder.encode(NeutralStreamChunk.ToolCallDelta(0, "id", "search", "", choiceIndex = 3, isComplete = true)).isEmpty())
+        assertTrue(encoder.encode(NeutralStreamChunk.Completed("stop", choiceIndex = 3)).isEmpty())
+        encoder.encode(NeutralStreamChunk.Completed(finishReason = null, usage = NeutralUsage(inputTokens = 7)))
+        val end = encoder.finish()
+        assertTrue(end.none { it.contains("functionCall") })
+        assertTrue(end.first().contains("\"finishReason\":\"TOOL_CALL\""))
+        assertTrue(end.first().contains("\"promptTokenCount\":7"))
+        assertEquals("data: [DONE]\n\n", end.last())
+    }
+
+    @Test
+    fun candidateCompletionFlushesOnlyItsToolsAndUsageDoesNotFlush() {
+        val encoder = ResponseEncoder.newStreamEncoder()
+        encoder.encode(NeutralStreamChunk.ToolCallDelta(0, "a", "first", "", choiceIndex = 2))
+        encoder.encode(NeutralStreamChunk.ToolCallDelta(0, "b", "second", "{}", choiceIndex = 7))
+        assertTrue(encoder.encode(NeutralStreamChunk.Completed(finishReason = null, usage = NeutralUsage(inputTokens = 1))).isEmpty())
+        val first = encoder.encode(NeutralStreamChunk.Completed("tool_calls", choiceIndex = 2))
+        assertEquals(1, first.size)
+        assertTrue(first.single().contains("\"args\":{}"))
+        assertTrue(first.single().contains("first"))
+        val second = encoder.encode(NeutralStreamChunk.ToolCallDelta(0, null, null, "", choiceIndex = 7, isComplete = true))
+        assertTrue(second.single().contains("second"))
+        assertEquals(2, encoder.emittedToolCallCount)
+        assertTrue(encoder.finish().none { it.contains("functionCall") })
+    }
+
+    @Test
+    fun invalidCompletedArgumentsFailExplicitly() {
+        for (arguments in listOf("{", "[]", "null")) {
+            val encoder = ResponseEncoder.newStreamEncoder()
+            val frames = encoder.encode(NeutralStreamChunk.ToolCallDelta(0, "id", "search", arguments, isComplete = true))
+            assertEquals(502, encoder.failureStatusCode)
+            assertEquals(0, encoder.emittedToolCallCount)
+            assertTrue(frames.any { it.contains("\"error\"") })
+            assertTrue(frames.none { it.contains("functionCall") })
+        }
+    }
+
+    @Test
+    fun completedToolRejectsLaterArgumentsOrConflictingMetadata() {
+        for (late in listOf(
+            NeutralStreamChunk.ToolCallDelta(0, null, null, "{}"),
+            NeutralStreamChunk.ToolCallDelta(0, "other", null, "", isComplete = true),
+            NeutralStreamChunk.ToolCallDelta(0, null, "other", "", isComplete = true)
+        )) {
+            val encoder = ResponseEncoder.newStreamEncoder()
+            encoder.encode(NeutralStreamChunk.ToolCallDelta(0, "id", "search", "{}", isComplete = true))
+            assertTrue(encoder.encode(late).any { it.contains("\"error\"") })
+            assertEquals(502, encoder.failureStatusCode)
+            assertEquals(1, encoder.emittedToolCallCount)
+        }
+    }
+
 }

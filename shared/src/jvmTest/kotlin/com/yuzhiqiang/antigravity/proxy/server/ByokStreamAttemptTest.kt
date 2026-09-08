@@ -334,4 +334,92 @@ class ByokStreamAttemptTest {
         assertEquals(200L, result.firstTokenMs)
         assertEquals(listOf(200L), firstTokens)
     }
+    @Test
+    fun toolCompletionWritesBeforeEofAndLateErrorRemainsCommitted() = runBlocking {
+        for (completeCandidate in listOf(false, true)) {
+            val channel = Channel<NeutralStreamChunk>(Channel.UNLIMITED)
+            val emitted = Channel<List<String>>(Channel.UNLIMITED)
+            val firstTokens = mutableListOf<Long>()
+            var now = 1000L
+            val attempt = async {
+                streamProviderAttempt(
+                    channel, ResponseEncoder.newStreamEncoder(), 1000L, 60_000L,
+                    clockMs = { now },
+                    onFrames = { now = 2000L; emitted.send(it) },
+                    onFirstToken = { firstTokens += it }
+                )
+            }
+            channel.send(NeutralStreamChunk.ToolCallDelta(0, "id", "search", "{}"))
+            channel.send(if (completeCandidate) NeutralStreamChunk.Completed("tool_calls") else
+                NeutralStreamChunk.ToolCallDelta(0, null, null, "", isComplete = true))
+            val first = withTimeout(2_000L) { emitted.receive() }
+            assertTrue(first.single().contains("functionCall"))
+            assertFalse(attempt.isCompleted)
+            channel.send(NeutralStreamChunk.Error("late failure", 502))
+            channel.close()
+            val result = withTimeout(2_000L) { attempt.await() }
+            assertTrue(result.committed)
+            assertFalse(result.isSuccessful)
+            assertEquals(1000L, result.firstTokenMs)
+            assertEquals(1000L, result.lastTokenMs)
+            assertEquals(listOf(1000L), firstTokens)
+            assertTrue(emitted.receive().any { it.contains("late failure") })
+        }
+    }
+
+    @Test
+    fun encoderFailureBeforeCommitNeverWritesErrorFrames() = runBlocking {
+        for (completeTool in listOf(false, true)) {
+            val channel = Channel<NeutralStreamChunk>(Channel.UNLIMITED)
+            val frames = mutableListOf<String>()
+            channel.send(NeutralStreamChunk.ToolCallDelta(0, "id", "search", "{", isComplete = completeTool))
+            channel.send(NeutralStreamChunk.Completed(finishReason = null))
+            channel.close()
+            val result = streamProviderAttempt(
+                channel, ResponseEncoder.newStreamEncoder(), 0L, 1_000L,
+                onFrames = { frames += it }
+            )
+            assertFalse(result.committed)
+            assertEquals(502, result.error?.statusCode)
+            assertEquals(StreamErrorSource.STUDIO_ADAPTER, result.error?.source)
+            assertEquals(null, result.firstTokenMs)
+            assertTrue(frames.isEmpty())
+        }
+    }
+
+    @Test
+    fun finishFallbackToolUpdatesLastTokenAfterText() = runBlocking {
+        val channel = Channel<NeutralStreamChunk>(Channel.UNLIMITED)
+        channel.send(NeutralStreamChunk.TextDelta("hello"))
+        channel.send(NeutralStreamChunk.ToolCallDelta(0, "id", "search", "{}"))
+        channel.send(NeutralStreamChunk.Completed(finishReason = null))
+        channel.close()
+        var now = 1000L
+        val result = streamProviderAttempt(
+            channel, ResponseEncoder.newStreamEncoder(), 1000L, 60_000L,
+            clockMs = { now }, onFrames = { now += 100L }
+        )
+        assertTrue(result.isSuccessful)
+        assertEquals(100L, result.firstTokenMs)
+        assertEquals(200L, result.lastTokenMs)
+    }
+
+    @Test
+    fun encoderConflictAfterToolWriteStaysCommittedWithoutDuplicateTool() = runBlocking {
+        val channel = Channel<NeutralStreamChunk>(Channel.UNLIMITED)
+        channel.send(NeutralStreamChunk.ToolCallDelta(0, "id", "search", "{}", isComplete = true))
+        channel.send(NeutralStreamChunk.ToolCallDelta(0, null, null, "{}"))
+        channel.close()
+        val frames = mutableListOf<String>()
+        val result = streamProviderAttempt(
+            channel, ResponseEncoder.newStreamEncoder(), 0L, 1_000L,
+            onFrames = { frames += it }
+        )
+        assertTrue(result.committed)
+        assertFalse(result.isSuccessful)
+        assertEquals(StreamErrorSource.STUDIO_ADAPTER, result.error?.source)
+        assertEquals(1, frames.count { it.contains("functionCall") })
+        assertTrue(frames.any { it.contains("\"error\"") })
+    }
+
 }

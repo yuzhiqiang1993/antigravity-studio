@@ -44,7 +44,8 @@ object OpenAiResponsesCodec {
     internal data class ToolState(
         var id: String? = null,
         var name: String? = null,
-        var sawArgumentDelta: Boolean = false,
+        // 仅用于 done 校验与补齐，增量仍原样立即向下游发送。
+        val arguments: StringBuilder = StringBuilder(),
         var metadataEmitted: Boolean = false,
         var emittedId: String? = null,
         var emittedName: String? = null,
@@ -173,6 +174,7 @@ object OpenAiResponsesCodec {
 
                 "response.output_item.added" -> parseToolAdded(root, state)
                 "response.function_call_arguments.delta" -> parseToolArgumentsDelta(root, state)
+                "response.function_call_arguments.done" -> parseToolArgumentsDone(root, state)
                 "response.output_item.done" -> parseToolDone(root, state)
                 "response.completed" -> {
                     Result.success(
@@ -324,7 +326,7 @@ object OpenAiResponsesCodec {
             return Result.failure(IllegalArgumentException("OpenAI Responses tool call $index received arguments after it ended"))
         }
         val delta = root.stringValue("delta") ?: ""
-        tool.sawArgumentDelta = tool.sawArgumentDelta || delta.isNotEmpty()
+        tool.arguments.append(delta)
         val chunk = NeutralStreamChunk.ToolCallDelta(index, tool.id, tool.name, delta)
         return Result.success(listOf(chunk))
     }
@@ -334,15 +336,49 @@ object OpenAiResponsesCodec {
         if (item.stringValue("type")?.lowercase() != "function_call") return Result.success(emptyList())
         val index = outputIndex(root, item)
         val tool = state.tool(index)
-        tool.id = item.stringValue("call_id", "id") ?: tool.id
-        tool.name = item.stringValue("name") ?: tool.name
-        val chunks = emitToolMetadata(index, tool).toMutableList()
-        val arguments = item.stringValue("arguments")
-        if (!tool.sawArgumentDelta && !arguments.isNullOrBlank()) {
-            chunks += NeutralStreamChunk.ToolCallDelta(index, tool.id, tool.name, arguments)
+        val id = item.stringValue("call_id", "id") ?: tool.id
+        val name = item.stringValue("name") ?: tool.name
+        val received = tool.arguments.toString()
+        val arguments = item.stringValue("arguments")?.takeIf { it.isNotBlank() } ?: received
+        if (tool.closed) {
+            return if (id == tool.id && name == tool.name && arguments == received) {
+                Result.success(emptyList())
+            } else {
+                Result.failure(IllegalArgumentException("工具 $index 完成后收到冲突的身份或参数"))
+            }
         }
+        if (!arguments.startsWith(received)) {
+            return Result.failure(IllegalArgumentException("工具 $index 的最终参数与已接收增量不一致"))
+        }
+        val remaining = arguments.removePrefix(received)
+        tool.id = id
+        tool.name = name
+        tool.arguments.append(remaining)
         tool.closed = true
-        return Result.success(chunks)
+        return Result.success(listOf(NeutralStreamChunk.ToolCallDelta(index, tool.id, tool.name, remaining, isComplete = true)))
+    }
+
+    private fun parseToolArgumentsDone(root: JsonObject, state: StreamState): Result<List<NeutralStreamChunk>> {
+        val index = outputIndex(root, root)
+        val tool = state.tool(index)
+        val received = tool.arguments.toString()
+        val arguments = root.stringValue("arguments")?.takeIf { it.isNotBlank() } ?: received
+        if (tool.closed) {
+            return if (arguments == received) {
+                Result.success(emptyList())
+            } else {
+                Result.failure(IllegalArgumentException("工具 $index 完成后收到冲突的参数"))
+            }
+        }
+        if (!arguments.startsWith(received)) {
+            return Result.failure(IllegalArgumentException("工具 $index 的最终参数与已接收增量不一致"))
+        }
+        val remaining = arguments.removePrefix(received)
+        tool.arguments.append(remaining)
+        // 参数结束不代表最终身份已到齐；完成信号交给 output_item.done。
+        return Result.success(if (remaining.isEmpty()) emptyList() else listOf(
+            NeutralStreamChunk.ToolCallDelta(index, tool.id, tool.name, remaining)
+        ))
     }
 
     private fun emitToolMetadata(index: Int, tool: ToolState): List<NeutralStreamChunk> {

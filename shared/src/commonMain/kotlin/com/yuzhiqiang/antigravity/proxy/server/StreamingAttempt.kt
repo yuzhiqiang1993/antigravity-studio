@@ -46,7 +46,6 @@ internal suspend fun streamProviderAttempt(
     var responseModelId: String? = null
     var committed = false
     var sawCompleted = false
-    var sawMeaningfulContent = false
     var idleDeadlineMs = clockMs() + idleTimeoutMs
 
     suspend fun emitFrames(frames: List<String>, containsMeaningfulContent: Boolean) {
@@ -90,13 +89,12 @@ internal suspend fun streamProviderAttempt(
     }
 
     suspend fun finish(): StreamAttemptResult {
+        val previousToolCount = encoder.emittedToolCallCount
         val frames = encoder.finish()
         val failureStatus = encoder.failureStatusCode
-        emitFrames(
-            frames,
-            containsMeaningfulContent = failureStatus == null &&
-                    sawMeaningfulContent && timingTracker.snapshot().firstTokenMs == null
-        )
+        if (failureStatus == null || committed) {
+            emitFrames(frames, containsMeaningfulContent = encoder.emittedToolCallCount > previousToolCount)
+        }
         if (failureStatus != null) {
             return result(
                 error = NeutralStreamChunk.Error(
@@ -157,11 +155,11 @@ internal suspend fun streamProviderAttempt(
             sawCompleted = true
         }
         val meaningfulContent = isMeaningfulContentChunk(chunk)
-        sawMeaningfulContent = sawMeaningfulContent || meaningfulContent
+        val previousToolCount = encoder.emittedToolCallCount
         val frames = encoder.encode(chunk)
         val failureStatus = encoder.failureStatusCode
         if (failureStatus != null) {
-            emitFrames(frames, containsMeaningfulContent = false)
+            if (committed) emitFrames(frames, containsMeaningfulContent = false)
             return result(
                 error = NeutralStreamChunk.Error(
                     encoder.failureMessage ?: "Failed to encode provider response",
@@ -170,7 +168,8 @@ internal suspend fun streamProviderAttempt(
                 )
             )
         }
-        emitFrames(frames, containsMeaningfulContent = meaningfulContent)
+        emitFrames(frames, containsMeaningfulContent = meaningfulContent ||
+                encoder.emittedToolCallCount > previousToolCount)
     }
 }
 
