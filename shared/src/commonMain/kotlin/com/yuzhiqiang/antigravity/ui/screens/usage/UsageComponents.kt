@@ -516,7 +516,7 @@ fun UsageKpiGrid(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            if (stats.estimatedSavingsUsd > 0.0) {
+                            if (stats.estimatedSavingsUsd > 0.0 && !stats.costLowerBound && !hasUnmatchedPricing) {
                                 SubmetricTag(
                                     label = s.usageSavedAmountLabel,
                                     value = "$${tokenFormatter.formatUsdAmount(stats.estimatedSavingsUsd)}",

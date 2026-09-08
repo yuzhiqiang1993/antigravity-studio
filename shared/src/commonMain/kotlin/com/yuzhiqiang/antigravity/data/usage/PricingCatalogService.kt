@@ -41,7 +41,7 @@ data class PricingResolution(
 data class LongContextPricingRate(
     val input: Double = 0.0,
     val output: Double = 0.0,
-    val cacheRead: Double = 0.0,
+    val cacheRead: Double? = null,
     val cacheWrite: Double = 0.0,
     val reasoning: Double = 0.0,
     val thresholdTokens: Long = 272_000L
@@ -51,7 +51,7 @@ data class LongContextPricingRate(
 data class ModelPricingRate(
     val input: Double = 0.0,
     val output: Double = 0.0,
-    val cacheRead: Double = 0.0,
+    val cacheRead: Double? = null,
     val cacheWrite: Double = 0.0,
     val reasoning: Double = 0.0,
     val above272k: LongContextPricingRate? = null
@@ -298,22 +298,24 @@ class PricingCatalogService(
         val cost = (
                 safeInput * effectiveRate.input +
                         safeOutput * effectiveRate.output +
-                        safeCacheRead * effectiveRate.cacheRead +
+                        safeCacheRead * (effectiveRate.cacheRead ?: 0.0) +
                         safeCacheWrite * effectiveRate.cacheWrite +
                         safeReasoning * effectiveRate.reasoning
                 ) / 1_000_000.0
-        val savings = if (effectiveRate.input > effectiveRate.cacheRead && safeCacheRead > 0L) {
+        val savings = if (effectiveRate.cacheRead != null && effectiveRate.input > effectiveRate.cacheRead && safeCacheRead > 0L) {
             safeCacheRead * (effectiveRate.input - effectiveRate.cacheRead) / 1_000_000.0
         } else {
             0.0
         }
+        val missingCachePrice = safeCacheRead > 0L && effectiveRate.cacheRead == null
         return CostCalculationResult(
             costUsd = maxOf(0.0, cost),
             savingsUsd = maxOf(0.0, savings),
             pricingSource = pricing.source,
             pricingMatched = pricing.matched,
-            pricingConfidence = pricing.confidence,
-            lowerBound = missingUsageFields.isNotEmpty() || unattributed > 0L,
+            pricingConfidence = if (missingCachePrice) PricingConfidence.LOW else pricing.confidence,
+            lowerBound = missingUsageFields.isNotEmpty() || unattributed > 0L ||
+                    missingCachePrice,
             usedLongContextPricing = useLongContextPricing
         )
     }
@@ -393,7 +395,7 @@ class PricingCatalogService(
                     val input = numberValue(costObj, "input") ?: 0.0
                     val output = numberValue(costObj, "output") ?: 0.0
                     if (input > 0.0 || output > 0.0) {
-                        val cacheRead = numberValue(costObj, "cache_read") ?: (input * 0.1)
+                        val cacheRead = numberValue(costObj, "cache_read")
                         val cacheWrite = numberValue(costObj, "cache_write") ?: input
                         val reasoning = numberValue(costObj, "reasoning") ?: output
                         ModelPricingRate(
@@ -421,7 +423,7 @@ class PricingCatalogService(
                     if (inputM != null || outputM != null) {
                         val input = inputM ?: 0.0
                         val output = outputM ?: 0.0
-                        val cacheRead = numberValue(objectValue, "cache_read", "cache") ?: (input * 0.1)
+                        val cacheRead = numberValue(objectValue, "cache_read", "cache")
                         val cacheWrite = numberValue(objectValue, "cache_write", "cacheWrite") ?: input
                         val reasoning = numberValue(objectValue, "reasoning") ?: output
                         ModelPricingRate(
@@ -438,7 +440,7 @@ class PricingCatalogService(
                             objectValue,
                             "cache_read_input_token_cost",
                             "cacheReadCostPerToken"
-                        )?.let { it * 1_000_000.0 } ?: (input * 0.1)
+                        )?.let { it * 1_000_000.0 }
                         val cacheWrite = numberValue(
                             objectValue,
                             "cache_creation_input_token_cost",
@@ -459,7 +461,7 @@ class PricingCatalogService(
                                 objectValue,
                                 input / 1_000_000.0,
                                 output / 1_000_000.0,
-                                cacheRead / 1_000_000.0,
+                                cacheRead?.div(1_000_000.0),
                                 cacheWrite / 1_000_000.0,
                                 reasoning / 1_000_000.0
                             )
@@ -507,7 +509,7 @@ class PricingCatalogService(
         costObj: JsonObject,
         baseInput: Double,
         baseOutput: Double,
-        baseCacheRead: Double,
+        baseCacheRead: Double?,
         baseCacheWrite: Double,
         baseReasoning: Double
     ): LongContextPricingRate? {
@@ -596,13 +598,13 @@ class PricingCatalogService(
 
         val effectiveInput = longInput ?: input
         val effectiveOutput = longOutput ?: output
-        val effectiveCacheRead = longCacheRead ?: cacheRead ?: input * 0.1
+        val effectiveCacheRead = longCacheRead ?: cacheRead
         val effectiveCacheWrite = longCacheWrite ?: effectiveInput
         val effectiveReasoning = longReasoning ?: reasoning ?: effectiveOutput
         return LongContextPricingRate(
             input = effectiveInput * 1_000_000.0,
             output = effectiveOutput * 1_000_000.0,
-            cacheRead = effectiveCacheRead * 1_000_000.0,
+            cacheRead = effectiveCacheRead?.times(1_000_000.0),
             cacheWrite = effectiveCacheWrite * 1_000_000.0,
             reasoning = effectiveReasoning * 1_000_000.0,
             thresholdTokens = LONG_CONTEXT_THRESHOLD_TOKENS

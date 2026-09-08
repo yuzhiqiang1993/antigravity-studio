@@ -10,6 +10,32 @@ import kotlin.test.assertTrue
 class PricingCatalogServiceTest {
 
     @Test
+    fun missingCachePriceIsUnknownRatherThanDiscounted() = runBlocking {
+        val root = tempRoot()
+        try {
+            val service = PricingCatalogService(customRootDir = root)
+            val file = File(root, "custom.json")
+            file.writeText("""{"vendor/model":{"input":2,"output":4}}""")
+            service.setCustomPricingSource(file.absolutePath)
+            assertEquals(null, service.resolveRate("vendor/model").cacheRead)
+            val missing = service.calculateCostAndSavings(1000000, 0, 1000000, 0, 0, "vendor/model")
+            assertEquals(2.0, missing.costUsd)
+            assertEquals(0.0, missing.savingsUsd)
+            assertTrue(missing.lowerBound)
+            assertEquals(PricingConfidence.LOW, missing.pricingConfidence)
+            assertFalse(service.calculateCostAndSavings(1000000, 0, 0, 0, 0, "vendor/model").lowerBound)
+            file.writeText("""{"vendor/model":{"input":2,"output":4,"cache_read":0}}""")
+            service.setCustomPricingSource(file.absolutePath)
+            val free = service.calculateCostAndSavings(1000000, 0, 1000000, 0, 0, "vendor/model")
+            assertEquals(2.0, free.costUsd)
+            assertEquals(2.0, free.savingsUsd)
+            assertFalse(free.lowerBound)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun testPricingRevisionTracksEffectiveChangesAndInvalidatesResolvedPrices() = runBlocking {
         val root = tempRoot()
         try {
@@ -76,7 +102,7 @@ class PricingCatalogServiceTest {
             val rate = resolution.rate
             assertEquals(1.0, rate.input)
             assertEquals(2.0, rate.output)
-            assertEquals(0.1, rate.cacheRead, 0.000001)
+            assertEquals(0.1, kotlin.test.assertNotNull(rate.cacheRead), 0.000001)
             // 未提供 cache-write 专属价格时，按普通输入价格回退，避免低估缓存创建费用。
             assertEquals(1.0, rate.cacheWrite, 0.000001)
             assertEquals(3.0, rate.reasoning)
@@ -166,7 +192,9 @@ class PricingCatalogServiceTest {
                 reasoning = 0,
                 canonicalModelId = "provider/tiered-model"
             )
-            assertEquals(0.55, atThreshold.costUsd, 0.000001)
+            assertEquals(0.5, atThreshold.costUsd, 0.000001)
+            assertTrue(atThreshold.lowerBound)
+            assertEquals(0.0, atThreshold.savingsUsd)
             assertFalse(atThreshold.usedLongContextPricing)
 
             val result = service.calculateCostAndSavings(
