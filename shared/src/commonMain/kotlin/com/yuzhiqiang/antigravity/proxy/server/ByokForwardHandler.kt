@@ -152,7 +152,6 @@ class ByokForwardHandler(
             )
         }
         val durationMs = System.currentTimeMillis() - startTime
-        val firstTokenMs = resolveNonStreamingFirstTokenMs(status, durationMs, collected)
         ActivityRecorder.finishActivity(
             id = logId,
             statusCode = status,
@@ -163,7 +162,6 @@ class ByokForwardHandler(
                 ?: encoderError?.let { StreamErrorSource.STUDIO_ADAPTER.name },
             usage = usage,
             responseModelId = responseModelId,
-            firstTokenMs = firstTokenMs,
             retryCount = retryCount,
             responseBody = if (isDebug) body else null
         )

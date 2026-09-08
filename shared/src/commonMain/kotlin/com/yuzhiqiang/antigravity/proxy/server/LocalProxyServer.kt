@@ -108,13 +108,11 @@ class LocalProxyServer(
                             }
 
                             isGenerationPath(normalizedPath) -> {
-                                val generationStartTime = System.currentTimeMillis()
-                                val queueWaitMs = generationStartTime - requestStartTime
                                 generationSemaphore.withPermit {
                                     handleChatRequest(
                                         call = call,
-                                        startTime = generationStartTime,
-                                        queueWaitMs = queueWaitMs
+                                        startTime = requestStartTime,
+                                        queueWaitMs = System.currentTimeMillis() - requestStartTime
                                     )
                                 }
                             }

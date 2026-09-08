@@ -68,7 +68,7 @@ internal fun rememberActivityDisplayedLogs(
 internal data class ActivityStatistics(
     val failedCount: Int,
     val averageDuration: Long,
-    val averageFirstTokenMs: Long,
+    val averageFirstTokenMs: Long?,
     val averageTps: Double? = null,
     val overallCacheHitRate: Double?
 )
@@ -114,6 +114,11 @@ internal fun rememberActivityStatistics(logs: List<ActivityLog>): ActivityStatis
     }.value
 }
 
+/** 首字仅统计已完成的成功请求；0ms 是有效样本，null 表示未观测到。 */
+internal fun firstTokenSamples(logs: List<ActivityLog>): List<Long> = logs
+    .filter { !it.isPending && it.statusCode in 200..399 }
+    .mapNotNull { it.firstTokenMs?.takeIf { ms -> ms >= 0L } }
+
 internal fun calculateActivityStatistics(logs: List<ActivityLog>): ActivityStatistics {
     val failedCount = logs.count { !it.isPending && it.statusCode >= 400 }
     val successfulLogs = logs.filter { !it.isPending && it.statusCode in 200..399 }
@@ -122,10 +127,7 @@ internal fun calculateActivityStatistics(logs: List<ActivityLog>): ActivityStati
         ?.map { it.durationMs }
         ?.average()
         ?.toLong() ?: 0L
-    val averageFirstTokenMs = successfulLogs.mapNotNull { it.firstTokenMs?.takeIf { ms -> ms > 0 } }
-        .takeIf { it.isNotEmpty() }
-        ?.average()
-        ?.toLong() ?: 0L
+    val averageFirstTokenMs = firstTokenSamples(logs).takeIf { it.isNotEmpty() }?.average()?.toLong()
     val averageTps = successfulLogs.mapNotNull {
         it.tokensPerSecond?.takeIf { tps ->
             tps > 0.0 && tps <= com.yuzhiqiang.antigravity.domain.model.MAX_REASONABLE_TPS
@@ -181,7 +183,7 @@ internal fun calculateModelLatencyStats(logs: List<ActivityLog>): List<ModelLate
             val modelLogs = groupedLogs.map { it.second }
             val successfulLogs = modelLogs.filter { !it.isPending && it.statusCode in 200..399 }
             val firstByteLogs = successfulLogs.mapNotNull { it.firstByteMs?.takeIf { ms -> ms > 0L } }
-            val firstTokenLogs = successfulLogs.mapNotNull { it.firstTokenMs?.takeIf { ms -> ms > 0 } }
+            val firstTokenLogs = firstTokenSamples(modelLogs)
             val avgFirstToken = if (firstTokenLogs.isNotEmpty()) firstTokenLogs.average().toLong() else 0L
             val minFirstToken = if (firstTokenLogs.isNotEmpty()) firstTokenLogs.minOrNull() ?: 0L else 0L
             val maxFirstToken = if (firstTokenLogs.isNotEmpty()) firstTokenLogs.maxOrNull() ?: 0L else 0L
@@ -248,7 +250,7 @@ internal fun calculateModelLatencyStats(logs: List<ActivityLog>): List<ModelLate
         .sortedWith(
             compareByDescending<ModelLatencyStat> { it.sampleCount > 0 || it.completedCount > 0 }
                 .thenByDescending { it.totalRequests }
-                .thenBy { if (it.averageFirstTokenMs > 0) it.averageFirstTokenMs else it.averageDurationMs }
+                .thenBy { if (it.sampleCount > 0) it.averageFirstTokenMs else it.averageDurationMs }
         )
 }
 

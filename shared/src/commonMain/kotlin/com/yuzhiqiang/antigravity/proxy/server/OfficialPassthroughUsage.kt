@@ -176,17 +176,14 @@ internal object OfficialPassthroughUsage {
 
     private fun isMeaningfulPart(part: JsonObject): Boolean {
         val text = (part["text"] as? JsonPrimitive)?.contentOrNull
-        val signature = (part["thoughtSignature"] as? JsonPrimitive)?.contentOrNull
-            ?: (part["thought_signature"] as? JsonPrimitive)?.contentOrNull
+        fun hasFieldContent(vararg keys: String, field: String): Boolean = keys.any { key ->
+            val value = (part[key] as? JsonObject)?.get(field) as? JsonPrimitive
+            value?.contentOrNull?.isNotBlank() == true
+        }
         return !text.isNullOrEmpty() ||
-                !signature.isNullOrEmpty() ||
-                listOf(
-                    "functionCall",
-                    "function_call",
-                    "inlineData",
-                    "inline_data",
-                    "executableCode",
-                    "codeExecutionResult"
-                ).any(part::containsKey)
+                hasFieldContent("functionCall", "function_call", field = "name") ||
+                hasFieldContent("inlineData", "inline_data", field = "data") ||
+                hasFieldContent("executableCode", field = "code") ||
+                hasFieldContent("codeExecutionResult", field = "output")
     }
 }

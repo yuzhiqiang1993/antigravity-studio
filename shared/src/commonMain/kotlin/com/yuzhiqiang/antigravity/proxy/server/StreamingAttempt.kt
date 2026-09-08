@@ -176,16 +176,8 @@ internal suspend fun streamProviderAttempt(
 
 internal fun isMeaningfulContentChunk(chunk: NeutralStreamChunk?): Boolean = when (chunk) {
     is NeutralStreamChunk.TextDelta -> chunk.text.isNotEmpty()
-    is NeutralStreamChunk.ReasoningDelta -> chunk.thinkingText.isNotEmpty() || !chunk.signature.isNullOrEmpty()
-    is NeutralStreamChunk.ToolCallDelta -> true
-    is NeutralStreamChunk.InlineDataDelta -> true
+    is NeutralStreamChunk.ReasoningDelta -> chunk.thinkingText.isNotEmpty()
+    is NeutralStreamChunk.ToolCallDelta -> !chunk.name.isNullOrBlank() || chunk.argsText.isNotBlank()
+    is NeutralStreamChunk.InlineDataDelta -> chunk.base64Data.isNotBlank()
     else -> false
-}
-
-internal fun resolveNonStreamingFirstTokenMs(
-    statusCode: Int,
-    durationMs: Long,
-    chunks: List<NeutralStreamChunk>
-): Long? = durationMs.takeIf {
-    statusCode < 400 && chunks.any(::isMeaningfulContentChunk)
 }

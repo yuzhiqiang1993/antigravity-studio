@@ -9,6 +9,19 @@ import kotlin.test.assertTrue
 class OfficialPassthroughUsageTest {
 
     @Test
+    fun ignoresSignatureAndEmptyPayloadsButAcceptsContent() {
+        fun meaningful(part: String): Boolean = OfficialPassthroughUsage.containsMeaningfulContent(
+            Json.parseToJsonElement("""{"candidates":[{"content":{"parts":[$part]}}]}""")
+        )
+        assertFalse(meaningful("""{"thoughtSignature":"signature"}"""))
+        assertFalse(meaningful("""{"functionCall":{}}"""))
+        assertFalse(meaningful("""{"inlineData":{"data":""}}"""))
+        assertTrue(meaningful("""{"text":"thinking", "thought":true}"""))
+        assertTrue(meaningful("""{"functionCall":{"name":"search", "args":{}}}"""))
+        assertTrue(meaningful("""{"inlineData":{"data":"YWJj"}}"""))
+    }
+
+    @Test
     fun extractsUsageAndMeaningfulContentFromCrLfSseEvents() {
         val buffer = StringBuilder(
             ": ping\r\n\r\n" +

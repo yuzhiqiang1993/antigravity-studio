@@ -54,7 +54,7 @@ import com.yuzhiqiang.antigravity.ui.utils.toColor
 internal fun ActivityMetricsRow(
     totalCount: Int,
     failedCount: Int,
-    averageFirstTokenMs: Long,
+    averageFirstTokenMs: Long?,
     averageTps: Double?,
     averageDuration: Long,
     overallCacheHitRate: Double?,
@@ -67,7 +67,7 @@ internal fun ActivityMetricsRow(
     val avgTtftTier = getFirstTokenLatencyTier(averageFirstTokenMs)
     val avgDurationTier = getDurationLatencyTier(averageDuration)
 
-    val ttftSplit = splitDuration(averageFirstTokenMs)
+    val ttftSplit = if (averageFirstTokenMs == 0L) "0" to "ms" else splitDuration(averageFirstTokenMs)
     val tpsSplit = splitTps(averageTps)
     val durationSplit = splitDuration(averageDuration)
     val hitRateSplit = splitHitRate(overallCacheHitRate)
@@ -102,7 +102,7 @@ internal fun ActivityMetricsRow(
             label = s.activityAvgTtft,
             value = ttftSplit?.first ?: "--",
             unit = ttftSplit?.second,
-            customValueColor = if (averageFirstTokenMs > 0) avgTtftTier?.toColor() else null,
+            customValueColor = avgTtftTier?.toColor(),
             hasDrillDown = true,
             onClick = onShowModelLatencyStats,
             modifier = Modifier.weight(1f)

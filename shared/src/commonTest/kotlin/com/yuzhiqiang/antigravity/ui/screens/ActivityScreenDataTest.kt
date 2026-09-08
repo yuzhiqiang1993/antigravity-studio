@@ -10,6 +10,29 @@ import kotlin.test.assertNull
 class ActivityScreenDataTest {
 
     @Test
+    fun firstTokenSamplesExcludeFailedPendingAndMissingButKeepZero() {
+        val success = ActivityLog(
+            id = "success", method = "POST", path = "/generate",
+            modelIdentity = ActivityModelIdentity(variantId = "model"),
+            firstTokenMs = 1000L
+        )
+        val logs = listOf(success,
+            success.copy(id = "failed", statusCode = 502, firstTokenMs = 3000L),
+            success.copy(id = "pending", isPending = true, firstTokenMs = 2000L),
+            success.copy(id = "nonstream", firstTokenMs = null),
+            success.copy(id = "invalid", firstTokenMs = -1L))
+        assertEquals(listOf(1000L), firstTokenSamples(logs))
+        assertEquals(1000L, calculateActivityStatistics(logs).averageFirstTokenMs)
+        assertEquals(1000L, calculateModelLatencyStats(logs).single().averageFirstTokenMs)
+        val withZero = logs + success.copy(id = "zero", firstTokenMs = 0L)
+        assertEquals(listOf(1000L, 0L), firstTokenSamples(withZero))
+        assertEquals(500L, calculateActivityStatistics(withZero).averageFirstTokenMs)
+        assertEquals(2, calculateModelLatencyStats(withZero).single().sampleCount)
+        assertEquals(0L, calculateActivityStatistics(listOf(success.copy(firstTokenMs = 0L))).averageFirstTokenMs)
+        assertNull(calculateActivityStatistics(emptyList()).averageFirstTokenMs)
+    }
+
+    @Test
     fun testCalculatePercentiles() {
         val longs = listOf(100L, 200L, 300L, 400L, 500L)
         assertEquals(300L, calculatePercentile(longs, 50.0))
@@ -202,7 +225,7 @@ class ActivityScreenDataTest {
         val stats = calculateActivityStatistics(emptyList())
         assertEquals(0, stats.failedCount)
         assertEquals(0L, stats.averageDuration)
-        assertEquals(0L, stats.averageFirstTokenMs)
+        assertNull(stats.averageFirstTokenMs)
         assertNull(stats.averageTps)
         assertNull(stats.overallCacheHitRate)
     }

@@ -173,7 +173,7 @@ object ActivityStringsZh : ActivityStrings {
     override val activityAvgDuration = "会话耗时"
     override val activityCacheHitRate = "缓存命中率"
     override val activityModelLatencyDialogTitle = "模型速度与耗时统计"
-    override val activityModelLatencyDialogSubtitle = "汇总各模型的首字响应速度、输出速率与总耗时"
+    override val activityModelLatencyDialogSubtitle = "首字为请求到首次有效内容写出的耗时，包含排队、重试、思考文本及工具调用；非流式不计入。旧记录可能使用不同口径。"
     override val activityModelLatencyTotalSamples = "总请求样本"
     override val activityModelLatencyActiveModels = "模型数量"
     override val activityModelLatencyOverallAvg = "首字均值"
@@ -352,7 +352,7 @@ object ActivityStringsEn : ActivityStrings {
     override val activityCacheHitRate = "Cache Hit Rate"
     override val activityModelLatencyDialogTitle = "Model Speed & Latency"
     override val activityModelLatencyDialogSubtitle =
-        "Overview of first token response, generation speed, and total duration across models"
+        "TTFT measures request arrival to first content written, including queueing, retries, reasoning text and tool calls. Non-streaming requests are excluded. Older records may use a different definition."
     override val activityModelLatencyTotalSamples = "Total Samples"
     override val activityModelLatencyActiveModels = "Models"
     override val activityModelLatencyOverallAvg = "Avg First Token"

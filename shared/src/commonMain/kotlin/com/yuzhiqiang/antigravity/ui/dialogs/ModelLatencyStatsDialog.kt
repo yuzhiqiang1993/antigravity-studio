@@ -30,6 +30,7 @@ import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.EmptyStateView
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
+import com.yuzhiqiang.antigravity.ui.screens.firstTokenSamples
 import com.yuzhiqiang.antigravity.ui.screens.ModelLatencyStat
 import com.yuzhiqiang.antigravity.ui.screens.rememberModelLatencyStats
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
@@ -63,18 +64,13 @@ fun ModelLatencyStatsDialog(
     val stats = rememberModelLatencyStats(logs)
 
     val validStats = stats.filter { it.sampleCount > 0 || it.completedCount > 0 }
-    val totalTtftSamples = validStats.sumOf { it.sampleCount }
     val totalCompletedRequests = validStats.sumOf { it.completedCount }
     val activeModelCount = validStats.size
     // 与 calculateModelLatencyStats 保持相同的模型归属口径，避免无模型日志只进入均值分子。
     val modelLatencyLogs = logs.filter { it.modelIdentity?.primaryModelId?.isNotBlank() == true }
 
-    val overallAvgTtft = if (totalTtftSamples > 0) {
-        val totalMs = modelLatencyLogs.mapNotNull { it.firstTokenMs?.takeIf { ms -> ms > 0 } }.sum()
-        totalMs / totalTtftSamples
-    } else {
-        0L
-    }
+    val overallAvgTtft = firstTokenSamples(modelLatencyLogs)
+        .takeIf { it.isNotEmpty() }?.average()?.toLong()
 
     val tpsLogs = modelLatencyLogs.mapNotNull { it.tokensPerSecond?.takeIf { tps -> tps > 0.0 } }
     val overallAvgTps = if (tpsLogs.isNotEmpty()) tpsLogs.average() else null
@@ -155,8 +151,8 @@ fun ModelLatencyStatsDialog(
                     val overallTtftTier = getFirstTokenLatencyTier(overallAvgTtft)
                     LatencySummaryCard(
                         label = s.activityModelLatencyOverallAvg,
-                        value = if (overallAvgTtft > 0) formatDuration(overallAvgTtft) else "--",
-                        valueColor = if (overallAvgTtft > 0) overallTtftTier?.toColor() else null,
+                        value = formatDuration(overallAvgTtft),
+                        valueColor = overallTtftTier?.toColor(),
                         isDark = isDark,
                         modifier = Modifier.weight(1f)
                     )
@@ -394,7 +390,7 @@ private fun MultiMetricModelCard(
             ) {
                 // 1. 首字响应 (TTFT)
                 val ttftTier = getFirstTokenLatencyTier(stat.averageFirstTokenMs)
-                val ttftColor = if (stat.averageFirstTokenMs > 0) {
+                val ttftColor = if (stat.sampleCount > 0) {
                     ttftTier?.toColor() ?: MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -408,12 +404,13 @@ private fun MultiMetricModelCard(
                     minMs = stat.minFirstTokenMs,
                     maxMs = stat.maxFirstTokenMs,
                     p50Ms = stat.p50FirstTokenMs,
-                    medianLabel = s.activityModelLatencyMedian
+                    medianLabel = s.activityModelLatencyMedian,
+                    hasSamples = stat.sampleCount > 0
                 )
 
                 MetricColumnCard(
                     title = s.activityModelLatencyColAvgTtft,
-                    valueText = if (stat.averageFirstTokenMs > 0) formatDuration(stat.averageFirstTokenMs) else "--",
+                    valueText = if (stat.sampleCount > 0) formatDuration(stat.averageFirstTokenMs) else "--",
                     valueColor = ttftColor,
                     footnoteText = ttftFootnote,
                     progressRatio = ttftRatio,
@@ -592,11 +589,12 @@ private fun MetricColumnCard(
 /**
  * 格式化耗时辅助说明文案（极值区间或中位数）
  */
-private fun formatRangeFootnote(minMs: Long, maxMs: Long, p50Ms: Long, medianLabel: String): String {
-    if (minMs > 0L && maxMs > 0L && minMs != maxMs) {
+private fun formatRangeFootnote(minMs: Long, maxMs: Long, p50Ms: Long, medianLabel: String, hasSamples: Boolean = maxMs > 0L): String {
+    if (!hasSamples) return "--"
+    if (minMs >= 0L && minMs != maxMs) {
         return "${formatDuration(minMs)} ~ ${formatDuration(maxMs)}"
     }
-    if (p50Ms > 0L) {
+    if (p50Ms >= 0L) {
         return "$medianLabel: ${formatDuration(p50Ms)}"
     }
     if (maxMs > 0L) {

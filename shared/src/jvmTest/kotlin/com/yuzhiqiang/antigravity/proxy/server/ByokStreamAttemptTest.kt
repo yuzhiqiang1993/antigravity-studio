@@ -284,12 +284,54 @@ class ByokStreamAttemptTest {
     }
 
     @Test
-    fun nonStreamingFirstTokenRequiresSuccessfulMeaningfulContent() {
-        val metadataOnly = listOf(NeutralStreamChunk.ResponseMetadata("actual-model"))
-        assertEquals(null, resolveNonStreamingFirstTokenMs(200, 420L, metadataOnly))
+    fun toolOnlyResponseStartsTimingWhenCompleteToolFrameIsWritten() = runBlocking {
+        val channel = Channel<NeutralStreamChunk>(Channel.UNLIMITED)
+        channel.send(NeutralStreamChunk.ToolCallDelta(0, "call", "search", "{}"))
+        channel.send(NeutralStreamChunk.Completed())
+        channel.close()
+        var now = 1000L
+        val frames = mutableListOf<String>()
+        val firstTokens = mutableListOf<Long>()
+        val result = streamProviderAttempt(
+            channel = channel,
+            encoder = ResponseEncoder.newStreamEncoder(),
+            requestStartTimeMs = 1000L,
+            idleTimeoutMs = 1000L,
+            clockMs = { now },
+            onFrames = {
+                frames += it
+                now = 5000L
+            },
+            onFirstToken = { firstTokens += it }
+        )
+        assertTrue(result.isSuccessful)
+        assertTrue(frames.any { it.contains("functionCall") })
+        assertEquals(4000L, result.firstTokenMs)
+        assertEquals(listOf(4000L), firstTokens)
+    }
 
-        val content = metadataOnly + NeutralStreamChunk.TextDelta("answer")
-        assertEquals(420L, resolveNonStreamingFirstTokenMs(200, 420L, content))
-        assertEquals(null, resolveNonStreamingFirstTokenMs(500, 420L, content))
+    @Test
+    fun signatureAndEmptyPayloadsDoNotStartFirstToken() = runBlocking {
+        assertFalse(isMeaningfulContentChunk(NeutralStreamChunk.TextDelta("")))
+        assertFalse(isMeaningfulContentChunk(NeutralStreamChunk.InlineDataDelta("image/png", "")))
+        assertFalse(isMeaningfulContentChunk(NeutralStreamChunk.ToolCallDelta(0, "id", null, "")))
+        val channel = Channel<NeutralStreamChunk>(Channel.UNLIMITED)
+        channel.send(NeutralStreamChunk.ReasoningDelta("", "signature"))
+        channel.send(NeutralStreamChunk.TextDelta("answer"))
+        channel.send(NeutralStreamChunk.Completed())
+        channel.close()
+        var now = 1000L
+        val firstTokens = mutableListOf<Long>()
+        val result = streamProviderAttempt(
+            channel = channel,
+            encoder = ResponseEncoder.newStreamEncoder(),
+            requestStartTimeMs = 1000L,
+            idleTimeoutMs = 1000L,
+            clockMs = { now },
+            onFrames = { now += 100L },
+            onFirstToken = { firstTokens += it }
+        )
+        assertEquals(200L, result.firstTokenMs)
+        assertEquals(listOf(200L), firstTokens)
     }
 }
