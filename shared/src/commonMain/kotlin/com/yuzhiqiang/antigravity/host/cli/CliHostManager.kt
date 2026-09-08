@@ -422,6 +422,7 @@ object CliHostManager {
         if (os.contains("win")) {
             val cmdScript = generateWindowsLauncherScript(executable.absolutePath, receiptFile)
                 .replace("\r\n", "\n")
+                .replace("\n", "\r\n")
             AtomicFileWriter.writeText(destination, cmdScript).getOrThrow()
             // 清理可能遗留的历史 agy-studio.ps1，防止 PowerShell 优先匹配 .ps1 触发安全策略拦截
             val legacyPs1File = File(destination.parentFile, "agy-studio.ps1")
