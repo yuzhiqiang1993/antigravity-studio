@@ -178,25 +178,41 @@ interface ProviderAdapter {
             return host in setOf("localhost", "127.0.0.1", "::1") && uri.port == 8317
         }
 
-        /** 读取一个完整 SSE 事件，支持注释、CRLF 与多行 data。 */
+        /** 读取一个完整 SSE 事件，支持注释、CRLF 与多行 data。单行 data 走 0 集合分配 Fast-Path。 */
         suspend fun readSseDataEvent(channel: ByteReadChannel): Result<String?> {
-            val dataLines = mutableListOf<String>()
+            var singleLineData: String? = null
+            var multiLines: java.lang.StringBuilder? = null
             var firstLine = true
+
             while (!channel.isClosedForRead) {
                 val rawLine = channel.readUTF8Line() ?: break
                 val line = if (firstLine) rawLine.removePrefix("\uFEFF") else rawLine
                 firstLine = false
+
                 if (line.trim().isEmpty()) {
-                    if (dataLines.isEmpty()) continue
-                    val data = dataLines.joinToString("\n")
-                    dataLines.clear()
+                    if (singleLineData == null && multiLines == null) continue
+                    val data = if (multiLines != null) multiLines.toString() else singleLineData.orEmpty()
+                    singleLineData = null
+                    multiLines = null
                     if (data.isBlank()) continue
                     return Result.success(data)
                 }
+
                 val trimmed = line.trimEnd()
                 if (trimmed.startsWith(":")) continue
                 if (trimmed.startsWith("data:")) {
-                    dataLines += trimmed.removePrefix("data:").removePrefix(" ")
+                    val content = trimmed.removePrefix("data:").removePrefix(" ")
+                    if (singleLineData == null && multiLines == null) {
+                        singleLineData = content
+                    } else {
+                        if (multiLines == null) {
+                            multiLines = java.lang.StringBuilder((singleLineData?.length ?: 0) + content.length + 2)
+                            if (singleLineData != null) multiLines.append(singleLineData)
+                            singleLineData = null
+                        }
+                        if (multiLines.isNotEmpty()) multiLines.append('\n')
+                        multiLines.append(content)
+                    }
                     continue
                 }
                 if (trimmed.startsWith("event:") || trimmed.startsWith("id:") || trimmed.startsWith("retry:")) {
@@ -205,8 +221,9 @@ interface ProviderAdapter {
                 // 未知行/非标准字段容错跳过，避免中断长流
                 continue
             }
-            val data = dataLines.joinToString("\n")
-            return Result.success(data.takeIf { it.isNotBlank() })
+
+            val data = if (multiLines != null) multiLines.toString() else singleLineData
+            return Result.success(data?.takeIf { it.isNotBlank() })
         }
 
         const val MAX_RESPONSE_BODY_BYTES = 64 * 1024 * 1024L // 64 MiB

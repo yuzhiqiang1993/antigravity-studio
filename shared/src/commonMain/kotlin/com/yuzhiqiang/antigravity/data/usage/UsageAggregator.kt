@@ -150,11 +150,14 @@ object UsageAggregator {
                     todayModelKeys += identity.groupingKey
                 }
 
+                // 单次派生时区与日期，供月度/每日聚合共享
+                val zonedDateTime = if (isTimestampValid) Instant.ofEpochMilli(entryMillis).atZone(zoneId) else null
+                val localDate = zonedDateTime?.toLocalDate()
+                val dateStr = localDate?.toString()
+
                 // 月度账单与插件一致：只要时间戳有效，就不受当前日/周筛选影响。
-                val instant = if (isTimestampValid) Instant.ofEpochMilli(entryMillis) else null
-                if (timeBounds.valid && instant != null) {
-                    val monthDate = instant.atZone(zoneId).toLocalDate()
-                    val ymStr = monthDate.toString().substring(0, 7)
+                if (timeBounds.valid && dateStr != null) {
+                    val ymStr = dateStr.substring(0, 7)
                     val monthlyAcc = monthlyMap.getOrPut(ymStr) {
                         MonthlyBucketAccumulator(ymStr, formatMonthLabel(ymStr))
                     }
@@ -203,9 +206,7 @@ object UsageAggregator {
                 totalSavings += costResult.savingsUsd
                 totalCostLowerBound = totalCostLowerBound || costResult.lowerBound
 
-                val zonedDateTime = instant?.atZone(zoneId)
-                if (zonedDateTime != null) {
-                    val dateStr = zonedDateTime.toLocalDate().toString()
+                if (dateStr != null) {
                     activeDatesSet.add(dateStr)
 
                     val dailyAcc = dailyMap.getOrPut(dateStr) { DailyBucketAccumulator(dateStr) }
@@ -331,10 +332,21 @@ object UsageAggregator {
             .map { it.toAppSourceBucket() }
             .sortedWith(compareByDescending<AppSourceUsageBucket> { it.costUsd }.thenByDescending { it.totalTokens })
 
-        val sortedTopConvos = convoMap.values
-            .map { it.toConversationBucket() }
-            .sortedByDescending { it.totalTokens }
-            .take(30)
+        val topAccumulators = if (convoMap.size <= 30) {
+            convoMap.values.sortedByDescending { it.totalTokens }
+        } else {
+            val minHeap = java.util.PriorityQueue<ConversationBucketAccumulator>(30, compareBy { it.totalTokens })
+            for (acc in convoMap.values) {
+                if (minHeap.size < 30) {
+                    minHeap.offer(acc)
+                } else if (acc.totalTokens > minHeap.peek().totalTokens) {
+                    minHeap.poll()
+                    minHeap.offer(acc)
+                }
+            }
+            minHeap.sortedByDescending { it.totalTokens }
+        }
+        val sortedTopConvos = topAccumulators.map { it.toConversationBucket() }
 
         val modelOptions = scopedModelCounts.values
             .sortedByDescending { it.tokens }
@@ -760,6 +772,8 @@ object UsageAggregator {
         var pricingMatched: Boolean = true
         var costLowerBound: Boolean = false
         var hasPricingResolution: Boolean = false
+
+        val totalTokens: Long get() = input + output + cacheRead + cacheWrite + reasoning + unattributed
 
         fun add(
             i: Long,

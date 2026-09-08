@@ -697,28 +697,30 @@ class SessionDelegate(
         activeSource: SessionSourceType?,
         filter: SessionFilter
     ): List<SessionSummary> {
-        val query = filter.query.trim().lowercase()
+        val query = filter.query.trim()
         val now = System.currentTimeMillis()
         val rule = filter.cleanupRule
+        val cleanFilterWs = if (!filter.selectedWorkspace.isNullOrBlank()) {
+            WorkspacePathUtils.sanitizeWorkspacePath(filter.selectedWorkspace)
+        } else null
 
         val filtered = sessions.filter { session ->
             // 1. 来源分栏过滤 (null 代表全部)
             if (activeSource != null && session.sourceType != activeSource) return@filter false
 
             // 2. 指定工作区过滤
-            if (!filter.selectedWorkspace.isNullOrBlank()) {
-                val cleanFilterWs = WorkspacePathUtils.sanitizeWorkspacePath(filter.selectedWorkspace)
+            if (cleanFilterWs != null) {
                 val matchesPrimary = WorkspacePathUtils.sanitizeWorkspacePath(session.workspacePath) == cleanFilterWs
                 val matchesAny = session.workspacePaths.any { WorkspacePathUtils.sanitizeWorkspacePath(it) == cleanFilterWs }
                 if (!matchesPrimary && !matchesAny) return@filter false
             }
 
-            // 3. 关键字搜索匹配
+            // 3. 关键字搜索匹配 (零临时字符串分配)
             val matchQuery = query.isEmpty() ||
-                    session.title.lowercase().contains(query) ||
-                    session.workspacePath.lowercase().contains(query) ||
-                    session.workspaceName.lowercase().contains(query) ||
-                    session.id.lowercase().contains(query)
+                    session.title.contains(query, ignoreCase = true) ||
+                    session.workspacePath.contains(query, ignoreCase = true) ||
+                    session.workspaceName.contains(query, ignoreCase = true) ||
+                    session.id.contains(query, ignoreCase = true)
 
             if (!matchQuery) return@filter false
 

@@ -50,6 +50,10 @@ object SessionHostSyncService {
     private val endpointCache = ConcurrentHashMap<String, ActiveLsEndpoint>()
     private const val ENDPOINT_CACHE_TTL_MS = 30_000L
 
+    private val CSRF_TOKEN_REGEX = Regex("""--csrf_token(?:=|\s+)([A-Za-z0-9\-_]+)""")
+    private val APP_DATA_DIR_REGEX = Regex("""--app_data_dir(?:=|\s+)([A-Za-z0-9\-_]+)""")
+    private val LISTEN_PORT_REGEX = Regex(""":(\d+)\s+\(LISTEN\)""")
+
     private val broadcastScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     private val trustAllSslContext: javax.net.ssl.SSLContext by lazy {
@@ -682,8 +686,8 @@ object SessionHostSyncService {
                 for (line in lines) {
                     if (line.contains("language_server") && line.contains("--csrf_token")) {
                         val pid = line.trim().substringBefore(' ').trim()
-                        val csrf = Regex("""--csrf_token(?:=|\s+)([A-Za-z0-9\-_]+)""").find(line)?.groupValues?.get(1)
-                        val appData = Regex("""--app_data_dir(?:=|\s+)([A-Za-z0-9\-_]+)""").find(line)?.groupValues?.get(1).orEmpty()
+                        val csrf = CSRF_TOKEN_REGEX.find(line)?.groupValues?.get(1)
+                        val appData = APP_DATA_DIR_REGEX.find(line)?.groupValues?.get(1).orEmpty()
                         val isGlobal = !line.contains("--workspace_id")
                         if (!csrf.isNullOrBlank() && pid.isNotBlank()) {
                             results.add(LsProcessCandidate(pid = pid, csrfToken = csrf, appDataDir = appData, isGlobal = isGlobal))
@@ -705,7 +709,7 @@ object SessionHostSyncService {
                 val lsofBin = listOf("/usr/sbin/lsof", "/usr/bin/lsof", "lsof").firstOrNull { File(it).exists() } ?: "lsof"
                 val lines = runProcessWithTimeout(listOf(lsofBin, "-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-p", pid), timeoutMs = 3000L)
                 for (line in lines) {
-                    val match = Regex(""":(\d+)\s+\(LISTEN\)""").find(line)
+                    val match = LISTEN_PORT_REGEX.find(line)
                     if (match != null) {
                         val p = match.groupValues[1].toIntOrNull()
                         if (p != null && p !in ports) {
@@ -727,9 +731,10 @@ object SessionHostSyncService {
     suspend fun broadcastHotReload(sessionId: String, newTitle: String) {
         val payload = """{"cascade_id":"$sessionId","annotations":{"title":"$newTitle"},"merge_annotations":true}"""
 
-        // 1. 优先快通道：若缓存中存在有效端点，直接推送
+        // 1. 优先快通道：若缓存中存在有效端点，直接推送并物理剔除已过期的死进程端点
         val now = System.currentTimeMillis()
-        val cachedList = endpointCache.values.filter { now - it.timestamp < ENDPOINT_CACHE_TTL_MS }
+        endpointCache.entries.removeIf { now - it.value.timestamp >= ENDPOINT_CACHE_TTL_MS }
+        val cachedList = endpointCache.values.toList()
         for (ep in cachedList) {
             val ok = trySendRpc(ep.protocol, ep.port, ep.csrfToken, "UpdateConversationAnnotations", payload)
             if (ok) {

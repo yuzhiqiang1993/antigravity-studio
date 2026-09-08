@@ -50,7 +50,7 @@ object WorkspacePathUtils {
         val sanitized = sanitizeWorkspacePath(raw)
         if (sanitized.isBlank()) return UNCATEGORIZED_WORKSPACE_KEY
         var normalized = sanitized
-        if (normalized.matches(Regex("^[a-zA-Z]:.*"))) {
+        if (normalized.length >= 2 && normalized[1] == ':' && (normalized[0] in 'a'..'z' || normalized[0] in 'A'..'Z')) {
             normalized = normalized.replaceFirstChar { it.lowercase() }
         }
         return normalized.ifBlank { UNCATEGORIZED_WORKSPACE_KEY }
