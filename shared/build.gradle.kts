@@ -3,7 +3,10 @@ plugins {
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.kotlinSerialization)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.androidxRoom)
 }
+
 
 kotlin {
     jvm()
@@ -52,6 +55,10 @@ kotlin {
 
             // SQLite Database for host detection
             implementation(libs.sqlite.jdbc)
+
+            // Room KMP
+            implementation(libs.androidx.room.runtime)
+            implementation(libs.androidx.sqlite.bundled)
         }
 
         commonTest.dependencies {
@@ -62,6 +69,15 @@ kotlin {
         }
     }
 }
+
+dependencies {
+    add("kspJvm", libs.androidx.room.compiler)
+}
+
+room {
+    schemaDirectory("$projectDir/schemas")
+}
+
 
 // ---------------------------------------------------------------------------
 // 利用 Gradle 原生 Task 生成 BuildInfo (类似 Android BuildConfig，零外部插件依赖)
