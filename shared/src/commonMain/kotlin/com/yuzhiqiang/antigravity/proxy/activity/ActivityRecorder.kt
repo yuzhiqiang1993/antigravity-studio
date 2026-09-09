@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.calculateSpeedMetrics
 import com.yuzhiqiang.antigravity.domain.model.withResponseModelId
+import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,16 +20,21 @@ object ActivityRecorder {
     private const val MAX_PAYLOAD_CHARS = 40_000 // 约 40KB 字符限制，避免大 Payload 导致老年代内存暴涨
     private const val IGNORED_LOG_ID = "__ignored_probe__"
 
-    private inline fun updateLogById(id: String, crossinline transform: (ActivityLog) -> ActivityLog) {
-        if (id == IGNORED_LOG_ID) return
+    private inline fun updateLogById(id: String, crossinline transform: (ActivityLog) -> ActivityLog): ActivityLog? {
+        if (id == IGNORED_LOG_ID) return null
+        var updatedLog: ActivityLog? = null
         _logs.update { current ->
             val index = current.indexOfFirst { it.id == id }
             if (index < 0) return@update current
             val next = ArrayList(current)
-            next[index] = transform(current[index])
+            val updated = transform(current[index])
+            updatedLog = updated
+            next[index] = updated
             next
         }
+        return updatedLog
     }
+
 
     internal fun isIgnoredProbe(method: String, path: String): Boolean {
         val trimmed = path.trim().lowercase()
@@ -144,7 +150,7 @@ object ActivityRecorder {
         responseHeaders: Map<String, String>? = null,
         responseBody: String? = null
     ) {
-        updateLogById(id) { log ->
+        val finishedLog = updateLogById(id) { log ->
             val resolvedFirstTokenMs = firstTokenMs ?: log.firstTokenMs
             val resolvedLastTokenMs = lastTokenMs ?: log.lastTokenMs
             val resolvedOutputTokens = usage?.outputTokens ?: log.outputTokens
@@ -189,6 +195,7 @@ object ActivityRecorder {
                 isPending = false
             )
         }
+        finishedLog?.let { ActivityDatabaseManager.enqueue(it) }
     }
 
     fun record(
@@ -278,7 +285,9 @@ object ActivityRecorder {
             }
             next
         }
+        ActivityDatabaseManager.enqueue(newLog)
     }
+
 
     fun clear() {
         _logs.value = emptyList()

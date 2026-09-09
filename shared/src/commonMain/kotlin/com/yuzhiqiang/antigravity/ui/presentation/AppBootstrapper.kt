@@ -76,7 +76,13 @@ class AppBootstrapper(
             val initialLang = AppLanguage.fromCode(configStore.currentConfig.language)
             I18nManager.currentLanguage = initialLang
             PlatformNetworkConfig.applyOutboundProxy(configStore.currentConfig.outboundProxy)
-            AppLog.d(TAG) { "Phase 1 完成: 语言=$initialLang, 出站代理已应用" }
+            if (configStore.currentConfig.activityPersistenceEnabled) {
+                com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager.initialize(
+                    retentionDays = configStore.currentConfig.activityRetentionDays
+                )
+            }
+            AppLog.d(TAG) { "Phase 1 完成: 语言=$initialLang, 出站代理与活动日志数据库已就绪" }
+
         } catch (e: Throwable) {
             AppLog.e(TAG, e) { "Phase 1 基础环境初始化异常: ${e.message}" }
         }

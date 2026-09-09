@@ -904,6 +904,31 @@ class AppViewModel(
         configStore.updateConfig { it.copy(collectNonChatLogs = enabled) }
     }
 
+    fun updateActivityRetentionDays(days: Int) {
+        val clamped = days.coerceIn(AppConfig.MIN_RETENTION_DAYS, AppConfig.MAX_RETENTION_DAYS)
+        configStore.updateConfig { it.copy(activityRetentionDays = clamped) }
+        viewModelScope.launch {
+            com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager.pruneExpiredLogs(clamped)
+        }
+    }
+
+    fun updateActivityPersistenceEnabled(enabled: Boolean) {
+        configStore.updateConfig { it.copy(activityPersistenceEnabled = enabled) }
+        if (enabled) {
+            com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager.initialize(
+                retentionDays = configStore.currentConfig.activityRetentionDays
+            )
+        }
+    }
+
+    fun clearActivityHistoryDatabase() {
+        viewModelScope.launch {
+            com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager.clearAll()
+            showNotice("已清空本地历史调用日志", NoticeKind.SUCCESS)
+        }
+    }
+
+
     // --- 账号管理与 OAuth 交互方法 ---
 
     fun submitManualOAuthCallback(callbackUrl: String): Boolean =

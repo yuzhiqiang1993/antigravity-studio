@@ -73,8 +73,13 @@ data class AppConfig(
     val activityAutoScroll: Boolean = true,
     @SerialName("collect_non_chat_logs")
     val collectNonChatLogs: Boolean = false,
+    @SerialName("activity_persistence_enabled")
+    val activityPersistenceEnabled: Boolean = true,
+    @SerialName("activity_retention_days")
+    val activityRetentionDays: Int = DEFAULT_RETENTION_DAYS,
     @SerialName("quota_auto_refresh_enabled")
     val quotaAutoRefreshEnabled: Boolean = true,
+
     @SerialName("quota_active_interval_seconds")
     val quotaActiveIntervalSeconds: Int = 60,
     @SerialName("quota_background_interval_seconds")
@@ -96,6 +101,9 @@ data class AppConfig(
 
     companion object {
         const val CURRENT_SCHEMA_VERSION = 2
+        const val DEFAULT_RETENTION_DAYS = 7
+        const val MIN_RETENTION_DAYS = 1
+        const val MAX_RETENTION_DAYS = 30
 
         val OFFICIAL_GEMINI_TITLE_MODELS = listOf(
             "gemini-3.8-flash-high",
