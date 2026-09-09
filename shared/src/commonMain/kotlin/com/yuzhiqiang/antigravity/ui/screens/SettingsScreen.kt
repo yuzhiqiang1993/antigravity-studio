@@ -159,6 +159,9 @@ fun SettingsScreen(
                 },
                 onUpdateCustomPricing = { viewModel.updateCustomPricingPath(it) },
                 onUpdateCollectNonChatLogs = { viewModel.updateCollectNonChatLogs(it) },
+                onUpdateActivityPersistenceEnabled = viewModel::updateActivityPersistenceEnabled,
+                onUpdateActivityRetentionDays = viewModel::updateActivityRetentionDays,
+                onClearActivityHistoryDatabase = viewModel::clearActivityHistoryDatabase,
                 onConfigureHostPath = { key, title -> viewModel.openHostPathDialog(key, title) },
                 onOpenOnboarding = { viewModel.openOnboardingDialog() },
                 s = s
@@ -196,6 +199,9 @@ private fun SettingsContent(
     onOpenDirectory: () -> Unit,
     onUpdateCustomPricing: (String?) -> Unit,
     onUpdateCollectNonChatLogs: (Boolean) -> Unit = {},
+    onUpdateActivityPersistenceEnabled: (Boolean) -> Unit = {},
+    onUpdateActivityRetentionDays: (Int) -> Unit = {},
+    onClearActivityHistoryDatabase: () -> Unit = {},
     onConfigureHostPath: ((String, String) -> Unit)? = null,
     onOpenOnboarding: () -> Unit = {},
     s: Strings,
@@ -234,11 +240,18 @@ private fun SettingsContent(
                 openDirectoryError = openDirectoryError,
                 customPricingPath = config.customPricingPath,
                 collectNonChatLogs = config.collectNonChatLogs,
+                activityPersistenceEnabled = config.activityPersistenceEnabled,
+                activityRetentionDays = config.activityRetentionDays,
                 onUpdateCustomPricing = onUpdateCustomPricing,
                 onUpdateCollectNonChatLogs = onUpdateCollectNonChatLogs,
+                onUpdateActivityPersistenceEnabled = onUpdateActivityPersistenceEnabled,
+                onUpdateActivityRetentionDays = onUpdateActivityRetentionDays,
+                onClearActivityHistoryDatabase = onClearActivityHistoryDatabase,
                 onOpenDirectory = onOpenDirectory,
                 s = s
             )
+
+
 
             SettingsSection.ABOUT -> AboutSettingsSection(
                 updateState = updateState,

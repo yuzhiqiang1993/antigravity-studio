@@ -34,11 +34,17 @@ fun DataSettingsSection(
     openDirectoryError: String?,
     customPricingPath: String?,
     collectNonChatLogs: Boolean,
+    activityPersistenceEnabled: Boolean = true,
+    activityRetentionDays: Int = 7,
     onUpdateCustomPricing: (String?) -> Unit,
     onUpdateCollectNonChatLogs: (Boolean) -> Unit,
+    onUpdateActivityPersistenceEnabled: (Boolean) -> Unit = {},
+    onUpdateActivityRetentionDays: (Int) -> Unit = {},
+    onClearActivityHistoryDatabase: () -> Unit = {},
     onOpenDirectory: () -> Unit,
     s: Strings
 ) {
+
     Column(
         verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.md),
         modifier = Modifier.fillMaxWidth()
@@ -173,9 +179,74 @@ fun DataSettingsSection(
                         modifier = Modifier.scale(0.8f)
                     )
                 }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), modifier = Modifier.padding(vertical = 4.dp))
+
+                // 日志持久化开关
+                SettingRow(
+                    icon = Icons.Outlined.BarChart,
+                    title = "本地调用日志持久化 (Room)",
+                    description = "利用本地 Room/SQLite 数据库持久化保存请求链路与测速历史，重启后依然可查",
+                    modifier = Modifier.padding(vertical = 2.dp)
+                ) {
+                    Switch(
+                        checked = activityPersistenceEnabled,
+                        onCheckedChange = onUpdateActivityPersistenceEnabled,
+                        modifier = Modifier.scale(0.8f)
+                    )
+                }
+
+                if (activityPersistenceEnabled) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), modifier = Modifier.padding(vertical = 4.dp))
+
+                    // 日志保留天数 (1~30天，默认7天)
+                    SettingRow(
+                        icon = Icons.Outlined.Folder,
+                        title = "日志最多保留天数",
+                        description = "超出设定天数的历史数据将自动清理（当前数据库文件：${com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager.getDatabaseFileSizeFormatted()}）",
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf(3, 7, 14, 30).forEach { days ->
+                                val isSelected = activityRetentionDays == days
+                                OutlinedButton(
+                                    onClick = { onUpdateActivityRetentionDays(days) },
+                                    shape = RoundedCornerShape(AppTokens.Radius.small),
+                                    modifier = Modifier.height(30.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                                        containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                        contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                    )
+                                ) {
+                                    Text(
+                                        text = "${days}天",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
+                                    )
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = onClearActivityHistoryDatabase,
+                                shape = RoundedCornerShape(AppTokens.Radius.small),
+                                modifier = Modifier.height(30.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    text = "清空数据库",
+                                    style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.error)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
+
 }
 
 private fun pickPricingJsonFile(): String? {
