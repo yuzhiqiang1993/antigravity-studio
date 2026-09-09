@@ -114,13 +114,16 @@ fun PayloadDisplayBlock(
         val trimmed = payload.trim()
         (trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))
     }
-    val displayedText = remember(payload, isFormatted) {
-        if (isFormatted && isJsonLikely) {
-            formatJsonIfPossible(payload)
+    val displayedText by produceState(initialValue = payload, key1 = payload, key2 = isFormatted) {
+        value = if (isFormatted && isJsonLikely) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                formatJsonIfPossible(payload)
+            }
         } else {
             payload
         }
     }
+
 
     Column(
         modifier = Modifier.fillMaxWidth(),

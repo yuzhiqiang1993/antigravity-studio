@@ -467,14 +467,17 @@ private fun MetricPill(
     }
 }
 
+private val LOG_TIME_FORMATTER = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
+    .withZone(java.time.ZoneId.systemDefault())
+
 private fun formatLogTime(timestampMs: Long): String {
     return try {
-        val sdf = java.text.SimpleDateFormat("HH:mm:ss.SSS")
-        sdf.format(java.util.Date(timestampMs))
+        LOG_TIME_FORMATTER.format(java.time.Instant.ofEpochMilli(timestampMs))
     } catch (_: Exception) {
         "-"
     }
 }
+
 
 @Composable
 private fun ClientSourceBadge(

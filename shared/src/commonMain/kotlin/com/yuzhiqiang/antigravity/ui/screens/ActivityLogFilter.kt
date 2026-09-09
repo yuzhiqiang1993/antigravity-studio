@@ -167,21 +167,37 @@ internal data class ActivityLogFilter(
 }
 
 internal fun ActivityLog.clientKind(): ActivityClientKind {
-    val normalized = clientSource.orEmpty().lowercase()
-    val tokens = normalized.split(NON_ALPHANUMERIC_REGEX).filter { it.isNotEmpty() }.toSet()
-    return when {
-        "cockpit" in tokens || "plugin" in tokens -> ActivityClientKind.PLUGIN
-        "ide" in tokens || "vscode" in tokens || "codeium" in tokens -> ActivityClientKind.IDE
-        "cli" in tokens || "agy" in tokens || "terminal" in tokens -> ActivityClientKind.CLI
-        "app" in tokens || "hub" in tokens || "desktop" in tokens || "electron" in tokens -> ActivityClientKind.APP
-        else -> ActivityClientKind.OTHER
+    val src = clientSource ?: return ActivityClientKind.OTHER
+    if (src.isEmpty()) return ActivityClientKind.OTHER
+
+    var i = 0
+    val len = src.length
+    while (i < len) {
+        while (i < len && !src[i].isLetterOrDigit()) i++
+        val start = i
+        while (i < len && src[i].isLetterOrDigit()) i++
+        if (start < i) {
+            val token = src.substring(start, i).lowercase()
+            when (token) {
+                "cockpit", "plugin" -> return ActivityClientKind.PLUGIN
+                "ide", "vscode", "codeium" -> return ActivityClientKind.IDE
+                "cli", "agy", "terminal" -> return ActivityClientKind.CLI
+                "app", "hub", "desktop", "electron" -> return ActivityClientKind.APP
+            }
+        }
     }
+    return ActivityClientKind.OTHER
 }
 
+
 internal fun ActivityLog.isAiChatRequest(): Boolean {
-    val endpointInfo = ActivityEndpointRegistry.resolve(path)
-    return endpointInfo.category == ActivityEndpointCategory.AI_CHAT ||
-            endpointInfo.category == ActivityEndpointCategory.CODE_ASSIST
+    val clean = cleanEndpointDisplayPath(path).lowercase()
+    return clean.contains("streamgeneratecontent") ||
+            clean.contains("generatecontent") ||
+            clean.contains("completecode") ||
+            clean.contains("inlinecompletion") ||
+            clean.contains("getcompletions") ||
+            clean.contains("chat")
 }
 
 internal fun ActivityLog.routeKey(): String = when {
@@ -197,33 +213,44 @@ internal fun filterActivityLogs(
     additionalSearchTerms: (ActivityLog) -> List<String> = { emptyList() }
 ): List<ActivityLog> {
     val normalizedQuery = query.trim().lowercase()
-    return logs.filter { log ->
-        val matchesAiChat = !filter.onlyAiChat || log.isAiChatRequest()
-        val matchesClient = filter.clients.isEmpty() || log.clientKind() in filter.clients
-        val matchesEndpoint = filter.endpoints.isEmpty() || log.path in filter.endpoints
-        val matchesRoute = filter.routes.isEmpty() || log.routeKey() in filter.routes
-        val matchesStatus = filter.statuses.isEmpty() || filter.statuses.any { it.matches(log) }
-        val endpointInfo = ActivityEndpointRegistry.resolve(log.path)
-        val matchesQuery = normalizedQuery.isEmpty() || buildList {
-            add(log.method)
-            add(log.path)
-            add(endpointInfo.displayName)
-            add(endpointInfo.description)
-            add(log.statusCode.toString())
-            listOfNotNull(
-                log.clientSource,
-                log.providerName,
-                log.errorMessage,
-                log.errorSource
-            ).forEach(::add)
-            addAll(log.modelIdentity?.searchTerms.orEmpty())
-            addAll(additionalSearchTerms(log))
-        }.any { it.lowercase().contains(normalizedQuery) }
+    val hasQuery = normalizedQuery.isNotEmpty()
 
-        matchesAiChat && matchesClient && matchesEndpoint && matchesRoute && matchesStatus && matchesQuery
+    return logs.filter { log ->
+        // 短路过滤：优先执行轻量布尔判断
+        if (filter.onlyAiChat && !log.isAiChatRequest()) return@filter false
+        if (filter.clients.isNotEmpty() && log.clientKind() !in filter.clients) return@filter false
+        if (filter.endpoints.isNotEmpty() && log.path !in filter.endpoints) return@filter false
+        if (filter.routes.isNotEmpty() && log.routeKey() !in filter.routes) return@filter false
+        if (filter.statuses.isNotEmpty() && !filter.statuses.any { it.matches(log) }) return@filter false
+        if (!hasQuery) return@filter true
+
+        // 仅在命中前置条件且有搜索词时进行字符串匹配（短路优先匹配常见字段）
+        matchesLogQuery(log, normalizedQuery, additionalSearchTerms)
     }
+}
+
+private fun matchesLogQuery(
+    log: ActivityLog,
+    normalizedQuery: String,
+    additionalSearchTerms: (ActivityLog) -> List<String>
+): Boolean {
+    if (log.method.lowercase().contains(normalizedQuery)) return true
+    if (log.path.lowercase().contains(normalizedQuery)) return true
+    if (log.statusCode.toString().contains(normalizedQuery)) return true
+    if (log.clientSource?.lowercase()?.contains(normalizedQuery) == true) return true
+    if (log.providerName?.lowercase()?.contains(normalizedQuery) == true) return true
+    if (log.errorMessage?.lowercase()?.contains(normalizedQuery) == true) return true
+    if (log.errorSource?.lowercase()?.contains(normalizedQuery) == true) return true
+
+    val endpointInfo = ActivityEndpointRegistry.resolve(log.path)
+    if (endpointInfo.displayName.lowercase().contains(normalizedQuery)) return true
+    if (endpointInfo.description.lowercase().contains(normalizedQuery)) return true
+
+    if (log.modelIdentity?.searchTerms?.any { it.lowercase().contains(normalizedQuery) } == true) return true
+    if (additionalSearchTerms(log).any { it.lowercase().contains(normalizedQuery) }) return true
+
+    return false
 }
 
 internal fun <T> Set<T>.toggle(value: T): Set<T> = if (value in this) this - value else this + value
 
-private val NON_ALPHANUMERIC_REGEX = Regex("[^a-z0-9]+")
