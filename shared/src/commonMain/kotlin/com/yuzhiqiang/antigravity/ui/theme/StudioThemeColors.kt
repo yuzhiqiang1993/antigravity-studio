@@ -84,10 +84,13 @@ object StudioBadgeColors {
 
     /**
      * 宿主环境激活徽章 (IDE, App & CLI, DualActive)
-     * 严格消费当前主题的强调色 (PrimaryContainer / TertiaryContainer)
      */
     @Composable
-    fun hostBadge(isDualActive: Boolean, isIdeActive: Boolean, isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
+    fun hostBadge(
+        isDualActive: Boolean,
+        isIdeActive: Boolean,
+        isDark: Boolean = MaterialTheme.isDark
+    ): BadgeStyle {
         return when {
             isDualActive -> BadgeStyle(
                 bg = Color(0xFF047857).copy(alpha = if (isDark) 0.22f else 0.12f),
@@ -108,41 +111,61 @@ object StudioBadgeColors {
     }
 
     /**
-     * 正在替补服务徽章 (对比度强化，专业沉稳的琥珀暖金)
+     * 宿主挂起状态徽章 (宿主账号因额度不足被接力代跑 - 琥珀橙黄)
      */
     @Composable
-    fun relayServingBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
+    fun suspendedBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
         return if (isDark) {
             BadgeStyle(
-                bg = Color(0xFFD97706).copy(alpha = 0.26f),
-                text = Color(0xFFFDE68A), // Amber-200，在深色卡片上极高对比度
-                border = Color(0xFFF59E0B).copy(alpha = 0.55f)
+                bg = Color(0xFFF59E0B).copy(alpha = 0.16f),
+                text = Color(0xFFFCD34D), // Amber-300
+                border = Color(0xFFF59E0B).copy(alpha = 0.40f)
             )
         } else {
             BadgeStyle(
-                bg = Color(0xFFFEF3C7), // Amber-100 柔和暖底
-                text = Color(0xFFB45309), // Amber-700 清晰深金，对比度强
-                border = Color(0xFFF59E0B).copy(alpha = 0.50f)
+                bg = Color(0xFFFFFBEB), // Amber-50
+                text = Color(0xFFB45309), // Amber-700
+                border = Color(0xFFF59E0B).copy(alpha = 0.38f)
             )
         }
     }
 
     /**
-     * 待命候补徽章 (下个待命/首选待命/次选待命，清晰对比度的高级天青蓝)
+     * 接力中服务徽章 (接力账号处于接力中状态 - 绿色)
+     */
+    @Composable
+    fun relayServingBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
+        return if (isDark) {
+            BadgeStyle(
+                bg = Color(0xFF10B981).copy(alpha = 0.22f), // Emerald-500
+                text = Color(0xFF34D399), // Emerald-400
+                border = Color(0xFF10B981).copy(alpha = 0.50f)
+            )
+        } else {
+            BadgeStyle(
+                bg = Color(0xFFECFDF5), // Emerald-50
+                text = Color(0xFF047857), // Emerald-700
+                border = Color(0xFF10B981).copy(alpha = 0.45f)
+            )
+        }
+    }
+
+    /**
+     * 待命候补徽章 (接力账号处于待命状态 - 灰色)
      */
     @Composable
     fun relayStandbyBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
         return if (isDark) {
             BadgeStyle(
-                bg = Color(0xFF0284C7).copy(alpha = 0.24f),
-                text = Color(0xFFBAE6FD), // Sky-200，在深色卡片上极高对比度
-                border = Color(0xFF38BDF8).copy(alpha = 0.50f)
+                bg = Color.White.copy(alpha = 0.08f),
+                text = Color(0xFFD1D5DB), // Gray-300
+                border = Color.White.copy(alpha = 0.18f)
             )
         } else {
             BadgeStyle(
-                bg = Color(0xFFE0F2FE), // Sky-100 清爽天蓝底
-                text = Color(0xFF0369A1), // Sky-700 清晰深天蓝，绝不泛灰
-                border = Color(0xFF0284C7).copy(alpha = 0.42f)
+                bg = Color(0xFFF3F4F6), // Gray-100
+                text = Color(0xFF4B5563), // Gray-600
+                border = Color(0xFFD1D5DB).copy(alpha = 0.60f)
             )
         }
     }

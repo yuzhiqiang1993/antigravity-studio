@@ -88,6 +88,7 @@ fun StudioAccountCard(
     isCliActive: Boolean = false,
     isSwitching: Boolean = false,
     isRelayServing: Boolean = false,
+    isHostSuspended: Boolean = false,
     relayStandbyLabel: String? = null,
     onSetActive: () -> Unit,
     onRefresh: () -> Unit,
@@ -95,6 +96,7 @@ fun StudioAccountCard(
     onDelete: () -> Unit,
     onCopyEmail: (() -> Unit)? = null,
     onResetToHost: (() -> Unit)? = null,
+    onSwitchRelayImmediately: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val s = strings()
@@ -128,29 +130,35 @@ fun StudioAccountCard(
     )
 
     val targetBorderColor = when {
-        isRelayServing -> MaterialTheme.colorScheme.primary.copy(alpha = if (isCardHovered) 0.8f else 0.4f)
+        isRelayServing -> Color(0xFF10B981).copy(alpha = if (isCardHovered) 0.85f else 0.55f) // 接力中: 绿色高亮边框
         relayStandbyLabel != null -> {
-            // 待命候补账号: 专属天青蓝选中边框
+            // 待命候补账号: 优雅灰色边框
             if (isDark) {
-                if (isCardHovered) Color(0xFF38BDF8) else Color(0xFF0284C7).copy(alpha = 0.70f)
+                if (isCardHovered) Color(0xFF9CA3AF) else Color(0xFF6B7280).copy(alpha = 0.50f)
             } else {
-                if (isCardHovered) Color(0xFF0284C7) else Color(0xFF0284C7).copy(alpha = 0.60f)
+                if (isCardHovered) Color(0xFF6B7280) else Color(0xFF9CA3AF).copy(alpha = 0.50f)
             }
         }
         isDualActive -> {
-            // 多宿主同时激活: 沉稳翡翠绿选中边框
-            if (isDark) {
-                if (isCardHovered) Color(0xFF34D399) else Color(0xFF059669).copy(alpha = 0.75f)
+            if (isHostSuspended) {
+                Color(0xFFF59E0B).copy(alpha = if (isCardHovered) 0.60f else 0.35f)
             } else {
-                if (isCardHovered) Color(0xFF059669) else Color(0xFF047857).copy(alpha = 0.65f)
+                if (isDark) {
+                    if (isCardHovered) Color(0xFF34D399) else Color(0xFF059669).copy(alpha = 0.75f)
+                } else {
+                    if (isCardHovered) Color(0xFF059669) else Color(0xFF047857).copy(alpha = 0.65f)
+                }
             }
         }
         isAnyActive -> {
-            // 宿主激活 (IDE / App / CLI): 品牌强调色选中边框
-            if (isDark) {
-                if (isCardHovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.80f)
+            if (isHostSuspended) {
+                Color(0xFFF59E0B).copy(alpha = if (isCardHovered) 0.60f else 0.35f)
             } else {
-                if (isCardHovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.70f)
+                if (isDark) {
+                    if (isCardHovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.80f)
+                } else {
+                    if (isCardHovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.70f)
+                }
             }
         }
         else -> {
@@ -273,6 +281,26 @@ fun StudioAccountCard(
                                 color = hostBadgeStyle.text,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
+                        }
+
+                        // 宿主因额度不足被接力代跑时，展示独立的挂起状态 Tag
+                        if (isHostSuspended) {
+                            val suspendedBadgeStyle = StudioBadgeColors.suspendedBadge(isDark)
+                            StudioTooltip(text = s.accountsBadgeHostSuspendedTooltip) {
+                                Surface(
+                                    shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                    color = suspendedBadgeStyle.bg,
+                                    border = BorderStroke(1.dp, suspendedBadgeStyle.border)
+                                ) {
+                                    Text(
+                                        text = s.accountsBadgeSuspended,
+                                        fontSize = StudioDesignTokens.TextSize.badge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = suspendedBadgeStyle.text,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -398,32 +426,20 @@ fun StudioAccountCard(
                         )
                     }
 
-                    if (onResetToHost != null) {
-                        var showRelayMenu by remember { mutableStateOf(false) }
-                        Box {
-                            IconButton(
-                                onClick = { showRelayMenu = true },
-                                modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionSize)
-                            ) {
-                                Icon(
-                                    Icons.Outlined.MoreVert,
-                                    contentDescription = s.accountsRelaySwitchToHost,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = showRelayMenu,
-                                onDismissRequest = { showRelayMenu = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(s.accountsRelaySwitchToHost) },
-                                    onClick = {
-                                        showRelayMenu = false
-                                        onResetToHost()
-                                    }
-                                )
-                            }
-                        }
+                    if (isRelayServing && onResetToHost != null) {
+                        // 正在接力时，直接外露鲜明的【恢复主号】快捷动作
+                        StudioCardActionButton(
+                            icon = Icons.Outlined.Restore,
+                            tooltip = s.accountsRelaySwitchToHost,
+                            onClick = onResetToHost
+                        )
+                    } else if (!isRelayServing && onSwitchRelayImmediately != null) {
+                        // 未接力账号，外露【⚡️ 免重启接力】快捷动作
+                        StudioCardActionButton(
+                            icon = Icons.Outlined.Bolt,
+                            tooltip = s.accountsSwitchImmediatelyNoRestart,
+                            onClick = onSwitchRelayImmediately
+                        )
                     }
 
                     // 2. 复制 Token (使用钥匙图标增强语义)
