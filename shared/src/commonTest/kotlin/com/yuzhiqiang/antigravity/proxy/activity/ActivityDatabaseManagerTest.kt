@@ -1,8 +1,9 @@
 package com.yuzhiqiang.antigravity.proxy.activity
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
 import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import kotlin.test.AfterTest
@@ -38,51 +39,168 @@ class ActivityDatabaseManagerTest {
         runBlocking {
             val now = System.currentTimeMillis()
 
-        val eightDaysAgo = now - 8L * 24L * 60L * 60L * 1000L
-        val twoDaysAgo = now - 2L * 24L * 60L * 60L * 1000L
+            val eightDaysAgo = now - 8L * 24L * 60L * 60L * 1000L
+            val twoDaysAgo = now - 2L * 24L * 60L * 60L * 1000L
 
-        val oldLog = ActivityLog(
-            id = "old-log-1",
-            timestamp = eightDaysAgo,
-            method = "POST",
-            path = "/v1internal:streamGenerateContent",
-            requestBody = "old prompt"
-        )
-        val recentLog = ActivityLog(
-            id = "recent-log-1",
-            timestamp = twoDaysAgo,
-            method = "POST",
-            path = "/v1internal:streamGenerateContent",
-            requestBody = "recent prompt"
-        )
+            val oldLog = ActivityLog(
+                id = "old-log-1",
+                timestamp = eightDaysAgo,
+                method = "POST",
+                path = "/v1internal:streamGenerateContent",
+                requestBody = "old prompt"
+            )
+            val recentLog = ActivityLog(
+                id = "recent-log-1",
+                timestamp = twoDaysAgo,
+                method = "POST",
+                path = "/v1internal:streamGenerateContent",
+                requestBody = "recent prompt"
+            )
 
-        ActivityDatabaseManager.enqueue(oldLog)
-        ActivityDatabaseManager.enqueue(recentLog)
+            ActivityDatabaseManager.enqueue(oldLog)
+            ActivityDatabaseManager.enqueue(recentLog)
 
-        // 等待后台批量写入 Worker 完成 (刷盘间隔为 500ms)
-        delay(700)
+            // 使用 flush() 立即同步刷盘，无需脆弱的延时等待
+            ActivityDatabaseManager.flush()
 
-        // 验证报文懒加载能读到
-        val oldPayload = ActivityDatabaseManager.getPayload("old-log-1")
-        assertNotNull(oldPayload, "写入后应能通过懒加载查询到报文")
-        assertEquals("old prompt", oldPayload.requestBody)
+            // 验证报文懒加载能读到
+            val oldPayload = ActivityDatabaseManager.getPayload("old-log-1")
+            assertNotNull(oldPayload, "写入后应能通过懒加载查询到报文")
+            assertEquals("old prompt", oldPayload.requestBody)
 
-        val recentPayload = ActivityDatabaseManager.getPayload("recent-log-1")
-        assertNotNull(recentPayload)
-        assertEquals("recent prompt", recentPayload.requestBody)
+            val recentPayload = ActivityDatabaseManager.getPayload("recent-log-1")
+            assertNotNull(recentPayload)
+            assertEquals("recent prompt", recentPayload.requestBody)
 
-        // 执行 7 天保留期清理
-        val deletedCount = ActivityDatabaseManager.pruneExpiredLogs(retentionDays = 7)
-        assertEquals(1, deletedCount, "应准确删除 1 条超过 7 天的历史日志")
+            // 执行 7 天保留期清理
+            val deletedCount = ActivityDatabaseManager.pruneExpiredLogs(retentionDays = 7)
+            assertEquals(1, deletedCount, "应准确删除 1 条超过 7 天的历史日志")
 
-        // 验证过期日志被删除，关联的 Payload 也被级联删除
-        val deletedPayload = ActivityDatabaseManager.getPayload("old-log-1")
-        assertNull(deletedPayload, "主表修剪后，对应的 Payload 应被外键级联删除")
+            // 验证过期日志被删除，关联的 Payload 也被级联删除
+            val deletedPayload = ActivityDatabaseManager.getPayload("old-log-1")
+            assertNull(deletedPayload, "主表修剪后，对应的 Payload 应被外键/孤儿兜底级联删除")
 
-        // 验证未过期的日志依然存在
-        val remainingPayload = ActivityDatabaseManager.getPayload("recent-log-1")
-        assertNotNull(remainingPayload, "未过期的日志报文应依然保留")
+            // 验证未过期的日志依然存在
+            val remainingPayload = ActivityDatabaseManager.getPayload("recent-log-1")
+            assertNotNull(remainingPayload, "未过期的日志报文应依然保留")
+        }
     }
-}
+
+    @Test
+    fun testFullFieldPersistenceAndModelIdentityRestoration() {
+        runBlocking {
+            val identity = ActivityModelIdentity(
+                requestedModelId = "deepseek-r1",
+                runtimeModelId = "deepseek-reasoner",
+                variantId = "ds-variant-custom",
+                canonicalModelId = "deepseek-r1-canonical"
+            )
+
+            val fullLog = ActivityLog(
+                id = "full-log-1",
+                timestamp = System.currentTimeMillis(),
+                method = "POST",
+                path = "/v1/chat/completions",
+                modelIdentity = identity,
+                clientSource = "ClaudeCode",
+                providerName = "DeepSeek",
+                statusCode = 200,
+                durationMs = 2500L,
+                isOfficialPassthrough = false,
+                firstByteMs = 150L,
+                firstTokenMs = 450L,
+                lastTokenMs = 2400L,
+                generationDurationMs = 1950L,
+                tokensPerSecond = 51.2,
+                timePerOutputTokenMs = 19.5,
+                maxChunkGapMs = 80L,
+                stallCount = 1,
+                stallDurationMs = 90L,
+                queueWaitMs = 15L,
+                retryCount = 1,
+                sessionId = "sess-123",
+                hostAccountEmail = "host@test.com",
+                routedAccountId = "target-account-id",
+                routedAccountEmail = "target@test.com",
+                isRelayed = true,
+                inputTokens = 1200L,
+                outputTokens = 100L,
+                cacheReadTokens = 800L,
+                cacheWriteTokens = 200L,
+                reasoningTokens = 650L,
+                unattributedTokens = 10L,
+                totalTokens = 1960L,
+                requestHeaders = mapOf("Authorization" to "Bearer token"),
+                requestBody = "{\"prompt\":\"solve math\"}"
+            )
+
+            ActivityDatabaseManager.enqueue(fullLog)
+            ActivityDatabaseManager.flush()
+
+            val logs = ActivityDatabaseManager.observeRecentLogs(limit = 10).first()
+            val restored = logs.find { it.id == "full-log-1" }
+            assertNotNull(restored, "应查询到刚插入的日志")
+
+            // 验证核心推理指标与流式卡顿观测指标均未丢失
+            assertEquals(650L, restored.reasoningTokens, "reasoningTokens 应正确持久化与还原")
+            assertEquals(10L, restored.unattributedTokens, "unattributedTokens 应正确持久化与还原")
+            assertEquals(150L, restored.firstByteMs, "firstByteMs (TTFB) 应正确持久化与还原")
+            assertEquals(2400L, restored.lastTokenMs, "lastTokenMs 应正确持久化与还原")
+            assertEquals(1950L, restored.generationDurationMs, "generationDurationMs 应正确持久化与还原")
+            assertEquals(51.2, restored.tokensPerSecond, "tokensPerSecond 应正确持久化与还原")
+            assertEquals(19.5, restored.timePerOutputTokenMs, "timePerOutputTokenMs 应正确持久化与还原")
+            assertEquals(80L, restored.maxChunkGapMs, "maxChunkGapMs 应正确持久化与还原")
+            assertEquals(1, restored.stallCount, "stallCount 应正确持久化与还原")
+            assertEquals(90L, restored.stallDurationMs, "stallDurationMs 应正确持久化与还原")
+            assertEquals(15L, restored.queueWaitMs, "queueWaitMs 应正确持久化与还原")
+            assertEquals("host@test.com", restored.hostAccountEmail, "hostAccountEmail 应正确持久化与还原")
+            assertEquals("target-account-id", restored.routedAccountId, "routedAccountId 应正确持久化与还原")
+
+            // 验证复杂 ModelIdentity 的完整还原（非单一字符串降级）
+            assertNotNull(restored.modelIdentity, "ModelIdentity 应完整反序列化")
+            assertEquals("deepseek-r1", restored.modelIdentity?.requestedModelId)
+            assertEquals("deepseek-reasoner", restored.modelIdentity?.runtimeModelId)
+            assertEquals("ds-variant-custom", restored.modelIdentity?.variantId)
+            assertEquals("deepseek-r1-canonical", restored.modelIdentity?.canonicalModelId)
+        }
+    }
+
+    @Test
+    fun testPaginationQuery() {
+        runBlocking {
+            val baseTime = System.currentTimeMillis()
+            for (i in 1..5) {
+                ActivityDatabaseManager.enqueue(
+                    ActivityLog(
+                        id = "page-log-$i",
+                        timestamp = baseTime + i * 1000L,
+                        method = "POST",
+                        path = "/v1/chat/completions"
+                    )
+                )
+            }
+            ActivityDatabaseManager.flush()
+
+            val total = ActivityDatabaseManager.getTotalLogCount()
+            assertEquals(5, total, "总条数应为 5")
+
+            // 第 1 页（每页 2 条，时间降序排序，最新的是 5 和 4）
+            val page1 = ActivityDatabaseManager.getLogsPage(page = 1, pageSize = 2)
+            assertEquals(2, page1.size)
+            assertEquals("page-log-5", page1[0].id)
+            assertEquals("page-log-4", page1[1].id)
+
+            // 第 2 页（每页 2 条，应该拿到 3 和 2）
+            val page2 = ActivityDatabaseManager.getLogsPage(page = 2, pageSize = 2)
+            assertEquals(2, page2.size)
+            assertEquals("page-log-3", page2[0].id)
+            assertEquals("page-log-2", page2[1].id)
+
+            // 第 3 页（最后一页，只有 1 条：1）
+            val page3 = ActivityDatabaseManager.getLogsPage(page = 3, pageSize = 2)
+            assertEquals(1, page3.size)
+            assertEquals("page-log-1", page3[0].id)
+        }
+    }
 }
 

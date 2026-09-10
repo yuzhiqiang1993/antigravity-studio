@@ -7,7 +7,11 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -27,9 +31,15 @@ object ActivityDatabaseManager {
     private const val BATCH_FLUSH_INTERVAL_MS = 500L
     private const val WRITE_QUEUE_CAPACITY = 2000
 
+    private sealed interface WriteCommand {
+        data class Log(val log: ActivityLog) : WriteCommand
+        data class Flush(val completion: CompletableDeferred<Unit>) : WriteCommand
+    }
+
     private var database: ActivityRoomDatabase? = null
+    private val isInitializedState = MutableStateFlow(false)
     private var scope: CoroutineScope? = null
-    private val writeChannel = Channel<ActivityLog>(
+    private val writeChannel = Channel<WriteCommand>(
         capacity = WRITE_QUEUE_CAPACITY,
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
@@ -50,6 +60,7 @@ object ActivityDatabaseManager {
             val dbFile = File(dataDir, DB_FILE_NAME)
             val db = createActivityRoomDatabase(dbFile)
             database = db
+            isInitializedState.value = true
 
             val coroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob() + CoroutineName("ActivityDbWorker"))
             scope = coroutineScope
@@ -73,7 +84,20 @@ object ActivityDatabaseManager {
      */
     fun enqueue(log: ActivityLog) {
         if (database == null) return
-        writeChannel.trySend(log)
+        writeChannel.trySend(WriteCommand.Log(log))
+    }
+
+    /**
+     * 立即同步将缓冲区内积压的所有日志刷盘入库（例如在应用退出或切换前调用）
+     */
+    suspend fun flush() {
+        val completion = CompletableDeferred<Unit>()
+        try {
+            writeChannel.send(WriteCommand.Flush(completion))
+            completion.await()
+        } catch (e: Throwable) {
+            AppLog.w(TAG, e) { "执行日志 Flush 失败" }
+        }
     }
 
     /**
@@ -90,8 +114,9 @@ object ActivityDatabaseManager {
         val cutoffTimestamp = System.currentTimeMillis() - clampedDays * 24L * 60L * 60L * 1000L
         return try {
             val deletedCount = dao.pruneExpiredLogs(cutoffTimestamp)
-            if (deletedCount > 0) {
-                AppLog.i(TAG) { "自动修剪完成: 已清理 $deletedCount 条过期日志 (保留最近 $clampedDays 天)" }
+            val deletedOrphans = dao.pruneOrphanPayloads()
+            if (deletedCount > 0 || deletedOrphans > 0) {
+                AppLog.i(TAG) { "自动修剪完成: 已清理 $deletedCount 条过期日志, $deletedOrphans 条孤儿报文 (保留最近 $clampedDays 天)" }
             }
             deletedCount
         } catch (e: Throwable) {
@@ -121,22 +146,57 @@ object ActivityDatabaseManager {
     }
 
     /**
-     * 响应式观察最近的日志列表
+     * 响应式观察最近的日志列表（具备未初始化安全兜底）
      */
-    fun observeRecentLogs(limit: Int = 100, offset: Int = 0): Flow<List<ActivityLog>> {
-        val dao = database?.activityLogDao() ?: error("Database not initialized")
-        return dao.observeRecentLogs(limit, offset).map { entities ->
-            entities.map { it.toDomainModel() }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeRecentLogs(limit: Int = 100, offset: Int = 0): Flow<List<ActivityLog>> = isInitializedState
+        .flatMapLatest { initialized ->
+            val db = database
+            if (initialized && db != null) {
+                db.activityLogDao().observeRecentLogs(limit, offset).map { entities ->
+                    entities.map { it.toDomainModel() }
+                }
+            } else {
+                flowOf(emptyList())
+            }
+        }
+
+    /**
+     * 按页码和每页大小查询已持久化的历史日志（支持冷历史审阅与分页显示）
+     */
+    suspend fun getLogsPage(page: Int, pageSize: Int): List<ActivityLog> = withContext(Dispatchers.IO) {
+        val dao = database?.activityLogDao() ?: return@withContext emptyList()
+        val clampedPage = page.coerceAtLeast(1)
+        val clampedPageSize = pageSize.coerceIn(1, 200)
+        val offset = (clampedPage - 1) * clampedPageSize
+        try {
+            dao.getRecentLogs(limit = clampedPageSize, offset = offset).map { it.toDomainModel() }
+        } catch (e: Throwable) {
+            AppLog.w(TAG, e) { "按页查询历史调用日志失败: page=$page, pageSize=$pageSize" }
+            emptyList()
         }
     }
 
     /**
-     * 响应式观察数据库当前存储的总记录条数
+     * 获取数据库中已存储的调用日志总记录数
      */
-    fun observeTotalCount(): Flow<Int> {
-        val dao = database?.activityLogDao() ?: error("Database not initialized")
-        return dao.observeLogCount()
+    suspend fun getTotalLogCount(): Int = withContext(Dispatchers.IO) {
+        database?.activityLogDao()?.getLogCount() ?: 0
     }
+
+    /**
+     * 响应式观察数据库当前存储的总记录条数（具备未初始化安全兜底）
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeTotalCount(): Flow<Int> = isInitializedState
+        .flatMapLatest { initialized ->
+            val db = database
+            if (initialized && db != null) {
+                db.activityLogDao().observeLogCount()
+            } else {
+                flowOf(0)
+            }
+        }
 
     /**
      * 获取数据库文件当前占用的字节大小
@@ -169,30 +229,8 @@ object ActivityDatabaseManager {
             val payloadBatch = ArrayList<ActivityPayloadEntity>(BATCH_SIZE)
             var lastFlushTime = System.currentTimeMillis()
 
-            while (isActive) {
-                // 尝试批量接收或超时触发刷盘
-                val log = try {
-                    withTimeoutOrNull(BATCH_FLUSH_INTERVAL_MS) {
-                        writeChannel.receive()
-                    }
-                } catch (_: Exception) {
-                    null
-                }
-
-                if (log != null) {
-                    val (entity, payload) = log.toEntities(json)
-                    logBatch.add(entity)
-                    if (payload != null) {
-                        payloadBatch.add(payload)
-                    }
-                }
-
-
-                val now = System.currentTimeMillis()
-                val shouldFlush = logBatch.size >= BATCH_SIZE ||
-                        (logBatch.isNotEmpty() && (now - lastFlushTime >= BATCH_FLUSH_INTERVAL_MS))
-
-                if (shouldFlush) {
+            suspend fun doFlush() {
+                if (logBatch.isNotEmpty()) {
                     try {
                         dao.insertLogBatch(logBatch, payloadBatch)
                     } catch (e: Throwable) {
@@ -200,8 +238,43 @@ object ActivityDatabaseManager {
                     } finally {
                         logBatch.clear()
                         payloadBatch.clear()
-                        lastFlushTime = now
+                        lastFlushTime = System.currentTimeMillis()
                     }
+                }
+            }
+
+            while (isActive) {
+                val cmd = try {
+                    withTimeoutOrNull(BATCH_FLUSH_INTERVAL_MS) {
+                        writeChannel.receive()
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+
+                when (cmd) {
+                    is WriteCommand.Log -> {
+                        val (entity, payload) = cmd.log.toEntities(json)
+                        logBatch.add(entity)
+                        if (payload != null) {
+                            payloadBatch.add(payload)
+                        }
+                    }
+                    is WriteCommand.Flush -> {
+                        doFlush()
+                        cmd.completion.complete(Unit)
+                    }
+                    null -> {
+                        // 超时无新数据，检查是否需要刷出存量
+                    }
+                }
+
+                val now = System.currentTimeMillis()
+                val shouldFlush = logBatch.size >= BATCH_SIZE ||
+                        (logBatch.isNotEmpty() && (now - lastFlushTime >= BATCH_FLUSH_INTERVAL_MS))
+
+                if (shouldFlush) {
+                    doFlush()
                 }
             }
         }
@@ -216,6 +289,14 @@ object ActivityDatabaseManager {
         val hasPayload = !requestHeaders.isNullOrEmpty() || !requestBody.isNullOrBlank() ||
                 !responseHeaders.isNullOrEmpty() || !responseBody.isNullOrBlank()
 
+        val modelIdentityJson = modelIdentity?.let {
+            try {
+                json.encodeToString(it)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
         val entity = ActivityLogEntity(
             id = id,
             timestamp = timestamp,
@@ -223,24 +304,38 @@ object ActivityDatabaseManager {
             path = path,
             statusCode = statusCode,
             durationMs = durationMs,
+            firstByteMs = firstByteMs,
             firstTokenMs = firstTokenMs,
+            lastTokenMs = lastTokenMs,
+            generationDurationMs = generationDurationMs,
             tokensPerSecond = tokensPerSecond,
+            timePerOutputTokenMs = timePerOutputTokenMs,
+            maxChunkGapMs = maxChunkGapMs,
+            stallCount = stallCount,
+            stallDurationMs = stallDurationMs,
             inputTokens = inputTokens,
             outputTokens = outputTokens,
             cacheReadTokens = cacheReadTokens,
             cacheWriteTokens = cacheWriteTokens,
+            reasoningTokens = reasoningTokens,
+            unattributedTokens = unattributedTokens,
             totalTokens = totalTokens,
             modelId = modelIdentity?.primaryModelId,
             providerName = providerName,
             clientSource = clientSource,
             isOfficialPassthrough = isOfficialPassthrough,
+            queueWaitMs = queueWaitMs,
             retryCount = retryCount,
             sessionId = sessionId,
+            hostAccountEmail = hostAccountEmail,
+            routedAccountId = routedAccountId,
             routedAccountEmail = routedAccountEmail,
             isRelayed = isRelayed,
             errorMessage = errorMessage,
             errorSource = errorSource,
-            hasPayload = hasPayload
+            hasPayload = hasPayload,
+            modelIdentityJson = modelIdentityJson,
+            extraMetadataJson = null
         )
 
         val payload = if (hasPayload) {
@@ -259,12 +354,22 @@ object ActivityDatabaseManager {
     }
 
     private fun ActivityLogEntity.toDomainModel(): ActivityLog {
+        val resolvedModelIdentity = if (!modelIdentityJson.isNullOrBlank()) {
+            try {
+                json.decodeFromString<ActivityModelIdentity>(modelIdentityJson)
+            } catch (_: Throwable) {
+                modelId?.let { ActivityModelIdentity(requestedModelId = it, runtimeModelId = it) }
+            }
+        } else {
+            modelId?.let { ActivityModelIdentity(requestedModelId = it, runtimeModelId = it) }
+        }
+
         return ActivityLog(
             id = id,
             timestamp = timestamp,
             method = method,
             path = path,
-            modelIdentity = modelId?.let { ActivityModelIdentity(requestedModelId = it, runtimeModelId = it) },
+            modelIdentity = resolvedModelIdentity,
             clientSource = clientSource,
             providerName = providerName,
             statusCode = statusCode,
@@ -277,11 +382,23 @@ object ActivityDatabaseManager {
             outputTokens = outputTokens,
             cacheReadTokens = cacheReadTokens,
             cacheWriteTokens = cacheWriteTokens,
+            reasoningTokens = reasoningTokens,
+            unattributedTokens = unattributedTokens,
             totalTokens = totalTokens,
+            firstByteMs = firstByteMs,
             firstTokenMs = firstTokenMs,
+            lastTokenMs = lastTokenMs,
+            generationDurationMs = generationDurationMs,
             tokensPerSecond = tokensPerSecond,
+            timePerOutputTokenMs = timePerOutputTokenMs,
+            maxChunkGapMs = maxChunkGapMs,
+            stallCount = stallCount,
+            stallDurationMs = stallDurationMs,
+            queueWaitMs = queueWaitMs,
             retryCount = retryCount,
             sessionId = sessionId,
+            hostAccountEmail = hostAccountEmail,
+            routedAccountId = routedAccountId,
             routedAccountEmail = routedAccountEmail,
             isRelayed = isRelayed
         )

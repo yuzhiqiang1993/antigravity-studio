@@ -39,12 +39,36 @@ data class ActivityLogEntity(
     @ColumnInfo(name = "duration_ms")
     val durationMs: Long,
 
+    // --- 网络与流式延迟/速率指标 ---
+    @ColumnInfo(name = "first_byte_ms")
+    val firstByteMs: Long? = null,
+
     @ColumnInfo(name = "first_token_ms")
     val firstTokenMs: Long? = null,
+
+    @ColumnInfo(name = "last_token_ms")
+    val lastTokenMs: Long? = null,
+
+    @ColumnInfo(name = "generation_duration_ms")
+    val generationDurationMs: Long? = null,
 
     @ColumnInfo(name = "tokens_per_second")
     val tokensPerSecond: Double? = null,
 
+    @ColumnInfo(name = "time_per_output_token_ms")
+    val timePerOutputTokenMs: Double? = null,
+
+    // --- 流式卡顿与抖动观测 ---
+    @ColumnInfo(name = "max_chunk_gap_ms")
+    val maxChunkGapMs: Long? = null,
+
+    @ColumnInfo(name = "stall_count")
+    val stallCount: Int = 0,
+
+    @ColumnInfo(name = "stall_duration_ms")
+    val stallDurationMs: Long? = null,
+
+    // --- Token 用量统计（涵盖深度思考与缓存） ---
     @ColumnInfo(name = "input_tokens")
     val inputTokens: Long? = null,
 
@@ -57,9 +81,16 @@ data class ActivityLogEntity(
     @ColumnInfo(name = "cache_write_tokens")
     val cacheWriteTokens: Long? = null,
 
+    @ColumnInfo(name = "reasoning_tokens")
+    val reasoningTokens: Long? = null,
+
+    @ColumnInfo(name = "unattributed_tokens")
+    val unattributedTokens: Long? = null,
+
     @ColumnInfo(name = "total_tokens")
     val totalTokens: Long? = null,
 
+    // --- 模型与渠道标识 ---
     @ColumnInfo(name = "model_id")
     val modelId: String? = null,
 
@@ -72,11 +103,21 @@ data class ActivityLogEntity(
     @ColumnInfo(name = "is_official_passthrough")
     val isOfficialPassthrough: Boolean = false,
 
+    // --- 调度、会话与多账号路由 ---
+    @ColumnInfo(name = "queue_wait_ms")
+    val queueWaitMs: Long? = null,
+
     @ColumnInfo(name = "retry_count")
     val retryCount: Int = 0,
 
     @ColumnInfo(name = "session_id")
     val sessionId: String? = null,
+
+    @ColumnInfo(name = "host_account_email")
+    val hostAccountEmail: String? = null,
+
+    @ColumnInfo(name = "routed_account_id")
+    val routedAccountId: String? = null,
 
     @ColumnInfo(name = "routed_account_email")
     val routedAccountEmail: String? = null,
@@ -84,6 +125,7 @@ data class ActivityLogEntity(
     @ColumnInfo(name = "is_relayed")
     val isRelayed: Boolean = false,
 
+    // --- 异常状态与报文关联 ---
     @ColumnInfo(name = "error_message")
     val errorMessage: String? = null,
 
@@ -91,7 +133,14 @@ data class ActivityLogEntity(
     val errorSource: String? = null,
 
     @ColumnInfo(name = "has_payload")
-    val hasPayload: Boolean = false
+    val hasPayload: Boolean = false,
+
+    // --- 弹性演进余地槽位 ---
+    @ColumnInfo(name = "model_identity_json")
+    val modelIdentityJson: String? = null,
+
+    @ColumnInfo(name = "extra_metadata_json")
+    val extraMetadataJson: String? = null
 )
 
 /**

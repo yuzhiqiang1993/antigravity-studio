@@ -46,6 +46,9 @@ interface ActivityLogDao {
     @Query("DELETE FROM activity_logs WHERE timestamp < :cutoffTimestamp")
     suspend fun pruneExpiredLogs(cutoffTimestamp: Long): Int
 
+    @Query("DELETE FROM activity_payloads WHERE log_id NOT IN (SELECT id FROM activity_logs)")
+    suspend fun pruneOrphanPayloads(): Int
+
     @Query("DELETE FROM activity_logs")
     suspend fun clearAllLogs()
 

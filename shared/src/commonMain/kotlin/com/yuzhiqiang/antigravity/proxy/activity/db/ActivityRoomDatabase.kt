@@ -11,7 +11,7 @@ import java.io.File
 
 @Database(
     entities = [ActivityLogEntity::class, ActivityPayloadEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @ConstructedBy(ActivityRoomDatabaseConstructor::class)
@@ -28,5 +28,6 @@ fun createActivityRoomDatabase(dbFile: File): ActivityRoomDatabase {
     )
         .setDriver(BundledSQLiteDriver())
         .setQueryCoroutineContext(Dispatchers.IO)
+        .fallbackToDestructiveMigration(dropAllTables = true)
         .build()
 }
