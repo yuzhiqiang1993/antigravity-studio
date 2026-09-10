@@ -2,9 +2,12 @@ package com.yuzhiqiang.antigravity.studio.tray
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toAwtImage
@@ -45,11 +48,21 @@ internal fun MacSystemTray(
         icon.toAwtImage(density, LayoutDirection.Ltr, Size(22f, 22f))
     }
 
+    var activeTrayIcon by remember { mutableStateOf<TrayIcon?>(null) }
+
+    LaunchedEffect(activeTrayIcon, tooltip) {
+        try {
+            activeTrayIcon?.toolTip = tooltip
+        } catch (_: Exception) {
+        }
+    }
+
     DisposableEffect(awtIcon) {
         val systemTray = SystemTray.getSystemTray()
         val trayIcon = TrayIcon(awtIcon, tooltip).apply {
             isImageAutoSize = true
         }
+        activeTrayIcon = trayIcon
 
         // 隐形 POPUP 窗口，作为右键触发时原生 AWT PopupMenu 的宿主组件
         val menuInvoker = JDialog().apply {
@@ -104,6 +117,7 @@ internal fun MacSystemTray(
         }
 
         onDispose {
+            activeTrayIcon = null
             try {
                 systemTray.remove(trayIcon)
                 menuInvoker.dispose()

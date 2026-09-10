@@ -20,6 +20,7 @@ fun ApplicationScope.AppTray(
     appName: String,
     showText: String,
     quitText: String,
+    tooltip: String = appName,
     onAction: () -> Unit,
     onQuit: () -> Unit
 ) {
@@ -30,7 +31,7 @@ fun ApplicationScope.AppTray(
             MacSystemTray(
                 icon = trayIcon,
                 density = density,
-                tooltip = appName,
+                tooltip = tooltip,
                 onAction = onAction,
                 onQuit = onQuit
             )
@@ -38,7 +39,7 @@ fun ApplicationScope.AppTray(
         osName.contains("win") -> {
             WindowsSystemTray(
                 icon = trayIcon,
-                tooltip = appName,
+                tooltip = tooltip,
                 appName = appName,
                 showText = showText,
                 quitText = quitText,
@@ -49,7 +50,7 @@ fun ApplicationScope.AppTray(
         else -> {
             Tray(
                 icon = trayIcon,
-                tooltip = appName,
+                tooltip = tooltip,
                 onAction = onAction,
                 menu = {
                     Item(showText, onClick = onAction)

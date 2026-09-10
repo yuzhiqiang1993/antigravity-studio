@@ -253,14 +253,44 @@ fun main() {
             }
         }
 
+        val poolManager = remember {
+            org.koin.core.context.GlobalContext.get().getOrNull<com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager>()
+        }
+        val accountStore = remember {
+            org.koin.core.context.GlobalContext.get().getOrNull<com.yuzhiqiang.antigravity.data.storage.AccountStore>()
+        }
+
+        val servingAccountId by poolManager?.servingAccountId?.collectAsState() ?: remember { mutableStateOf(null) }
+        val configState by configStore.configState.collectAsState()
+        val accounts by accountStore?.accountsState?.collectAsState() ?: remember { mutableStateOf(emptyList()) }
+        val activeAccount by accountStore?.activeAccountState?.collectAsState() ?: remember { mutableStateOf(null) }
+
         if (trayIcon != null) {
             val s = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
+            val isRelayEnabled = configState.accountPoolRelayConfig.enabled
+            val hostAccount = activeAccount ?: accounts.firstOrNull()
+            val isRelaying = isRelayEnabled && servingAccountId != null && servingAccountId != hostAccount?.id
+            val servingAccount = accounts.firstOrNull { it.id == servingAccountId }
+
+            val trayTooltip = remember(isRelaying, servingAccount, hostAccount, s) {
+                when {
+                    isRelaying && servingAccount != null -> {
+                        s.trayTooltipRelaying(servingAccount.email, hostAccount?.email ?: "--")
+                    }
+                    hostAccount != null -> {
+                        s.trayTooltipNormal(hostAccount.email)
+                    }
+                    else -> s.appName
+                }
+            }
+
             AppTray(
                 trayIcon = trayIcon,
                 density = density,
                 appName = s.appName,
                 showText = s.trayShowMainWindow,
                 quitText = s.trayQuitApplication,
+                tooltip = trayTooltip,
                 onAction = showAndFocusWindow,
                 onQuit = {
                     persistWindowState()
