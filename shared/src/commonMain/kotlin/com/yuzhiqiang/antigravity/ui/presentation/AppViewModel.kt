@@ -18,6 +18,7 @@ import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.network.ConnectionTester
 import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
+import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
 import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
@@ -90,7 +91,36 @@ class AppViewModel(
     val configLoadError: StateFlow<String?> = configStore.loadError
     val isProxyRunning: StateFlow<Boolean> = proxyServer.isRunning
     val actualProxyPort: StateFlow<Int> = proxyServer.actualPort
-    val activityLogs: StateFlow<List<ActivityLog>> = ActivityRecorder.logs
+
+    // --- 调用日志分页控制流 ---
+    private val _activityCurrentPage = MutableStateFlow(1)
+    val activityCurrentPage: StateFlow<Int> = _activityCurrentPage.asStateFlow()
+
+    private val _activityPageSize = MutableStateFlow(50)
+    val activityPageSize: StateFlow<Int> = _activityPageSize.asStateFlow()
+
+    private val _activityHistoricalLogs = MutableStateFlow<List<ActivityLog>>(emptyList())
+
+    val activityTotalCount: StateFlow<Int> = ActivityDatabaseManager.observeTotalCount()
+        .catch { emit(0) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val activityLogs: StateFlow<List<ActivityLog>> = combine(
+        ActivityRecorder.logs,
+        _activityCurrentPage,
+        _activityPageSize,
+        _activityHistoricalLogs
+    ) { liveLogs, page, pageSize, histLogs ->
+        if (page == 1) {
+            liveLogs.take(pageSize)
+        } else {
+            histLogs
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
 
     val proxySummaryMetrics: StateFlow<ProxySummaryMetrics> = ActivityRecorder.logs
         .map { logs ->
@@ -799,8 +829,38 @@ class AppViewModel(
         policy: ModelCompressionPolicy?
     ) = providerModelDelegate.saveCompressionPolicy(targetType, targetId, policy)
 
+    fun setActivityPage(page: Int) {
+        val newPage = page.coerceAtLeast(1)
+        _activityCurrentPage.value = newPage
+        if (newPage > 1) {
+            loadHistoricalLogs(newPage, _activityPageSize.value)
+        }
+    }
+
+    fun setActivityPageSize(size: Int) {
+        val newSize = size.coerceIn(1, 200)
+        _activityPageSize.value = newSize
+        _activityCurrentPage.value = 1
+    }
+
+    fun jumpToLatestActivityPage() {
+        _activityCurrentPage.value = 1
+    }
+
+    private fun loadHistoricalLogs(page: Int, pageSize: Int) {
+        viewModelScope.launch {
+            val logs = ActivityDatabaseManager.getLogsPage(page, pageSize)
+            _activityHistoricalLogs.value = logs
+        }
+    }
+
     fun clearActivityLogs() {
         ActivityRecorder.clear()
+        _activityHistoricalLogs.value = emptyList()
+        _activityCurrentPage.value = 1
+        viewModelScope.launch {
+            ActivityDatabaseManager.clearAll()
+        }
     }
 
     fun setActivityAutoScroll(enabled: Boolean) {

@@ -147,6 +147,16 @@ interface ActivityStrings {
     val activityDetailRawText: String
     val activityDetailCopyHeaders: String
     val activityDetailCopyBody: String
+
+    // Pagination
+    val activityPagePrev: String
+    val activityPageNext: String
+    val activityPageFirst: String
+    val activityPageLast: String
+    fun activityPageInfo(current: Int, total: Int): String
+    fun activityPageSizeLabel(size: Int): String
+    fun activityTotalRecords(count: Int): String
+    val activityBackToLive: String
 }
 
 object ActivityStringsZh : ActivityStrings {
@@ -323,6 +333,16 @@ object ActivityStringsZh : ActivityStrings {
     override val activityDetailRawText = "原始报文"
     override val activityDetailCopyHeaders = "复制请求头"
     override val activityDetailCopyBody = "复制数据"
+
+    // Pagination
+    override val activityPagePrev = "上一页"
+    override val activityPageNext = "下一页"
+    override val activityPageFirst = "首页"
+    override val activityPageLast = "末页"
+    override fun activityPageInfo(current: Int, total: Int) = "第 $current / $total 页"
+    override fun activityPageSizeLabel(size: Int) = "$size 条/页"
+    override fun activityTotalRecords(count: Int) = "共 $count 条"
+    override val activityBackToLive = "回到最新实时"
 }
 
 object ActivityStringsEn : ActivityStrings {
@@ -502,4 +522,14 @@ object ActivityStringsEn : ActivityStrings {
     override val activityDetailRawText = "Raw Text"
     override val activityDetailCopyHeaders = "Copy Headers"
     override val activityDetailCopyBody = "Copy Body"
+
+    // Pagination
+    override val activityPagePrev = "Prev"
+    override val activityPageNext = "Next"
+    override val activityPageFirst = "First"
+    override val activityPageLast = "Last"
+    override fun activityPageInfo(current: Int, total: Int) = "Page $current of $total"
+    override fun activityPageSizeLabel(size: Int) = "$size / page"
+    override fun activityTotalRecords(count: Int) = "$count logs"
+    override val activityBackToLive = "Back to Live"
 }

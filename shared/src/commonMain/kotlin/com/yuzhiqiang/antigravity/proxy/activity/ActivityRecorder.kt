@@ -289,6 +289,19 @@ object ActivityRecorder {
     }
 
 
+    fun preloadLogs(historicalLogs: List<ActivityLog>) {
+        if (historicalLogs.isEmpty()) return
+        _logs.update { current ->
+            if (current.isEmpty()) {
+                historicalLogs.take(MAX_LOGS)
+            } else {
+                val currentIds = current.map { it.id }.toSet()
+                val newItems = historicalLogs.filter { it.id !in currentIds }
+                (current + newItems).take(MAX_LOGS)
+            }
+        }
+    }
+
     fun clear() {
         _logs.value = emptyList()
     }

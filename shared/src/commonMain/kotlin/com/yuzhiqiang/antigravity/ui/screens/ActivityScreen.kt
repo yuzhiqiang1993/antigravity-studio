@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.i18n.sections.ActivityStrings
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.*
 import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
@@ -39,6 +40,9 @@ fun ActivityScreen(
     val logs by viewModel.activityLogs.collectAsState()
     val officialModels by viewModel.officialModels.collectAsState()
     val isPrivacyMode by viewModel.isPrivacyMode.collectAsState()
+    val currentPage by viewModel.activityCurrentPage.collectAsState()
+    val pageSize by viewModel.activityPageSize.collectAsState()
+    val dbTotalCount by viewModel.activityTotalCount.collectAsState()
     val autoScroll = config.activityAutoScroll
     val listState = rememberLazyListState()
     var searchQuery by remember { mutableStateOf("") }
@@ -63,8 +67,8 @@ fun ActivityScreen(
         s = s
     )
 
-    LaunchedEffect(displayedLogs.firstOrNull()?.id, autoScroll) {
-        if (autoScroll && displayedLogs.isNotEmpty()) {
+    LaunchedEffect(displayedLogs.firstOrNull()?.id, autoScroll, currentPage) {
+        if (autoScroll && currentPage == 1 && displayedLogs.isNotEmpty()) {
             listState.animateScrollToItem(0)
         }
     }
@@ -257,7 +261,11 @@ fun ActivityScreen(
                             .weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(displayedLogs, key = { it.id }) { log ->
+                        items(
+                            items = displayedLogs,
+                            key = { it.id },
+                            contentType = { "activity_log_row" }
+                        ) { log ->
                             ActivityLogRow(
                                 log = log,
                                 s = s,
@@ -268,6 +276,20 @@ fun ActivityScreen(
                         }
                     }
                 }
+
+                Spacer(Modifier.height(6.dp))
+
+                // 底部轻量桌面端分页控制栏
+                val effectiveTotal = maxOf(dbTotalCount, logs.size)
+                ActivityPaginationBar(
+                    currentPage = currentPage,
+                    pageSize = pageSize,
+                    totalRecords = effectiveTotal,
+                    s = s,
+                    onPageChange = viewModel::setActivityPage,
+                    onPageSizeChange = viewModel::setActivityPageSize,
+                    onBackToLive = viewModel::jumpToLatestActivityPage
+                )
             }
         }
     }
@@ -308,5 +330,158 @@ fun ActivityScreen(
             onDismiss = { showFilterDialog = false },
             s = s
         )
+    }
+}
+
+@Composable
+private fun ActivityPaginationBar(
+    currentPage: Int,
+    pageSize: Int,
+    totalRecords: Int,
+    s: ActivityStrings,
+    onPageChange: (Int) -> Unit,
+    onPageSizeChange: (Int) -> Unit,
+    onBackToLive: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val totalPages = maxOf(1, (totalRecords + pageSize - 1) / pageSize)
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        HorizontalDivider(
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+            thickness = 0.8.dp
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, start = 2.dp, end = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // 左侧：条数与回到实时轻量微标签
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = s.activityTotalRecords(totalRecords),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                        fontSize = 12.sp
+                    )
+                )
+
+                if (currentPage > 1) {
+                    Surface(
+                        onClick = onBackToLive,
+                        shape = RoundedCornerShape(4.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "⚡ " + s.activityBackToLive,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 右侧：每页规格 + 紧凑翻页按键
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // 每页条数选择器
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    listOf(20, 50, 100).forEach { size ->
+                        val isSelected = pageSize == size
+                        Surface(
+                            onClick = { onPageSizeChange(size) },
+                            shape = RoundedCornerShape(4.dp),
+                            color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent
+                        ) {
+                            Text(
+                                text = "$size",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                ),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "条/页",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                        ),
+                        modifier = Modifier.padding(start = 2.dp)
+                    )
+                }
+
+                // 细分隔线
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(12.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                )
+
+                // 极简紧凑翻页
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    IconButton(
+                        onClick = { onPageChange(currentPage - 1) },
+                        enabled = currentPage > 1,
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronLeft,
+                            contentDescription = s.activityPagePrev,
+                            modifier = Modifier.size(16.dp),
+                            tint = if (currentPage > 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
+                        )
+                    }
+
+                    Text(
+                        text = "$currentPage / $totalPages",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+
+                    IconButton(
+                        onClick = { onPageChange(currentPage + 1) },
+                        enabled = currentPage < totalPages,
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronRight,
+                            contentDescription = s.activityPageNext,
+                            modifier = Modifier.size(16.dp),
+                            tint = if (currentPage < totalPages) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
+                        )
+                    }
+                }
+            }
+        }
     }
 }

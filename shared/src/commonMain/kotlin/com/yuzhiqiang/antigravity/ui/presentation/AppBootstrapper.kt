@@ -80,6 +80,10 @@ class AppBootstrapper(
                 com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager.initialize(
                     retentionDays = configStore.currentConfig.activityRetentionDays
                 )
+                scope.launch(Dispatchers.IO) {
+                    val preloaded = com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager.getLogsPage(1, 100)
+                    com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.preloadLogs(preloaded)
+                }
             }
             AppLog.d(TAG) { "Phase 1 完成: 语言=$initialLang, 出站代理与活动日志数据库已就绪" }
 
