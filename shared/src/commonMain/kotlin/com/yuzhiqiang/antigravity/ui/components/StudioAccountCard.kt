@@ -96,7 +96,6 @@ fun StudioAccountCard(
     onDelete: () -> Unit,
     onCopyEmail: (() -> Unit)? = null,
     onResetToHost: (() -> Unit)? = null,
-    onSwitchRelayImmediately: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val s = strings()
@@ -432,13 +431,6 @@ fun StudioAccountCard(
                             icon = Icons.Outlined.Restore,
                             tooltip = s.accountsRelaySwitchToHost,
                             onClick = onResetToHost
-                        )
-                    } else if (!isRelayServing && onSwitchRelayImmediately != null) {
-                        // 未接力账号，外露【⚡️ 免重启接力】快捷动作
-                        StudioCardActionButton(
-                            icon = Icons.Outlined.Bolt,
-                            tooltip = s.accountsSwitchImmediatelyNoRestart,
-                            onClick = onSwitchRelayImmediately
                         )
                     }
 

@@ -63,8 +63,7 @@ class AccountPoolManagerTest {
         configStore.saveConfig(
             configStore.currentConfig.copy(
                 accountPoolRelayConfig = AccountPoolRelayConfig(
-                    enabled = true,
-                    defaultCooldownMinutes = 15
+                    enabled = true
                 )
             )
         )
@@ -90,9 +89,8 @@ class AccountPoolManagerTest {
         val next = poolManager.handle429AndSelectNext("acc_a")
         assertNotNull(next)
         assertEquals("acc_b", next.id)
-        assertTrue(poolManager.isAccountInCooldown("acc_a"))
 
-        // 再次获取应直接返回接力的账号 B，而不是已冷却的账号 A
+        // 遭遇 429 接力后，再次获取应直接返回接力的账号 B
         val currentServing = poolManager.getOrSelectServingAccount()
         assertNotNull(currentServing)
         assertEquals("acc_b", currentServing.id)
@@ -149,14 +147,6 @@ class AccountPoolManagerTest {
         assertEquals("acc_c", candidate.id)
     }
 
-    @Test
-    fun testForceServingAccountImmediately() {
-        // 手动立即切换至账号 C
-        poolManager.forceServingAccount("acc_c")
-        val serving = poolManager.getOrSelectServingAccount()
-        assertNotNull(serving)
-        assertEquals("acc_c", serving.id)
-    }
 
     @Test
     fun testRelayDisabledFallsBackToActiveHost() = runBlocking {

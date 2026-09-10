@@ -1,10 +1,5 @@
 package com.yuzhiqiang.antigravity.ui.dialogs
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -14,6 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.SyncAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -104,7 +100,6 @@ fun AccountPoolRelayConfigDialog(
         mutableStateOf(if (config.preemptiveThresholdPercent > 0) config.preemptiveThresholdPercent else 5)
     }
     var candidateMinPercent by remember { mutableStateOf(config.candidateMinPercent) }
-    var cooldownMinutes by remember { mutableStateOf(config.defaultCooldownMinutes) }
     var excludedIds by remember { mutableStateOf(config.excludedAccountIds.toSet()) }
 
     Dialog(
@@ -246,37 +241,6 @@ fun AccountPoolRelayConfigDialog(
                                             }
                                         }
                                     }
-
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.2f else 0.3f))
-
-                                    // 3. 被限流后冷却多久
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = s.relayDialogCooldownLabel,
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 13.5.sp
-                                            )
-                                        )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            listOf(
-                                                10 to s.relayDialogMinutes(10),
-                                                15 to "${s.relayDialogMinutes(15)} ${s.relayDialogRecommendedSuffix}",
-                                                30 to s.relayDialogMinutes(30),
-                                                60 to s.relayDialogHours(1)
-                                            ).forEach { (mins, label) ->
-                                                RelayPresetChip(
-                                                    selected = cooldownMinutes == mins,
-                                                    label = label,
-                                                    onClick = { cooldownMinutes = mins }
-                                                )
-                                            }
-                                        }
-                                    }
                                 }
                             }
 
@@ -357,19 +321,46 @@ fun AccountPoolRelayConfigDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(
-                        onClick = {
-                            thresholdPercent = 5
-                            candidateMinPercent = 15
-                            cooldownMinutes = 15
-                            excludedIds = emptySet()
-                        }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = s.relayDialogResetDefault,
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        TextButton(
+                            onClick = {
+                                thresholdPercent = 5
+                                candidateMinPercent = 15
+                                excludedIds = emptySet()
+                            }
+                        ) {
+                            Text(
+                                text = s.relayDialogResetDefault,
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        if (config.enabled) {
+                            TextButton(
+                                onClick = {
+                                    onSave(config.copy(enabled = false))
+                                    onDismiss()
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.PowerSettingsNew,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = s.accountsRelayDisableBtn,
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
                     }
 
                     Row(
@@ -388,7 +379,6 @@ fun AccountPoolRelayConfigDialog(
                                         enablePreemptiveRelay = true,
                                         preemptiveThresholdPercent = if (thresholdPercent > 0) thresholdPercent else 5,
                                         candidateMinPercent = candidateMinPercent,
-                                        defaultCooldownMinutes = cooldownMinutes,
                                         excludedAccountIds = excludedIds.toList()
                                     )
                                 )

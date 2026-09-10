@@ -488,10 +488,16 @@ class AppViewModel(
     }
 
     fun saveAccountPoolRelayConfig(relayConfig: AccountPoolRelayConfig) {
+        val wasEnabled = configStore.currentConfig.accountPoolRelayConfig.enabled
         configStore.saveConfig(
             configStore.currentConfig.copy(accountPoolRelayConfig = relayConfig)
         )
-        showNotice(s.accountsRelayConfigSaved, NoticeKind.SUCCESS)
+        val notice = when {
+            wasEnabled && !relayConfig.enabled -> s.accountsRelayDisabledNotice
+            !wasEnabled && relayConfig.enabled -> s.accountsRelayEnabledNotice
+            else -> s.accountsRelayConfigSaved
+        }
+        showNotice(notice, NoticeKind.SUCCESS)
     }
 
     fun toggleAccountPoolRelay(enabled: Boolean) {
@@ -519,18 +525,6 @@ class AppViewModel(
     }
 
     /**
-     * 立即将代理层出口账号切换至目标账号（免重启宿主）
-     */
-    fun switchRelayAccountImmediately(targetAccount: AccountInfo) {
-        accountPoolManager.forceServingAccount(targetAccount.id)
-        quotaPoller.refreshActiveAccountsNow()
-        showNotice(
-            s.accountsRelayAssigned(targetAccount.email),
-            NoticeKind.SUCCESS
-        )
-    }
-
-    /**
      * 重置代理层出口，切回宿主当前主账号
      */
     fun resetRelayToHostActive() {
@@ -538,8 +532,6 @@ class AppViewModel(
         quotaPoller.refreshActiveAccountsNow()
         showNotice(s.accountsRelayAutomaticRestored, NoticeKind.INFO)
     }
-
-    fun isAccountInCooldown(accountId: String): Boolean = accountPoolManager.isAccountInCooldown(accountId)
 
     fun syncHostAccounts(): Job = accountDelegate.syncHostAccounts()
 

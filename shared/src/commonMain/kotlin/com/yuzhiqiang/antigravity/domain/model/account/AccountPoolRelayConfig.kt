@@ -36,9 +36,6 @@ data class AccountPoolRelayConfig(
     @SerialName("excluded_account_ids")
     val excludedAccountIds: List<String> = emptyList(),
 
-    @SerialName("default_cooldown_minutes")
-    val defaultCooldownMinutes: Int = 15,
-
     @SerialName("notify_on_relay")
     val notifyOnRelay: Boolean = true,
 

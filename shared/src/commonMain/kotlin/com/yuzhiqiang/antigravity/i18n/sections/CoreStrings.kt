@@ -70,9 +70,7 @@ interface CoreStrings {
     val accountsRelaySettingsTooltipEnabled: String
     val accountsRelaySettingsTooltipDisabled: String
     val accountsRelaySettingsContentDesc: String
-    val accountsSwitchImmediatelyNoRestart: String
     val accountsRelayConfigSaved: String
-    fun accountsRelayAssigned(email: String): String
     val accountsRelayAutomaticRestored: String
     fun accountsRelayNotice(from: String, to: String, reason: String): String
     fun accountsRelayReasonThreshold(threshold: Int): String
@@ -84,9 +82,6 @@ interface CoreStrings {
     val relayDialogThresholdLabel: String
     val relayDialogRecommendedSuffix: String
     val relayDialogCandidateMinLabel: String
-    val relayDialogCooldownLabel: String
-    fun relayDialogMinutes(mins: Int): String
-    fun relayDialogHours(hours: Int): String
     val relayDialogAllowedAccountsLabel: String
     val relayDialogResetDefault: String
 
@@ -96,6 +91,7 @@ interface CoreStrings {
 
     // Aggregate Capacity Pool & Relay Runway
     val accountsAggregatePoolTitle: String
+    val accountsRelayTooltip: String
     fun accountsAggregatePoolDesc(availableCount: Int, totalCount: Int): String
     fun accountsStandbyReadyCount(count: Int): String
     val accountsRelayDisabledGuide: String
@@ -108,6 +104,7 @@ interface CoreStrings {
     val accountsRelayToggleOnTooltip: String
     val accountsRelayConfigureBtn: String
     val accountsRelayEnableBtn: String
+    val accountsRelayDisableBtn: String
     fun relayDashboardThresholdChip(threshold: Int): String
     fun relayDashboardThresholdTooltip(threshold: Int): String
     val accountsAggregateClaudePool: String
@@ -117,9 +114,7 @@ interface CoreStrings {
     val accountsPipelineRoleHost: String
     val accountsPipelineRoleServing: String
     val accountsPipelineRolePrimaryStandby: String
-    val accountsPipelineRoleSecondaryStandby: String
     val accountsPipelineRoleCandidate: String
-    val accountsPipelineStatusCooling: String
     val accountsPipelineStatusReady: String
     val accountsPipelineExpand: String
     val accountsPipelineCollapse: String

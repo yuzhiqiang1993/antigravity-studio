@@ -158,10 +158,8 @@ internal class OfficialPassthroughForwarder(
                     if (lastStatus == 429 && accountPoolManager?.isRelayEnabled == true) {
                         val failedId = currentAccount?.id ?: hostAccount?.id
                         if (failedId != null) {
-                            val retryAfterSec = response.headers[HttpHeaders.RetryAfter]?.toLongOrNull()
                             val nextAccount = accountPoolManager.handle429AndSelectNext(
                                 failedAccountId = failedId,
-                                retryAfterSeconds = retryAfterSec,
                                 hostAccountId = hostAccount?.id
                             )
                             if (nextAccount != null) {

@@ -82,7 +82,6 @@ fun AccountSwitchDialog(
     isIdeActive: Boolean,
     isPrivacyMode: Boolean,
     isSwitching: Boolean,
-    onRelayImmediately: ((targetAccount: AccountInfo) -> Unit)? = null,
     onConfirm: (applyToIde: Boolean, applyToAppCli: Boolean, restartIde: Boolean, restartApp: Boolean, rememberChoice: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -427,33 +426,6 @@ fun AccountSwitchDialog(
                                 maxLines = 1,
                                 softWrap = false
                             )
-                        }
-
-                        if (onRelayImmediately != null && (isAppRunning || isIdeRunning)) {
-                            OutlinedButton(
-                                onClick = {
-                                    onRelayImmediately(targetAccount)
-                                    onDismiss()
-                                },
-                                enabled = !isSwitching,
-                                modifier = Modifier.height(36.dp),
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.primary
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
-                            ) {
-                                Text(
-                                    text = s.accountsSwitchImmediatelyNoRestart,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
                         }
 
                         val hasLaunchableTarget = (applyToIde && isIdeInstalled) || (applyToAppCli && isAppInstalled)

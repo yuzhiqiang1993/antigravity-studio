@@ -213,13 +213,10 @@ fun AccountsScreen(
                     hostAccount = effectiveHostAccount,
                     servingAccount = accounts.firstOrNull { it.id == servingAccountId },
                     standbyAccounts = topRelayAccounts,
-                    isCooldown = { viewModel.isAccountInCooldown(it) },
                     isRelaying = isCurrentlyRelaying,
                     isPrivacyMode = isPrivacyMode,
                     onOpenSettings = { showAccountPoolRelayConfigDialog = true },
-                    onToggleEnabled = { viewModel.toggleAccountPoolRelay(it) },
-                    onSwitchRelayImmediately = { acc -> viewModel.switchRelayAccountImmediately(acc) },
-                    onResetToHost = { viewModel.resetRelayToHostActive() }
+                    onToggleEnabled = { viewModel.toggleAccountPoolRelay(it) }
                 )
             }
 
@@ -323,9 +320,6 @@ fun AccountsScreen(
                                                     onResetToHost = if (isServingThis && isCurrentlyRelaying) {
                                                         { viewModel.resetRelayToHostActive() }
                                                     } else null,
-                                                    onSwitchRelayImmediately = if (isRelayEnabled && !isServingThis && !matchesIde && !matchesAppCli) {
-                                                        { viewModel.switchRelayAccountImmediately(acc) }
-                                                    } else null,
                                                     relayStandbyLabel = standbyLabel,
                                                     isSwitching = isAccountSwitching,
                                                     onSetActive = {
@@ -413,10 +407,6 @@ fun AccountsScreen(
             isIdeActive = isTargetIdeActive,
             isPrivacyMode = isPrivacyMode,
             isSwitching = isAccountSwitching,
-            onRelayImmediately = { acc ->
-                viewModel.switchRelayAccountImmediately(acc)
-                accountToSwitch = null
-            },
             onConfirm = { applyToIde, applyToAppCli, restartIde, restartApp, rememberChoice ->
                 if (!isAccountSwitching) {
                     if (rememberChoice) {
