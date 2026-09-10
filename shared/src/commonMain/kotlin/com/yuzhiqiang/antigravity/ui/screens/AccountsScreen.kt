@@ -44,6 +44,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.i18n.strings
+import com.yuzhiqiang.antigravity.ui.components.AccountPoolDashboard
 import com.yuzhiqiang.antigravity.ui.components.PageHeader
 import com.yuzhiqiang.antigravity.ui.components.StudioAccountCard
 import com.yuzhiqiang.antigravity.ui.components.StudioGlassSurface
@@ -195,13 +196,32 @@ fun AccountsScreen(
                 onRefreshAllQuotas = { viewModel.refreshAllQuotas() },
                 config = config,
                 onOpenQuotaRefreshConfigDialog = { showQuotaRefreshConfigDialog = true },
-                onOpenAccountPoolRelayConfigDialog = { showAccountPoolRelayConfigDialog = true },
                 isPrivacyMode = isPrivacyMode,
                 onTogglePrivacyMode = { viewModel.togglePrivacyMode() },
                 viewModel = viewModel,
                 s = s,
                 tourManager = tourManager
             )
+
+            // 账号池接力一体化紧凑看板 (账号数大于2个时默认常驻展示，支持点击配置开启)
+            val shouldShowRelayDashboard = accounts.size > 2 || isRelayEnabled
+            if (shouldShowRelayDashboard) {
+                AccountPoolDashboard(
+                    accounts = accounts,
+                    quotas = quotas,
+                    relayConfig = config.accountPoolRelayConfig,
+                    hostAccount = effectiveHostAccount,
+                    servingAccount = accounts.firstOrNull { it.id == servingAccountId },
+                    standbyAccounts = topRelayAccounts,
+                    isCooldown = { viewModel.isAccountInCooldown(it) },
+                    isRelaying = isCurrentlyRelaying,
+                    isPrivacyMode = isPrivacyMode,
+                    onOpenSettings = { showAccountPoolRelayConfigDialog = true },
+                    onToggleEnabled = { viewModel.toggleAccountPoolRelay(it) },
+                    onSwitchRelayImmediately = { acc -> viewModel.switchRelayAccountImmediately(acc) },
+                    onResetToHost = { viewModel.resetRelayToHostActive() }
+                )
+            }
 
             // 3. 底部虚拟化滚动区域 (账号列表 + 响应式网格)
             BoxWithConstraints(
@@ -277,11 +297,13 @@ fun AccountsScreen(
                                             val isServingThis = isRelayEnabled && servingAccountId != null && acc.id == servingAccountId
                                             val hasExplicitHost = !ideActiveEmail.isNullOrBlank() || !appCliActiveEmail.isNullOrBlank()
                                             val isFallbackHost = !hasExplicitHost && ((effectiveHostAccount != null && acc.id == effectiveHostAccount.id) || acc.isActive)
+                                            val isHostAccount = matchesIde || matchesAppCli || isFallbackHost
+                                            val isHostSuspended = isCurrentlyRelaying && isHostAccount
 
                                             val standbyLabel = when {
-                                                !isRelayEnabled || matchesIde || matchesAppCli || isFallbackHost || isServingThis -> null
-                                                currentRelayAccount != null && acc.id == currentRelayAccount.id -> s.accountsBadgePrimaryStandby
-                                                nextRelayAccount != null && acc.id == nextRelayAccount.id -> if (isCurrentlyRelaying) s.accountsBadgeNextStandby else s.accountsBadgeSecondaryStandby
+                                                !isRelayEnabled || isHostAccount || isServingThis -> null
+                                                currentRelayAccount != null && acc.id == currentRelayAccount.id -> s.accountsBadgeStandbyReady
+                                                nextRelayAccount != null && acc.id == nextRelayAccount.id -> s.accountsBadgeStandbyReady
                                                 else -> null
                                             }
 
@@ -297,8 +319,12 @@ fun AccountsScreen(
                                                     isAppCliActive = matchesAppCli,
                                                     isAppActive = isFallbackHost,
                                                     isRelayServing = isServingThis,
+                                                    isHostSuspended = isHostSuspended,
                                                     onResetToHost = if (isServingThis && isCurrentlyRelaying) {
                                                         { viewModel.resetRelayToHostActive() }
+                                                    } else null,
+                                                    onSwitchRelayImmediately = if (isRelayEnabled && !isServingThis && !matchesIde && !matchesAppCli) {
+                                                        { viewModel.switchRelayAccountImmediately(acc) }
                                                     } else null,
                                                     relayStandbyLabel = standbyLabel,
                                                     isSwitching = isAccountSwitching,
@@ -365,7 +391,6 @@ fun AccountsScreen(
         AccountPoolRelayConfigDialog(
             config = config.accountPoolRelayConfig,
             accounts = accounts,
-            onImmediateAutoSwitch = { viewModel.autoSwitchToBestAccountImmediately() },
             onSave = { newConfig ->
                 viewModel.saveAccountPoolRelayConfig(newConfig)
             },

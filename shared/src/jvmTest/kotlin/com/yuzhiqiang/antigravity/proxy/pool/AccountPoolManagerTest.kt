@@ -233,7 +233,8 @@ class AccountPoolManagerTest {
     fun testDefaultConfigurationIsDisabled() {
         val defaultConfig = AccountPoolRelayConfig()
         assertFalse(defaultConfig.enabled, "自动接力总开关默认应为关闭")
-        assertFalse(defaultConfig.enablePreemptiveRelay, "临界值提前接力默认应为关闭")
+        assertTrue(defaultConfig.enablePreemptiveRelay, "去 429 化后，接力模式默认直接绑定阈值接力")
+        assertEquals(5, defaultConfig.preemptiveThresholdPercent, "默认触发阈值应为 5%")
     }
 
     @Test

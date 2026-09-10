@@ -487,20 +487,20 @@ class AppViewModel(
         )
     }
 
-    fun toggleAccountPoolRelay(enabled: Boolean) {
-        val current = configStore.currentConfig.accountPoolRelayConfig
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = current.copy(enabled = enabled)
-            )
-        )
-    }
-
     fun saveAccountPoolRelayConfig(relayConfig: AccountPoolRelayConfig) {
         configStore.saveConfig(
             configStore.currentConfig.copy(accountPoolRelayConfig = relayConfig)
         )
         showNotice(s.accountsRelayConfigSaved, NoticeKind.SUCCESS)
+    }
+
+    fun toggleAccountPoolRelay(enabled: Boolean) {
+        val current = configStore.currentConfig.accountPoolRelayConfig
+        configStore.saveConfig(
+            configStore.currentConfig.copy(accountPoolRelayConfig = current.copy(enabled = enabled))
+        )
+        val notice = if (enabled) s.accountsRelayEnabledNotice else s.accountsRelayDisabledNotice
+        showNotice(notice, NoticeKind.SUCCESS)
     }
 
     fun toggleExcludeAccountFromRelay(accountId: String) {
@@ -539,24 +539,7 @@ class AppViewModel(
         showNotice(s.accountsRelayAutomaticRestored, NoticeKind.INFO)
     }
 
-    /**
-     * 一键智能切换至额度最充足、未冷却的健康账号（免重启宿主，对齐 Cockpit 插件体验）
-     */
-    fun autoSwitchToBestAccountImmediately() {
-        val allAccounts = accountStore.currentAccounts()
-        if (allAccounts.isEmpty()) return
-        val currentServingId = accountPoolManager.servingAccountId.value ?: accountStore.activeAccountState.value?.id
-        val candidates = allAccounts.filter { it.id != currentServingId && !accountPoolManager.isAccountInCooldown(it.id) }
-        val target = if (candidates.isNotEmpty()) {
-            candidates.maxByOrNull { acc ->
-                val snapshot = quotaPoller.quotaSnapshots.value[acc.id] ?: return@maxByOrNull 0.0
-                snapshot.primaryQuotas().map { it.remainingFraction }.minOrNull() ?: 0.0
-            } ?: candidates.first()
-        } else {
-            allAccounts.first()
-        }
-        switchRelayAccountImmediately(target)
-    }
+    fun isAccountInCooldown(accountId: String): Boolean = accountPoolManager.isAccountInCooldown(accountId)
 
     fun syncHostAccounts(): Job = accountDelegate.syncHostAccounts()
 

@@ -42,9 +42,13 @@ interface CoreStrings {
     val accountsCopiedEmail: String
     fun accountsEmailTooltip(email: String): String
     val accountsBadgeHostPrimary: String
+    val accountsBadgeSuspended: String
+    fun accountsBadgeHostSuspended(baseLabel: String): String
+    val accountsBadgeHostSuspendedTooltip: String
     val accountsBadgeNoCandidate: String
     val accountsBadgeStandbyReady: String
     val accountsBadgeServingActive: String
+    val accountsBadgeDisabled: String
     val accountsRelayQuotaUnknown: String
     val accountsBadgeRelayServing: String
     val accountsBadgePrimaryStandby: String
@@ -77,23 +81,48 @@ interface CoreStrings {
     val accountsRelayTokenRefreshed: String
     val relayDialogTitle: String
     val relayDialogSubtitle: String
-    val relayDialogImmediateTitle: String
-    val relayDialogImmediateDesc: String
-    val relayDialogImmediateBtn: String
-    val relayDialogEnableTitle: String
-    val relayDialogEnableDesc: String
     val relayDialogThresholdLabel: String
-    val relayDialogThresholdRateLimitOnly: String
     val relayDialogRecommendedSuffix: String
     val relayDialogCandidateMinLabel: String
     val relayDialogCooldownLabel: String
     fun relayDialogMinutes(mins: Int): String
     fun relayDialogHours(hours: Int): String
-    val relayDialogNotifyTitle: String
-    val relayDialogNotifyDesc: String
     val relayDialogAllowedAccountsLabel: String
     val relayDialogResetDefault: String
 
+    // Tray Dynamic Status
+    fun trayTooltipRelaying(servingEmail: String, hostEmail: String): String
+    fun trayTooltipNormal(hostEmail: String): String
+
+    // Aggregate Capacity Pool & Relay Runway
+    val accountsAggregatePoolTitle: String
+    fun accountsAggregatePoolDesc(availableCount: Int, totalCount: Int): String
+    fun accountsStandbyReadyCount(count: Int): String
+    val accountsRelayDisabledGuide: String
+    fun accountsRelayDetectAccounts(count: Int): String
+    val accountsRelayConfigureEnable: String
+    val accountsRelayClickToConfigure: String
+    val accountsRelayEnabledNotice: String
+    val accountsRelayDisabledNotice: String
+    val accountsRelayToggleOffTooltip: String
+    val accountsRelayToggleOnTooltip: String
+    val accountsRelayConfigureBtn: String
+    val accountsRelayEnableBtn: String
+    fun relayDashboardThresholdChip(threshold: Int): String
+    fun relayDashboardThresholdTooltip(threshold: Int): String
+    val accountsAggregateClaudePool: String
+    val accountsAggregateGeminiPool: String
+    val accountsAggregateFiveHourTooltip: String
+    val accountsPipelineTitle: String
+    val accountsPipelineRoleHost: String
+    val accountsPipelineRoleServing: String
+    val accountsPipelineRolePrimaryStandby: String
+    val accountsPipelineRoleSecondaryStandby: String
+    val accountsPipelineRoleCandidate: String
+    val accountsPipelineStatusCooling: String
+    val accountsPipelineStatusReady: String
+    val accountsPipelineExpand: String
+    val accountsPipelineCollapse: String
 
     // Overview & Proxy Card
     val overviewProxyCardTitle: String

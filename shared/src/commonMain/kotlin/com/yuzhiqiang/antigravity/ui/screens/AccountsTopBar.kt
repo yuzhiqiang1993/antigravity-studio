@@ -75,7 +75,6 @@ internal fun AccountsTopBar(
     onRefreshAllQuotas: () -> Unit,
     config: AppConfig,
     onOpenQuotaRefreshConfigDialog: () -> Unit,
-    onOpenAccountPoolRelayConfigDialog: () -> Unit,
     isPrivacyMode: Boolean,
     onTogglePrivacyMode: () -> Unit,
     viewModel: AppViewModel,
@@ -243,23 +242,6 @@ internal fun AccountsTopBar(
                                         contentDescription = s.quotaRefreshTitle,
                                         modifier = Modifier.size(StudioDesignTokens.Sizes.topIconInnerSize),
                                         tint = if (config.quotaAutoRefreshEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-
-                            // 自动换号设置 (对齐 Cockpit 插件规范)
-                            StudioTooltip(
-                                text = if (config.accountPoolRelayConfig.enabled) s.accountsRelaySettingsTooltipEnabled else s.accountsRelaySettingsTooltipDisabled
-                            ) {
-                                IconButton(
-                                    onClick = { onOpenAccountPoolRelayConfigDialog() },
-                                    modifier = Modifier.size(StudioDesignTokens.Sizes.topIconButtonSize)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.SyncAlt,
-                                        contentDescription = s.accountsRelaySettingsContentDesc,
-                                        modifier = Modifier.size(StudioDesignTokens.Sizes.topIconInnerSize),
-                                        tint = if (config.accountPoolRelayConfig.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }

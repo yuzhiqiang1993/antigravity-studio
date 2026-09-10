@@ -29,11 +29,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
-import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.StudioCheckbox
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
 import com.yuzhiqiang.antigravity.ui.components.StudioSwitch
+import kotlinx.coroutines.launch
 
 /**
  * 规范的预设选项 Chip 胶囊（1:1 对齐 Studio 全局预设选项规范）
@@ -93,20 +93,18 @@ private fun RelayPresetChip(
 fun AccountPoolRelayConfigDialog(
     config: AccountPoolRelayConfig,
     accounts: List<AccountInfo>,
-    onImmediateAutoSwitch: (() -> Unit)? = null,
     onSave: (AccountPoolRelayConfig) -> Unit,
     onDismiss: () -> Unit
 ) {
     val s = strings()
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
-    var enabled by remember { mutableStateOf(config.enabled) }
     var strategy by remember { mutableStateOf(config.strategy) }
     var thresholdPercent by remember {
-        mutableStateOf(if (config.enablePreemptiveRelay) config.preemptiveThresholdPercent else 0)
+        mutableStateOf(if (config.preemptiveThresholdPercent > 0) config.preemptiveThresholdPercent else 5)
     }
     var candidateMinPercent by remember { mutableStateOf(config.candidateMinPercent) }
     var cooldownMinutes by remember { mutableStateOf(config.defaultCooldownMinutes) }
-    var notifyOnRelay by remember { mutableStateOf(config.notifyOnRelay) }
     var excludedIds by remember { mutableStateOf(config.excludedAccountIds.toSet()) }
 
     Dialog(
@@ -140,7 +138,7 @@ fun AccountPoolRelayConfigDialog(
                             Icon(
                                 imageVector = Icons.Outlined.SyncAlt,
                                 contentDescription = null,
-                                tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(22.dp)
                             )
                             Text(
@@ -180,114 +178,19 @@ fun AccountPoolRelayConfigDialog(
                         .verticalScroll(scrollState),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // 一键智能切换区域 (对齐 Cockpit 插件即时操作心智)
-                    if (onImmediateAutoSwitch != null && accounts.size > 1) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-                            modifier = Modifier.fillMaxWidth()
+                    // 换号规则与门槛设置 (精致内聚面板卡片，三行严整对齐)
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.22f else 0.32f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(13.dp)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = s.relayDialogImmediateTitle,
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.5.sp
-                                        )
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = s.relayDialogImmediateDesc,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(16.dp))
-                                Button(
-                                    onClick = {
-                                        onImmediateAutoSwitch()
-                                        onDismiss()
-                                    },
-                                    modifier = Modifier.height(34.dp),
-                                    shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Bolt,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(s.relayDialogImmediateBtn, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-
-                    // 自动换号总开关 (默认关闭)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { enabled = !enabled }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = s.relayDialogEnableTitle,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = s.relayDialogEnableDesc,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(16.dp))
-                        StudioSwitch(
-                            checked = enabled,
-                            onCheckedChange = { enabled = it }
-                        )
-                    }
-
-                    // 展开的详细配置区 (内聚展开)
-                    AnimatedVisibility(
-                        visible = enabled,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically()
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-
-                            // 换号规则与门槛设置 (精致内聚面板卡片，三行严整对齐)
-                            val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.22f else 0.32f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.4f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(13.dp)
-                                ) {
                                     // 1. 提前换号阈值
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -303,7 +206,6 @@ fun AccountPoolRelayConfigDialog(
                                         )
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             listOf(
-                                                0 to s.relayDialogThresholdRateLimitOnly,
                                                 3 to "≤ 3%",
                                                 5 to "≤ 5% ${s.relayDialogRecommendedSuffix}",
                                                 10 to "≤ 10%",
@@ -378,40 +280,7 @@ fun AccountPoolRelayConfigDialog(
                                 }
                             }
 
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-
-                            // 3. 通知开关
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable { notifyOnRelay = !notifyOnRelay }
-                                    .padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = s.relayDialogNotifyTitle,
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.5.sp
-                                        )
-                                    )
-                                    Text(
-                                        text = s.relayDialogNotifyDesc,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(16.dp))
-                                StudioSwitch(
-                                    checked = notifyOnRelay,
-                                    onCheckedChange = { notifyOnRelay = it }
-                                )
-                            }
-
-                            // 4. 参与接力的账号池范围 (优雅卡片流)
+                            // 2. 参与接力的账号池范围 (优雅卡片流)
                             if (accounts.isNotEmpty()) {
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -477,14 +346,12 @@ fun AccountPoolRelayConfigDialog(
 
                             Spacer(modifier = Modifier.height(4.dp))
                         }
-                    }
-                }
 
                 Spacer(modifier = Modifier.height(4.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // 3. 底部操作栏: [恢复默认 (关闭)] (左) + [取消] [保存配置] (右)
+                // 3. 底部操作栏: [恢复默认] (左) + [取消] [保存配置] (右)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -492,11 +359,9 @@ fun AccountPoolRelayConfigDialog(
                 ) {
                     TextButton(
                         onClick = {
-                            enabled = false
                             thresholdPercent = 5
                             candidateMinPercent = 15
                             cooldownMinutes = 15
-                            notifyOnRelay = true
                             excludedIds = emptySet()
                         }
                     ) {
@@ -518,14 +383,12 @@ fun AccountPoolRelayConfigDialog(
                         Button(
                             onClick = {
                                 onSave(
-                                    AccountPoolRelayConfig(
-                                        enabled = enabled,
+                                    config.copy(
                                         strategy = strategy,
-                                        enablePreemptiveRelay = thresholdPercent > 0,
+                                        enablePreemptiveRelay = true,
                                         preemptiveThresholdPercent = if (thresholdPercent > 0) thresholdPercent else 5,
                                         candidateMinPercent = candidateMinPercent,
                                         defaultCooldownMinutes = cooldownMinutes,
-                                        notifyOnRelay = notifyOnRelay,
                                         excludedAccountIds = excludedIds.toList()
                                     )
                                 )

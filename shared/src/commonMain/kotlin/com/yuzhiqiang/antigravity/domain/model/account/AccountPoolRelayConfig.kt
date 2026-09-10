@@ -16,7 +16,7 @@ enum class AccountPoolRelayStrategy {
 
     val displayName: String
         get() = when (this) {
-            FAILOVER_RELAY -> "主备替补 (429自动故障转移)"
+            FAILOVER_RELAY -> "主备接力 (额度低于阈值自动接力)"
             STICKY_SESSION -> "会话粘性 (同会话固定账号)"
             ROUND_ROBIN -> "平滑轮询 (打散并发)"
         }
@@ -43,7 +43,7 @@ data class AccountPoolRelayConfig(
     val notifyOnRelay: Boolean = true,
 
     @SerialName("enable_preemptive_relay")
-    val enablePreemptiveRelay: Boolean = false,
+    val enablePreemptiveRelay: Boolean = true,
 
     @SerialName("preemptive_threshold_percent")
     val preemptiveThresholdPercent: Int = 5,
