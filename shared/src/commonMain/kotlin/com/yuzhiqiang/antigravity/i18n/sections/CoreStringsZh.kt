@@ -91,7 +91,6 @@ object CoreStringsZh : CoreStrings {
     override val accountsAggregatePoolTitle = "账号接力"
     override val accountsRelayTooltip = "当前登录账号额度低于设定阈值时，请求自动转由备用账号承接，避免会话因额度耗尽中断；宿主账号额度恢复后自动切回继续服务，全程无感。"
     override fun accountsAggregatePoolDesc(availableCount: Int, totalCount: Int) = "$availableCount/$totalCount 可用"
-    override fun accountsStandbyReadyCount(count: Int) = "$count 个备用就绪"
     override val accountsRelayDisabledGuide = "额度告急时由备用账号自动代跑，编码不中断"
     override fun accountsRelayDetectAccounts(count: Int) = "检测到 $count 个账号"
     override val accountsRelayConfigureEnable = "配置开启"

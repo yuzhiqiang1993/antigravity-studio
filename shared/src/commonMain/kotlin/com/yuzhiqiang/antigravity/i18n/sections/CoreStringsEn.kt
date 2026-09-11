@@ -93,7 +93,6 @@ object CoreStringsEn : CoreStrings {
     override val accountsAggregatePoolTitle = "Account Relay"
     override val accountsRelayTooltip = "When the active account quota falls below threshold, requests automatically relay to backup accounts to prevent chat interruptions. Once the host account recovers, traffic smoothly switches back with zero disruption."
     override fun accountsAggregatePoolDesc(availableCount: Int, totalCount: Int) = "$availableCount/$totalCount available"
-    override fun accountsStandbyReadyCount(count: Int) = "$count standbys ready"
     override val accountsRelayDisabledGuide = "Auto-relays via standbys when quota is low, seamless coding"
     override fun accountsRelayDetectAccounts(count: Int) = "$count accounts detected"
     override val accountsRelayConfigureEnable = "Configure"

@@ -93,7 +93,6 @@ interface CoreStrings {
     val accountsAggregatePoolTitle: String
     val accountsRelayTooltip: String
     fun accountsAggregatePoolDesc(availableCount: Int, totalCount: Int): String
-    fun accountsStandbyReadyCount(count: Int): String
     val accountsRelayDisabledGuide: String
     fun accountsRelayDetectAccounts(count: Int): String
     val accountsRelayConfigureEnable: String

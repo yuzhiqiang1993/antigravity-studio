@@ -51,12 +51,7 @@ fun AccountPoolDashboard(
     val s = strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
-    // 筛选健康就绪账号数 (未排除)
-    val healthyStandbyCount = remember(accounts, relayConfig.excludedAccountIds) {
-        accounts.count { acc ->
-            !relayConfig.excludedAccountIds.contains(acc.id)
-        }
-    }
+
 
     // 提取当前备用账号 (接力中展示当前代跑账号；非接力展示首选待命账号)
     val currentBackupAccount = if (isRelaying && servingAccount != null) {
@@ -316,68 +311,63 @@ fun AccountPoolDashboard(
                         }
                     }
 
-                    if (healthyStandbyCount > 0) {
-                        Text(
-                            text = s.accountsStandbyReadyCount(healthyStandbyCount),
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 12.5.sp
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                        )
-                    }
                 }
 
-                // 2. 中间：跑道流水线 (自适应宽度，防挤压)
-                Row(
+                // 2. 中间：跑道流水线 (全局居中，左右留白对称平衡)
+                Box(
                     modifier = Modifier
-                        .weight(1f, fill = false)
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .weight(1f)
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    val threshold = relayConfig.preemptiveThresholdPercent
-                    StudioTooltip(text = s.relayDashboardThresholdTooltip(threshold)) {
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onOpenSettings),
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.45f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.4f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        val threshold = relayConfig.preemptiveThresholdPercent
+                        StudioTooltip(text = s.relayDashboardThresholdTooltip(threshold)) {
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(onClick = onOpenSettings),
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.45f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.4f))
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Bolt,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = s.relayDashboardThresholdChip(threshold),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Bolt,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = s.relayDashboardThresholdChip(threshold),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    if (currentBackupAccount != null) {
-                        val isCurrentServing = isRelaying && servingAccount?.id == currentBackupAccount.id
-                        val currentEmail = if (isPrivacyMode) AppLog.maskEmail(currentBackupAccount.email) else currentBackupAccount.email
-                        RelayAccountPill(
-                            role = if (isCurrentServing) s.accountsBadgeRelayServing else s.accountsPipelineRolePrimaryStandby,
-                            email = currentEmail,
-                            quotaPercent = getAccountRemainingPercent(currentBackupAccount),
-                            isActive = isCurrentServing,
-                            isDark = isDark
-                        )
+                        if (currentBackupAccount != null) {
+                            val isCurrentServing = isRelaying && servingAccount?.id == currentBackupAccount.id
+                            val currentEmail = if (isPrivacyMode) AppLog.maskEmail(currentBackupAccount.email) else currentBackupAccount.email
+                            RelayAccountPill(
+                                role = if (isCurrentServing) s.accountsBadgeRelayServing else s.accountsPipelineRolePrimaryStandby,
+                                email = currentEmail,
+                                quotaPercent = getAccountRemainingPercent(currentBackupAccount),
+                                isActive = isCurrentServing,
+                                isDark = isDark
+                            )
+                        }
                     }
                 }
 
@@ -510,7 +500,7 @@ private fun RelayAccountPill(
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.widthIn(max = 180.dp)
+                modifier = Modifier.widthIn(max = 320.dp)
             )
 
             // 余量百分比（永不折行）
