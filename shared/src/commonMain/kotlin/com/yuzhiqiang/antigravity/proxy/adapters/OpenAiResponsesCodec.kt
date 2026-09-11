@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.proxy.adapters
 
 import com.yuzhiqiang.antigravity.domain.model.ReasoningMappingSupport
+import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.proxy.model.NeutralChatRequest
 import com.yuzhiqiang.antigravity.proxy.model.NeutralContent
 import com.yuzhiqiang.antigravity.proxy.model.NeutralMessage
@@ -28,18 +29,69 @@ import kotlinx.serialization.json.put
 object OpenAiResponsesCodec {
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** 每个 Responses 流请求独立维护工具调用聚合状态。 */
+    /** 每个流独立记录已发前缀；增量仍立即下发，不缓存整条响应。 */
     class StreamState {
-        private val tools = linkedMapOf<Int, ToolState>()
+        private val itemsByIndex = mutableMapOf<Int, ItemState>()
+        private val itemsById = mutableMapOf<String, ItemState>()
+        private val anonymousItems = mutableMapOf<String, ItemState>()
+        internal var completed = false
+        internal val eventCounts = mutableMapOf<String, Int>()
+        internal var hasSnapshot = false
 
-        internal fun tool(index: Int): ToolState {
-            return tools.getOrPut(index) { ToolState() }
+        internal fun item(root: JsonObject, item: JsonObject?, type: String, fallbackIndex: Int? = null): ItemState {
+            val index = root.intValue("output_index", "index")
+                ?: item?.intValue("output_index", "index") ?: fallbackIndex
+            val id = root.stringValue("item_id") ?: item?.stringValue("id")
+            require(root.intValue("output_index", "index") == null || item?.intValue("output_index", "index") == null ||
+                root.intValue("output_index", "index") == item.intValue("output_index", "index")) { "Responses 事件与输出项索引冲突" }
+            require(root.stringValue("item_id") == null || item?.stringValue("id") == null ||
+                root.stringValue("item_id") == item.stringValue("id")) { "Responses 事件与输出项身份冲突" }
+            require(index == null || index >= 0) { "Responses 输出项索引不能为负数" }
+            if (index == null && id.isNullOrBlank()) {
+                // 部分兼容上游省略身份：允许实时显示，但不能猜它对应哪个最终输出项。
+                return anonymousItems.getOrPut(type) { ItemState(type = type) }
+            }
+            require(anonymousItems[type]?.texts?.values?.none { it.value.isNotEmpty() } != false) {
+                "Responses 缺少身份的已发增量无法可靠关联最终 $type 输出项"
+            }
+            val byIndex = index?.let(itemsByIndex::get)
+            val byId = id?.let(itemsById::get)
+            require(byIndex == null || byId == null || byIndex === byId) { "Responses item_id 与 output_index 指向不同输出项" }
+            if (byIndex == null && byId == null) {
+                require(itemsByIndex.values.none { it.type == type && it.id == null && index == null && it.texts.isNotEmpty() } &&
+                    itemsById.values.none { it.type == type && it.index == null && id == null && it.texts.isNotEmpty() }) {
+                    "Responses 缺少 item_id 与 output_index 的关联，不能猜测最终输出项"
+                }
+            }
+            val resolved = byIndex ?: byId ?: ItemState()
+            require(resolved.index == null || index == null || resolved.index == index) { "Responses 输出项索引冲突" }
+            require(resolved.id == null || id == null || resolved.id == id) { "Responses 输出项身份冲突" }
+            require(resolved.type == null || resolved.type == type) { "Responses 输出项类型冲突" }
+            resolved.index = index ?: resolved.index
+            resolved.id = id ?: resolved.id
+            resolved.type = type
+            resolved.index?.let { itemsByIndex[it] = resolved }
+            resolved.id?.let { itemsById[it] = resolved }
+            return resolved
         }
 
-        internal fun hasToolCalls(): Boolean {
-            return tools.isNotEmpty()
-        }
+        internal fun hasToolCalls(): Boolean = itemsByIndex.values.any { it.tool.closed }
+
+        internal fun pendingTools(): List<ItemState> = itemsByIndex.values.filter { it.type == "function_call" && !it.tool.closed }
     }
+
+    internal data class ItemState(
+        var index: Int? = null,
+        var id: String? = null,
+        var type: String? = null,
+        val texts: MutableMap<Pair<String, Int?>, TextState> = mutableMapOf(),
+        val tool: ToolState = ToolState()
+    )
+
+    internal data class TextState(
+        val value: StringBuilder = StringBuilder(),
+        var closed: Boolean = false
+    )
 
     internal data class ToolState(
         var id: String? = null,
@@ -49,6 +101,7 @@ object OpenAiResponsesCodec {
         var metadataEmitted: Boolean = false,
         var emittedId: String? = null,
         var emittedName: String? = null,
+        var incomplete: Boolean = false,
         var closed: Boolean = false
     )
 
@@ -121,29 +174,15 @@ object OpenAiResponsesCodec {
                     )
                 )
             }
-            val output = root["output"]?.jsonArray ?: JsonArray(emptyList())
             val chunks = mutableListOf<NeutralStreamChunk>()
             root.stringValue("model")
                 ?.takeIf(String::isNotBlank)
                 ?.let { chunks += NeutralStreamChunk.ResponseMetadata(it) }
-            var hasToolCall = false
-            output.forEachIndexed { index, itemElement ->
-                val item = itemElement as? JsonObject ?: return@forEachIndexed
-                when (item.stringValue("type")?.lowercase()) {
-                    "message" -> appendMessageOutput(item, chunks)
-                    "reasoning" -> appendReasoningOutput(item, chunks)
-                    "function_call" -> {
-                        hasToolCall = true
-                        chunks += NeutralStreamChunk.ToolCallDelta(
-                            index = item.intValue("output_index", "index") ?: index,
-                            id = item.stringValue("call_id", "id"),
-                            name = item.stringValue("name"),
-                            argsText = item.stringValue("arguments") ?: "{}"
-                        )
-                    }
-                }
+            val state = StreamState()
+            chunks += parseFinalOutput(root, state, allowTools = status == "completed")
+            if (chunks.none { it is NeutralStreamChunk.Error }) {
+                chunks += NeutralStreamChunk.Completed(normalizeFinishReason(root, status, state.hasToolCalls()), parseUsage(root))
             }
-            chunks += NeutralStreamChunk.Completed(normalizeFinishReason(root, status, hasToolCall), parseUsage(root))
             Result.success(chunks)
         } catch (error: Exception) {
             Result.failure(IllegalArgumentException("解析 OpenAI Responses 响应失败：${error.message}", error))
@@ -153,80 +192,64 @@ object OpenAiResponsesCodec {
     fun parseStreamEvent(data: String, state: StreamState): Result<List<NeutralStreamChunk>> {
         return try {
             val root = json.parseToJsonElement(data).jsonObject
+            val type = root.stringValue("type")?.lowercase().orEmpty()
+            val category = when (type.removePrefix("response.").substringBeforeLast('.')) {
+                "output_text", "refusal", "reasoning_summary_text", "reasoning_text", "function_call_arguments", "output_item" -> type
+                else -> when (type) {
+                    "response.completed", "response.incomplete", "response.failed", "response.created", "response.in_progress", "response.queued" -> type
+                    else -> "other"
+                }
+            }
+            state.eventCounts[category] = (state.eventCounts[category] ?: 0) + 1
+            val snapshot = type.endsWith(".done") || type in setOf("response.completed", "response.incomplete")
+            state.hasSnapshot = state.hasSnapshot || snapshot
             val error = responseError(root)
-            if (error != null) return Result.success(listOf(error))
-            val chunksResult = when (root.stringValue("type")?.lowercase()) {
-                "response.output_text.delta" -> {
-                    Result.success(root.stringValue("delta")?.let { listOf(NeutralStreamChunk.TextDelta(it)) }
-                        ?: emptyList())
+            if (error != null) {
+                logSnapshot(state, listOf(error), snapshot)
+                return Result.success(listOf(error))
+            }
+            val chunks = when (type) {
+                "response.output_text.delta", "response.output_text.done",
+                "response.refusal.delta", "response.refusal.done",
+                "response.reasoning_summary_text.delta", "response.reasoning_summary_text.done",
+                "response.reasoning_text.delta", "response.reasoning_text.done" -> parseTextEvent(root, state, type)
+                "response.output_item.added", "response.output_item.done" -> {
+                    root.objectValue("item")?.let {
+                        parseOutputItem(root, it, state, done = type.endsWith(".done"))
+                    } ?: emptyList()
                 }
-
-                "response.refusal.delta" -> {
-                    Result.success(root.stringValue("delta")?.let { listOf(NeutralStreamChunk.TextDelta(it)) }
-                        ?: emptyList())
-                }
-
-                "response.reasoning_summary_text.delta",
-                "response.reasoning_text.delta" -> {
-                    Result.success(
-                        root.stringValue("delta", "text")?.let { listOf(NeutralStreamChunk.ReasoningDelta(it)) }
-                            ?: emptyList()
-                    )
-                }
-
-                "response.output_item.added" -> parseToolAdded(root, state)
                 "response.function_call_arguments.delta" -> parseToolArgumentsDelta(root, state)
                 "response.function_call_arguments.done" -> parseToolArgumentsDone(root, state)
-                "response.output_item.done" -> parseToolDone(root, state)
-                "response.completed" -> {
-                    Result.success(
-                        listOf(
-                            NeutralStreamChunk.Completed(
-                                normalizeFinishReason(
-                                    root.objectValue("response") ?: root,
-                                    "completed",
-                                    state.hasToolCalls()
-                                ),
-                                parseUsage(root.objectValue("response") ?: root)
-                            )
-                        )
-                    )
-                }
-
-                "response.incomplete" -> {
+                "response.completed", "response.incomplete" -> {
                     val response = root.objectValue("response") ?: root
-                    Result.success(
-                        listOf(
-                            NeutralStreamChunk.Completed(
-                                response.objectValue("incomplete_details")
-                                    ?.stringValue("reason")
-                                    ?: root.stringValue("reason")
-                                    ?: "incomplete",
-                                parseUsage(response)
-                            )
-                        )
-                    )
+                    val status = if (type == "response.incomplete") "incomplete"
+                        else response.stringValue("status")?.lowercase() ?: "completed"
+                    if (status == "failed") {
+                        listOf(NeutralStreamChunk.Error(responseErrorMessage(root), 502, source = StreamErrorSource.UPSTREAM_RESPONSE))
+                    } else {
+                        val finalChunks = parseFinalOutput(response, state, allowTools = status == "completed")
+                        if (finalChunks.any { it is NeutralStreamChunk.Error } || state.completed) finalChunks
+                        else finalChunks + NeutralStreamChunk.Completed(
+                            normalizeFinishReason(response, status, state.hasToolCalls()), parseUsage(response)
+                        ).also { state.completed = true }
+                    }
                 }
-
-                "response.failed" -> Result.success(
-                    listOf(
-                        NeutralStreamChunk.Error(
-                            responseErrorMessage(root),
-                            502,
-                            source = StreamErrorSource.UPSTREAM_RESPONSE
-                        )
-                    )
+                "response.failed" -> listOf(
+                    NeutralStreamChunk.Error(responseErrorMessage(root), 502, source = StreamErrorSource.UPSTREAM_RESPONSE)
                 )
-
-                else -> Result.success(emptyList())
+                "response.created", "response.queued", "response.in_progress",
+                "response.content_part.added", "response.content_part.done",
+                "response.reasoning_summary_part.added", "response.reasoning_summary_part.done",
+                "response.output_text.annotation.added", "" -> emptyList()
+                else -> listOf(unsupportedOutput(type))
             }
+            logSnapshot(state, chunks, snapshot)
             val responseModelId = (root.objectValue("response") ?: root).stringValue("model")
                 ?.takeIf(String::isNotBlank)
-            chunksResult.map { chunks ->
-                if (responseModelId == null) chunks
-                else listOf(NeutralStreamChunk.ResponseMetadata(responseModelId)) + chunks
-            }
+            Result.success(if (responseModelId == null) chunks
+                else listOf(NeutralStreamChunk.ResponseMetadata(responseModelId)) + chunks)
         } catch (error: Exception) {
+            AppLog.w("Proxy/Responses") { "流解析失败 events=${state.eventCounts} snapshot=${state.hasSnapshot}" }
             Result.failure(IllegalArgumentException("解析 OpenAI Responses 流事件失败：${error.message}", error))
         }
     }
@@ -327,122 +350,201 @@ object OpenAiResponsesCodec {
         }
     }
 
-    private fun appendMessageOutput(item: JsonObject, chunks: MutableList<NeutralStreamChunk>) {
-        item["content"]?.jsonArray?.forEach { contentElement ->
-            val content = contentElement as? JsonObject ?: return@forEach
-            when (content.stringValue("type")?.lowercase()) {
-                "output_text" -> content.stringValue("text")?.let { chunks += NeutralStreamChunk.TextDelta(it) }
-                "refusal" -> content.stringValue("refusal")?.let { chunks += NeutralStreamChunk.TextDelta(it) }
+    private fun parseTextEvent(root: JsonObject, state: StreamState, eventType: String): List<NeutralStreamChunk> {
+        val kind = eventType.removePrefix("response.").substringBeforeLast('.')
+        val itemType = if (kind.startsWith("reasoning")) "reasoning" else "message"
+        val value = if (eventType.endsWith(".delta")) root.stringValue("delta", "text")
+            else root.stringValue(if (kind == "refusal") "refusal" else "text")
+        if (value == null) return emptyList()
+        val item = state.item(root, null, itemType)
+        val index = root.intValue(if (kind == "reasoning_summary_text") "summary_index" else "content_index")
+        return appendText(item, kind, index, value, done = eventType.endsWith(".done"))
+    }
+
+    private fun appendText(item: ItemState, kind: String, index: Int?, value: String, done: Boolean): List<NeutralStreamChunk> {
+        require(index == null || index >= 0) { "Responses 内容索引不能为负数" }
+        require(item.texts.keys.none { it.first == kind && (it.second == null) != (index == null) }) {
+            "Responses 内容索引缺失，无法可靠关联已发增量"
+        }
+        if (item.type == "message") {
+            require(item.texts.keys.none { it.second == index && it.first != kind }) { "Responses 内容项类型冲突" }
+        }
+        val text = item.texts.getOrPut(kind to index) { TextState() }
+        val delta = if (done) remainingText(value, text.value.toString(), text.closed) else {
+            require(!text.closed) { "Responses 内容结束后收到增量" }
+            value
+        }
+        text.value.append(delta)
+        text.closed = text.closed || done
+        return if (delta.isEmpty()) emptyList() else listOf(
+            if (kind.startsWith("reasoning")) NeutralStreamChunk.ReasoningDelta(delta)
+            else NeutralStreamChunk.TextDelta(delta)
+        )
+    }
+
+    private fun remainingText(snapshot: String, emitted: String, closed: Boolean): String {
+        require(if (closed) snapshot == emitted else snapshot.startsWith(emitted)) {
+            "Responses 最终快照与已发增量冲突"
+        }
+        return snapshot.removePrefix(emitted)
+    }
+
+    private fun parseFinalOutput(response: JsonObject, state: StreamState, allowTools: Boolean): List<NeutralStreamChunk> {
+        val chunks = mutableListOf<NeutralStreamChunk>()
+        response["output"]?.jsonArray?.forEachIndexed { index, element ->
+            val item = requireNotNull(element as? JsonObject) { "Responses 输出项必须是对象" }
+            chunks += parseOutputItem(JsonObject(emptyMap()), item, state, done = true, fallbackIndex = index, allowTools = allowTools)
+            if (chunks.any { it is NeutralStreamChunk.Error }) return chunks
+        }
+        if (allowTools) {
+            state.pendingTools().forEach { output ->
+                require(!output.tool.incomplete) { "Responses 正常完成时仍有显式未完成的工具" }
+                val item = buildJsonObject {
+                    put("type", "function_call")
+                    output.index?.let { put("output_index", it) }
+                    output.id?.let { put("id", it) }
+                }
+                chunks += parseOutputItem(JsonObject(emptyMap()), item, state, done = true)
             }
         }
+        return chunks
     }
 
-    private fun appendReasoningOutput(item: JsonObject, chunks: MutableList<NeutralStreamChunk>) {
-        item["summary"]?.jsonArray?.forEach { summaryElement ->
-            val summary = summaryElement as? JsonObject ?: return@forEach
-            summary.stringValue("text")?.let { chunks += NeutralStreamChunk.ReasoningDelta(it) }
+    private fun parseOutputItem(
+        root: JsonObject,
+        item: JsonObject,
+        state: StreamState,
+        done: Boolean,
+        fallbackIndex: Int? = null,
+        allowTools: Boolean = true
+    ): List<NeutralStreamChunk> {
+        val type = item.stringValue("type")?.lowercase().orEmpty()
+        if (type !in setOf("message", "reasoning", "function_call")) return listOf(unsupportedOutput(type))
+        // 整体截断不代表每个工具都未完成；仅放行明确完成的单项，再校验身份与参数。
+        if (type == "function_call" && done) {
+            if (!allowTools && item.stringValue("status") != "completed") return emptyList()
+            if (item.stringValue("status") in setOf("incomplete", "in_progress", "failed")) {
+                state.item(root, item, type, fallbackIndex).tool.incomplete = true
+                return emptyList()
+            }
         }
-        // DeepSeek 等供应商把思维链放在 content[].reasoning_text，而非 summary[].text。
-        item["content"]?.jsonArray?.forEach { contentElement ->
-            val content = contentElement as? JsonObject ?: return@forEach
-            if (content.stringValue("type")?.lowercase() != "reasoning_text") return@forEach
-            content.stringValue("text")?.let { chunks += NeutralStreamChunk.ReasoningDelta(it) }
+        if (done && type != "function_call" && item["content"] == null && item["summary"] == null) return emptyList()
+        val output = state.item(root, item, type, fallbackIndex)
+        if (type == "function_call") {
+            val index = requireNotNull(output.index) { "Responses 工具缺少可关联的 output_index" }
+            val tool = output.tool
+            val id = item.stringValue("call_id") ?: tool.id
+            val name = item.stringValue("name") ?: tool.name
+            require(tool.id == null || id == tool.id) { "Responses 工具 call_id 冲突" }
+            require(tool.id.isNullOrBlank() || tool.name.isNullOrBlank() || name == tool.name) {
+                "Responses 已绑定 call_id 的工具名称冲突"
+            }
+            if (!done) {
+                require(!tool.closed || (id == tool.id && name == tool.name)) { "Responses 工具完成后身份冲突" }
+                tool.id = id
+                tool.name = name
+                return if (tool.closed) emptyList() else emitToolMetadata(index, tool)
+            }
+            val arguments = item.stringValue("arguments") ?: tool.arguments.toString()
+            val remaining = remainingText(arguments, tool.arguments.toString(), tool.closed)
+            require(!tool.closed || (id == tool.id && name == tool.name)) { "Responses 工具完成后身份冲突" }
+            require(!tool.incomplete) { "Responses 未完成工具不能被后续快照升级为可执行调用" }
+            require(!id.isNullOrBlank() && !name.isNullOrBlank()) { "Responses 工具缺少 call_id 或名称" }
+            val parsed = try {
+                json.parseToJsonElement(arguments)
+            } catch (_: Exception) {
+                throw IllegalArgumentException("Responses 工具参数不是完整 JSON 对象")
+            }
+            require(parsed is JsonObject) { "Responses 工具参数必须是完整 JSON 对象" }
+            if (tool.closed) return emptyList()
+            tool.id = id
+            tool.name = name
+            tool.arguments.append(remaining)
+            tool.closed = true
+            return listOf(NeutralStreamChunk.ToolCallDelta(index, id, name, remaining, isComplete = true))
         }
+        if (!done) return emptyList()
+        val chunks = mutableListOf<NeutralStreamChunk>()
+        for (field in if (type == "reasoning") listOf("summary", "content") else listOf("content")) {
+            val parts = item[field]?.jsonArray ?: continue
+            parts.forEachIndexed { index, element ->
+                val part = element as? JsonObject ?: return@forEachIndexed
+                val kind = if (field == "summary") "reasoning_summary_text" else part.stringValue("type").orEmpty()
+                if (type == "reasoning" && kind !in setOf("reasoning_summary_text", "reasoning_text")) return@forEachIndexed
+                if (type == "message" && kind !in setOf("output_text", "refusal")) return listOf(unsupportedOutput(kind))
+                val text = part.stringValue(if (kind == "refusal") "refusal" else "text") ?: return@forEachIndexed
+                // 省略 content_index 的兼容流，只在快照确实只有一个内容项时关联。
+                val unindexed = output.texts[kind to null]
+                if (unindexed != null) {
+                    require(parts.size == 1 && kind to index !in output.texts) { "Responses 无索引内容无法可靠关联最终快照" }
+                    output.texts[kind to index] = unindexed
+                    output.texts.remove(kind to null)
+                }
+                chunks += appendText(output, kind, index, text, done = true)
+            }
+        }
+        // encrypted_content 不读取、不解密，也不转换成正文。
+        return chunks
     }
 
-    private fun parseToolAdded(root: JsonObject, state: StreamState): Result<List<NeutralStreamChunk>> {
-        val item = root.objectValue("item") ?: return Result.success(emptyList())
-        if (item.stringValue("type")?.lowercase() != "function_call") return Result.success(emptyList())
-        val index = outputIndex(root, item)
-        val tool = state.tool(index)
-        tool.id = item.stringValue("call_id", "id") ?: tool.id
-        tool.name = item.stringValue("name") ?: tool.name
-        return Result.success(emitToolMetadata(index, tool))
-    }
-
-    private fun parseToolArgumentsDelta(root: JsonObject, state: StreamState): Result<List<NeutralStreamChunk>> {
-        val index = outputIndex(root, root)
-        val tool = state.tool(index)
-        if (tool.closed) {
-            return Result.failure(IllegalArgumentException("OpenAI Responses tool call $index received arguments after it ended"))
-        }
+    private fun parseToolArgumentsDelta(root: JsonObject, state: StreamState): List<NeutralStreamChunk> {
+        val item = state.item(root, null, "function_call")
+        val index = requireNotNull(item.index) { "Responses 工具缺少可关联的 output_index" }
+        val tool = item.tool
+        require(!tool.closed) { "Responses 工具结束后收到参数增量" }
         val delta = root.stringValue("delta") ?: ""
         tool.arguments.append(delta)
-        val chunk = NeutralStreamChunk.ToolCallDelta(index, tool.id, tool.name, delta)
-        return Result.success(listOf(chunk))
+        return listOf(NeutralStreamChunk.ToolCallDelta(index, tool.id, tool.name, delta))
     }
 
-    private fun parseToolDone(root: JsonObject, state: StreamState): Result<List<NeutralStreamChunk>> {
-        val item = root.objectValue("item") ?: return Result.success(emptyList())
-        if (item.stringValue("type")?.lowercase() != "function_call") return Result.success(emptyList())
-        val index = outputIndex(root, item)
-        val tool = state.tool(index)
-        val id = item.stringValue("call_id", "id") ?: tool.id
-        val name = item.stringValue("name") ?: tool.name
-        val received = tool.arguments.toString()
-        val arguments = item.stringValue("arguments")?.takeIf { it.isNotBlank() } ?: received
-        if (tool.closed) {
-            return if (id == tool.id && name == tool.name && arguments == received) {
-                Result.success(emptyList())
-            } else {
-                Result.failure(IllegalArgumentException("工具 $index 完成后收到冲突的身份或参数"))
-            }
-        }
-        if (!arguments.startsWith(received)) {
-            return Result.failure(IllegalArgumentException("工具 $index 的最终参数与已接收增量不一致"))
-        }
-        val remaining = arguments.removePrefix(received)
-        tool.id = id
-        tool.name = name
+    private fun parseToolArgumentsDone(root: JsonObject, state: StreamState): List<NeutralStreamChunk> {
+        val item = state.item(root, null, "function_call")
+        val index = requireNotNull(item.index) { "Responses 工具缺少可关联的 output_index" }
+        val tool = item.tool
+        val arguments = root.stringValue("arguments") ?: tool.arguments.toString()
+        val remaining = remainingText(arguments, tool.arguments.toString(), tool.closed)
         tool.arguments.append(remaining)
-        tool.closed = true
-        return Result.success(listOf(NeutralStreamChunk.ToolCallDelta(index, tool.id, tool.name, remaining, isComplete = true)))
-    }
-
-    private fun parseToolArgumentsDone(root: JsonObject, state: StreamState): Result<List<NeutralStreamChunk>> {
-        val index = outputIndex(root, root)
-        val tool = state.tool(index)
-        val received = tool.arguments.toString()
-        val arguments = root.stringValue("arguments")?.takeIf { it.isNotBlank() } ?: received
-        if (tool.closed) {
-            return if (arguments == received) {
-                Result.success(emptyList())
-            } else {
-                Result.failure(IllegalArgumentException("工具 $index 完成后收到冲突的参数"))
-            }
-        }
-        if (!arguments.startsWith(received)) {
-            return Result.failure(IllegalArgumentException("工具 $index 的最终参数与已接收增量不一致"))
-        }
-        val remaining = arguments.removePrefix(received)
-        tool.arguments.append(remaining)
-        // 参数结束不代表最终身份已到齐；完成信号交给 output_item.done。
-        return Result.success(if (remaining.isEmpty()) emptyList() else listOf(
+        // 参数结束不代表最终身份已到齐；完成信号交给 output_item.done 或最终 output。
+        return if (remaining.isEmpty()) emptyList() else listOf(
             NeutralStreamChunk.ToolCallDelta(index, tool.id, tool.name, remaining)
-        ))
+        )
     }
 
     private fun emitToolMetadata(index: Int, tool: ToolState): List<NeutralStreamChunk> {
-        if (tool.metadataEmitted && tool.emittedId == tool.id && tool.emittedName == tool.name) {
-            return emptyList()
-        }
+        if (tool.metadataEmitted && tool.emittedId == tool.id && tool.emittedName == tool.name) return emptyList()
         tool.metadataEmitted = true
         tool.emittedId = tool.id
         tool.emittedName = tool.name
         return listOf(NeutralStreamChunk.ToolCallDelta(index, tool.id, tool.name, ""))
     }
 
-    private fun outputIndex(root: JsonObject, item: JsonObject): Int {
-        return root.intValue("output_index", "index")
-            ?: item.intValue("output_index", "index")
-            ?: 0
+    private fun logSnapshot(state: StreamState, chunks: List<NeutralStreamChunk>, snapshot: Boolean) {
+        if (!AppLog.isEnabled) return
+        val failed = chunks.any { it is NeutralStreamChunk.Error }
+        val chars = if (!snapshot) 0 else chunks.sumOf {
+            when (it) {
+                is NeutralStreamChunk.TextDelta -> it.text.length
+                is NeutralStreamChunk.ReasoningDelta -> it.thinkingText.length
+                is NeutralStreamChunk.ToolCallDelta -> it.argsText.length
+                else -> 0
+            }
+        }
+        val tools = if (!snapshot) 0 else chunks.count { it is NeutralStreamChunk.ToolCallDelta && it.isComplete }
+        if (failed) AppLog.w("Proxy/Responses") { "输出失败 events=${state.eventCounts} snapshot=${state.hasSnapshot} filledChars=$chars tools=$tools" }
+        else if (chars > 0 || tools > 0) AppLog.d("Proxy/Responses") { "快照补齐 events=${state.eventCounts} snapshot=${state.hasSnapshot} filledChars=$chars tools=$tools" }
     }
 
+    private fun unsupportedOutput(type: String) = NeutralStreamChunk.Error(
+        "Studio 暂不支持 OpenAI Responses 输出类型：$type；为避免重复上游副作用，不自动重试。",
+        502,
+        source = StreamErrorSource.STUDIO_ADAPTER
+    )
+
     private fun normalizeFinishReason(root: JsonObject, status: String, hasToolCall: Boolean): String {
-        if (hasToolCall) return "tool_call"
         if (status == "incomplete") {
-            return root.objectValue("incomplete_details")?.stringValue("reason") ?: "incomplete"
+            return root.objectValue("incomplete_details")?.stringValue("reason") ?: root.stringValue("reason") ?: "incomplete"
         }
+        if (hasToolCall) return "tool_call"
         return when (status.lowercase()) {
             "completed", "complete", "stop" -> "stop"
             else -> status
@@ -451,6 +553,7 @@ object OpenAiResponsesCodec {
 
     private fun responseError(root: JsonObject): NeutralStreamChunk.Error? {
         val error = root.objectValue("error") ?: root.objectValue("response")?.objectValue("error")
+            ?: root.takeIf { it.stringValue("type")?.equals("error", ignoreCase = true) == true }
         return error?.let {
             val statusCode = it.intValue("code", "status", "status_code", "statusCode") ?: 502
             NeutralStreamChunk.Error(
