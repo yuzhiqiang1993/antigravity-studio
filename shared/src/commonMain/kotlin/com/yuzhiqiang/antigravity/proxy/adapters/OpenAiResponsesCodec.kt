@@ -165,7 +165,8 @@ object OpenAiResponsesCodec {
                         ?: emptyList())
                 }
 
-                "response.reasoning_summary_text.delta" -> {
+                "response.reasoning_summary_text.delta",
+                "response.reasoning_text.delta" -> {
                     Result.success(
                         root.stringValue("delta", "text")?.let { listOf(NeutralStreamChunk.ReasoningDelta(it)) }
                             ?: emptyList()
@@ -306,6 +307,12 @@ object OpenAiResponsesCodec {
         item["summary"]?.jsonArray?.forEach { summaryElement ->
             val summary = summaryElement as? JsonObject ?: return@forEach
             summary.stringValue("text")?.let { chunks += NeutralStreamChunk.ReasoningDelta(it) }
+        }
+        // DeepSeek 等供应商把思维链放在 content[].reasoning_text，而非 summary[].text。
+        item["content"]?.jsonArray?.forEach { contentElement ->
+            val content = contentElement as? JsonObject ?: return@forEach
+            if (content.stringValue("type")?.lowercase() != "reasoning_text") return@forEach
+            content.stringValue("text")?.let { chunks += NeutralStreamChunk.ReasoningDelta(it) }
         }
     }
 
