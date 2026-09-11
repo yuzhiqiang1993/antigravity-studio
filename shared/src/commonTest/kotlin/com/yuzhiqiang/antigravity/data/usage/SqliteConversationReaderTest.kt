@@ -268,6 +268,16 @@ class SqliteConversationReaderTest {
             val entry = SqliteConversationReader.readConversationDb(dbFile, "cid", "ide").entries.single()
 
             assertEquals("bot-message-id", entry.responseId)
+            for (messageKey in listOf("message_id", "messageId")) {
+                val jsonEntries = UsageExtractor.extractFromTranscript(
+                    sequenceOf("""{"usage":{"inputTokens":10,"outputTokens":1,"$messageKey":"bot-message-id"}}"""),
+                    "cid", "ide"
+                )
+                val merged = UsageExtractor.dedupEntries(listOf(entry) + jsonEntries)
+                assertEquals(1, merged.size)
+                assertEquals("bot-message-id", merged.single().responseId)
+                assertEquals(11L, merged.single().totalTokens)
+            }
         } finally {
             dbFile.delete()
         }

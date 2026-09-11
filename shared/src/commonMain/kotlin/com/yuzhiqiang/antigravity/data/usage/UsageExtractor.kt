@@ -21,6 +21,8 @@ object UsageExtractor {
         val known: Boolean
     )
 
+    private val runtimeModelSlotPattern = Regex("MODEL_PLACEHOLDER_M[0-9]+")
+
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -327,8 +329,12 @@ object UsageExtractor {
         if (attributedTotal == 0L && unattributed == 0L) return null
 
         val provider = observedString(usage, modelContext, "api_provider", "apiProvider", "provider")
-        val responseId = getString(usage, "response_id", "responseId", "id")
+        // 与 SQLite 的稳定标识保持一致，只读取 usage 自身，避免误用外层事件 ID。
+        val responseId = getString(usage, "response_id", "responseId", "message_id", "messageId", "id")
         val ts = getString(usage, "created_at", "createdAt", "timestamp").ifBlank { defaultTs }
+        // 宿主通用 model 字段可能是运行时槽位，不是服务商实际响应模型。
+        val model = observedString(usage, modelContext, "model", "model_id", "modelId")
+        val runtimeSlot = model?.takeIf { runtimeModelSlotPattern.matches(it) }
         val observation = ModelObservation(
             requestedModelId = observedString(
                 usage,
@@ -347,7 +353,7 @@ object UsageExtractor {
                 "runtimeModelId",
                 "model_enum",
                 "modelEnum"
-            ),
+            ) ?: runtimeSlot,
             bindingId = observedString(usage, modelContext, "binding_id", "bindingId"),
             providerConfigId = observedString(
                 usage,
@@ -365,11 +371,8 @@ object UsageExtractor {
                 usage,
                 modelContext,
                 "response_model",
-                "responseModel",
-                "model",
-                "model_id",
-                "modelId"
-            ),
+                "responseModel"
+            ) ?: model?.takeUnless { it == runtimeSlot },
             providerVendor = provider,
             displayName = observedString(usage, modelContext, "display_name", "displayName", "name")
         )

@@ -24,7 +24,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-private const val USAGE_DISK_CACHE_VERSION = 9
+private const val USAGE_DISK_CACHE_VERSION = 10
 
 @Serializable
 data class UsageDiskCache(

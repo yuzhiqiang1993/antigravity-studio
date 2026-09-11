@@ -2,10 +2,90 @@ package com.yuzhiqiang.antigravity.data.usage
 
 import com.yuzhiqiang.antigravity.domain.model.ModelObservation
 import com.yuzhiqiang.antigravity.domain.model.usage.TokenEntry
+import com.yuzhiqiang.antigravity.domain.model.ModelIdentityRegistry
+import kotlinx.serialization.json.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class UsageExtractorTest {
+
+    @Test
+    fun lunaFixtureMergesBothSourcesWithoutPlaceholderBuckets() {
+        val fixtureText = requireNotNull(javaClass.getResourceAsStream("/usage/luna_usage_fixture.json"))
+            .bufferedReader().use { it.readText() }
+        val fixture = Json.parseToJsonElement(fixtureText).jsonObject
+        val remote = UsageExtractor.extractFromJsonObjects(
+            fixture.getValue("remote").jsonArray.map { it.jsonObject }, "fixture-luna", "standalone"
+        )
+        val sqlite = Json.decodeFromJsonElement<List<TokenEntry>>(fixture.getValue("sqlite"))
+        assertEquals(8, remote.size)
+        assertEquals(8, sqlite.size)
+        val registry = ModelIdentityRegistry.empty()
+        for (entries in listOf(remote + sqlite, sqlite + remote)) {
+            val merged = UsageExtractor.dedupEntries(entries)
+            assertEquals(8, merged.size)
+            assertEquals(2_191_977L, merged.sumOf { it.totalTokens })
+            assertEquals(setOf("gpt-5.6-luna"), merged.map { it.modelObservation.responseModelId }.toSet())
+            assertEquals(setOf("MODEL_PLACEHOLDER_M539"), merged.map { it.modelObservation.runtimeModelId }.toSet())
+            val identities = merged.map { registry.resolve(it.modelObservation) }
+            assertEquals(setOf("openai/gpt-5.6-luna"), identities.map { it.canonicalModelId }.toSet())
+            assertEquals(1, identities.map { it.groupingKey }.toSet().size)
+            assertEquals(false, identities.any { it.groupingKey.contains("MODEL_PLACEHOLDER") })
+        }
+    }
+
+    @Test
+    fun stableUsageIdUsesResponseThenMessageThenLegacyId() {
+        for ((fields, expected) in listOf(
+            "\"response_id\":\"response\",\"messageId\":\"message\",\"id\":\"legacy\"" to "response",
+            "\"responseId\":\"response\",\"message_id\":\"message\"" to "response",
+            "\"response_id\":\" \",\"message_id\":\"message\",\"id\":\"legacy\"" to "message",
+            "\"messageId\":\"message\",\"id\":\"legacy\"" to "message",
+            "\"id\":\"legacy\"" to "legacy"
+        )) {
+            val entry = UsageExtractor.extractFromTranscript(
+                sequenceOf("""{"id":"outer","usage":{"inputTokens":10,$fields}}"""), "cid"
+            ).single()
+            assertEquals(expected, entry.responseId)
+        }
+        val withoutUsageId = UsageExtractor.extractFromTranscript(
+            sequenceOf("""{"id":"outer","messageId":"outer-message","usage":{"inputTokens":10}}"""), "cid"
+        ).single()
+        assertEquals(null, withoutUsageId.responseId)
+    }
+
+    @Test
+    fun identicalTokensWithDifferentMessageIdsRemainSeparate() {
+        val entries = UsageExtractor.extractFromTranscript(
+            sequenceOf(
+                """{"usage":{"inputTokens":10,"outputTokens":1,"message_id":"message-1"}}""",
+                """{"usage":{"inputTokens":10,"outputTokens":1,"messageId":"message-2"}}"""
+            ), "cid"
+        )
+        assertEquals(listOf("message-1", "message-2"), entries.map { it.responseId })
+    }
+
+    @Test
+    fun genericModelSlotsBecomeRuntimeModelsWithoutLosingRealResponseModels() {
+        for (key in listOf("model", "model_id", "modelId")) {
+            for (model in listOf("MODEL_PLACEHOLDER_M539", "gemini-2.5-pro", "MODEL_PLACEHOLDER_M539-extra")) {
+                val entry = UsageExtractor.extractFromTranscript(
+                    sequenceOf("""{"usage":{"inputTokens":10,"$key":"$model"}}"""), "cid"
+                ).single()
+                val isSlot = model == "MODEL_PLACEHOLDER_M539"
+                assertEquals(model.takeIf { isSlot }, entry.modelObservation.runtimeModelId)
+                assertEquals(model.takeUnless { isSlot }, entry.modelObservation.responseModelId)
+            }
+        }
+        for (runtimeKey in listOf("runtime_model_id", "runtimeModelId", "model_enum", "modelEnum")) {
+            val entry = UsageExtractor.extractFromTranscript(
+                sequenceOf("""{"$runtimeKey":"explicit-runtime","responseModel":"gemini-2.5-pro","usage":{"inputTokens":10,"model":"MODEL_PLACEHOLDER_M539"}}"""),
+                "cid"
+            ).single()
+            assertEquals("explicit-runtime", entry.modelObservation.runtimeModelId)
+            assertEquals("gemini-2.5-pro", entry.modelObservation.responseModelId)
+        }
+    }
 
     @Test
     fun cacheAndReasoningDetailsReplaceTheirAggregateGroups() {
