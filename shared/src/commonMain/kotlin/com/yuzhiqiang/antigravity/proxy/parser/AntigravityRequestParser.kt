@@ -333,7 +333,8 @@ object AntigravityRequestParser {
         val functionCall = partObject.objectValue("functionCall", "function_call")
         if (functionCall != null) {
             val name = functionCall.stringValue("name") ?: ""
-            val id = functionCall.stringValue("id")?.takeIf { it.isNotEmpty() }
+            val id = functionCall.stringValue("id", "call_id", "callId")?.takeIf { it.isNotEmpty() }
+                ?: partObject.stringValue("id", "call_id", "callId")?.takeIf { it.isNotEmpty() }
                 ?: pendingToolCalls.nextGeneratedId(name, messageIndex, partIndex)
             val args = functionCall.elementValue("args", "arguments")?.asJsonText() ?: "{}"
             pendingToolCalls.add(name, id)
@@ -344,7 +345,8 @@ object AntigravityRequestParser {
         val functionResponse = partObject.objectValue("functionResponse", "function_response")
         if (functionResponse != null) {
             val name = functionResponse.stringValue("name") ?: ""
-            val explicitId = functionResponse.stringValue("id", "toolCallId", "tool_call_id")
+            val explicitId = functionResponse.stringValue("id", "toolCallId", "tool_call_id", "call_id", "callId")
+                ?: partObject.stringValue("id", "toolCallId", "tool_call_id", "call_id", "callId")
             val id = pendingToolCalls.resolve(name, explicitId, messageIndex, partIndex)
             val content = functionResponse.elementValue("response", "content")?.asJsonText() ?: "{}"
             toolResults.add(NeutralContent.ToolResult(id, name.takeIf { it.isNotEmpty() }, content))
@@ -544,13 +546,23 @@ object AntigravityRequestParser {
         }
 
         fun resolve(name: String, explicitId: String?, messageIndex: Int, partIndex: Int): String {
+            // 1. 若 explicitId 恰好精准命中同名待配对队列中的某个 Call，优先精准消费并返回
             if (!explicitId.isNullOrBlank()) {
-                idsByName[name]?.remove(explicitId)
-                return explicitId
+                val queue = idsByName[name]
+                if (queue != null && queue.remove(explicitId)) {
+                    return explicitId
+                }
             }
+
+            // 2. 若同名工具在队列中存在前置未结项的 Call，强制取用前置 Call 的 ID 保证 100% 配对一致
             val queue = idsByName[name]
-            return if (queue != null && queue.isNotEmpty()) {
-                queue.removeFirst()
+            if (queue != null && queue.isNotEmpty()) {
+                return queue.removeFirst()
+            }
+
+            // 3. 队列中已无前置 Call（孤儿工具结果）：使用显式 ID 或自动生成稳定 ID
+            return if (!explicitId.isNullOrBlank()) {
+                explicitId
             } else {
                 nextGeneratedId(name, messageIndex, partIndex)
             }

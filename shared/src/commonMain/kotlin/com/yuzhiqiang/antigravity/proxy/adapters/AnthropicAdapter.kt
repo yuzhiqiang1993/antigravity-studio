@@ -26,9 +26,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.jsonArray
@@ -258,7 +260,7 @@ class AnthropicAdapter : ProviderAdapter {
         }
     }
 
-    private fun buildRequestBody(request: NeutralChatRequest): Result<JsonObject> {
+    internal fun buildRequestBody(request: NeutralChatRequest): Result<JsonObject> {
         val tools = mutableListOf<Pair<com.yuzhiqiang.antigravity.proxy.model.NeutralToolDefinition, JsonObject>>()
         for (tool in request.tools) {
             val schema = parseJsonObject(tool.parametersJson, "Anthropic tool ${tool.name} input_schema")
@@ -295,9 +297,10 @@ class AnthropicAdapter : ProviderAdapter {
             maxOf(requestedMaxTokens, (budget ?: 0) + 1)
         }
 
+        val sanitizedMessages = sanitizeAnthropicMessages(messages)
         val baseBody = buildJsonObject {
             put("model", request.targetUpstreamModelId)
-            put("messages", buildJsonArray { messages.forEach { add(it) } })
+            put("messages", buildJsonArray { sanitizedMessages.forEach { add(it) } })
             put("max_tokens", maxTokens)
             put("stream", request.stream)
             request.systemPrompt?.let { put("system", it) }
@@ -678,5 +681,58 @@ class AnthropicAdapter : ProviderAdapter {
         val pathPart = base.substring(0, queryIndex)
         val queryPart = base.substring(queryIndex)
         return if (pathPart.endsWith(path)) base else "${pathPart.trimEnd('/')}$path$queryPart"
+    }
+
+    private fun sanitizeAnthropicMessages(messages: List<JsonObject>): List<JsonObject> {
+        val validToolUseIds = mutableSetOf<String>()
+        messages.forEach { msg ->
+            if (msg.stringValue("role") == "assistant") {
+                val contents = msg["content"] as? JsonArray
+                contents?.forEach { partElement ->
+                    val part = partElement as? JsonObject ?: return@forEach
+                    if (part.stringValue("type") == "tool_use") {
+                        part.stringValue("id")?.takeIf { it.isNotBlank() }?.let(validToolUseIds::add)
+                    }
+                }
+            }
+        }
+
+        return messages.map { msg ->
+            val contents = msg["content"] as? JsonArray ?: return@map msg
+            var modified = false
+            val newContents = contents.map { partElement ->
+                val part = partElement as? JsonObject ?: return@map partElement
+                if (part.stringValue("type") == "tool_result") {
+                    val toolUseId = part.stringValue("tool_use_id")
+                    if (toolUseId.isNullOrBlank() || toolUseId !in validToolUseIds) {
+                        modified = true
+                        val outputText = part["content"]?.let {
+                            if (it is JsonPrimitive) it.content else it.toString()
+                        } ?: "{}"
+                        buildJsonObject {
+                            put("type", "text")
+                            put("text", "[Tool Output]:\n$outputText")
+                        }
+                    } else {
+                        part
+                    }
+                } else {
+                    part
+                }
+            }
+            if (modified) {
+                buildJsonObject {
+                    msg.forEach { (k, v) ->
+                        if (k == "content") put("content", JsonArray(newContents)) else put(k, v)
+                    }
+                }
+            } else {
+                msg
+            }
+        }
+    }
+
+    private fun JsonObject.stringValue(vararg keys: String): String? {
+        return keys.firstNotNullOfOrNull { key -> this[key]?.jsonPrimitive?.contentOrNull }
     }
 }

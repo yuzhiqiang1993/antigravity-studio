@@ -62,7 +62,8 @@ object OpenAiResponsesCodec {
             }
             tool to (normalizeJsonSchema(schema.getOrThrow()) as JsonObject)
         }
-        val input = request.messages.flatMap(::messageItems)
+        val rawInput = request.messages.flatMap(::messageItems)
+        val input = sanitizeResponsesInput(rawInput)
         val body = buildJsonObject {
             put("model", request.targetUpstreamModelId)
             put("input", buildJsonArray { input.forEach(::add) })
@@ -282,6 +283,39 @@ object OpenAiResponsesCodec {
         items += functionCalls
         items += functionOutputs
         return items
+    }
+
+    private fun sanitizeResponsesInput(input: List<JsonElement>): List<JsonElement> {
+        val validCallIds = mutableSetOf<String>()
+        input.forEach { element ->
+            val obj = element as? JsonObject ?: return@forEach
+            if (obj.stringValue("type") == "function_call") {
+                obj.stringValue("call_id")?.takeIf { it.isNotBlank() }?.let(validCallIds::add)
+            }
+        }
+
+        return input.map { element ->
+            val obj = element as? JsonObject ?: return@map element
+            if (obj.stringValue("type") == "function_call_output") {
+                val callId = obj.stringValue("call_id")
+                if (callId.isNullOrBlank() || callId !in validCallIds) {
+                    val outputText = obj.stringValue("output") ?: "{}"
+                    buildJsonObject {
+                        put("role", "user")
+                        put("content", buildJsonArray {
+                            add(buildJsonObject {
+                                put("type", "input_text")
+                                put("text", "[Tool Output]:\n$outputText")
+                            })
+                        })
+                    }
+                } else {
+                    element
+                }
+            } else {
+                element
+            }
+        }
     }
 
     private fun responsesRole(role: NeutralRole): String {

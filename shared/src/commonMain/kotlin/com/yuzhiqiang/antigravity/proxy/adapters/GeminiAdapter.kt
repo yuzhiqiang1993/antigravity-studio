@@ -284,7 +284,7 @@ class GeminiAdapter : ProviderAdapter {
         }
     }
 
-    private fun buildRequestBody(request: NeutralChatRequest): Result<JsonObject> {
+    internal fun buildRequestBody(request: NeutralChatRequest): Result<JsonObject> {
         val tools = mutableListOf<Pair<com.yuzhiqiang.antigravity.proxy.model.NeutralToolDefinition, JsonObject>>()
         for (tool in request.tools) {
             val schema = parseJsonObject(tool.parametersJson, "Gemini tool ${tool.name} parameters")
@@ -292,6 +292,17 @@ class GeminiAdapter : ProviderAdapter {
                 return Result.failure(schema.exceptionOrNull() ?: IllegalArgumentException("Invalid tool schema"))
             }
             tools.add(tool to schema.getOrThrow())
+        }
+
+        val validCallNames = mutableSetOf<String>()
+        val validCallIds = mutableSetOf<String>()
+        request.messages.forEach { msg ->
+            if (msg.role == NeutralRole.ASSISTANT) {
+                msg.contents.filterIsInstance<NeutralContent.ToolCall>().forEach { call ->
+                    validCallNames.add(call.functionName)
+                    validCallIds.add(call.id)
+                }
+            }
         }
 
         val contents = mutableListOf<JsonObject>()
@@ -332,21 +343,29 @@ class GeminiAdapter : ProviderAdapter {
                     }
 
                     is NeutralContent.ToolResult -> {
-                        val response = parseJsonElement(
-                            content.content,
-                            "Gemini tool ${content.functionName ?: "function"} response"
-                        ).getOrElse {
-                            // byok 对纯文本工具结果包装成对象，避免一次工具调用
-                            // 因为上游返回的非 JSON 文本而整条会话失败。
-                            buildJsonObject { put("result", content.content) }
-                        }
-                        parts.add(buildJsonObject {
-                            put("functionResponse", buildJsonObject {
-                                put("name", content.functionName ?: content.toolCallId)
-                                put("id", content.toolCallId)
-                                put("response", response)
+                        val isOrphaned = (content.functionName == null || content.functionName !in validCallNames) &&
+                                (content.toolCallId !in validCallIds)
+                        if (isOrphaned) {
+                            parts.add(buildJsonObject {
+                                put("text", "[Tool Output]:\n${content.content}")
                             })
-                        })
+                        } else {
+                            val response = parseJsonElement(
+                                content.content,
+                                "Gemini tool ${content.functionName ?: "function"} response"
+                            ).getOrElse {
+                                // byok 对纯文本工具结果包装成对象，避免一次工具调用
+                                // 因为上游返回的非 JSON 文本而整条会话失败。
+                                buildJsonObject { put("result", content.content) }
+                            }
+                            parts.add(buildJsonObject {
+                                put("functionResponse", buildJsonObject {
+                                    put("name", content.functionName ?: content.toolCallId)
+                                    put("id", content.toolCallId)
+                                    put("response", response)
+                                })
+                            })
+                        }
                     }
                 }
             }

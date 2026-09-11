@@ -58,9 +58,10 @@ internal object OpenAiChatCompletionsCodec {
             messages.add(parsedMessage.getOrThrow())
         }
 
+        val sanitizedMessages = sanitizeChatCompletionsMessages(messages)
         val baseBody = buildJsonObject {
             put("model", request.targetUpstreamModelId)
-            put("messages", buildJsonArray { messages.forEach { add(it) } })
+            put("messages", buildJsonArray { sanitizedMessages.forEach { add(it) } })
             put("stream", request.stream)
             if (request.stream) {
                 // OpenAI 只有显式开启该选项才会在流末尾返回 usage；byok
@@ -468,5 +469,39 @@ internal object OpenAiChatCompletionsCodec {
             "video/webm" -> "input.webm"
             else -> "input.bin"
         }
+    }
+
+    private fun sanitizeChatCompletionsMessages(messages: List<JsonObject>): List<JsonObject> {
+        val validCallIds = mutableSetOf<String>()
+        messages.forEach { msg ->
+            if (msg.stringValue("role") == "assistant") {
+                val toolCalls = msg["tool_calls"] as? JsonArray
+                toolCalls?.forEach { callElement ->
+                    val callObj = callElement as? JsonObject ?: return@forEach
+                    callObj.stringValue("id")?.takeIf { it.isNotBlank() }?.let(validCallIds::add)
+                }
+            }
+        }
+
+        return messages.map { msg ->
+            if (msg.stringValue("role") == "tool") {
+                val toolCallId = msg.stringValue("tool_call_id")
+                if (toolCallId.isNullOrBlank() || toolCallId !in validCallIds) {
+                    val content = msg["content"]?.jsonPrimitive?.contentOrNull ?: "{}"
+                    buildJsonObject {
+                        put("role", "user")
+                        put("content", "[Tool Output]:\n$content")
+                    }
+                } else {
+                    msg
+                }
+            } else {
+                msg
+            }
+        }
+    }
+
+    private fun JsonObject.stringValue(vararg keys: String): String? {
+        return keys.firstNotNullOfOrNull { key -> this[key]?.jsonPrimitive?.contentOrNull }
     }
 }
