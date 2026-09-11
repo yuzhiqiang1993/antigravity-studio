@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.proxy.encoder
 
 import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
+import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -12,6 +13,8 @@ import kotlinx.serialization.json.put
 /** 将中立流事件编码为 Gemini/Cloud Code 响应。 */
 object ResponseEncoder {
     private val json = Json { ignoreUnknownKeys = true }
+
+    class ResponseValidationException(val error: NeutralStreamChunk.Error) : IllegalArgumentException(error.message)
 
     /** 每个请求必须创建独立实例，工具调用参数不会在请求间共享。 */
     fun newStreamEncoder(
@@ -28,11 +31,15 @@ object ResponseEncoder {
         cloudCodeEnvelope: Boolean = false
     ): String {
         return encodeChunksToGeminiJsonResult(chunks, modelVersion, cloudCodeEnvelope).getOrElse { error ->
-            encodeErrorToGeminiJson(error.message ?: "Invalid tool arguments", 502, cloudCodeEnvelope)
+            encodeErrorToGeminiJson(
+                error.message ?: "Invalid tool arguments",
+                (error as? ResponseValidationException)?.error?.statusCode ?: 502,
+                cloudCodeEnvelope
+            )
         }
     }
 
-    /** 非流式编码结果，工具参数解析失败时保留可供服务器识别的失败状态。 */
+    /** 非流式编码结果，保留服务器可识别的结果校验与工具解析错误。 */
     fun encodeChunksToGeminiJsonResult(
         chunks: List<NeutralStreamChunk>,
         modelVersion: String? = null,
@@ -40,10 +47,11 @@ object ResponseEncoder {
     ): Result<String> {
         val candidates = linkedMapOf<Int, CandidateBuffer>()
         var usage: NeutralUsage? = null
-        var error: NeutralStreamChunk.Error? = null
         var responseModelId: String? = null
+        var hasDeliverable = false
         fun candidate(index: Int): CandidateBuffer = candidates.getOrPut(index) { CandidateBuffer() }
         chunks.forEach { chunk ->
+            hasDeliverable = hasDeliverable || isDeliverableContent(chunk)
             when (chunk) {
                 is NeutralStreamChunk.ResponseMetadata -> responseModelId = chunk.responseModelId
                 is NeutralStreamChunk.TextDelta -> candidate(chunk.choiceIndex).parts.add(
@@ -69,41 +77,54 @@ object ResponseEncoder {
 
                 is NeutralStreamChunk.ToolCallDelta -> {
                     val pending = candidate(chunk.choiceIndex).toolCalls.getOrPut(chunk.index) { PendingToolCall() }
+                    if (pending.isComplete && toolDeltaConflicts(pending, chunk)) {
+                        return Result.failure(ResponseValidationException(adapterError("工具调用完成后收到参数追加或元数据冲突")))
+                    }
                     if (!chunk.id.isNullOrBlank()) pending.id = chunk.id
                     if (!chunk.name.isNullOrBlank()) pending.name = chunk.name
                     pending.arguments.append(chunk.argsText)
+                    pending.isComplete = pending.isComplete ||
+                            (chunk.isComplete && isNormalFinishReason(candidate(chunk.choiceIndex).finishReason))
                 }
 
                 is NeutralStreamChunk.Completed -> {
-                    candidate(chunk.choiceIndex).finishReason = finishReasonValue(chunk.finishReason)
                     usage = chunk.usage ?: usage
+                    if (chunk.finishReason != null || chunk.usage == null || candidates.isEmpty() || chunk.choiceIndex in candidates) {
+                        val buffer = candidate(chunk.choiceIndex)
+                        buffer.finishReason = mergeFinishReason(buffer.finishReason, chunk.finishReason)
+                        if (chunk.finishReason != null && isNormalFinishReason(buffer.finishReason)) {
+                            buffer.toolCalls.values.forEach { it.isComplete = true }
+                        }
+                    }
                 }
 
-                is NeutralStreamChunk.Error -> error = chunk
+                // 错误不是模型正文，不能被后续内容反转为成功。
+                is NeutralStreamChunk.Error -> return Result.failure(ResponseValidationException(chunk))
             }
         }
-        if (error != null) {
-            // byok 的代理错误即使请求来自 Cloud Code envelope 路由，也保持
-            // 顶层 error，避免宿主把它误识别成一次成功的 response 包络。
-            return Result.success(errorPayload(error.statusCode, error.message, false).toString())
-        }
-        if (candidates.isEmpty()) candidates[0] = CandidateBuffer()
         return try {
+            candidates.values.forEach { buffer ->
+                // 截断或安全阻断不能把未完成工具变成一次可执行调用；已完成工具仍须保留。
+                buffer.toolCalls.toSortedMap().values
+                    .filter { it.isComplete || isNormalFinishReason(buffer.finishReason) }
+                    .forEach { call ->
+                        val arguments = toolArguments(call).getOrElse {
+                            throw ResponseValidationException(adapterError(it.message ?: "Invalid tool arguments"))
+                        }
+                        buffer.parts.add(functionCallPart(call, arguments))
+                        hasDeliverable = true
+                    }
+            }
+            validationError(hasDeliverable, candidates.values.map { it.finishReason })?.let {
+                throw ResponseValidationException(it)
+            }
             val response = buildJsonObject {
                 put("candidates", buildJsonArray {
                     candidates.toSortedMap().forEach { (choiceIndex, buffer) ->
-                        buffer.toolCalls.toSortedMap().forEach { (_, call) ->
-                            val arguments = parseArguments(call.arguments.toString())
-                            if (arguments.isFailure) {
-                                throw arguments.exceptionOrNull()
-                                    ?: IllegalArgumentException("Invalid tool arguments")
-                            }
-                            buffer.parts.add(functionCallPart(call, arguments.getOrThrow()))
-                        }
-                        val effectiveFinishReason = if (buffer.toolCalls.isNotEmpty()) {
+                        val effectiveFinishReason = if (buffer.toolCalls.isNotEmpty() && isNormalFinishReason(buffer.finishReason)) {
                             "TOOL_CALL"
                         } else {
-                            buffer.finishReason
+                            finishReasonValue(buffer.finishReason)
                         }
                         add(buildJsonObject {
                             put("index", choiceIndex)
@@ -111,7 +132,7 @@ object ResponseEncoder {
                                 put("role", "model")
                                 put("parts", JsonArrayBuilderCompat.from(buffer.parts))
                             })
-                            effectiveFinishReason?.let { put("finishReason", it) }
+                            put("finishReason", effectiveFinishReason)
                         })
                     }
                 })
@@ -128,12 +149,56 @@ object ResponseEncoder {
         return errorPayload(statusCode, message, false).toString()
     }
 
+    private fun isDeliverableContent(chunk: NeutralStreamChunk): Boolean = when (chunk) {
+        is NeutralStreamChunk.TextDelta -> chunk.text.isNotBlank()
+        is NeutralStreamChunk.InlineDataDelta -> chunk.mimeType.isNotBlank() && chunk.base64Data.isNotBlank()
+        else -> false
+    }
+
+    private fun validationError(
+        hasDeliverable: Boolean,
+        finishReasons: Collection<String?>
+    ): NeutralStreamChunk.Error? {
+        val explicitlyFailed = finishReasons.any { it?.uppercase() in setOf("FAILED", "ERROR", "CANCELLED", "CANCELED") }
+        if (hasDeliverable && !explicitlyFailed) return null
+        val reasons = finishReasons.map(::finishReasonValue)
+        val message = when {
+            explicitlyFailed -> "failed_upstream_response: 上游明确报告响应失败。"
+            "SAFETY" in reasons -> "blocked_upstream_response: 上游安全策略阻断了响应，未返回可用结果。"
+            "MAX_TOKENS" in reasons -> "truncated_upstream_response: 上游响应被截断，未返回可用结果。"
+            "OTHER" in reasons -> "failed_upstream_response: 上游响应异常结束，未返回可用结果。"
+            else -> "empty_upstream_response: 上游响应已结束，但未返回可用的正文、工具调用或媒体结果，请重试。"
+        }
+        return NeutralStreamChunk.Error(
+            message,
+            if (message.startsWith("empty_upstream_response:")) 502 else 422,
+            source = StreamErrorSource.UPSTREAM_RESPONSE
+        )
+    }
+
+    private fun isNormalFinishReason(reason: String?): Boolean = finishReasonValue(reason) in setOf("STOP", "TOOL_CALL")
+
+    // Anthropic 的 message_stop 可能再次给出通用 stop，不能覆盖先前的截断或安全阻断。
+    private fun mergeFinishReason(previous: String?, next: String?): String? =
+        if (!isNormalFinishReason(previous)) previous else next ?: previous
+
+    private fun adapterError(message: String): NeutralStreamChunk.Error =
+        NeutralStreamChunk.Error(message, 502, source = StreamErrorSource.STUDIO_ADAPTER)
+
+    private fun toolArguments(call: PendingToolCall): Result<JsonObject> =
+        if (call.name.isNullOrBlank()) Result.failure(IllegalArgumentException("Tool call name must not be blank"))
+        else parseArguments(call.arguments.toString())
+
+    private fun toolDeltaConflicts(call: PendingToolCall, chunk: NeutralStreamChunk.ToolCallDelta): Boolean =
+        chunk.argsText.isNotEmpty() || (!chunk.id.isNullOrBlank() && chunk.id != call.id) ||
+                (!chunk.name.isNullOrBlank() && chunk.name != call.name)
+
     private fun finishReasonValue(value: String?): String {
         return when (value?.uppercase()) {
             "STOP", "END_TURN", "STOP_SEQUENCE" -> "STOP"
             "MAX_TOKENS", "MAX_OUTPUT_TOKENS", "MAX_OUTPUT_TOKEN", "LENGTH", "INCOMPLETE" -> "MAX_TOKENS"
-            "TOOL_CALL", "TOOL_USE", "FUNCTION_CALL", "FUNCTION_CALLS" -> "TOOL_CALL"
-            "SAFETY", "CONTENT_FILTER", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII",
+            "TOOL_CALL", "TOOL_CALLS", "TOOL_USE", "FUNCTION_CALL", "FUNCTION_CALLS" -> "TOOL_CALL"
+            "SAFETY", "CONTENT_FILTER", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "RECITATION", "REFUSAL",
             "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT" -> "SAFETY"
 
             "OTHER" -> "OTHER"
@@ -248,7 +313,8 @@ object ResponseEncoder {
     private data class PendingToolCall(
         var id: String? = null,
         var name: String? = null,
-        val arguments: StringBuilder = StringBuilder()
+        val arguments: StringBuilder = StringBuilder(),
+        var isComplete: Boolean = false
     )
 
     private data class CandidateBuffer(
@@ -275,13 +341,15 @@ object ResponseEncoder {
         private val finishReasons = linkedMapOf<Int, String?>()
         private var streamFinished = false
         private var lastUsage: NeutralUsage? = null
-        var failureStatusCode: Int? = null
+        private var hasDeliverableContent = false
+        var failureError: NeutralStreamChunk.Error? = null
             private set
-        var failureMessage: String? = null
-            private set
+        val failureStatusCode: Int? get() = failureError?.statusCode
+        val failureMessage: String? get() = failureError?.message
 
         fun encode(chunk: NeutralStreamChunk): List<String> {
             if (streamFinished) return emptyList()
+            hasDeliverableContent = hasDeliverableContent || isDeliverableContent(chunk)
             return when (chunk) {
                 is NeutralStreamChunk.ResponseMetadata -> {
                     modelVersion = chunk.responseModelId
@@ -307,8 +375,7 @@ object ResponseEncoder {
 
                 is NeutralStreamChunk.ToolCallDelta -> encodeToolCallDelta(chunk)
                 is NeutralStreamChunk.Error -> {
-                    failureStatusCode = chunk.statusCode
-                    failureMessage = chunk.message
+                    failureError = chunk
                     streamFinished = true
                     val frames = mutableListOf<String>()
                     val errorText = "\n\n[Studio 代理异常 (${chunk.statusCode})]: ${chunk.message}"
@@ -348,7 +415,8 @@ object ResponseEncoder {
                                             add(buildJsonObject { put("text", "") })
                                         })
                                     })
-                                    put("finishReason", "OTHER")
+                                    put("finishReason", finishReasonValue(finishReasons[choiceIndex])
+                                        .takeUnless { isNormalFinishReason(it) } ?: "OTHER")
                                 })
                             }
                         })
@@ -369,12 +437,13 @@ object ResponseEncoder {
                     if (!(chunk.finishReason == null && chunk.usage != null &&
                                 finishReasons.isNotEmpty() && chunk.choiceIndex !in finishReasons)
                     ) {
-                        val previous = finishReasons[chunk.choiceIndex]
-                        finishReasons[chunk.choiceIndex] = chunk.finishReason
-                            ?: previous
-                                    ?: chunk.usage?.let { "OTHER" }
+                        finishReasons[chunk.choiceIndex] = mergeFinishReason(
+                            finishReasons[chunk.choiceIndex], chunk.finishReason
+                        )
                     }
-                    if (chunk.finishReason != null) flushToolCalls(chunk.choiceIndex) else emptyList()
+                    if (chunk.finishReason != null && isNormalFinishReason(finishReasons[chunk.choiceIndex])) {
+                        flushToolCalls(chunk.choiceIndex)
+                    } else emptyList()
                 }
             }
         }
@@ -383,11 +452,8 @@ object ResponseEncoder {
             val key = chunk.choiceIndex to chunk.index
             val pending = pendingToolCalls.getOrPut(key) { PendingToolCall() }
             if (key in emittedToolCalls) {
-                if (chunk.argsText.isNotEmpty() ||
-                    (!chunk.id.isNullOrBlank() && chunk.id != pending.id) ||
-                    (!chunk.name.isNullOrBlank() && chunk.name != pending.name)
-                ) {
-                    return encode(NeutralStreamChunk.Error("工具调用完成后收到参数追加或元数据冲突", 502))
+                if (toolDeltaConflicts(pending, chunk)) {
+                    return encode(adapterError("工具调用完成后收到参数追加或元数据冲突"))
                 }
                 return emptyList()
             }
@@ -399,17 +465,16 @@ object ResponseEncoder {
 
         private fun flushToolCalls(choiceIndex: Int? = null, toolIndex: Int? = null): List<String> {
             val calls = pendingToolCalls.filter { (key, _) ->
-                key !in emittedToolCalls && (choiceIndex == null || key.first == choiceIndex) &&
+                key !in emittedToolCalls && isNormalFinishReason(finishReasons[key.first]) &&
+                        (choiceIndex == null || key.first == choiceIndex) &&
                         (toolIndex == null || key.second == toolIndex)
             }.toSortedMap(compareBy<Pair<Int, Int>> { it.first }.thenBy { it.second })
             val frames = mutableListOf<String>()
             // 同批参数全部合法才释放，避免编码失败时把未写出的工具误记为已发送。
             for ((key, pending) in calls) {
-                val arguments = parseArguments(pending.arguments.toString())
+                val arguments = toolArguments(pending)
                 if (arguments.isFailure) {
-                    return encode(NeutralStreamChunk.Error(
-                        arguments.exceptionOrNull()?.message ?: "Invalid tool arguments", 502
-                    ))
+                    return encode(adapterError(arguments.exceptionOrNull()?.message ?: "Invalid tool arguments"))
                 }
                 frames.add(sse(wrapIfNeeded(toolCallPayload(
                     key.first, pending.id, pending.name, arguments.getOrThrow()
@@ -429,13 +494,16 @@ object ResponseEncoder {
                 addAll(pendingToolCalls.keys.map { key -> key.first })
                 if (isEmpty()) add(0)
             }
-            val toolCandidateIndexes = pendingToolCalls.keys.map { key -> key.first }.toSet()
             frames.addAll(flushToolCalls())
             if (failureStatusCode != null) return frames
+            validationError(hasDeliverableContent || emittedToolCallCount > 0, finishReasons.values)?.let {
+                return encode(it)
+            }
+            val toolCandidateIndexes = emittedToolCalls.map { key -> key.first }.toSet()
             val finishPayload = buildJsonObject {
                 put("candidates", buildJsonArray {
                     candidateIndexes.toSortedSet().forEach { choiceIndex ->
-                        val finishReason = if (choiceIndex in toolCandidateIndexes) {
+                        val finishReason = if (choiceIndex in toolCandidateIndexes && isNormalFinishReason(finishReasons[choiceIndex])) {
                             "TOOL_CALL"
                         } else {
                             finishReasonValue(finishReasons[choiceIndex])

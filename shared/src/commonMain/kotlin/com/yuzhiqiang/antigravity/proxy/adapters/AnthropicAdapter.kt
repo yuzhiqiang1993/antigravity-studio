@@ -9,6 +9,7 @@ import com.yuzhiqiang.antigravity.proxy.model.NeutralContent
 import com.yuzhiqiang.antigravity.proxy.model.NeutralMessage
 import com.yuzhiqiang.antigravity.proxy.model.NeutralRole
 import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
+import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
 import com.yuzhiqiang.antigravity.proxy.model.normalizedNeutralUsage
 import io.ktor.client.call.body
@@ -454,7 +455,10 @@ class AnthropicAdapter : ProviderAdapter {
                     ?: "Anthropic stream error"
                 return Result.success(
                     AnthropicStreamEventResult(
-                        chunks = listOf(NeutralStreamChunk.Error(errorMsg, statusCode, responseStarted = true)),
+                        chunks = listOf(NeutralStreamChunk.Error(
+                            errorMsg, statusCode, responseStarted = true,
+                            source = StreamErrorSource.UPSTREAM_RESPONSE
+                        )),
                         usage = previousUsage
                     )
                 )
@@ -531,7 +535,8 @@ class AnthropicAdapter : ProviderAdapter {
                     chunks.add(
                         NeutralStreamChunk.Error(
                             error?.get("message")?.jsonPrimitive?.contentOrNull ?: "Anthropic stream error",
-                            502
+                            502,
+                            source = StreamErrorSource.UPSTREAM_RESPONSE
                         )
                     )
                 }

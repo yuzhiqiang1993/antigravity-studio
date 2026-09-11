@@ -1,12 +1,16 @@
 package com.yuzhiqiang.antigravity.proxy.server
 
+import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
 import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
 import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
 import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
+import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.channels.ReceiveChannel
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 
 internal data class StreamAttemptResult(
     val error: NeutralStreamChunk.Error?,
@@ -19,7 +23,9 @@ internal data class StreamAttemptResult(
     val stallCount: Int = 0,
     val stallDurationMs: Long? = null,
     val committed: Boolean,
-    val completed: Boolean
+    val completed: Boolean,
+    // 尚未提交时由调用方决定重试还是写出，保留当前编码器的 usage 与结束原因。
+    val errorFrames: List<String> = emptyList()
 ) {
     val isSuccessful: Boolean
         get() = error == null && completed
@@ -29,6 +35,7 @@ internal data class StreamAttemptResult(
  * 增量转发一次上游流。首个可编码业务帧写出前允许调用方丢弃本次尝试并重试；
  * 一旦有帧写入下游，本次尝试即提交，后续错误必须在当前流内结束，不能重新请求上游。
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 internal suspend fun streamProviderAttempt(
     channel: ReceiveChannel<NeutralStreamChunk>,
     encoder: ResponseEncoder.GeminiStreamEncoder,
@@ -40,12 +47,19 @@ internal suspend fun streamProviderAttempt(
     mapError: (NeutralStreamChunk.Error) -> NeutralStreamChunk.Error = { it },
     onFrames: suspend (List<String>) -> Unit,
     onFirstToken: suspend (Long) -> Unit = {},
-    onHeartbeat: suspend () -> Unit = {}
+    onHeartbeat: suspend () -> Unit = {},
+    progressMessage: String? = null,
+    progressDelayMs: Long = 5_000L
 ): StreamAttemptResult {
     var latestUsage: NeutralUsage? = null
     var responseModelId: String? = null
     var committed = false
     var sawCompleted = false
+    var sawCandidateFinish = false
+    var receivedModelContent = false
+    var progressSent = false
+    val eventCounts = mutableMapOf<String, Int>()
+    var pendingReceived: ChannelResult<NeutralStreamChunk>? = null
     var idleDeadlineMs = clockMs() + idleTimeoutMs
 
     suspend fun emitFrames(frames: List<String>, containsMeaningfulContent: Boolean) {
@@ -62,9 +76,17 @@ internal suspend fun streamProviderAttempt(
 
     fun result(
         error: NeutralStreamChunk.Error? = null,
-        completed: Boolean = false
+        completed: Boolean = false,
+        errorFrames: List<String> = emptyList()
     ): StreamAttemptResult {
         val timing = timingTracker.snapshot()
+        if (error != null) {
+            AppLog.w("Proxy/Stream") {
+                "流响应失败 source=${error.source} status=${error.statusCode} " +
+                        "events=$eventCounts completed=$sawCompleted committed=$committed " +
+                        "progress=$progressSent modelContent=$receivedModelContent tools=${encoder.emittedToolCallCount}"
+            }
+        }
         return StreamAttemptResult(
             error = error,
             usage = latestUsage,
@@ -76,44 +98,58 @@ internal suspend fun streamProviderAttempt(
             stallCount = timing.stallCount,
             stallDurationMs = timing.stallDurationMs,
             committed = committed,
-            completed = completed
+            completed = completed,
+            errorFrames = errorFrames
         )
     }
 
     suspend fun fail(rawError: NeutralStreamChunk.Error): StreamAttemptResult {
         val error = mapError(rawError)
-        if (committed) {
-            emitFrames(encoder.encode(error), containsMeaningfulContent = false)
-        }
-        return result(error = error)
+        val frames = encoder.encode(error)
+        if (committed) emitFrames(frames, containsMeaningfulContent = false)
+        return result(error = error, errorFrames = frames)
     }
 
     suspend fun finish(): StreamAttemptResult {
         val previousToolCount = encoder.emittedToolCallCount
         val frames = encoder.finish()
-        val failureStatus = encoder.failureStatusCode
-        if (failureStatus == null || committed) {
-            emitFrames(frames, containsMeaningfulContent = encoder.emittedToolCallCount > previousToolCount)
+        val failure = encoder.failureError
+        if (failure == null || committed) {
+            emitFrames(frames, containsMeaningfulContent = failure == null &&
+                    encoder.emittedToolCallCount > previousToolCount)
         }
-        if (failureStatus != null) {
-            return result(
-                error = NeutralStreamChunk.Error(
-                    encoder.failureMessage ?: "Failed to finalize provider response",
-                    failureStatus,
-                    source = StreamErrorSource.STUDIO_ADAPTER
-                )
-            )
-        }
+        if (failure != null) return result(error = mapError(failure), errorFrames = frames)
         return result(completed = true)
+    }
+
+    suspend fun emitProgressIfDue() {
+        if (!progressMessage.isNullOrBlank() && !progressSent && !receivedModelContent && !sawCandidateFinish &&
+            clockMs() - requestStartTimeMs >= progressDelayMs && clockMs() < idleDeadlineMs
+        ) {
+            emitFrames(
+                encoder.encode(NeutralStreamChunk.ReasoningDelta(progressMessage)),
+                containsMeaningfulContent = false
+            )
+            progressSent = true
+        }
     }
 
     while (true) {
         val now = clockMs()
+        val canSendProgress = !progressMessage.isNullOrBlank() && !progressSent &&
+                !receivedModelContent && !sawCandidateFinish
+        val progressRemainingMs = if (canSendProgress) {
+            maxOf(1L, requestStartTimeMs + progressDelayMs - now)
+        } else Long.MAX_VALUE
         val remainingIdleMs = maxOf(1L, idleDeadlineMs - now)
-        val receiveTimeoutMs = minOf(heartbeatIntervalMs, remainingIdleMs)
-        val received = withTimeoutOrNull(receiveTimeoutMs) {
-            channel.receiveCatching()
+        val receiveTimeoutMs = minOf(heartbeatIntervalMs, remainingIdleMs, progressRemainingMs)
+        val checkedReadyEvent = pendingReceived != null
+        // 原子选择接收或超时，避免超时取消恰好吞掉已出队的首个业务事件。
+        val received = pendingReceived ?: select<ChannelResult<NeutralStreamChunk>?> {
+            channel.onReceiveCatching { it }
+            onTimeout(receiveTimeoutMs) { null }
         }
+        pendingReceived = null
 
         if (received == null) {
             if (clockMs() >= idleDeadlineMs) {
@@ -126,6 +162,7 @@ internal suspend fun streamProviderAttempt(
                 )
             }
             onHeartbeat()
+            emitProgressIfDue()
             continue
         }
 
@@ -142,6 +179,8 @@ internal suspend fun streamProviderAttempt(
             )
         }
 
+        val eventType = chunk.javaClass.simpleName
+        eventCounts[eventType] = (eventCounts[eventType] ?: 0) + 1
         val chunkReceivedAt = clockMs()
         timingTracker.recordFirstByte(chunkReceivedAt)
         idleDeadlineMs = chunkReceivedAt + idleTimeoutMs
@@ -153,23 +192,26 @@ internal suspend fun streamProviderAttempt(
         if (chunk is NeutralStreamChunk.Completed) {
             latestUsage = chunk.usage ?: latestUsage
             sawCompleted = true
+            sawCandidateFinish = sawCandidateFinish || chunk.finishReason != null
         }
         val meaningfulContent = isMeaningfulContentChunk(chunk)
+        receivedModelContent = receivedModelContent || meaningfulContent
         val previousToolCount = encoder.emittedToolCallCount
         val frames = encoder.encode(chunk)
-        val failureStatus = encoder.failureStatusCode
-        if (failureStatus != null) {
+        val failure = encoder.failureError
+        if (failure != null) {
             if (committed) emitFrames(frames, containsMeaningfulContent = false)
-            return result(
-                error = NeutralStreamChunk.Error(
-                    encoder.failureMessage ?: "Failed to encode provider response",
-                    failureStatus,
-                    source = StreamErrorSource.STUDIO_ADAPTER
-                )
-            )
+            return result(error = mapError(failure), errorFrames = frames)
         }
         emitFrames(frames, containsMeaningfulContent = meaningfulContent ||
                 encoder.emittedToolCallCount > previousToolCount)
+        if (!receivedModelContent && !sawCandidateFinish && !progressSent) {
+            // 元数据后最多预取一次，优先交付已就绪的正文/结束；连续元数据仍不能饿死提示。
+            if (!checkedReadyEvent) {
+                pendingReceived = channel.tryReceive().takeIf { it.isSuccess || it.isClosed }
+            }
+            if (pendingReceived == null) emitProgressIfDue()
+        }
     }
 }
 

@@ -92,7 +92,9 @@ class ByokForwardHandler(
         val baseDelayMs = maxOf(100L, route.provider.retryDelayMs)
         var attempt = 0
         var collected: List<NeutralStreamChunk> = emptyList()
+        var encoded: Result<String> = Result.success("")
         var errorChunk: NeutralStreamChunk.Error? = null
+        var emptyResponseRetries = 0
 
         while (attempt <= maxRetries) {
             attempt++
@@ -111,55 +113,43 @@ class ByokForwardHandler(
                     )
                 )
             }
-            errorChunk = collected.filterIsInstance<NeutralStreamChunk.Error>()
-                .firstOrNull()
-                ?.let(::classifyErrorSource)
-                ?.let(::toUserFacingError)
-            if (errorChunk == null || !isRetryableError(errorChunk) || attempt > maxRetries) {
-                break
-            }
+            encoded = ResponseEncoder.encodeChunksToGeminiJsonResult(
+                collected, route.request.targetUpstreamModelId, cloudCode
+            )
+            errorChunk = collected.filterIsInstance<NeutralStreamChunk.Error>().firstOrNull()
+                ?: encoded.exceptionOrNull()?.let { error ->
+                    (error as? ResponseEncoder.ResponseValidationException)?.error
+                        ?: NeutralStreamChunk.Error(
+                            error.message ?: "Failed to encode provider response",
+                            502,
+                            source = StreamErrorSource.STUDIO_ADAPTER
+                        )
+                }
+            errorChunk = errorChunk?.let(::classifyErrorSource)?.let(::toUserFacingError)
+            val failure = errorChunk ?: break
+            if (!canRetryAttempt(failure, false, attempt, maxRetries, emptyResponseRetries)) break
+            if (isEmptyResponse(failure)) emptyResponseRetries++
             delay(calculateBackoff(attempt, baseDelayMs))
         }
 
         val retryCount = attempt - 1
-        if (errorChunk != null) {
-            collected = collected.map { chunk ->
-                if (chunk is NeutralStreamChunk.Error) {
-                    toUserFacingError(classifyErrorSource(chunk))
-                } else {
-                    chunk
-                }
-            }
-        }
-        val encoded = ResponseEncoder.encodeChunksToGeminiJsonResult(
-            collected,
-            route.request.targetUpstreamModelId,
-            cloudCode
-        )
-        val encoderError = encoded.exceptionOrNull()
-        val status = errorChunk?.statusCode ?: if (encoderError != null) 502 else 200
+        val status = errorChunk?.statusCode ?: 200
         val usage = collected.filterIsInstance<NeutralStreamChunk.Completed>()
             .lastOrNull { it.usage != null }
             ?.usage
         val responseModelId = collected.filterIsInstance<NeutralStreamChunk.ResponseMetadata>()
             .lastOrNull()
             ?.responseModelId
-        val body = encoded.getOrElse { error ->
-            ResponseEncoder.encodeErrorToGeminiJson(
-                error.message ?: "Failed to encode provider response",
-                502,
-                cloudCode
-            )
-        }
+        val body = errorChunk?.let { ResponseEncoder.encodeErrorToGeminiJson(it.message, it.statusCode, cloudCode) }
+            ?: encoded.getOrThrow()
         val durationMs = System.currentTimeMillis() - startTime
         ActivityRecorder.finishActivity(
             id = logId,
             statusCode = status,
             durationMs = durationMs,
             providerName = route.provider.name,
-            errorMessage = errorChunk?.message ?: encoderError?.message,
-            errorSource = errorChunk?.source?.name
-                ?: encoderError?.let { StreamErrorSource.STUDIO_ADAPTER.name },
+            errorMessage = errorChunk?.message,
+            errorSource = errorChunk?.source?.name,
             usage = usage,
             responseModelId = responseModelId,
             retryCount = retryCount,
@@ -218,32 +208,40 @@ class ByokForwardHandler(
                 writeHeartbeat()
 
                 var finalResult: StreamAttemptResult? = null
+                var emptyResponseRetries = 0
                 while (attempt <= maxRetries) {
                     attempt++
                     if (attempt > 1) {
                         ActivityRecorder.updateRetryCount(logId, attempt - 1)
                     }
 
+                    val streamEncoder = ResponseEncoder.newStreamEncoder(
+                        cloudCode,
+                        route.request.targetUpstreamModelId
+                    )
+                    var attemptCommitted = false
+
                     val attemptResult = try {
                         val channel = openProviderStream(route)
                         try {
                             streamProviderAttempt(
                                 channel = channel,
-                                encoder = ResponseEncoder.newStreamEncoder(
-                                    cloudCode,
-                                    route.request.targetUpstreamModelId
-                                ),
+                                encoder = streamEncoder,
                                 requestStartTimeMs = startTime,
                                 idleTimeoutMs = idleTimeoutMs,
                                 timingTracker = timingTracker,
                                 mapError = { error ->
                                     toUserFacingError(classifyErrorSource(error))
                                 },
-                                onFrames = ::writeFrames,
+                                onFrames = { frames ->
+                                    writeFrames(frames)
+                                    if (frames.isNotEmpty()) attemptCommitted = true
+                                },
                                 onFirstToken = { elapsedMs ->
                                     ActivityRecorder.updateFirstToken(logId, elapsedMs)
                                 },
-                                onHeartbeat = ::writeHeartbeat
+                                onHeartbeat = ::writeHeartbeat,
+                                progressMessage = "[Studio] 正在等待模型响应…\n"
                             )
                         } finally {
                             channel.cancel()
@@ -252,16 +250,21 @@ class ByokForwardHandler(
                         if (error is kotlinx.coroutines.CancellationException || error is DownstreamWriteException) {
                             throw error
                         }
-                        val upstreamError = NeutralStreamChunk.Error(
-                            error.message ?: "上游流式请求失败",
-                            ProviderAdapter.upstreamFailureStatus(error),
-                            source = StreamErrorSource.UPSTREAM_TRANSPORT
+                        val failure = NeutralStreamChunk.Error(
+                            error.message ?: "Studio 流式处理失败",
+                            502,
+                            source = StreamErrorSource.STUDIO_PROXY
                         )
+                        if (attemptCommitted) {
+                            val errorEncoder = ResponseEncoder.newStreamEncoder(
+                                cloudCode, route.request.targetUpstreamModelId
+                            )
+                            writeFrames(errorEncoder.encode(failure))
+                        }
                         StreamAttemptResult(
-                            error = toUserFacingError(classifyErrorSource(upstreamError)),
+                            error = failure,
                             usage = null,
-                            firstTokenMs = null,
-                            committed = false,
+                            committed = attemptCommitted,
                             completed = false
                         )
                     }
@@ -276,7 +279,10 @@ class ByokForwardHandler(
                         502,
                         source = StreamErrorSource.UPSTREAM_TRANSPORT
                     )
-                    if (!isRetryableError(retryError) || attempt > maxRetries) break
+                    if (!canRetryAttempt(
+                            retryError, attemptResult.committed, attempt, maxRetries, emptyResponseRetries
+                        )) break
+                    if (isEmptyResponse(retryError)) emptyResponseRetries++
 
                     delay(calculateBackoff(attempt, baseDelayMs))
                     writeHeartbeat()
@@ -297,7 +303,8 @@ class ByokForwardHandler(
                             cloudCode,
                             route.request.targetUpstreamModelId
                         )
-                        writeFrames(encoder.encode(finalError))
+                        writeFrames(outcome?.errorFrames?.takeIf { it.isNotEmpty() }
+                            ?: encoder.encode(finalError))
                     }
                 }
             }
@@ -426,6 +433,20 @@ class ByokForwardHandler(
             }
             return error.copy(source = source)
         }
+
+        internal fun isEmptyResponse(error: NeutralStreamChunk.Error): Boolean =
+            error.source == StreamErrorSource.UPSTREAM_RESPONSE &&
+                    error.message.startsWith("empty_upstream_response:")
+
+        internal fun canRetryAttempt(
+            error: NeutralStreamChunk.Error,
+            committed: Boolean,
+            attempt: Int,
+            maxRetries: Int,
+            emptyResponseRetries: Int
+        ): Boolean = !committed && attempt <= maxRetries &&
+                error.source != StreamErrorSource.STUDIO_PROXY &&
+                (!isEmptyResponse(error) || emptyResponseRetries == 0) && isRetryableError(error)
 
         fun isRetryableError(statusCode: Int): Boolean {
             return (statusCode in 500..599 && statusCode != 501) ||

@@ -6,6 +6,7 @@ import com.yuzhiqiang.antigravity.proxy.model.NeutralChatRequest
 import com.yuzhiqiang.antigravity.proxy.model.NeutralContent
 import com.yuzhiqiang.antigravity.proxy.model.NeutralRole
 import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
+import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
 import com.yuzhiqiang.antigravity.proxy.model.normalizedNeutralUsage
 import io.ktor.client.call.body
@@ -454,7 +455,8 @@ class GeminiAdapter : ProviderAdapter {
                     listOf(
                         NeutralStreamChunk.Error(
                             error["message"]?.jsonPrimitive?.contentOrNull ?: "Gemini response error",
-                            statusCode
+                            statusCode,
+                            source = StreamErrorSource.UPSTREAM_RESPONSE
                         )
                     )
                 )

@@ -58,6 +58,7 @@ class ResponseEncoderTest {
     @Test
     fun streamEncoderAttachesFinalUsageToFinishFrame() {
         val encoder = ResponseEncoder.newStreamEncoder()
+        encoder.encode(NeutralStreamChunk.TextDelta("answer", choiceIndex = 2))
         encoder.encode(
             NeutralStreamChunk.Completed(
                 finishReason = "stop",
@@ -89,6 +90,7 @@ class ResponseEncoderTest {
     fun geminiUsageKeepsUnattributedTokensOnlyInReportedTotal() {
         val body = ResponseEncoder.encodeChunksToGeminiJson(
             listOf(
+                NeutralStreamChunk.TextDelta("answer"),
                 NeutralStreamChunk.Completed(
                     usage = NeutralUsage(
                         inputTokens = 10,
@@ -146,6 +148,7 @@ class ResponseEncoderTest {
         val body = ResponseEncoder.encodeChunksToGeminiJson(
             chunks = listOf(
                 NeutralStreamChunk.ResponseMetadata("provider-response-model"),
+                NeutralStreamChunk.TextDelta("answer"),
                 NeutralStreamChunk.Completed()
             ),
             modelVersion = "requested-provider-model"

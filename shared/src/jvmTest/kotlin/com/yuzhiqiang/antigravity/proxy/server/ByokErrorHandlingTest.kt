@@ -1,6 +1,9 @@
 package com.yuzhiqiang.antigravity.proxy.server
 
 import com.yuzhiqiang.antigravity.domain.model.Provider
+import com.yuzhiqiang.antigravity.proxy.adapters.AnthropicAdapter
+import com.yuzhiqiang.antigravity.proxy.adapters.GeminiAdapter
+import com.yuzhiqiang.antigravity.proxy.adapters.OpenAiChatCompletionsCodec
 import com.yuzhiqiang.antigravity.proxy.adapters.OpenAiResponsesCodec
 import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
 import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
@@ -118,6 +121,52 @@ class ByokErrorHandlingTest {
                 )
             )
         )
+    }
+
+    @Test
+    fun emptyResponseRetryRequiresUncommittedAttemptAndBothBudgets() {
+        val empty = NeutralStreamChunk.Error(
+            "empty_upstream_response: 上游未返回可交付结果",
+            502,
+            source = StreamErrorSource.UPSTREAM_RESPONSE
+        )
+        assertTrue(ByokForwardHandler.canRetryAttempt(empty, false, 1, 3, 0))
+        assertFalse(ByokForwardHandler.canRetryAttempt(empty, true, 1, 3, 0))
+        assertFalse(ByokForwardHandler.canRetryAttempt(empty, false, 2, 3, 1))
+        assertFalse(ByokForwardHandler.canRetryAttempt(empty, false, 1, 0, 0))
+        assertFalse(ByokForwardHandler.canRetryAttempt(empty, false, 4, 3, 0))
+
+        for (error in listOf(
+            empty.copy(source = StreamErrorSource.STUDIO_ADAPTER),
+            empty.copy(source = StreamErrorSource.STUDIO_PROXY),
+            empty.copy(statusCode = 401),
+            empty.copy(statusCode = 422, message = "truncated_upstream_response: max_tokens"),
+            empty.copy(statusCode = 422, message = "blocked_upstream_response: safety")
+        )) {
+            assertFalse(ByokForwardHandler.canRetryAttempt(error, false, 1, 3, 0))
+        }
+        val transport = empty.copy(message = "connection reset", source = StreamErrorSource.UPSTREAM_TRANSPORT)
+        assertTrue(ByokForwardHandler.canRetryAttempt(transport, false, 2, 3, 1))
+    }
+
+    @Test
+    fun explicitProtocolErrorsRemainRetryable() {
+        val errors = listOf(
+            OpenAiChatCompletionsCodec.parseChunk(
+                """{"error":{"code":429,"message":"Resource exhausted"}}"""
+            ).getOrThrow().single() as NeutralStreamChunk.Error,
+            AnthropicAdapter().parseEvent(
+                """{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"""
+            ).getOrThrow().chunks.single() as NeutralStreamChunk.Error,
+            GeminiAdapter().parseResponse(
+                """{"error":{"code":429,"message":"Resource exhausted"}}"""
+            ).getOrThrow().single() as NeutralStreamChunk.Error
+        )
+        errors.forEach { error ->
+            val classified = ByokForwardHandler.classifyErrorSource(error)
+            assertEquals(StreamErrorSource.UPSTREAM_RESPONSE, classified.source)
+            assertTrue(ByokForwardHandler.canRetryAttempt(classified, false, 1, 2, 0))
+        }
     }
 
     @Test

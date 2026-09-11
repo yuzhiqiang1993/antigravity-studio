@@ -6,6 +6,7 @@ import com.yuzhiqiang.antigravity.proxy.model.NeutralContent
 import com.yuzhiqiang.antigravity.proxy.model.NeutralMessage
 import com.yuzhiqiang.antigravity.proxy.model.NeutralRole
 import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
+import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
 import com.yuzhiqiang.antigravity.proxy.model.normalizedNeutralUsage
 import kotlinx.serialization.json.Json
@@ -114,7 +115,8 @@ internal object OpenAiChatCompletionsCodec {
                     listOf(
                         NeutralStreamChunk.Error(
                             error["message"]?.jsonPrimitive?.contentOrNull ?: "OpenAI stream error",
-                            statusCode
+                            statusCode,
+                            source = StreamErrorSource.UPSTREAM_RESPONSE
                         )
                     )
                 )
