@@ -85,11 +85,24 @@ class LocalProxyServer(
 
         return try {
             val server = embeddedServer(CIO, host = "127.0.0.1", port = availablePort) {
+                intercept(ApplicationCallPipeline.Plugins) {
+                    val hostHeader = call.request.headers[HttpHeaders.Host]
+                    if (!isAllowedHost(hostHeader)) {
+                        call.respond(HttpStatusCode.Forbidden, "Forbidden: Invalid Host header")
+                        finish()
+                        return@intercept
+                    }
+                    val originHeader = call.request.headers[HttpHeaders.Origin]
+                    if (originHeader != null && !isTrustedOrigin(originHeader)) {
+                        call.respond(HttpStatusCode.Forbidden, "Forbidden: Untrusted Origin")
+                        finish()
+                        return@intercept
+                    }
+                    applyCorsHeaders(call)
+                }
                 routing {
                     options("/{...}") {
-                        call.response.headers.append("Access-Control-Allow-Origin", "*")
-                        call.response.headers.append("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS")
-                        call.response.headers.append("Access-Control-Allow-Headers", "*")
+                        applyCorsHeaders(call)
                         call.respond(HttpStatusCode.OK)
                     }
                     post("/{...}") {
@@ -665,6 +678,41 @@ class LocalProxyServer(
 
     companion object {
         const val MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024L // 32 MiB
+
+        internal fun isAllowedHost(hostHeader: String?): Boolean {
+            if (hostHeader.isNullOrBlank()) return true
+            val trimmed = hostHeader.trim().lowercase()
+            val host = when {
+                trimmed.startsWith('[') -> trimmed.substringBefore(']').removePrefix("[")
+                trimmed.count { it == ':' } == 1 -> trimmed.substringBefore(':')
+                else -> trimmed
+            }
+            return host == "127.0.0.1" || host == "localhost" || host == "::1"
+        }
+
+        internal fun isTrustedOrigin(origin: String?): Boolean {
+            if (origin.isNullOrBlank() || origin.trim().lowercase() == "null") return true
+            val lower = origin.trim().lowercase()
+            return lower.startsWith("http://127.0.0.1") ||
+                    lower.startsWith("http://localhost") ||
+                    lower.startsWith("https://127.0.0.1") ||
+                    lower.startsWith("https://localhost") ||
+                    lower.startsWith("vscode-webview://") ||
+                    lower.startsWith("chrome-extension://")
+        }
+
+        internal fun applyCorsHeaders(call: ApplicationCall) {
+            val origin = call.request.headers[HttpHeaders.Origin]
+            if (!origin.isNullOrBlank() && origin.trim().lowercase() != "null" && isTrustedOrigin(origin)) {
+                call.response.header(HttpHeaders.AccessControlAllowOrigin, origin.trim())
+                call.response.header(HttpHeaders.Vary, HttpHeaders.Origin)
+                call.response.header(
+                    HttpHeaders.AccessControlAllowMethods,
+                    "GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS"
+                )
+                call.response.header(HttpHeaders.AccessControlAllowHeaders, "*")
+            }
+        }
     }
 }
 
