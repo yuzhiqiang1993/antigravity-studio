@@ -37,6 +37,7 @@ import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionDelegate
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionUiState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -789,18 +790,20 @@ class AppViewModel(
     }
 
     private fun loadHistoricalLogs(page: Int, pageSize: Int) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
+            ActivityDatabaseManager.flush()
             val logs = ActivityDatabaseManager.getLogsPage(page, pageSize)
             _activityHistoricalLogs.value = logs
         }
     }
 
     fun clearActivityLogs() {
-        ActivityRecorder.clear()
-        _activityHistoricalLogs.value = emptyList()
-        _activityCurrentPage.value = 1
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
+            ActivityRecorder.clear()
+            ActivityDatabaseManager.flush()
             ActivityDatabaseManager.clearAll()
+            _activityHistoricalLogs.value = emptyList()
+            _activityCurrentPage.value = 1
         }
     }
 

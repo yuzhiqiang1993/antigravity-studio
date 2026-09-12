@@ -202,5 +202,34 @@ class ActivityDatabaseManagerTest {
             assertEquals("page-log-1", page3[0].id)
         }
     }
+
+    @Test
+    fun testFlushGuaranteesConsistencyBeforePagingAndClearAll() = runBlocking {
+        // 往队列投递日志
+        for (i in 1..10) {
+            ActivityDatabaseManager.enqueue(
+                ActivityLog(
+                    id = "consistency-log-$i",
+                    timestamp = System.currentTimeMillis() + i * 10L,
+                    method = "POST",
+                    path = "/v1/chat/completions"
+                )
+            )
+        }
+        // 调用 flush 保证队列全部入库
+        ActivityDatabaseManager.flush()
+        val total = ActivityDatabaseManager.getTotalLogCount()
+        assertEquals(10, total, "调用 flush 后所有入库队列必须全部完成持久化")
+
+        // 分页查询第 2 页
+        val page2 = ActivityDatabaseManager.getLogsPage(page = 2, pageSize = 3)
+        assertEquals(3, page2.size, "第 2 页应稳定返回 3 条数据")
+
+        // 测试 flush 与 clearAll 的协同清空
+        ActivityDatabaseManager.flush()
+        ActivityDatabaseManager.clearAll()
+        val afterClearTotal = ActivityDatabaseManager.getTotalLogCount()
+        assertEquals(0, afterClearTotal, "清空后数据库总记录必须为 0")
+    }
 }
 
