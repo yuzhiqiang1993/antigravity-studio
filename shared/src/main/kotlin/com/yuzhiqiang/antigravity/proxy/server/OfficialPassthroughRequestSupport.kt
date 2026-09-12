@@ -10,6 +10,14 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.httpMethod
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 internal object OfficialPassthroughRequestSupport {
     fun debugBody(rawBody: ByteArray, isDebug: Boolean): String? {
@@ -22,15 +30,16 @@ internal object OfficialPassthroughRequestSupport {
         rawBody: ByteArray,
         overrideAccessToken: String? = null
     ) {
+        val sanitizedBody = sanitizeOfficialRequestBody(rawBody)
         builder.method = call.request.httpMethod
         builder.header(HttpHeaders.AcceptEncoding, "identity")
-        if (rawBody.isNotEmpty() && builder.method != HttpMethod.Head) {
+        if (sanitizedBody.isNotEmpty() && builder.method != HttpMethod.Head) {
             builder.contentType(
                 call.request.headers[HttpHeaders.ContentType]
                     ?.let { runCatching { ContentType.parse(it) }.getOrNull() }
                     ?: ContentType.Application.Json
             )
-            builder.setBody(rawBody)
+            builder.setBody(sanitizedBody)
         } else if (builder.method == HttpMethod.Post ||
             builder.method == HttpMethod.Put ||
             builder.method == HttpMethod.Patch
@@ -54,6 +63,70 @@ internal object OfficialPassthroughRequestSupport {
         builder.header(HttpHeaders.AcceptEncoding, "identity")
         builder.setBody(rawBody)
         copyRequestHeaders(call, builder)
+    }
+
+    internal fun sanitizeOfficialRequestBody(rawBody: ByteArray): ByteArray {
+        if (rawBody.isEmpty()) return rawBody
+        val text = rawBody.decodeToString()
+        if (!text.contains("\"thought\"") && !text.contains("[Studio]")) {
+            return rawBody
+        }
+        return try {
+            val root = OfficialPassthroughJson.catalog.parseToJsonElement(text) as? JsonObject ?: return rawBody
+            val contents = root["contents"] as? JsonArray ?: return rawBody
+            var modified = false
+            val newContents = contents.map { msgElement ->
+                val msg = msgElement as? JsonObject ?: return@map msgElement
+                val role = msg["role"]?.jsonPrimitive?.contentOrNull
+                val parts = msg["parts"] as? JsonArray ?: return@map msgElement
+                if (role != "model") return@map msgElement
+
+                val cleanedParts = mutableListOf<JsonObject>()
+                for (partElement in parts) {
+                    val part = partElement as? JsonObject ?: continue
+                    val isThought = part["thought"]?.jsonPrimitive?.booleanOrNull == true
+                    val hasSignature = !part["thoughtSignature"]?.jsonPrimitive?.contentOrNull.isNullOrBlank() ||
+                            !part["thought_signature"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()
+                    val textContent = part["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+
+                    if (textContent.contains("[Studio] 正在等待模型响应")) {
+                        modified = true
+                        continue
+                    }
+                    if (isThought && !hasSignature) {
+                        modified = true
+                        continue
+                    }
+                    if (!isThought && hasSignature) {
+                        modified = true
+                        cleanedParts.add(JsonObject(part.filterKeys { it != "thoughtSignature" && it != "thought_signature" }))
+                    } else {
+                        cleanedParts.add(part)
+                    }
+                }
+
+                if (cleanedParts.size != parts.size || modified) {
+                    val finalParts = if (cleanedParts.isEmpty()) {
+                        buildJsonArray { add(buildJsonObject { put("text", "") }) }
+                    } else {
+                        JsonArray(cleanedParts)
+                    }
+                    JsonObject(msg.toMutableMap().apply { put("parts", finalParts) })
+                } else {
+                    msg
+                }
+            }
+            if (modified) {
+                val newRoot = JsonObject(root.toMutableMap().apply {
+                    put("contents", JsonArray(newContents))
+                })
+                OfficialPassthroughJson.catalog.encodeToString(JsonObject.serializer(), newRoot).encodeToByteArray()
+            } else {
+                rawBody
+            }
+        } catch (_: Throwable) {
+            rawBody
+        }
     }
 
     private fun copyRequestHeaders(call: ApplicationCall, builder: HttpRequestBuilder) {

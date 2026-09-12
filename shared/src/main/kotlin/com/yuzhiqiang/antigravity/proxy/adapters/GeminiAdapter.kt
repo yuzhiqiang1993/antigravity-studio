@@ -322,11 +322,15 @@ class GeminiAdapter : ProviderAdapter {
             for (content in message.contents) {
                 when (content) {
                     is NeutralContent.Text -> parts.add(buildJsonObject { put("text", content.text) })
-                    is NeutralContent.Thinking -> parts.add(buildJsonObject {
-                        put("thought", true)
-                        put("text", content.text)
-                        content.signature?.let { put("thoughtSignature", it) }
-                    })
+                    is NeutralContent.Thinking -> {
+                        if (!content.signature.isNullOrBlank()) {
+                            parts.add(buildJsonObject {
+                                put("thought", true)
+                                put("text", content.text)
+                                put("thoughtSignature", content.signature)
+                            })
+                        }
+                    }
 
                     is NeutralContent.Image -> parts.add(buildJsonObject {
                         put("inlineData", buildJsonObject {
