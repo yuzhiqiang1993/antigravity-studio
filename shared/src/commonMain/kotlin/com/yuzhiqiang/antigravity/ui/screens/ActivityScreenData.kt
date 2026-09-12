@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
 import androidx.compose.runtime.*
+import com.yuzhiqiang.antigravity.domain.model.endToEndTokensPerSecond
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.utils.calculateCacheHitRate
@@ -93,7 +94,7 @@ data class ModelLatencyStat(
     val minTps: Double? = null,
     val maxTps: Double? = null,
     val p50Tps: Double? = null,
-    val averageTpotMs: Double? = null,
+    val throughputSampleCount: Int = 0,
     val p95MaxChunkGapMs: Long = 0L,
     val averageQueueWaitMs: Long? = null,
     val totalStallCount: Int = 0,
@@ -129,8 +130,8 @@ internal fun calculateActivityStatistics(logs: List<ActivityLog>): ActivityStati
         ?.toLong() ?: 0L
     val averageFirstTokenMs = firstTokenSamples(logs).takeIf { it.isNotEmpty() }?.average()?.toLong()
     val averageTps = successfulLogs.mapNotNull {
-        it.tokensPerSecond?.takeIf { tps ->
-            tps > 0.0 && tps <= com.yuzhiqiang.antigravity.domain.model.MAX_REASONABLE_TPS
+        it.endToEndTokensPerSecond?.takeIf { tps ->
+            tps.isFinite() && tps > 0.0
         }
     }
         .takeIf { it.isNotEmpty() }
@@ -182,7 +183,7 @@ internal fun calculateModelLatencyStats(logs: List<ActivityLog>): List<ModelLate
             val (modelId, resolvedDisplayName) = groupedLogs.first().first
             val modelLogs = groupedLogs.map { it.second }
             val successfulLogs = modelLogs.filter { !it.isPending && it.statusCode in 200..399 }
-            val firstByteLogs = successfulLogs.mapNotNull { it.firstByteMs?.takeIf { ms -> ms > 0L } }
+            val firstByteLogs = successfulLogs.mapNotNull { it.firstByteMs?.takeIf { ms -> ms >= 0L } }
             val firstTokenLogs = firstTokenSamples(modelLogs)
             val avgFirstToken = if (firstTokenLogs.isNotEmpty()) firstTokenLogs.average().toLong() else 0L
             val minFirstToken = if (firstTokenLogs.isNotEmpty()) firstTokenLogs.minOrNull() ?: 0L else 0L
@@ -199,17 +200,14 @@ internal fun calculateModelLatencyStats(logs: List<ActivityLog>): List<ModelLate
             val p95Duration = calculatePercentile(durationLogs, 95.0)
 
             val tpsList = successfulLogs.mapNotNull {
-                it.tokensPerSecond?.takeIf { tps ->
-                    tps > 0.0 && tps <= com.yuzhiqiang.antigravity.domain.model.MAX_REASONABLE_TPS
+                it.endToEndTokensPerSecond?.takeIf { tps ->
+                    tps.isFinite() && tps > 0.0
                 }
             }
             val avgTps = if (tpsList.isNotEmpty()) tpsList.average() else null
             val minTps = tpsList.minOrNull()
             val maxTps = tpsList.maxOrNull()
             val p50Tps = calculateDoublePercentile(tpsList, 50.0)
-
-            val tpotList = successfulLogs.mapNotNull { it.timePerOutputTokenMs?.takeIf { tpot -> tpot > 0.0 } }
-            val avgTpot = if (tpotList.isNotEmpty()) tpotList.average() else null
 
             val gapList = successfulLogs.mapNotNull { it.maxChunkGapMs?.takeIf { gap -> gap > 0 } }
             val p95MaxGap = calculatePercentile(gapList, 95.0)
@@ -239,7 +237,7 @@ internal fun calculateModelLatencyStats(logs: List<ActivityLog>): List<ModelLate
                 minTps = minTps,
                 maxTps = maxTps,
                 p50Tps = p50Tps,
-                averageTpotMs = avgTpot,
+                throughputSampleCount = tpsList.size,
                 p95MaxChunkGapMs = p95MaxGap,
                 averageQueueWaitMs = avgQueueWait,
                 totalStallCount = totalStalls,

@@ -28,7 +28,7 @@ internal class OfficialPassthroughCatalogHandler(
         call: ApplicationCall,
         path: String,
         rawBody: String,
-        startTime: Long,
+        timing: RequestTiming,
         queueWaitMs: Long? = null
     ) {
         val officialUrlResult = OfficialPassthroughRouting.officialUrl(
@@ -41,24 +41,28 @@ internal class OfficialPassthroughCatalogHandler(
 
         if (officialUrlResult.isFailure) {
             val message = officialUrlResult.exceptionOrNull()?.message ?: "Invalid official Cloud Code endpoint"
-            recordFailure(
-                path,
-                null,
-                startTime,
-                502,
-                message,
-                errorSource = StreamErrorSource.STUDIO_PROXY,
-                queueWaitMs = queueWaitMs
-            )
-            OfficialPassthroughErrorResponder.respondError(
-                call,
-                HttpStatusCode.BadGateway,
-                message,
-                "native_forwarding_failed"
-            )
+            try {
+                OfficialPassthroughErrorResponder.respondError(
+                    call,
+                    HttpStatusCode.BadGateway,
+                    message,
+                    "native_forwarding_failed"
+                )
+            } finally {
+                recordFailure(
+                    path,
+                    null,
+                    timing,
+                    502,
+                    message,
+                    errorSource = StreamErrorSource.STUDIO_PROXY,
+                    queueWaitMs = queueWaitMs
+                )
+            }
             return
         }
 
+        var responseStarted = false
         try {
             val officialUrl = officialUrlResult.getOrThrow()
             val response = ProviderAdapter.officialClientFor(officialUrl).preparePost(officialUrl) {
@@ -70,24 +74,32 @@ internal class OfficialPassthroughCatalogHandler(
                 throw IllegalStateException(error.message ?: "Failed to read official catalog response", error)
             }
             if (response.status.value !in 200..299) {
-                recordFailure(
-                    path,
-                    null,
-                    startTime,
-                    response.status.value,
-                    body,
-                    errorSource = StreamErrorSource.UPSTREAM_RESPONSE,
-                    queueWaitMs = queueWaitMs,
-                    requestHeaders = requestHeaders,
-                    requestBody = if (isDebug) rawBody else null,
-                    responseHeaders = responseHeaders,
-                    responseBody = if (isDebug) body else null
-                )
-                call.respondText(
-                    OfficialPassthroughRouting.rewriteOfficialUrls(body, call, actualPortProvider),
-                    response.contentType() ?: ContentType.Application.Json,
-                    response.status
-                )
+                responseStarted = true
+                var deliveryError: Throwable? = null
+                try {
+                    call.respondText(
+                        OfficialPassthroughRouting.rewriteOfficialUrls(body, call, actualPortProvider),
+                        response.contentType() ?: ContentType.Application.Json,
+                        response.status
+                    )
+                } catch (error: Throwable) {
+                    deliveryError = error
+                    throw error
+                } finally {
+                    recordFailure(
+                        path,
+                        null,
+                        timing,
+                        if (deliveryError == null) response.status.value else 502,
+                        deliveryError?.message ?: body,
+                        errorSource = if (deliveryError == null) StreamErrorSource.UPSTREAM_RESPONSE else StreamErrorSource.STUDIO_PROXY,
+                        queueWaitMs = queueWaitMs,
+                        requestHeaders = requestHeaders,
+                        requestBody = if (isDebug) rawBody else null,
+                        responseHeaders = responseHeaders,
+                        responseBody = if (isDebug) body else null
+                    )
+                }
                 return
             }
             val parsedRoot = OfficialPassthroughJson.catalog.parseToJsonElement(body) as? JsonObject
@@ -107,29 +119,39 @@ internal class OfficialPassthroughCatalogHandler(
             )
             val responseJson = CatalogInjector.injectCustomModels(overridden, configStore.currentConfig)
             val clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call)
-            recordActivity(
-                path = path,
-                modelId = null,
-                startTime = startTime,
-                status = response.status.value,
-                message = null,
-                clientSource = clientSource,
-                requestHeaders = requestHeaders,
-                requestBody = if (isDebug) rawBody else null,
-                responseHeaders = responseHeaders,
-                responseBody = if (isDebug) responseJson.toString() else null,
-                queueWaitMs = queueWaitMs
-            )
-            call.respondText(
-                OfficialPassthroughRouting.rewriteOfficialUrls(responseJson.toString(), call, actualPortProvider),
-                response.contentType() ?: ContentType.Application.Json,
-                response.status
-            )
+            responseStarted = true
+            var deliveryError: Throwable? = null
+            try {
+                call.respondText(
+                    OfficialPassthroughRouting.rewriteOfficialUrls(responseJson.toString(), call, actualPortProvider),
+                    response.contentType() ?: ContentType.Application.Json,
+                    response.status
+                )
+            } catch (error: Throwable) {
+                deliveryError = error
+                throw error
+            } finally {
+                recordActivity(
+                    path = path,
+                    modelId = null,
+                    timing = timing,
+                    status = if (deliveryError == null) response.status.value else 502,
+                    message = deliveryError?.message,
+                    errorSource = deliveryError?.let { StreamErrorSource.STUDIO_PROXY },
+                    clientSource = clientSource,
+                    requestHeaders = requestHeaders,
+                    requestBody = if (isDebug) rawBody else null,
+                    responseHeaders = responseHeaders,
+                    responseBody = if (isDebug) responseJson.toString() else null,
+                    queueWaitMs = queueWaitMs
+                )
+            }
         } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException || responseStarted) throw error
             respondCatalogFallback(
                 call,
                 path,
-                startTime,
+                timing,
                 error.message ?: "官方目录获取失败",
                 rawBody,
                 queueWaitMs
@@ -140,7 +162,7 @@ internal class OfficialPassthroughCatalogHandler(
     suspend fun respondCatalogFallback(
         call: ApplicationCall,
         path: String,
-        startTime: Long,
+        timing: RequestTiming,
         reason: String,
         rawBody: String? = null,
         queueWaitMs: Long? = null
@@ -172,39 +194,46 @@ internal class OfficialPassthroughCatalogHandler(
             reason
         }
         val clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call)
-        recordActivity(
-            path = path,
-            modelId = null,
-            startTime = startTime,
-            status = status.value,
-            message = if (status == HttpStatusCode.OK) null else finalReason,
-            errorSource = errorSource.takeIf { status != HttpStatusCode.OK },
-            clientSource = clientSource,
-            requestHeaders = requestHeaders,
-            requestBody = if (isDebug) rawBody else null,
-            responseBody = if (isDebug) fallback.toString() else null,
-            queueWaitMs = queueWaitMs
-        )
-        if (hasCustomModels) {
-            call.respondText(
-                OfficialPassthroughRouting.rewriteOfficialUrls(fallback.toString(), call, actualPortProvider),
-                ContentType.Application.Json,
-                HttpStatusCode.OK
+        var deliveryError: Throwable? = null
+        try {
+            if (hasCustomModels) {
+                call.respondText(
+                    OfficialPassthroughRouting.rewriteOfficialUrls(fallback.toString(), call, actualPortProvider),
+                    ContentType.Application.Json,
+                    HttpStatusCode.OK
+                )
+                return
+            }
+            OfficialPassthroughErrorResponder.respondError(
+                call,
+                status,
+                finalReason,
+                if (status == HttpStatusCode.BadGateway) "native_forwarding_failed" else "internal"
             )
-            return
+        } catch (error: Throwable) {
+            deliveryError = error
+            throw error
+        } finally {
+            recordActivity(
+                path = path,
+                modelId = null,
+                timing = timing,
+                status = if (deliveryError == null) status.value else 502,
+                message = deliveryError?.message ?: if (status == HttpStatusCode.OK) null else finalReason,
+                errorSource = if (deliveryError != null) StreamErrorSource.STUDIO_PROXY else errorSource.takeIf { status != HttpStatusCode.OK },
+                clientSource = clientSource,
+                requestHeaders = requestHeaders,
+                requestBody = if (isDebug) rawBody else null,
+                responseBody = if (isDebug) fallback.toString() else null,
+                queueWaitMs = queueWaitMs
+            )
         }
-        OfficialPassthroughErrorResponder.respondError(
-            call,
-            status,
-            finalReason,
-            if (status == HttpStatusCode.BadGateway) "native_forwarding_failed" else "internal"
-        )
     }
 
     private fun recordFailure(
         path: String,
         modelId: String?,
-        startTime: Long,
+        timing: RequestTiming,
         status: Int,
         message: String?,
         method: String = "POST",
@@ -219,7 +248,7 @@ internal class OfficialPassthroughCatalogHandler(
         recordActivity(
             path,
             modelId,
-            startTime,
+            timing,
             status,
             message,
             method,
@@ -236,7 +265,7 @@ internal class OfficialPassthroughCatalogHandler(
     private fun recordActivity(
         path: String,
         modelId: String?,
-        startTime: Long,
+        timing: RequestTiming,
         status: Int,
         message: String?,
         method: String = "POST",
@@ -258,9 +287,9 @@ internal class OfficialPassthroughCatalogHandler(
             clientSource = clientSource,
             providerName = "Official Cloud Code",
             statusCode = status,
-            durationMs = System.currentTimeMillis() - startTime,
+            durationMs = timing.elapsedMs(),
             isOfficialPassthrough = true,
-            timestamp = startTime,
+            timestamp = timing.wallTimeMs,
             errorMessage = message,
             errorSource = errorSource?.name,
             queueWaitMs = queueWaitMs,

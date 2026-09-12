@@ -33,7 +33,7 @@ internal class OfficialPassthroughForwarder(
         path: String,
         rawBody: ByteArray,
         modelId: String?,
-        startTime: Long,
+        timing: RequestTiming,
         queueWaitMs: Long? = null
     ) {
         val isDebug = configStore.currentConfig.isDebugMode
@@ -80,7 +80,7 @@ internal class OfficialPassthroughForwarder(
                 clientSource = clientSource,
                 providerName = "Official Cloud Code",
                 isOfficialPassthrough = true,
-                timestamp = startTime,
+                timestamp = timing.wallTimeMs,
                 queueWaitMs = queueWaitMs,
                 sessionId = sessionId,
                 hostAccountEmail = hostEmail,
@@ -100,22 +100,25 @@ internal class OfficialPassthroughForwarder(
         )
         if (officialUrlResult.isFailure) {
             val message = officialUrlResult.exceptionOrNull()?.message ?: "Invalid official Cloud Code endpoint"
-            if (logId != null) {
-                ActivityRecorder.finishActivity(
-                    id = logId,
-                    statusCode = 502,
-                    durationMs = System.currentTimeMillis() - startTime,
-                    errorMessage = message,
-                    errorSource = StreamErrorSource.STUDIO_PROXY.name,
-                    responseBody = if (isDebug) message else null
+            try {
+                OfficialPassthroughErrorResponder.respondError(
+                    call,
+                    HttpStatusCode.BadGateway,
+                    message,
+                    "native_forwarding_failed"
                 )
+            } finally {
+                if (logId != null) {
+                    ActivityRecorder.finishActivity(
+                        id = logId,
+                        statusCode = 502,
+                        durationMs = timing.elapsedMs(),
+                        errorMessage = message,
+                        errorSource = StreamErrorSource.STUDIO_PROXY.name,
+                        responseBody = if (isDebug) message else null
+                    )
+                }
             }
-            OfficialPassthroughErrorResponder.respondError(
-                call,
-                HttpStatusCode.BadGateway,
-                message,
-                "native_forwarding_failed"
-            )
             return
         }
         val officialUrl = officialUrlResult.getOrThrow()
@@ -131,130 +134,146 @@ internal class OfficialPassthroughForwarder(
 
         var tokenRefreshed = false
 
-        while (attempt <= maxRetries) {
-            attempt++
-            if (attempt > 1 && logId != null) {
-                ActivityRecorder.updateRetryCount(logId, attempt - 1)
-            }
-            var retryNeeded = false
-            try {
-                val overrideToken = if ((isRelayed || tokenRefreshed) && currentAccount != null) {
-                    currentAccount?.tokens?.accessToken
-                } else {
-                    null
+        try {
+            while (attempt <= maxRetries) {
+                attempt++
+                if (attempt > 1 && logId != null) {
+                    ActivityRecorder.updateRetryCount(logId, attempt - 1)
                 }
-                val result = ProviderAdapter.officialClientFor(officialUrl).prepareRequest(officialUrl) {
-                    OfficialPassthroughRequestSupport.applyRequest(
-                        this,
-                        call,
-                        rawBody,
-                        overrideAccessToken = overrideToken
-                    )
-                }.execute { response ->
-                    lastStatus = response.status.value
-                    val respondingAccountEmail = currentAccount?.email ?: hostEmail ?: s.commonUnknown
+                var retryNeeded = false
+                try {
+                    val overrideToken = if ((isRelayed || tokenRefreshed) && currentAccount != null) {
+                        currentAccount?.tokens?.accessToken
+                    } else {
+                        null
+                    }
+                    val result = ProviderAdapter.officialClientFor(officialUrl).prepareRequest(officialUrl) {
+                        OfficialPassthroughRequestSupport.applyRequest(
+                            this,
+                            call,
+                            rawBody,
+                            overrideAccessToken = overrideToken
+                        )
+                    }.execute { response ->
+                        lastStatus = response.status.value
+                        val respondingAccountEmail = currentAccount?.email ?: hostEmail ?: s.commonUnknown
 
-                    // 1. 首包前遭遇 429 ResourceExhausted：自动接力到账号池下一个健康备用号
-                    if (lastStatus == 429 && accountPoolManager?.isRelayEnabled == true) {
-                        val failedId = currentAccount?.id ?: hostAccount?.id
-                        if (failedId != null) {
-                            val nextAccount = accountPoolManager.handle429AndSelectNext(
-                                failedAccountId = failedId,
-                                hostAccountId = hostAccount?.id
-                            )
-                            if (nextAccount != null) {
-                                currentAccount = nextAccount
-                                isRelayed = true
-                                if (logId != null) {
-                                    ActivityRecorder.updateRoutedAccount(logId, nextAccount.id, nextAccount.email, isRelayed = true)
-                                }
-                                return@execute OfficialResponseHandlingResult(
-                                    status = 429,
-                                    retryNeeded = true,
-                                    errorMessage = s.accountsRelayNotice(respondingAccountEmail, nextAccount.email, s.accountsRelayReasonRateLimit),
-                                    errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                        // 1. 首包前遭遇 429 ResourceExhausted：自动接力到账号池下一个健康备用号
+                        if (lastStatus == 429 && accountPoolManager?.isRelayEnabled == true) {
+                            val failedId = currentAccount?.id ?: hostAccount?.id
+                            if (failedId != null) {
+                                val nextAccount = accountPoolManager.handle429AndSelectNext(
+                                    failedAccountId = failedId,
+                                    hostAccountId = hostAccount?.id
                                 )
+                                if (nextAccount != null) {
+                                    currentAccount = nextAccount
+                                    isRelayed = true
+                                    if (logId != null) {
+                                        ActivityRecorder.updateRoutedAccount(logId, nextAccount.id, nextAccount.email, isRelayed = true)
+                                    }
+                                    return@execute OfficialResponseHandlingResult(
+                                        status = 429,
+                                        retryNeeded = true,
+                                        errorMessage = s.accountsRelayNotice(respondingAccountEmail, nextAccount.email, s.accountsRelayReasonRateLimit),
+                                        errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    // 2. 首包前遭遇 401 Unauthorized：触发后台静默续签
-                    if (lastStatus == 401 && accountPoolManager?.isRelayEnabled == true && currentAccount != null) {
-                        val refreshResult = accountPoolManager.refreshAccountToken(currentAccount!!.id)
-                        if (refreshResult.isSuccess) {
-                            currentAccount = refreshResult.getOrThrow()
-                            tokenRefreshed = true
-                            return@execute OfficialResponseHandlingResult(
-                                status = 401,
-                                retryNeeded = true,
-                                errorMessage = s.accountsRelayTokenRefreshed,
-                                errorSource = StreamErrorSource.UPSTREAM_RESPONSE
-                            )
-                        } else {
-                            val nextAccount = accountPoolManager.handle429AndSelectNext(
-                                failedAccountId = currentAccount!!.id,
-                                hostAccountId = hostAccount?.id,
-                                reason = s.accountsRelayReasonAuth
-                            )
-                            if (nextAccount != null) {
-                                currentAccount = nextAccount
-                                isRelayed = true
+                        // 2. 首包前遭遇 401 Unauthorized：触发后台静默续签
+                        if (lastStatus == 401 && accountPoolManager?.isRelayEnabled == true && currentAccount != null) {
+                            val refreshResult = accountPoolManager.refreshAccountToken(currentAccount!!.id)
+                            if (refreshResult.isSuccess) {
+                                currentAccount = refreshResult.getOrThrow()
+                                tokenRefreshed = true
                                 return@execute OfficialResponseHandlingResult(
                                     status = 401,
                                     retryNeeded = true,
-                                    errorMessage = s.accountsRelayNotice(respondingAccountEmail, nextAccount.email, s.accountsRelayReasonAuth),
+                                    errorMessage = s.accountsRelayTokenRefreshed,
                                     errorSource = StreamErrorSource.UPSTREAM_RESPONSE
                                 )
+                            } else {
+                                val nextAccount = accountPoolManager.handle429AndSelectNext(
+                                    failedAccountId = currentAccount!!.id,
+                                    hostAccountId = hostAccount?.id,
+                                    reason = s.accountsRelayReasonAuth
+                                )
+                                if (nextAccount != null) {
+                                    currentAccount = nextAccount
+                                    isRelayed = true
+                                    return@execute OfficialResponseHandlingResult(
+                                        status = 401,
+                                        retryNeeded = true,
+                                        errorMessage = s.accountsRelayNotice(respondingAccountEmail, nextAccount.email, s.accountsRelayReasonAuth),
+                                        errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                                    )
+                                }
                             }
                         }
+
+                        responseHandler.handle(
+                            call = call,
+                            path = path,
+                            modelId = modelId,
+                            timing = timing,
+                            logId = logId,
+                            isDebug = isDebug,
+                            isStreaming = isStreaming,
+                            attempt = attempt,
+                            canRetryStatus = attempt <= maxRetries,
+                            onResponseStarted = { responseStarted = true },
+                            response = response,
+                            sessionId = sessionId,
+                            hostAccountEmail = hostEmail,
+                            routedAccountId = currentAccount?.id ?: effectiveAccountId,
+                            routedAccountEmail = currentAccount?.email ?: effectiveAccountEmail,
+                            isRelayed = isRelayed || (currentAccount?.id != hostAccount?.id)
+                        )
                     }
+                    lastStatus = result.status
+                    responseStarted = result.responseStarted
+                    retryNeeded = result.retryNeeded
+                    if (result.errorMessage != null) lastErrorMessage = result.errorMessage
+                    if (result.errorSource != null) lastErrorSource = result.errorSource
 
-                    responseHandler.handle(
-                        call = call,
-                        path = path,
-                        modelId = modelId,
-                        startTime = startTime,
-                        logId = logId,
-                        isDebug = isDebug,
-                        isStreaming = isStreaming,
-                        attempt = attempt,
-                        canRetryStatus = attempt <= maxRetries,
-                        onResponseStarted = { responseStarted = true },
-                        response = response,
-                        sessionId = sessionId,
-                        hostAccountEmail = hostEmail,
-                        routedAccountId = currentAccount?.id ?: effectiveAccountId,
-                        routedAccountEmail = currentAccount?.email ?: effectiveAccountEmail,
-                        isRelayed = isRelayed || (currentAccount?.id != hostAccount?.id)
-                    )
+                    if (responseStarted || !retryNeeded) {
+                        return
+                    }
+                } catch (error: Exception) {
+                    if (responseStarted) throw error
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    lastErrorMessage = error.message ?: "Official Cloud Code passthrough failed"
+                    lastErrorSource = StreamErrorSource.UPSTREAM_TRANSPORT
+                    if (attempt <= maxRetries) {
+                        val backoffMs = com.yuzhiqiang.antigravity.core.concurrency.calculateExponentialBackoff(attempt, baseDelayMs)
+                        delay(backoffMs)
+                        continue
+                    }
+                    break
                 }
-                lastStatus = result.status
-                responseStarted = result.responseStarted
-                retryNeeded = result.retryNeeded
-                if (result.errorMessage != null) lastErrorMessage = result.errorMessage
-                if (result.errorSource != null) lastErrorSource = result.errorSource
 
-                if (responseStarted || !retryNeeded) {
-                    return
-                }
-            } catch (error: Exception) {
-                if (error is kotlinx.coroutines.CancellationException) throw error
-                lastErrorMessage = error.message ?: "Official Cloud Code passthrough failed"
-                lastErrorSource = StreamErrorSource.UPSTREAM_TRANSPORT
-                if (attempt <= maxRetries) {
-                    val backoffMs = com.yuzhiqiang.antigravity.core.concurrency.calculateExponentialBackoff(attempt, baseDelayMs)
+                if (retryNeeded && attempt <= maxRetries) {
+                    // 若发生账号接力换号，仅做 50ms 极短平滑延迟，立即重新发请求
+                    val backoffMs = if (isRelayed) 50L else com.yuzhiqiang.antigravity.core.concurrency.calculateExponentialBackoff(attempt, baseDelayMs)
                     delay(backoffMs)
                     continue
                 }
-                break
             }
-
-            if (retryNeeded && attempt <= maxRetries) {
-                // 若发生账号接力换号，仅做 50ms 极短平滑延迟，立即重新发请求
-                val backoffMs = if (isRelayed) 50L else com.yuzhiqiang.antigravity.core.concurrency.calculateExponentialBackoff(attempt, baseDelayMs)
-                delay(backoffMs)
-                continue
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            // 包含重试退避等待期间的取消；已交付的响应由 handler 自行收口。
+            if (!responseStarted && logId != null) {
+                ActivityRecorder.finishActivity(
+                    id = logId,
+                    statusCode = 502,
+                    durationMs = timing.elapsedMs(),
+                    errorMessage = error.message,
+                    errorSource = StreamErrorSource.STUDIO_PROXY.name,
+                    retryCount = attempt - 1
+                )
             }
+            throw error
         }
 
         if (!responseStarted) {
@@ -268,39 +287,42 @@ internal class OfficialPassthroughForwarder(
                 includeSystemProxyGuidance = true
             )
             val finalMessage = finalError.message
-            if (logId != null) {
-                ActivityRecorder.finishActivity(
-                    id = logId,
-                    statusCode = finalStatus,
-                    durationMs = System.currentTimeMillis() - startTime,
-                    errorMessage = finalMessage,
-                    errorSource = finalError.source.name,
-                    retryCount = attempt - 1,
-                    sessionId = sessionId,
-                    routedAccountId = currentAccount?.id ?: effectiveAccountId,
-                    routedAccountEmail = currentAccount?.email ?: effectiveAccountEmail,
-                    isRelayed = isRelayed
-                )
-            }
-            if (isStreaming) {
-                val cloudCode = path.contains("/v1internal")
-                val encoder = ResponseEncoder.newStreamEncoder(cloudCode, modelId)
-                val errFrames = encoder.encode(NeutralStreamChunk.Error(finalMessage, finalStatus))
-                call.response.headers.append("Cache-Control", "no-cache")
-                call.response.headers.append("X-Accel-Buffering", "no")
-                call.respondTextWriter(ContentType.Text.EventStream) {
-                    errFrames.forEach { frame ->
-                        write(frame)
-                        flush()
+            try {
+                if (isStreaming) {
+                    val cloudCode = path.contains("/v1internal")
+                    val encoder = ResponseEncoder.newStreamEncoder(cloudCode, modelId)
+                    val errFrames = encoder.encode(NeutralStreamChunk.Error(finalMessage, finalStatus))
+                    call.response.headers.append("Cache-Control", "no-cache")
+                    call.response.headers.append("X-Accel-Buffering", "no")
+                    call.respondTextWriter(ContentType.Text.EventStream) {
+                        errFrames.forEach { frame ->
+                            write(frame)
+                            flush()
+                        }
                     }
+                } else {
+                    OfficialPassthroughErrorResponder.respondError(
+                        call,
+                        HttpStatusCode.fromValue(finalStatus),
+                        finalMessage,
+                        "native_forwarding_failed"
+                    )
                 }
-            } else {
-                OfficialPassthroughErrorResponder.respondError(
-                    call,
-                    HttpStatusCode.fromValue(finalStatus),
-                    finalMessage,
-                    "native_forwarding_failed"
-                )
+            } finally {
+                if (logId != null) {
+                    ActivityRecorder.finishActivity(
+                        id = logId,
+                        statusCode = finalStatus,
+                        durationMs = timing.elapsedMs(),
+                        errorMessage = finalMessage,
+                        errorSource = finalError.source.name,
+                        retryCount = attempt - 1,
+                        sessionId = sessionId,
+                        routedAccountId = currentAccount?.id ?: effectiveAccountId,
+                        routedAccountEmail = currentAccount?.email ?: effectiveAccountEmail,
+                        isRelayed = isRelayed
+                    )
+                }
             }
         }
     }

@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.proxy.adapters
 
 import com.yuzhiqiang.antigravity.domain.model.Provider
+import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
 import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
 import io.ktor.client.statement.HttpResponse
 import kotlinx.coroutines.flow.FlowCollector
@@ -29,7 +30,7 @@ internal object OpenAiAdapterUtils {
     }
 
     suspend fun emitApiError(
-        collector: FlowCollector<NeutralStreamChunk>,
+        collector: FlowCollector<ObservedChunk>,
         response: HttpResponse,
         providerName: String,
         json: Json
@@ -46,11 +47,11 @@ internal object OpenAiAdapterUtils {
         val status = bodyResult.exceptionOrNull()
             ?.let(ProviderAdapter::upstreamFailureStatus)
             ?: response.status.value
-        collector.emit(
+        collector.emit(ObservedChunk(
             NeutralStreamChunk.Error(
                 providerName + " API error (" + response.status.value + "): " + displayMessage,
                 status
             )
-        )
+        ))
     }
 }

@@ -73,7 +73,8 @@ internal object OfficialPassthroughUsage {
 
     fun extractObservationFromSseBuffer(
         buffer: StringBuilder,
-        isFinal: Boolean = false
+        isFinal: Boolean = false,
+        onEvent: (OfficialSseObservation) -> Unit = {}
     ): OfficialSseObservation {
         var foundUsage: NeutralUsage? = null
         var responseModelId: String? = null
@@ -85,6 +86,7 @@ internal object OfficialPassthroughUsage {
                 val rawEvent = buffer.substring(0, eventEndIndex)
                 buffer.delete(0, eventEndIndex + delimiterLength)
                 val observation = processRawSseEvent(rawEvent)
+                onEvent(observation)
                 observation.usage?.let { foundUsage = it }
                 observation.responseModelId?.let { responseModelId = it }
                 hasMeaningfulContent = hasMeaningfulContent || observation.hasMeaningfulContent
@@ -92,6 +94,7 @@ internal object OfficialPassthroughUsage {
                 val rawEvent = buffer.toString()
                 buffer.clear()
                 val observation = processRawSseEvent(rawEvent)
+                onEvent(observation)
                 observation.usage?.let { foundUsage = it }
                 observation.responseModelId?.let { responseModelId = it }
                 hasMeaningfulContent = hasMeaningfulContent || observation.hasMeaningfulContent

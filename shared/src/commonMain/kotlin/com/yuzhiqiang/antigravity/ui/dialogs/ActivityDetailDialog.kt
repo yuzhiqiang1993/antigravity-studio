@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.yuzhiqiang.antigravity.domain.model.endToEndTokensPerSecond
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
@@ -173,7 +174,8 @@ fun ActivityDetailDialog(
                             val ttftColor = getFirstTokenLatencyTier(ttft).toColor(MaterialTheme.colorScheme.secondary)
                             DetailItemRow(s.activityDetailFirstToken, ttftFormatted, highlightColor = ttftColor)
                         }
-                        log.tokensPerSecond?.let { tps ->
+                        DetailItemRow(s.activityGenerationSpeed, s.activityUnmeasurable)
+                        log.endToEndTokensPerSecond?.let { tps ->
                             DetailItemRow(
                                 s.activityDetailTps,
                                 formatTps(tps),

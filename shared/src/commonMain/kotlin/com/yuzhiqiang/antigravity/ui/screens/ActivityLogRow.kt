@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yuzhiqiang.antigravity.domain.model.endToEndTokensPerSecond
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.i18n.Strings
@@ -70,6 +71,7 @@ internal fun ActivityLogRow(
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 
+    val endToEndTps = log.endToEndTokensPerSecond
     val statusColors = AppStatusColors
     val isSuccess = log.statusCode in 200..399
     val statusColor = when {
@@ -251,10 +253,15 @@ internal fun ActivityLogRow(
                                     color = ttftTier.toColor()
                                 )
                             }
-                            if (log.tokensPerSecond != null && log.tokensPerSecond > 0.0) {
+                            MetricPill(
+                                icon = Icons.Outlined.Speed,
+                                text = "${s.activityGenerationSpeed}: ${s.activityUnmeasurable}",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (endToEndTps != null && endToEndTps > 0.0) {
                                 MetricPill(
                                     icon = Icons.Outlined.Speed,
-                                    text = formatTps(log.tokensPerSecond),
+                                    text = "${s.activityAvgTps}: ${formatTps(endToEndTps)}",
                                     color = MaterialTheme.colorScheme.secondary
                                 )
                             }
@@ -351,15 +358,15 @@ internal fun ActivityLogRow(
                                     )
                                 }
                                 if (log.outputTokens != null && log.outputTokens > 0) {
-                                    val tpsSuffix = if (log.tokensPerSecond != null && log.tokensPerSecond > 0.0) {
-                                        " (${formatTps(log.tokensPerSecond)})"
+                                    val tpsSuffix = if (endToEndTps != null && endToEndTps > 0.0) {
+                                        " (${s.activityAvgTps}: ${formatTps(endToEndTps)})"
                                     } else {
                                         ""
                                     }
                                     Text(
                                         text = "${s.activityTokenOutput} ${formatTokens(log.outputTokens)}$tpsSuffix",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                        color = if (log.tokensPerSecond != null && log.tokensPerSecond > 0.0) {
+                                        color = if (endToEndTps != null && endToEndTps > 0.0) {
                                             MaterialTheme.colorScheme.onSurfaceVariant
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)

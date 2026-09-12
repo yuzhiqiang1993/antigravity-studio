@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.proxy.adapters.AdapterFactory
 import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
 import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
 import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
+import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
 import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
 import com.yuzhiqiang.antigravity.proxy.routing.ResolvedRoute
@@ -19,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.toList
 
@@ -29,7 +31,7 @@ class ByokForwardHandler(
     suspend fun forwardToByok(
         call: ApplicationCall,
         path: String,
-        startTime: Long,
+        timing: RequestTiming,
         route: ResolvedRoute,
         rawBody: String? = null,
         queueWaitMs: Long? = null
@@ -64,7 +66,7 @@ class ByokForwardHandler(
             clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call),
             providerName = route.provider.name,
             isOfficialPassthrough = false,
-            timestamp = startTime,
+            timestamp = timing.wallTimeMs,
             queueWaitMs = queueWaitMs,
             sessionId = sessionId,
             requestHeaders = reqHeaders,
@@ -72,18 +74,31 @@ class ByokForwardHandler(
         )
 
         if (!stream) {
-            forwardNonStreaming(call, route, cloudCode, startTime, logId, isDebug)
+            try {
+                forwardNonStreaming(call, route, cloudCode, timing, logId, isDebug)
+            } catch (error: Throwable) {
+                ActivityRecorder.finishActivity(
+                    id = logId,
+                    statusCode = if (error is kotlinx.coroutines.CancellationException ||
+                        error is DownstreamWriteException) 499 else 502,
+                    durationMs = timing.elapsedMs(),
+                    providerName = route.provider.name,
+                    errorMessage = error.message ?: "请求交付失败",
+                    errorSource = StreamErrorSource.STUDIO_PROXY.name
+                )
+                throw error
+            }
             return
         }
 
-        forwardTransactionalStream(call, route, cloudCode, startTime, logId, isDebug)
+        forwardTransactionalStream(call, route, cloudCode, timing, logId, isDebug)
     }
 
     private suspend fun forwardNonStreaming(
         call: ApplicationCall,
         route: ResolvedRoute,
         cloudCode: Boolean,
-        startTime: Long,
+        timing: RequestTiming,
         logId: String,
         isDebug: Boolean = false
     ) {
@@ -102,7 +117,7 @@ class ByokForwardHandler(
                 ActivityRecorder.updateRetryCount(logId, attempt - 1)
             }
             collected = try {
-                collectProviderChunks(route)
+                collectProviderChunks(route, timing)
             } catch (error: Throwable) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 listOf(
@@ -142,11 +157,15 @@ class ByokForwardHandler(
             ?.responseModelId
         val body = errorChunk?.let { ResponseEncoder.encodeErrorToGeminiJson(it.message, it.statusCode, cloudCode) }
             ?: encoded.getOrThrow()
-        val durationMs = System.currentTimeMillis() - startTime
+        try {
+            call.respondText(body, ContentType.Application.Json, HttpStatusCode.fromValue(status))
+        } catch (error: Throwable) {
+            throw DownstreamWriteException(error)
+        }
         ActivityRecorder.finishActivity(
             id = logId,
             statusCode = status,
-            durationMs = durationMs,
+            durationMs = timing.elapsedMs(),
             providerName = route.provider.name,
             errorMessage = errorChunk?.message,
             errorSource = errorChunk?.source?.name,
@@ -155,14 +174,13 @@ class ByokForwardHandler(
             retryCount = retryCount,
             responseBody = if (isDebug) body else null
         )
-        call.respondText(body, ContentType.Application.Json, HttpStatusCode.fromValue(status))
     }
 
     private suspend fun forwardTransactionalStream(
         call: ApplicationCall,
         route: ResolvedRoute,
         cloudCode: Boolean,
-        startTime: Long,
+        timing: RequestTiming,
         logId: String,
         isDebug: Boolean = false
     ) {
@@ -173,7 +191,7 @@ class ByokForwardHandler(
         var latestResponseModelId: String? = null
         var attempt = 0
         val sseBuffer = if (isDebug) BoundedDebugTextBuffer() else null
-        val timingTracker = StreamTimingTracker(startTime)
+        var timingTracker = StreamTimingTracker(timing.startTimeMs)
 
         val maxRetries = maxOf(0, route.provider.maxRetries)
         val baseDelayMs = maxOf(100L, route.provider.retryDelayMs)
@@ -215,6 +233,9 @@ class ByokForwardHandler(
                         ActivityRecorder.updateRetryCount(logId, attempt - 1)
                     }
 
+                    timingTracker = StreamTimingTracker(timing.startTimeMs)
+                    latestUsage = null
+                    latestResponseModelId = null
                     val streamEncoder = ResponseEncoder.newStreamEncoder(
                         cloudCode,
                         route.request.targetUpstreamModelId
@@ -222,12 +243,13 @@ class ByokForwardHandler(
                     var attemptCommitted = false
 
                     val attemptResult = try {
-                        val channel = openProviderStream(route)
+                        val channel = openProviderStream(route, timing)
                         try {
                             streamProviderAttempt(
                                 channel = channel,
                                 encoder = streamEncoder,
-                                requestStartTimeMs = startTime,
+                                requestStartTimeMs = timing.startTimeMs,
+                                clockMs = timing::nowMs,
                                 idleTimeoutMs = idleTimeoutMs,
                                 timingTracker = timingTracker,
                                 mapError = { error ->
@@ -271,7 +293,7 @@ class ByokForwardHandler(
 
                     finalResult = attemptResult
                     latestUsage = attemptResult.usage
-                    latestResponseModelId = attemptResult.responseModelId ?: latestResponseModelId
+                    latestResponseModelId = attemptResult.responseModelId
                     if (attemptResult.isSuccessful || attemptResult.committed) break
 
                     val retryError = attemptResult.error ?: NeutralStreamChunk.Error(
@@ -325,22 +347,22 @@ class ByokForwardHandler(
             errorSource = StreamErrorSource.STUDIO_PROXY
         }
 
-        val timing = timingTracker.snapshot()
+        val snapshot = timingTracker.deliveredSnapshot()
         ActivityRecorder.finishActivity(
             id = logId,
             statusCode = status,
-            durationMs = System.currentTimeMillis() - startTime,
+            durationMs = timing.elapsedMs(),
             providerName = route.provider.name,
             errorMessage = errorMessage,
             errorSource = errorSource?.name,
             usage = latestUsage,
             responseModelId = latestResponseModelId,
-            firstByteMs = timing.firstByteMs,
-            firstTokenMs = timing.firstTokenMs,
-            lastTokenMs = timing.lastTokenMs,
-            maxChunkGapMs = timing.maxChunkGapMs,
-            stallCount = timing.stallCount,
-            stallDurationMs = timing.stallDurationMs,
+            firstByteMs = snapshot.firstByteMs,
+            firstTokenMs = snapshot.firstTokenMs,
+            lastTokenMs = snapshot.lastTokenMs,
+            maxChunkGapMs = snapshot.maxChunkGapMs,
+            stallCount = snapshot.stallCount,
+            stallDurationMs = snapshot.stallDurationMs,
             retryCount = attempt - 1,
             responseBody = if (isDebug) sseBuffer?.toString() else null
         )
@@ -349,16 +371,16 @@ class ByokForwardHandler(
 
     private class DownstreamWriteException(cause: Throwable) : RuntimeException(cause)
 
-    private suspend fun collectProviderChunks(route: ResolvedRoute): List<NeutralStreamChunk> {
+    private suspend fun collectProviderChunks(route: ResolvedRoute, timing: RequestTiming): List<NeutralStreamChunk> {
         val adapter = AdapterFactory.getAdapter(route.provider.protocol)
         val chunks = mutableListOf<NeutralStreamChunk>()
-        adapter.sendStream(route.provider, route.request).toList(chunks)
+        adapter.sendStream(route.provider, route.request, timing::nowMs).map { it.chunk }.toList(chunks)
         return chunks
     }
 
-    private suspend fun openProviderStream(route: ResolvedRoute): ReceiveChannel<NeutralStreamChunk> {
+    private suspend fun openProviderStream(route: ResolvedRoute, timing: RequestTiming): ReceiveChannel<ObservedChunk> {
         val adapter = AdapterFactory.getAdapter(route.provider.protocol)
-        val streamFlow = adapter.sendStream(route.provider, route.request)
+        val streamFlow = adapter.sendStream(route.provider, route.request, timing::nowMs)
         return streamFlow.produceIn(CoroutineScope(currentCoroutineContext()))
     }
 

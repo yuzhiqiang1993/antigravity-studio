@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.domain.model.ModelModality
 import com.yuzhiqiang.antigravity.domain.model.Provider
 import com.yuzhiqiang.antigravity.domain.model.ProviderProtocol
 import com.yuzhiqiang.antigravity.proxy.model.NeutralChatRequest
+import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
 import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
 import io.ktor.client.call.body
 import io.ktor.client.request.get
@@ -21,22 +22,26 @@ import kotlinx.serialization.json.Json
 class OpenAiAdapter : ProviderAdapter {
     private val json = Json { ignoreUnknownKeys = true }
 
-    override suspend fun sendStream(provider: Provider, request: NeutralChatRequest): Flow<NeutralStreamChunk> = flow {
+    override suspend fun sendStream(
+        provider: Provider,
+        request: NeutralChatRequest,
+        clockMs: () -> Long
+    ): Flow<ObservedChunk> = flow {
         if (provider.protocol == ProviderProtocol.OPENAI_RESPONSES &&
             request.outputModalities.contains(ModelModality.IMAGE)
         ) {
-            emit(NeutralStreamChunk.Error(
+            emit(ObservedChunk(NeutralStreamChunk.Error(
                 "OpenAI Responses API 不支持图像生成，请改用 Gemini 或 OpenAI Chat Completions",
                 400
-            ))
+            )))
             return@flow
         }
         if (provider.protocol == ProviderProtocol.OPENAI_RESPONSES) {
-            emitAll(sendResponsesStream(provider, request))
+            emitAll(sendResponsesStream(provider, request, clockMs))
             return@flow
         }
         if (request.outputModalities.contains(ModelModality.IMAGE)) {
-            emitAll(OpenAiImageHandler.sendImageGeneration(provider, request, OpenAiAdapterUtils.authHeaders(provider)))
+            emitAll(OpenAiImageHandler.sendImageGeneration(provider, request, OpenAiAdapterUtils.authHeaders(provider), clockMs))
             return@flow
         }
 
@@ -48,12 +53,12 @@ class OpenAiAdapter : ProviderAdapter {
             ?: OpenAiAdapterUtils.normalizeUrl(provider.effectiveBaseUrl, "/chat/completions")
         val requestBodyResult = OpenAiChatCompletionsCodec.buildRequestBody(request)
         if (requestBodyResult.isFailure) {
-            emit(
+            emit(ObservedChunk(
                 NeutralStreamChunk.Error(
                     "Invalid OpenAI request: " + (requestBodyResult.exceptionOrNull()?.message ?: "invalid JSON"),
                     502
                 )
-            )
+            ))
             return@flow
         }
         val requestBody = requestBodyResult.getOrThrow()
@@ -75,17 +80,20 @@ class OpenAiAdapter : ProviderAdapter {
                 if (!request.stream) {
                     val responseBody = ProviderAdapter.readResponseBodyText(response)
                     if (responseBody.isFailure) {
-                        emit(NeutralStreamChunk.Error(responseBody.exceptionOrNull()?.message ?: "Failed to read OpenAI response body", 502))
+                        emit(ObservedChunk(NeutralStreamChunk.Error(responseBody.exceptionOrNull()?.message ?: "Failed to read OpenAI response body", 502)))
                         return@execute
                     }
+                    val observedAtMs = clockMs()
                     val parsed = OpenAiChatCompletionsCodec.parseNonStreamingResponse(responseBody.getOrThrow())
                     if (parsed.isFailure) {
-                        emit(NeutralStreamChunk.Error(parsed.exceptionOrNull()?.message ?: "Invalid OpenAI response", 502))
+                        emit(ObservedChunk(NeutralStreamChunk.Error(parsed.exceptionOrNull()?.message ?: "Invalid OpenAI response", 502)))
                         return@execute
                     }
-                    parsed.getOrThrow().forEach { emit(it) }
+                    parsed.getOrThrow().forEach { chunk ->
+                        emit(ObservedChunk(chunk, observedAtMs))
+                    }
                     if (parsed.getOrThrow().none { it is NeutralStreamChunk.Completed }) {
-                        emit(NeutralStreamChunk.Completed())
+                        emit(ObservedChunk(NeutralStreamChunk.Completed()))
                     }
                     return@execute
                 }
@@ -96,37 +104,38 @@ class OpenAiAdapter : ProviderAdapter {
                 val openToolCalls = mutableSetOf<Pair<Int, Int>>()
                 val closedToolCalls = mutableSetOf<Pair<Int, Int>>()
                 while (!channel.isClosedForRead && !streamEnded) {
-                    val event = ProviderAdapter.readSseDataEvent(channel)
+                    val event = ProviderAdapter.readObservedSseDataEvent(channel, clockMs)
                     if (event.isFailure) {
-                        emit(NeutralStreamChunk.Error(event.exceptionOrNull()?.message ?: "Invalid OpenAI SSE frame", 502, responseStarted = true))
+                        emit(ObservedChunk(NeutralStreamChunk.Error(event.exceptionOrNull()?.message ?: "Invalid OpenAI SSE frame", 502, responseStarted = true)))
                         return@execute
                     }
-                    val data = event.getOrNull() ?: break
+                    val observedEvent = event.getOrNull() ?: break
+                    val data = observedEvent.data
                     if (data.trim() == "[DONE]") {
-                        if (!sawCompletion) emit(NeutralStreamChunk.Completed())
+                        if (!sawCompletion) emit(ObservedChunk(NeutralStreamChunk.Completed()))
                         streamEnded = true
                         break
                     }
                     val parsed = OpenAiChatCompletionsCodec.parseChunk(data)
                     if (parsed.isFailure) {
-                        emit(
+                        emit(ObservedChunk(
                             NeutralStreamChunk.Error(
                                 parsed.exceptionOrNull()?.message ?: "Invalid OpenAI stream chunk",
                                 502,
                                 responseStarted = true
                             )
-                        )
+                        ))
                         return@execute
                     }
                     for (chunk in parsed.getOrThrow()) {
                         if (chunk is NeutralStreamChunk.ToolCallDelta) {
                             val key = chunk.choiceIndex to chunk.index
                             if (key in closedToolCalls) {
-                                emit(NeutralStreamChunk.Error(
+                                emit(ObservedChunk(NeutralStreamChunk.Error(
                                     "OpenAI tool call choice " + chunk.choiceIndex + " index " + chunk.index + " received data after it ended",
                                     502,
                                     responseStarted = true
-                                ))
+                                )))
                                 streamEnded = true
                                 break
                             }
@@ -144,25 +153,25 @@ class OpenAiAdapter : ProviderAdapter {
                             openToolCalls.removeAll(choiceTools)
                         }
                         if (effectiveChunk is NeutralStreamChunk.Error) streamEnded = true
-                        emit(effectiveChunk)
+                        emit(ObservedChunk(effectiveChunk, observedEvent.observedAtMs))
                         if (streamEnded) break
                     }
                 }
                 if (!sawCompletion && !streamEnded) {
-                    emit(
+                    emit(ObservedChunk(
                         NeutralStreamChunk.Error(
                             "OpenAI stream ended before completion",
                             502,
                             responseStarted = true
                         )
-                    )
+                    ))
                 }
                 }
             }
         } catch (error: Exception) {
             if (error is kotlinx.coroutines.CancellationException) throw error
             val status = ProviderAdapter.upstreamFailureStatus(error)
-            emit(NeutralStreamChunk.Error("OpenAI request failed: " + (error.message ?: "unknown error"), status, responseStarted = responseStarted))
+            emit(ObservedChunk(NeutralStreamChunk.Error("OpenAI request failed: " + (error.message ?: "unknown error"), status, responseStarted = responseStarted)))
         }
     }
 
@@ -212,14 +221,16 @@ class OpenAiAdapter : ProviderAdapter {
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
         } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
             ProviderAdapter.ModelCatalogResult(errorMessage = error.message ?: "请求失败")
         }
     }
 
     private fun sendResponsesStream(
         provider: Provider,
-        request: NeutralChatRequest
-    ): Flow<NeutralStreamChunk> = flow {
+        request: NeutralChatRequest,
+        clockMs: () -> Long
+    ): Flow<ObservedChunk> = flow {
         val model = request.targetUpstreamModelId.removePrefix("models/")
         val url = provider.generateEndpoint
             ?.trim()
@@ -228,12 +239,12 @@ class OpenAiAdapter : ProviderAdapter {
             ?: OpenAiAdapterUtils.normalizeUrl(provider.effectiveBaseUrl, "/responses")
         val requestBodyResult = OpenAiResponsesCodec.buildRequestBody(request)
         if (requestBodyResult.isFailure) {
-            emit(
+            emit(ObservedChunk(
                 NeutralStreamChunk.Error(
                     "Invalid OpenAI Responses request: " + (requestBodyResult.exceptionOrNull()?.message ?: "invalid JSON"),
                     502
                 )
-            )
+            ))
             return@flow
         }
         var responseStarted = false
@@ -253,23 +264,24 @@ class OpenAiAdapter : ProviderAdapter {
                     if (!request.stream) {
                         val responseBody = ProviderAdapter.readResponseBodyText(response)
                         if (responseBody.isFailure) {
-                            emit(NeutralStreamChunk.Error(responseBody.exceptionOrNull()?.message ?: "Failed to read OpenAI Responses body", 502))
+                            emit(ObservedChunk(NeutralStreamChunk.Error(responseBody.exceptionOrNull()?.message ?: "Failed to read OpenAI Responses body", 502)))
                             return@execute
                         }
+                        val observedAtMs = clockMs()
                         val parsed = OpenAiResponsesCodec.parseNonStreamingResponse(responseBody.getOrThrow())
                         if (parsed.isFailure) {
-                            emit(
+                            emit(ObservedChunk(
                                 NeutralStreamChunk.Error(
                                     parsed.exceptionOrNull()?.message ?: "Invalid OpenAI Responses response",
                                     502
                                 )
-                            )
+                            ))
                             return@execute
                         }
                         val chunks = parsed.getOrThrow()
-                        chunks.forEach { chunk -> emit(chunk) }
+                        chunks.forEach { chunk -> emit(ObservedChunk(chunk, observedAtMs)) }
                         if (chunks.none { chunk -> chunk is NeutralStreamChunk.Completed || chunk is NeutralStreamChunk.Error }) {
-                            emit(NeutralStreamChunk.Completed())
+                            emit(ObservedChunk(NeutralStreamChunk.Completed()))
                         }
                         return@execute
                     }
@@ -278,26 +290,27 @@ class OpenAiAdapter : ProviderAdapter {
                     val channel: ByteReadChannel = response.body()
                     var completed = false
                     while (!channel.isClosedForRead && !completed) {
-                        val event = ProviderAdapter.readSseDataEvent(channel)
+                        val event = ProviderAdapter.readObservedSseDataEvent(channel, clockMs)
                         if (event.isFailure) {
-                            emit(NeutralStreamChunk.Error(event.exceptionOrNull()?.message ?: "Invalid OpenAI Responses SSE frame", 502, responseStarted = true))
+                            emit(ObservedChunk(NeutralStreamChunk.Error(event.exceptionOrNull()?.message ?: "Invalid OpenAI Responses SSE frame", 502, responseStarted = true)))
                             return@execute
                         }
-                        val data = event.getOrNull() ?: break
+                        val observedEvent = event.getOrNull() ?: break
+                        val data = observedEvent.data
                         if (data.trim() == "[DONE]") {
-                            emit(NeutralStreamChunk.Completed())
+                            emit(ObservedChunk(NeutralStreamChunk.Completed()))
                             completed = true
                             continue
                         }
                         val parsed = OpenAiResponsesCodec.parseStreamEvent(data, state)
                         if (parsed.isFailure) {
-                            emit(
+                            emit(ObservedChunk(
                                 NeutralStreamChunk.Error(
                                     parsed.exceptionOrNull()?.message ?: "Invalid OpenAI Responses stream event",
                                     502,
                                     responseStarted = true
                                 )
-                            )
+                            ))
                             return@execute
                         }
                         parsed.getOrThrow().forEach { chunk ->
@@ -309,17 +322,18 @@ class OpenAiAdapter : ProviderAdapter {
                             if (effectiveChunk is NeutralStreamChunk.Completed || effectiveChunk is NeutralStreamChunk.Error) {
                                 completed = true
                             }
-                            emit(effectiveChunk)
+                            emit(ObservedChunk(effectiveChunk, observedEvent.observedAtMs))
                         }
                     }
                     if (!completed) {
-                        emit(NeutralStreamChunk.Error("OpenAI Responses stream ended before completion", 502))
+                        emit(ObservedChunk(NeutralStreamChunk.Error("OpenAI Responses stream ended before completion", 502)))
                     }
                 }
             }
         } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
             val status = ProviderAdapter.upstreamFailureStatus(error)
-            emit(NeutralStreamChunk.Error("OpenAI Responses request failed: " + (error.message ?: "unknown error"), status, responseStarted = responseStarted))
+            emit(ObservedChunk(NeutralStreamChunk.Error("OpenAI Responses request failed: " + (error.message ?: "unknown error"), status, responseStarted = responseStarted)))
         }
     }
 }

@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.proxy.server
 
 import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
 import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
+import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -18,7 +19,7 @@ class StreamingProgressPulseTest {
 
     @Test
     fun progressIsWrittenOnceWithoutStartingModelTiming() = runBlocking {
-        val source = Channel<NeutralStreamChunk>()
+        val source = Channel<ObservedChunk>()
         val output = Channel<List<String>>(Channel.UNLIMITED)
         val frames = mutableListOf<String>()
         val firstTokens = mutableListOf<Long>()
@@ -35,11 +36,11 @@ class StreamingProgressPulseTest {
             assertTrue(output.receive().single().contains("\"thought\":true"))
             assertTrue(firstTokens.isEmpty())
             now = 6_000L
-            source.send(NeutralStreamChunk.ResponseMetadata("test-model"))
+            source.send(ObservedChunk(NeutralStreamChunk.ResponseMetadata("test-model"), 1000L))
             now = 9_000L
-            source.send(NeutralStreamChunk.TextDelta("正式回答"))
+            source.send(ObservedChunk(NeutralStreamChunk.TextDelta("正式回答"), 9000L))
             assertTrue(output.receive().single().contains("正式回答"))
-            source.send(NeutralStreamChunk.Completed())
+            source.send(ObservedChunk(NeutralStreamChunk.Completed(), 1000L))
             source.close()
             val result = attempt.await()
             assertTrue(result.isSuccessful)
@@ -53,19 +54,19 @@ class StreamingProgressPulseTest {
 
     @Test
     fun progressDoesNotMakeEmptyResponseSuccessfulOrRetryable() = runBlocking {
-        val source = Channel<NeutralStreamChunk>()
+        val source = Channel<ObservedChunk>()
         val output = Channel<List<String>>(Channel.UNLIMITED)
         val frames = mutableListOf<String>()
         val attempt = async {
             streamProviderAttempt(
-                source, ResponseEncoder.newStreamEncoder(), System.currentTimeMillis(), 60_000L,
+                source, ResponseEncoder.newStreamEncoder(), monotonicTimeMs(), 60_000L,
                 progressMessage = message, progressDelayMs = 0L,
                 onFrames = { frames += it; output.send(it) }
             )
         }
         withTimeout(2_000L) {
             output.receive()
-            source.send(NeutralStreamChunk.Completed())
+            source.send(ObservedChunk(NeutralStreamChunk.Completed(), 1000L))
             source.close()
             val result = attempt.await()
             assertFalse(result.isSuccessful)
@@ -88,7 +89,7 @@ class StreamingProgressPulseTest {
             NeutralStreamChunk.ReasoningDelta("真实思考"),
             NeutralStreamChunk.ToolCallDelta(0, "call", "lookup", "{}")
         )) {
-            val source = Channel<NeutralStreamChunk>()
+            val source = Channel<ObservedChunk>()
             val frames = mutableListOf<String>()
             var now = 1_000L
             val attempt = async {
@@ -99,12 +100,12 @@ class StreamingProgressPulseTest {
                 )
             }
             withTimeout(2_000L) {
-                source.send(first)
+                source.send(ObservedChunk(first, 1000L))
                 // 无缓冲 channel 的第二次 send 确认第一项已经消费。
-                source.send(NeutralStreamChunk.ResponseMetadata("model"))
+                source.send(ObservedChunk(NeutralStreamChunk.ResponseMetadata("model"), 1000L))
                 now = 9_000L
-                source.send(NeutralStreamChunk.TextDelta("最终答案"))
-                source.send(NeutralStreamChunk.Completed())
+                source.send(ObservedChunk(NeutralStreamChunk.TextDelta("最终答案"), 1000L))
+                source.send(ObservedChunk(NeutralStreamChunk.Completed(), 1000L))
                 source.close()
                 assertTrue(attempt.await().isSuccessful)
                 assertFalse(frames.any { it.contains("正在等待模型响应") })
@@ -114,7 +115,7 @@ class StreamingProgressPulseTest {
 
     @Test
     fun metadataDoesNotResetProgressDeadline() = runBlocking {
-        val source = Channel<NeutralStreamChunk>()
+        val source = Channel<ObservedChunk>()
         val output = Channel<List<String>>(Channel.UNLIMITED)
         var now = 1_000L
         val attempt = async {
@@ -125,13 +126,13 @@ class StreamingProgressPulseTest {
             )
         }
         withTimeout(2_000L) {
-            source.send(NeutralStreamChunk.ResponseMetadata("before"))
-            source.send(NeutralStreamChunk.Completed(finishReason = null, usage = NeutralUsage(inputTokens = 3)))
+            source.send(ObservedChunk(NeutralStreamChunk.ResponseMetadata("before"), 1000L))
+            source.send(ObservedChunk(NeutralStreamChunk.Completed(finishReason = null, usage = NeutralUsage(inputTokens = 3)), 1000L))
             now = 6_000L
-            source.send(NeutralStreamChunk.ResponseMetadata("at-deadline"))
+            source.send(ObservedChunk(NeutralStreamChunk.ResponseMetadata("at-deadline"), 1000L))
             assertTrue(output.receive().single().contains("正在等待模型响应"))
-            source.send(NeutralStreamChunk.TextDelta("答案"))
-            source.send(NeutralStreamChunk.Completed())
+            source.send(ObservedChunk(NeutralStreamChunk.TextDelta("答案"), 1000L))
+            source.send(ObservedChunk(NeutralStreamChunk.Completed(), 1000L))
             source.close()
             assertTrue(attempt.await().isSuccessful)
         }
@@ -139,11 +140,11 @@ class StreamingProgressPulseTest {
 
     @Test
     fun progressDoesNotExtendIdleTimeout() = runBlocking {
-        val source = Channel<NeutralStreamChunk>()
+        val source = Channel<ObservedChunk>()
         val frames = mutableListOf<String>()
         val result = withTimeout(2_000L) {
             streamProviderAttempt(
-                source, ResponseEncoder.newStreamEncoder(), System.currentTimeMillis(), 80L,
+                source, ResponseEncoder.newStreamEncoder(), monotonicTimeMs(), 80L,
                 progressMessage = message, progressDelayMs = 20L,
                 onFrames = { frames += it }
             )
@@ -163,9 +164,9 @@ class StreamingProgressPulseTest {
                 listOf(NeutralStreamChunk.Error("retryable", 502)),
                 emptyList()
             )) {
-                val source = Channel<NeutralStreamChunk>(Channel.UNLIMITED)
-                if (prefixMetadata) source.send(NeutralStreamChunk.ResponseMetadata("model"))
-                payload.forEach { source.send(it) }
+                val source = Channel<ObservedChunk>(Channel.UNLIMITED)
+                if (prefixMetadata) source.send(ObservedChunk(NeutralStreamChunk.ResponseMetadata("model"), 1000L))
+                payload.forEach { source.send(ObservedChunk(it, 1000L)) }
                 source.close()
                 val frames = mutableListOf<String>()
                 val result = streamProviderAttempt(
@@ -181,11 +182,11 @@ class StreamingProgressPulseTest {
 
     @Test
     fun cancellationStopsWithoutSendingMoreProgress() = runBlocking {
-        val source = Channel<NeutralStreamChunk>()
+        val source = Channel<ObservedChunk>()
         val output = Channel<List<String>>(Channel.UNLIMITED)
         val attempt = async {
             streamProviderAttempt(
-                source, ResponseEncoder.newStreamEncoder(), System.currentTimeMillis(), 60_000L,
+                source, ResponseEncoder.newStreamEncoder(), monotonicTimeMs(), 60_000L,
                 progressMessage = message, progressDelayMs = 0L,
                 onFrames = { output.send(it) }
             )

@@ -5,15 +5,18 @@ import com.yuzhiqiang.antigravity.proxy.adapters.OpenAiResponsesCodec
 import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
 import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
 import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
+import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.cio.CIO as ClientCIO
+import io.ktor.client.statement.bodyAsText
 import io.ktor.client.request.prepareGet
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.call
 import io.ktor.server.cio.CIO as ServerCIO
 import io.ktor.server.engine.embeddedServer
+import io.ktor.server.response.respondText
 import io.ktor.server.response.respondTextWriter
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
@@ -85,6 +88,84 @@ class HttpStreamingTimingTest {
         )
     }
 
+    @Test
+    fun officialNonStreamingReportsStartedOnlyAtDeliveryAndPropagatesDeliveryFailure() = runBlocking {
+        for (failDelivery in listOf(false, true)) {
+            val completed = CompletableDeferred<Result<OfficialResponseHandlingResult>>()
+            val client = HttpClient(ClientCIO)
+            var port = 0
+            val server = embeddedServer(ServerCIO, host = "127.0.0.1", port = 0) {
+                routing {
+                    get("/upstream") {
+                        call.respondText("{\"ok\":true}", ContentType.Application.Json)
+                    }
+                    get("/studio") {
+                        var nowMs = 10L
+                        val timing = RequestTiming(wallTimeMs = 1_000L, clockMs = { nowMs })
+                        var started = false
+                        val result = runCatching {
+                            client.prepareGet("http://127.0.0.1:$port/upstream").execute { response ->
+                                OfficialPassthroughResponseHandler { port }.handle(
+                                    call = call,
+                                    path = "/v1/models/local:generateContent",
+                                    modelId = "local",
+                                    timing = timing,
+                                    logId = null,
+                                    isDebug = false,
+                                    isStreaming = false,
+                                    attempt = 1,
+                                    canRetryStatus = false,
+                                    onResponseStarted = {
+                                        assertFalse(started)
+                                        started = true
+                                        nowMs = 90L
+                                        // 在交付入口注入异常，不依赖不稳定的 TCP 断连时序。
+                                        if (failDelivery) error("模拟交付失败")
+                                    },
+                                    response = response
+                                )
+                            }
+                        }
+                        completed.complete(runCatching {
+                            assertTrue(started)
+                            assertEquals(80L, timing.elapsedMs())
+                            if (failDelivery) {
+                                assertEquals("模拟交付失败", result.exceptionOrNull()?.message)
+                                result.getOrThrow()
+                            } else {
+                                result.getOrThrow().also {
+                                    assertTrue(it.responseStarted)
+                                    assertFalse(it.retryNeeded)
+                                    assertEquals(200, it.status)
+                                }
+                            }
+                        })
+                        if (failDelivery) call.respondText("delivery failed", status = HttpStatusCode.BadGateway)
+                    }
+                }
+            }
+            try {
+                server.start(wait = false)
+                port = server.engine.resolvedConnectors().single().port
+                withTimeout(10_000L) {
+                    client.prepareGet("http://127.0.0.1:$port/studio").execute { response ->
+                        if (failDelivery) {
+                            assertEquals(HttpStatusCode.BadGateway, response.status)
+                            assertEquals("模拟交付失败", completed.await().exceptionOrNull()?.message)
+                        } else {
+                            assertEquals(HttpStatusCode.OK, response.status)
+                            assertEquals("{\"ok\":true}", response.bodyAsText())
+                            completed.await().getOrThrow()
+                        }
+                    }
+                }
+            } finally {
+                server.stop(0, 1_000)
+                client.close()
+            }
+        }
+    }
+
     private suspend fun assertStreamingBeforeRelease(
         earlyEvents: List<String>,
         expectedContent: List<String>,
@@ -125,7 +206,7 @@ class HttpStreamingTimingTest {
                                         call = call,
                                         path = "/v1/models/local:streamGenerateContent",
                                         modelId = "local",
-                                        startTime = System.currentTimeMillis(),
+                                        timing = RequestTiming(),
                                         logId = null,
                                         isDebug = false,
                                         isStreaming = true,
@@ -141,9 +222,9 @@ class HttpStreamingTimingTest {
                                         val source: ByteReadChannel = response.body()
                                         val chunks = flow {
                                             while (true) {
-                                                val event = ProviderAdapter.readSseDataEvent(source).getOrThrow() ?: break
-                                                if (event == "[DONE]") break
-                                                decode(event).forEach { emit(it) }
+                                                val event = ProviderAdapter.readObservedSseDataEvent(source, ::monotonicTimeMs).getOrThrow() ?: break
+                                                if (event.data == "[DONE]") break
+                                                decode(event.data).forEach { emit(ObservedChunk(it, event.observedAtMs)) }
                                             }
                                         }.produceIn(this)
                                         try {
@@ -151,7 +232,7 @@ class HttpStreamingTimingTest {
                                                 val result = streamProviderAttempt(
                                                     channel = chunks,
                                                     encoder = ResponseEncoder.newStreamEncoder(),
-                                                    requestStartTimeMs = System.currentTimeMillis(),
+                                                    requestStartTimeMs = monotonicTimeMs(),
                                                     idleTimeoutMs = 30_000L,
                                                     onFrames = { frames ->
                                                         frames.forEach { write(it) }

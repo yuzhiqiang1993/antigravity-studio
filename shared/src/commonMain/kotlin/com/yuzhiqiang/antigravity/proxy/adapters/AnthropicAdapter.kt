@@ -8,6 +8,7 @@ import com.yuzhiqiang.antigravity.proxy.model.NeutralChatRequest
 import com.yuzhiqiang.antigravity.proxy.model.NeutralContent
 import com.yuzhiqiang.antigravity.proxy.model.NeutralMessage
 import com.yuzhiqiang.antigravity.proxy.model.NeutralRole
+import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
 import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
 import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
@@ -47,14 +48,18 @@ internal data class AnthropicStreamEventResult(
 class AnthropicAdapter : ProviderAdapter {
     private val json = Json { ignoreUnknownKeys = true }
 
-    override suspend fun sendStream(provider: Provider, request: NeutralChatRequest): Flow<NeutralStreamChunk> = flow {
+    override suspend fun sendStream(
+        provider: Provider,
+        request: NeutralChatRequest,
+        clockMs: () -> Long
+    ): Flow<ObservedChunk> = flow {
         if (request.outputModalities.contains(ModelModality.IMAGE)) {
-            emit(
+            emit(ObservedChunk(
                 NeutralStreamChunk.Error(
                     "Anthropic 不支持图像生成，请改用 Gemini 或 OpenAI 兼容的图像模型",
                     400
                 )
-            )
+            ))
             return@flow
         }
         val model = request.targetUpstreamModelId.removePrefix("models/")
@@ -65,12 +70,12 @@ class AnthropicAdapter : ProviderAdapter {
             ?: normalizeUrl(provider.effectiveBaseUrl, "/messages")
         val requestBodyResult = buildRequestBody(request)
         if (requestBodyResult.isFailure) {
-            emit(
+            emit(ObservedChunk(
                 NeutralStreamChunk.Error(
                     "Invalid Anthropic request: ${requestBodyResult.exceptionOrNull()?.message ?: "invalid JSON"}",
                     502
                 )
-            )
+            ))
             return@flow
         }
         val requestBody = requestBodyResult.getOrThrow()
@@ -96,12 +101,12 @@ class AnthropicAdapter : ProviderAdapter {
                         val status = bodyResult.exceptionOrNull()
                             ?.let(ProviderAdapter::upstreamFailureStatus)
                             ?: response.status.value
-                        emit(
+                        emit(ObservedChunk(
                             NeutralStreamChunk.Error(
                                 "Anthropic API error (${response.status.value}): $body",
                                 status
                             )
-                        )
+                        ))
                         return@execute
                     }
                     responseStarted = true
@@ -109,27 +114,30 @@ class AnthropicAdapter : ProviderAdapter {
                     if (!request.stream) {
                         val responseBody = ProviderAdapter.readResponseBodyText(response)
                         if (responseBody.isFailure) {
-                            emit(
+                            emit(ObservedChunk(
                                 NeutralStreamChunk.Error(
                                     responseBody.exceptionOrNull()?.message ?: "Failed to read Anthropic response body",
                                     502
                                 )
-                            )
+                            ))
                             return@execute
                         }
+                        val observedAtMs = clockMs()
                         val parsed = parseNonStreamingResponse(responseBody.getOrThrow())
                         if (parsed.isFailure) {
-                            emit(
+                            emit(ObservedChunk(
                                 NeutralStreamChunk.Error(
                                     parsed.exceptionOrNull()?.message ?: "Invalid Anthropic response",
                                     502
                                 )
-                            )
+                            ))
                             return@execute
                         }
-                        parsed.getOrThrow().forEach { emit(it) }
+                        parsed.getOrThrow().forEach { chunk ->
+                            emit(ObservedChunk(chunk, observedAtMs))
+                        }
                         if (parsed.getOrThrow().none { it is NeutralStreamChunk.Completed }) {
-                            emit(NeutralStreamChunk.Completed())
+                            emit(ObservedChunk(NeutralStreamChunk.Completed()))
                         }
                         return@execute
                     }
@@ -140,27 +148,28 @@ class AnthropicAdapter : ProviderAdapter {
                     var latestUsage: NeutralUsage? = null
                     val tools = mutableMapOf<Int, NeutralStreamChunk.ToolCallDelta>()
                     while (!channel.isClosedForRead && !streamEnded) {
-                        val event = ProviderAdapter.readSseDataEvent(channel)
+                        val event = ProviderAdapter.readObservedSseDataEvent(channel, clockMs)
                         if (event.isFailure) {
-                            emit(
+                            emit(ObservedChunk(
                                 NeutralStreamChunk.Error(
                                     event.exceptionOrNull()?.message ?: "Invalid Anthropic SSE frame",
                                     502,
                                     responseStarted = true
                                 )
-                            )
+                            ))
                             return@execute
                         }
-                        val data = event.getOrNull() ?: break
+                        val observedEvent = event.getOrNull() ?: break
+                        val data = observedEvent.data
                         val parsed = parseEvent(data, latestUsage, tools)
                         if (parsed.isFailure) {
-                            emit(
+                            emit(ObservedChunk(
                                 NeutralStreamChunk.Error(
                                     parsed.exceptionOrNull()?.message ?: "Invalid Anthropic stream event",
                                     502,
                                     responseStarted = true
                                 )
-                            )
+                            ))
                             return@execute
                         }
                         val eventResult = parsed.getOrThrow()
@@ -175,31 +184,31 @@ class AnthropicAdapter : ProviderAdapter {
                                 sawCompletion = true
                             }
                             if (effectiveChunk is NeutralStreamChunk.Error) streamEnded = true
-                            emit(effectiveChunk)
+                            emit(ObservedChunk(effectiveChunk, observedEvent.observedAtMs))
                             if (streamEnded) break
                         }
                     }
                     if (!sawCompletion && !streamEnded) {
-                        emit(
+                        emit(ObservedChunk(
                             NeutralStreamChunk.Error(
                                 "Anthropic stream ended before completion",
                                 502,
                                 responseStarted = true
                             )
-                        )
+                        ))
                     }
                 }
             }
         } catch (error: Exception) {
             if (error is kotlinx.coroutines.CancellationException) throw error
             val status = ProviderAdapter.upstreamFailureStatus(error)
-            emit(
+            emit(ObservedChunk(
                 NeutralStreamChunk.Error(
                     "Anthropic request failed: ${error.message ?: "unknown error"}",
                     status,
                     responseStarted = responseStarted
                 )
-            )
+            ))
         }
     }
 

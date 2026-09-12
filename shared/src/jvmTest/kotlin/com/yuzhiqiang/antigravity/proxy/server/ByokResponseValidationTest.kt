@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.proxy.adapters.OpenAiResponsesCodec
 import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
 import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
 import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
+import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
 import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
 import io.ktor.client.HttpClient
@@ -405,9 +406,9 @@ class ByokResponseValidationTest {
                                     val source: ByteReadChannel = response.body()
                                     val chunks = flow {
                                         while (true) {
-                                            val event = ProviderAdapter.readSseDataEvent(source).getOrThrow() ?: break
-                                            if (event == "[DONE]") break
-                                            decode(event).forEach { emit(it) }
+                                            val event = ProviderAdapter.readObservedSseDataEvent(source).getOrThrow() ?: break
+                                            if (event.data == "[DONE]") break
+                                            decode(event.data).forEach { emit(ObservedChunk(it, event.observedAtMs)) }
                                         }
                                     }.produceIn(this)
                                     try {
@@ -415,7 +416,7 @@ class ByokResponseValidationTest {
                                             val result = streamProviderAttempt(
                                                 channel = chunks,
                                                 encoder = ResponseEncoder.newStreamEncoder(),
-                                                requestStartTimeMs = System.currentTimeMillis(),
+                                                requestStartTimeMs = monotonicTimeMs(),
                                                 idleTimeoutMs = 30_000L,
                                                 progressMessage = progressMessage,
                                                 progressDelayMs = 0L,

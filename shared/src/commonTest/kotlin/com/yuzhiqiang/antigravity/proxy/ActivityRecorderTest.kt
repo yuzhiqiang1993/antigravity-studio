@@ -86,9 +86,9 @@ class ActivityRecorderTest {
         assertEquals(900L, finishedLog.firstByteMs)
         assertEquals(1500L, finishedLog.firstTokenMs)
         assertEquals(3500L, finishedLog.lastTokenMs)
-        assertEquals(2000L, finishedLog.generationDurationMs)
-        assertEquals(100.0, finishedLog.tokensPerSecond)
-        assertEquals(2000.0 / 199.0, finishedLog.timePerOutputTokenMs)
+        assertEquals(3500L, finishedLog.generationDurationMs)
+        assertEquals(200.0 / 3.5, finishedLog.tokensPerSecond)
+        assertEquals(3500.0 / 200.0, finishedLog.timePerOutputTokenMs)
         assertEquals(450L, finishedLog.maxChunkGapMs)
         assertEquals(1, finishedLog.stallCount)
         assertEquals(2_100L, finishedLog.stallDurationMs)
@@ -127,7 +127,8 @@ class ActivityRecorderTest {
     }
 
     @Test
-    fun testDoesNotInventThroughputWithoutAUsableGenerationWindow() {
+    fun testSingleTokenUsesWholeRequestDuration() {
+        // 单个 token 的端到端平均耗时等于请求总耗时
         val logId = ActivityRecorder.startActivity(
             method = "POST",
             path = "/v1/chat",
@@ -146,9 +147,9 @@ class ActivityRecorderTest {
         )
 
         val log = ActivityRecorder.logs.value.single()
-        assertEquals(0L, log.generationDurationMs)
-        assertEquals(null, log.tokensPerSecond)
-        assertEquals(null, log.timePerOutputTokenMs)
+        assertEquals(500L, log.generationDurationMs)
+        assertEquals(2.0, log.tokensPerSecond)
+        assertEquals(500.0, log.timePerOutputTokenMs)
     }
 
     @Test
@@ -175,6 +176,119 @@ class ActivityRecorderTest {
         assertEquals(19001L, log.generationDurationMs)
         assertNotNull(log.tokensPerSecond)
         assertTrue(log.tokensPerSecond!! in 20.0..22.0) // 405 / 19.001 ≈ 21.31 t/s
+    }
+
+    @Test
+    fun testBurstWithNetworkDisconnectDelayDoesNotExplodeTps() {
+        val logId = ActivityRecorder.startActivity(
+            method = "POST",
+            path = "/v1internal:streamGenerateContent",
+            modelIdentity = ActivityModelIdentity(variantId = "byok-gpt-6-astra"),
+            providerName = "OpenAI",
+            isOfficialPassthrough = false
+        )
+
+        // 首字与尾字在 9299ms 同时到达（单包突发 145 tokens），随后 365ms 才断开（总耗时 9664ms）。
+        // 旧口径拿这 365ms 当分母，算出 145 / 0.365 ≈ 397.3 t/s；现在统一按总耗时计算。
+        ActivityRecorder.finishActivity(
+            id = logId,
+            statusCode = 200,
+            durationMs = 9664L,
+            usage = NeutralUsage(outputTokens = 145),
+            firstTokenMs = 9299L,
+            lastTokenMs = 9299L
+        )
+
+        val log = ActivityRecorder.logs.value.single()
+        assertEquals(9664L, log.generationDurationMs)
+        assertNotNull(log.tokensPerSecond)
+        assertTrue(log.tokensPerSecond!! in 14.5..15.5) // 145 / 9.664 ≈ 15.0 t/s
+    }
+
+    @Test
+    fun testThroughputFollowsTotalDurationRegardlessOfTokenTiming() {
+        // 同样 300 tokens / 12s，一个首字来得很晚、一个几乎全程流式，吞吐必须一致
+        val burstId = ActivityRecorder.startActivity(
+            method = "POST",
+            path = "/v1internal:streamGenerateContent",
+            modelIdentity = ActivityModelIdentity(variantId = "gemini-2.5-pro"),
+            providerName = "Google",
+            isOfficialPassthrough = true
+        )
+        ActivityRecorder.finishActivity(
+            id = burstId,
+            statusCode = 200,
+            durationMs = 12000L,
+            usage = NeutralUsage(outputTokens = 300),
+            firstTokenMs = 11000L,
+            lastTokenMs = 11500L
+        )
+
+        val streamId = ActivityRecorder.startActivity(
+            method = "POST",
+            path = "/v1internal:streamGenerateContent",
+            modelIdentity = ActivityModelIdentity(variantId = "gemini-2.5-pro"),
+            providerName = "Google",
+            isOfficialPassthrough = true
+        )
+        ActivityRecorder.finishActivity(
+            id = streamId,
+            statusCode = 200,
+            durationMs = 12000L,
+            usage = NeutralUsage(outputTokens = 300),
+            firstTokenMs = 2000L,
+            lastTokenMs = 11800L
+        )
+
+        val logs = ActivityRecorder.logs.value.associateBy { it.id }
+        assertEquals(300.0 / 12.0, logs.getValue(burstId).tokensPerSecond)
+        assertEquals(300.0 / 12.0, logs.getValue(streamId).tokensPerSecond)
+    }
+
+    @Test
+    fun testMissingLastTokenNoLongerShiftsThroughput() {
+        // lastTokenMs 缺失时旧实现会改用 durationMs - firstTokenMs，新口径下两者都不参与计算
+        val logId = ActivityRecorder.startActivity(
+            method = "POST",
+            path = "/v1internal:streamGenerateContent",
+            modelIdentity = ActivityModelIdentity(variantId = "gemini-2.5-pro"),
+            providerName = "Google",
+            isOfficialPassthrough = true
+        )
+        ActivityRecorder.finishActivity(
+            id = logId,
+            statusCode = 200,
+            durationMs = 8000L,
+            usage = NeutralUsage(outputTokens = 90),
+            firstTokenMs = 5000L,
+            lastTokenMs = null
+        )
+
+        val log = ActivityRecorder.logs.value.single()
+        assertEquals(8000L, log.generationDurationMs)
+        assertEquals(90.0 / 8.0, log.tokensPerSecond)
+    }
+
+    @Test
+    fun testZeroDurationYieldsNoThroughput() {
+        val logId = ActivityRecorder.startActivity(
+            method = "POST",
+            path = "/v1internal:streamGenerateContent",
+            modelIdentity = ActivityModelIdentity(variantId = "gemini-2.5-pro"),
+            providerName = "Google",
+            isOfficialPassthrough = true
+        )
+        ActivityRecorder.finishActivity(
+            id = logId,
+            statusCode = 200,
+            durationMs = 0L,
+            usage = NeutralUsage(outputTokens = 100)
+        )
+
+        val log = ActivityRecorder.logs.value.single()
+        assertEquals(null, log.generationDurationMs)
+        assertEquals(null, log.tokensPerSecond)
+        assertEquals(null, log.timePerOutputTokenMs)
     }
 
     @Test

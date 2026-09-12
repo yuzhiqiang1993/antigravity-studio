@@ -362,7 +362,7 @@ object SessionStringsZh : SessionStrings {
 
     // 7. 指标看板
     override val sessionsDefaultOfficialModel = "官方默认模型"
-    override val sessionsMetricDuration = "耗时跨度"
+    override val sessionsMetricDuration = "会话跨度"
     override val sessionsMetricInteractions = "步骤交互"
     override fun sessionsInteractionsDetail(userCount: Int, toolCount: Int) = "${userCount}问 · ${toolCount}工具"
     override val sessionsMetricTokens = "Token 消耗"
@@ -558,7 +558,7 @@ object SessionStringsEn : SessionStrings {
 
     // 7. 指标看板
     override val sessionsDefaultOfficialModel = "Official Default Model"
-    override val sessionsMetricDuration = "Duration"
+    override val sessionsMetricDuration = "Session span"
     override val sessionsMetricInteractions = "Interactions"
     override fun sessionsInteractionsDetail(userCount: Int, toolCount: Int) = "${userCount} prompts · ${toolCount} tools"
     override val sessionsMetricTokens = "Tokens"

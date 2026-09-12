@@ -33,6 +33,42 @@ class ActivityScreenDataTest {
     }
 
     @Test
+    fun firstBytePercentilesKeepZero() {
+        val success = ActivityLog(
+            id = "success", method = "POST", path = "/generate",
+            modelIdentity = ActivityModelIdentity(variantId = "model"),
+            firstByteMs = 100L
+        )
+        val stat = calculateModelLatencyStats(
+            listOf(success, success.copy(id = "zero", firstByteMs = 0L))
+        ).single()
+
+        assertEquals(0L, stat.p50FirstByteMs)
+        assertEquals(100L, stat.p95FirstByteMs)
+    }
+
+    @Test
+    fun firstBytePercentilesExcludeNegativeMissingFailedAndPending() {
+        val success = ActivityLog(
+            id = "success", method = "POST", path = "/generate",
+            modelIdentity = ActivityModelIdentity(variantId = "model"),
+            firstByteMs = 100L
+        )
+        val excludedLogs = listOf(
+            success.copy(id = "negative", firstByteMs = -1L),
+            success.copy(id = "missing", firstByteMs = null),
+            success.copy(id = "failed", statusCode = 502, firstByteMs = 300L),
+            success.copy(id = "pending", isPending = true, firstByteMs = 200L)
+        )
+
+        for (excluded in excludedLogs) {
+            val stat = calculateModelLatencyStats(listOf(success, excluded)).single()
+            assertEquals(100L, stat.p50FirstByteMs, excluded.id)
+            assertEquals(100L, stat.p95FirstByteMs, excluded.id)
+        }
+    }
+
+    @Test
     fun testCalculatePercentiles() {
         val longs = listOf(100L, 200L, 300L, 400L, 500L)
         assertEquals(300L, calculatePercentile(longs, 50.0))
@@ -59,7 +95,8 @@ class ActivityScreenDataTest {
                 firstTokenMs = 1000L,
                 lastTokenMs = 3500L,
                 generationDurationMs = 2500L,
-                tokensPerSecond = 50.0,
+                outputTokens = 200L,
+                tokensPerSecond = 500.0,
                 timePerOutputTokenMs = 20.0,
                 maxChunkGapMs = 300L,
                 stallCount = 0,
@@ -77,7 +114,8 @@ class ActivityScreenDataTest {
                 firstTokenMs = 2000L,
                 lastTokenMs = 5000L,
                 generationDurationMs = 3000L,
-                tokensPerSecond = 30.0,
+                outputTokens = 180L,
+                tokensPerSecond = 300.0,
                 timePerOutputTokenMs = 33.3,
                 maxChunkGapMs = 2500L,
                 stallCount = 1,
@@ -114,6 +152,7 @@ class ActivityScreenDataTest {
         assertEquals(5000L, stat.averageDurationMs)
         assertEquals(4000L, stat.minDurationMs)
         assertEquals(6000L, stat.maxDurationMs)
+        assertEquals(2, stat.throughputSampleCount)
         assertEquals(40.0, stat.averageTps)
         assertEquals(30.0, stat.minTps)
         assertEquals(50.0, stat.maxTps)
@@ -172,7 +211,7 @@ class ActivityScreenDataTest {
         assertEquals(1, stats.failedCount)
         assertEquals(4000L, stats.averageDuration) // 失败请求不进入完成耗时样本
         assertEquals(1500L, stats.averageFirstTokenMs) // (1000 + 2000) / 2 = 1500
-        assertEquals(50.0, stats.averageTps) // (60 + 40) / 2 = 50
+        assertEquals(32.0, stats.averageTps) // 忽略历史速率：(120 / 3 + 120 / 5) / 2 = 32
         assertNotNull(stats.overallCacheHitRate)
         // 总输入: (800+1000) + 500 + (200+1000) = 3500; 命中: 1000; 1000/3500 * 100 = 28.57%
         val hitRate = stats.overallCacheHitRate ?: 0.0

@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.domain.model.Provider
 import com.yuzhiqiang.antigravity.proxy.model.NeutralChatRequest
 import com.yuzhiqiang.antigravity.proxy.model.NeutralContent
 import com.yuzhiqiang.antigravity.proxy.model.NeutralRole
+import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
 import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
 import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
@@ -31,8 +32,9 @@ internal object OpenAiImageHandler {
     fun sendImageGeneration(
         provider: Provider,
         request: NeutralChatRequest,
-        authHeaders: Map<String, String>
-    ): Flow<NeutralStreamChunk> = flow {
+        authHeaders: Map<String, String>,
+        clockMs: () -> Long
+    ): Flow<ObservedChunk> = flow {
         val model = request.targetUpstreamModelId.removePrefix("models/")
         val url = imageGenerationUrl(provider, model)
         val prompt = request.messages.asReversed()
@@ -42,7 +44,7 @@ internal object OpenAiImageHandler {
             ?.joinToString("\n") { text -> text.text }
             .orEmpty()
         if (prompt.isBlank()) {
-            emit(NeutralStreamChunk.Error("Image generation requires a non-empty text prompt", 400))
+            emit(ObservedChunk(NeutralStreamChunk.Error("Image generation requires a non-empty text prompt", 400)))
             return@flow
         }
 
@@ -85,39 +87,41 @@ internal object OpenAiImageHandler {
             }
             val responseBody = ProviderAdapter.readResponseBodyText(response)
             if (responseBody.isFailure) {
-                emit(NeutralStreamChunk.Error(responseBody.exceptionOrNull()?.message ?: "Failed to read OpenAI image response body", 502))
+                emit(ObservedChunk(NeutralStreamChunk.Error(responseBody.exceptionOrNull()?.message ?: "Failed to read OpenAI image response body", 502)))
                 return@flow
             }
+            val observedAtMs = clockMs()
             val root = json.parseToJsonElement(responseBody.getOrThrow()).jsonObject
             val data = root["data"]?.jsonArray.orEmpty()
             if (data.isEmpty()) {
-                emit(NeutralStreamChunk.Error("OpenAI image response did not contain data", 502))
+                emit(ObservedChunk(NeutralStreamChunk.Error("OpenAI image response did not contain data", 502)))
                 return@flow
             }
             data.forEach { element ->
                 val image = element.jsonObject
                 val base64 = image["b64_json"]?.jsonPrimitive?.contentOrNull
                 if (!base64.isNullOrBlank()) {
-                    emit(NeutralStreamChunk.InlineDataDelta("image/png", base64.replace(Regex("\\s+"), "")))
+                    emit(ObservedChunk(NeutralStreamChunk.InlineDataDelta("image/png", base64.replace(Regex("\\s+"), "")), observedAtMs))
                 } else {
                     val imageUrl = image["url"]?.jsonPrimitive?.contentOrNull?.trim()
                     if (imageUrl.isNullOrBlank()) {
-                        emit(NeutralStreamChunk.Error("OpenAI image response did not contain b64_json or url", 502))
+                        emit(ObservedChunk(NeutralStreamChunk.Error("OpenAI image response did not contain b64_json or url", 502)))
                     } else if (imageUrl.startsWith("https://", ignoreCase = true) ||
                         imageUrl.startsWith("http://", ignoreCase = true) ||
                         imageUrl.startsWith("data:image/", ignoreCase = true)
                     ) {
                         // 与 byok 一致：URL 结果转为宿主可展示的 Markdown，避免
                         // 把外部 URL 当作代理响应地址而破坏后续请求路由。
-                        emit(NeutralStreamChunk.TextDelta("![generated_image](" + imageUrl + ")"))
+                        emit(ObservedChunk(NeutralStreamChunk.TextDelta("![generated_image](" + imageUrl + ")"), observedAtMs))
                     } else {
-                        emit(NeutralStreamChunk.Error("OpenAI image response returned an unsafe URL", 502))
+                        emit(ObservedChunk(NeutralStreamChunk.Error("OpenAI image response returned an unsafe URL", 502)))
                     }
                 }
             }
-            emit(NeutralStreamChunk.Completed("stop"))
+            emit(ObservedChunk(NeutralStreamChunk.Completed("stop")))
         } catch (error: Exception) {
-            emit(NeutralStreamChunk.Error("OpenAI image request failed: " + (error.message ?: "unknown error"), ProviderAdapter.upstreamFailureStatus(error)))
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            emit(ObservedChunk(NeutralStreamChunk.Error("OpenAI image request failed: " + (error.message ?: "unknown error"), ProviderAdapter.upstreamFailureStatus(error))))
         }
     }
 

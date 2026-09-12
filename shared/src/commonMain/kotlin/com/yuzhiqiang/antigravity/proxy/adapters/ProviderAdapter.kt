@@ -6,7 +6,8 @@ import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
 import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 import com.yuzhiqiang.antigravity.proxy.catalog.DiscoveredModelInfo
 import com.yuzhiqiang.antigravity.proxy.model.NeutralChatRequest
-import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
+import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
+import com.yuzhiqiang.antigravity.proxy.server.monotonicTimeMs
 import io.ktor.client.*
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.call.body
@@ -43,7 +44,11 @@ interface ProviderAdapter {
         val errorMessage: String? = null
     )
 
-    suspend fun sendStream(provider: Provider, request: NeutralChatRequest): Flow<NeutralStreamChunk>
+    suspend fun sendStream(
+        provider: Provider,
+        request: NeutralChatRequest,
+        clockMs: () -> Long = ::monotonicTimeMs
+    ): Flow<ObservedChunk>
     suspend fun testConnection(provider: Provider): Boolean
     suspend fun fetchModels(provider: Provider): List<String>
     suspend fun fetchDiscoveredModels(provider: Provider): List<DiscoveredModelInfo> {
@@ -178,8 +183,17 @@ interface ProviderAdapter {
             return host in setOf("localhost", "127.0.0.1", "::1") && uri.port == 8317
         }
 
-        /** 读取一个完整 SSE 事件，支持注释、CRLF 与多行 data。单行 data 走 0 集合分配 Fast-Path。 */
-        suspend fun readSseDataEvent(channel: ByteReadChannel): Result<String?> {
+        data class ObservedSseEvent(val data: String, val observedAtMs: Long)
+
+        /** 字符串入口保留给不需要计时的协议读取方。 */
+        suspend fun readSseDataEvent(channel: ByteReadChannel): Result<String?> =
+            readObservedSseDataEvent(channel).map { it?.data }
+
+        /** 完整帧读取后、JSON 解析前采一次时间，多行 data 与同帧多个 chunk 共用该时刻。 */
+        suspend fun readObservedSseDataEvent(
+            channel: ByteReadChannel,
+            clockMs: () -> Long = ::monotonicTimeMs
+        ): Result<ObservedSseEvent?> {
             var singleLineData: String? = null
             var multiLines: java.lang.StringBuilder? = null
             var firstLine = true
@@ -195,7 +209,7 @@ interface ProviderAdapter {
                     singleLineData = null
                     multiLines = null
                     if (data.isBlank()) continue
-                    return Result.success(data)
+                    return Result.success(ObservedSseEvent(data, clockMs()))
                 }
 
                 val trimmed = line.trimEnd()
@@ -223,7 +237,7 @@ interface ProviderAdapter {
             }
 
             val data = if (multiLines != null) multiLines.toString() else singleLineData
-            return Result.success(data?.takeIf { it.isNotBlank() })
+            return Result.success(data?.takeIf { it.isNotBlank() }?.let { ObservedSseEvent(it, clockMs()) })
         }
 
         const val MAX_RESPONSE_BODY_BYTES = 64 * 1024 * 1024L // 64 MiB

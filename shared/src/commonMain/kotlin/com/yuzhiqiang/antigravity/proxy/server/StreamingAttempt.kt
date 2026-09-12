@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
 import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
 import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
+import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
 import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
 import kotlinx.coroutines.channels.ChannelResult
@@ -37,12 +38,12 @@ internal data class StreamAttemptResult(
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal suspend fun streamProviderAttempt(
-    channel: ReceiveChannel<NeutralStreamChunk>,
+    channel: ReceiveChannel<ObservedChunk>,
     encoder: ResponseEncoder.GeminiStreamEncoder,
     requestStartTimeMs: Long,
     idleTimeoutMs: Long,
     heartbeatIntervalMs: Long = 15_000L,
-    clockMs: () -> Long = System::currentTimeMillis,
+    clockMs: () -> Long = ::monotonicTimeMs,
     timingTracker: StreamTimingTracker = StreamTimingTracker(requestStartTimeMs),
     mapError: (NeutralStreamChunk.Error) -> NeutralStreamChunk.Error = { it },
     onFrames: suspend (List<String>) -> Unit,
@@ -59,17 +60,21 @@ internal suspend fun streamProviderAttempt(
     var receivedModelContent = false
     var progressSent = false
     val eventCounts = mutableMapOf<String, Int>()
-    var pendingReceived: ChannelResult<NeutralStreamChunk>? = null
+    var pendingReceived: ChannelResult<ObservedChunk>? = null
     var idleDeadlineMs = clockMs() + idleTimeoutMs
 
-    suspend fun emitFrames(frames: List<String>, containsMeaningfulContent: Boolean) {
+    var publishedFirstToken = false
+
+    suspend fun emitFrames(frames: List<String>, deliversContent: Boolean = false) {
         if (frames.isEmpty()) return
         onFrames(frames)
         committed = true
-        if (containsMeaningfulContent) {
-            val (elapsedMs, isFirst) = timingTracker.recordMeaningfulContent(clockMs())
-            if (isFirst) {
-                onFirstToken(elapsedMs)
+        if (deliversContent) timingTracker.recordDelivery()
+        // 实时日志只发布已提交 attempt 的原始观测，未提交重试不能污染活动记录。
+        if (!publishedFirstToken) {
+            timingTracker.deliveredSnapshot().firstTokenMs?.let {
+                onFirstToken(it)
+                publishedFirstToken = true
             }
         }
     }
@@ -79,7 +84,7 @@ internal suspend fun streamProviderAttempt(
         completed: Boolean = false,
         errorFrames: List<String> = emptyList()
     ): StreamAttemptResult {
-        val timing = timingTracker.snapshot()
+        val timing = timingTracker.deliveredSnapshot()
         if (error != null) {
             AppLog.w("Proxy/Stream") {
                 "流响应失败 source=${error.source} status=${error.statusCode} " +
@@ -106,7 +111,7 @@ internal suspend fun streamProviderAttempt(
     suspend fun fail(rawError: NeutralStreamChunk.Error): StreamAttemptResult {
         val error = mapError(rawError)
         val frames = encoder.encode(error)
-        if (committed) emitFrames(frames, containsMeaningfulContent = false)
+        if (committed) emitFrames(frames)
         return result(error = error, errorFrames = frames)
     }
 
@@ -115,8 +120,7 @@ internal suspend fun streamProviderAttempt(
         val frames = encoder.finish()
         val failure = encoder.failureError
         if (failure == null || committed) {
-            emitFrames(frames, containsMeaningfulContent = failure == null &&
-                    encoder.emittedToolCallCount > previousToolCount)
+            emitFrames(frames, failure == null && encoder.emittedToolCallCount > previousToolCount)
         }
         if (failure != null) return result(error = mapError(failure), errorFrames = frames)
         return result(completed = true)
@@ -127,8 +131,7 @@ internal suspend fun streamProviderAttempt(
             clockMs() - requestStartTimeMs >= progressDelayMs && clockMs() < idleDeadlineMs
         ) {
             emitFrames(
-                encoder.encode(NeutralStreamChunk.ReasoningDelta(progressMessage)),
-                containsMeaningfulContent = false
+                encoder.encode(NeutralStreamChunk.ReasoningDelta(progressMessage))
             )
             progressSent = true
         }
@@ -145,7 +148,7 @@ internal suspend fun streamProviderAttempt(
         val receiveTimeoutMs = minOf(heartbeatIntervalMs, remainingIdleMs, progressRemainingMs)
         val checkedReadyEvent = pendingReceived != null
         // 原子选择接收或超时，避免超时取消恰好吞掉已出队的首个业务事件。
-        val received = pendingReceived ?: select<ChannelResult<NeutralStreamChunk>?> {
+        val received = pendingReceived ?: select<ChannelResult<ObservedChunk>?> {
             channel.onReceiveCatching { it }
             onTimeout(receiveTimeoutMs) { null }
         }
@@ -166,8 +169,8 @@ internal suspend fun streamProviderAttempt(
             continue
         }
 
-        val chunk = received.getOrNull()
-        if (chunk == null) {
+        val observed = received.getOrNull()
+        if (observed == null) {
             val cause = received.exceptionOrNull()
             if (cause == null && sawCompleted) return finish()
             return fail(
@@ -179,10 +182,11 @@ internal suspend fun streamProviderAttempt(
             )
         }
 
+        val chunk = observed.chunk
         val eventType = chunk.javaClass.simpleName
         eventCounts[eventType] = (eventCounts[eventType] ?: 0) + 1
         val chunkReceivedAt = clockMs()
-        timingTracker.recordFirstByte(chunkReceivedAt)
+        observed.observedAtMs?.let(timingTracker::recordFirstByte)
         idleDeadlineMs = chunkReceivedAt + idleTimeoutMs
         if (chunk is NeutralStreamChunk.Error) return fail(chunk)
 
@@ -196,15 +200,17 @@ internal suspend fun streamProviderAttempt(
         }
         val meaningfulContent = isMeaningfulContentChunk(chunk)
         receivedModelContent = receivedModelContent || meaningfulContent
+        if (meaningfulContent) {
+            observed.observedAtMs?.let(timingTracker::recordMeaningfulContent)
+        }
         val previousToolCount = encoder.emittedToolCallCount
         val frames = encoder.encode(chunk)
         val failure = encoder.failureError
         if (failure != null) {
-            if (committed) emitFrames(frames, containsMeaningfulContent = false)
+            if (committed) emitFrames(frames)
             return result(error = mapError(failure), errorFrames = frames)
         }
-        emitFrames(frames, containsMeaningfulContent = meaningfulContent ||
-                encoder.emittedToolCallCount > previousToolCount)
+        emitFrames(frames, meaningfulContent || encoder.emittedToolCallCount > previousToolCount)
         if (!receivedModelContent && !sawCandidateFinish && !progressSent) {
             // 元数据后最多预取一次，优先交付已就绪的正文/结束；连续元数据仍不能饿死提示。
             if (!checkedReadyEvent) {

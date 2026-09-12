@@ -142,4 +142,83 @@ class OfficialPassthroughUsageTest {
         assertFalse(observation.hasMeaningfulContent)
         assertEquals(0L, observation.usage?.outputTokens)
     }
+    @Test
+    fun observesEachEventInOneReadWithoutTurningUsageOrDoneIntoContent() {
+        val content = """data: {"candidates":[{"content":{"parts":[{"text":"hello"}]}}]}"""
+        val buffer = StringBuilder("$content\n\n$content\n\ndata: {\"usageMetadata\":{\"candidatesTokenCount\":2}}\n\ndata: [DONE]\n\n")
+        val observations = mutableListOf<OfficialSseObservation>()
+        val tracker = StreamTimingTracker(100L)
+        val aggregate = OfficialPassthroughUsage.extractObservationFromSseBuffer(buffer) {
+            observations += it
+            if (it.hasMeaningfulContent) tracker.recordMeaningfulContent(120L)
+        }
+
+        assertEquals(4, observations.size)
+        assertEquals(2, observations.count { it.hasMeaningfulContent })
+        assertEquals(2L, aggregate.usage?.outputTokens)
+        assertEquals(20L, tracker.snapshot().firstTokenMs)
+        assertEquals(20L, tracker.snapshot().lastTokenMs)
+        assertEquals(0L, tracker.snapshot().maxChunkGapMs)
+        assertTrue(buffer.isEmpty())
+    }
+
+    @Test
+    fun splitFrameUsesCompletingReadAndEofTailKeepsLastReadDespiteSlowDelivery() {
+        val content = """data: {"candidates":[{"content":{"parts":[{"text":"hello"}]}}]}"""
+        var nowMs = 100L
+        val timing = RequestTiming(wallTimeMs = 99_000L, clockMs = { nowMs })
+        val tracker = StreamTimingTracker(timing.startTimeMs)
+        val buffer = StringBuilder(content.take(20))
+        nowMs = 120L
+        var readAt = timing.nowMs()
+        OfficialPassthroughUsage.extractObservationFromSseBuffer(buffer) {
+            if (it.hasMeaningfulContent) tracker.recordMeaningfulContent(readAt)
+        }
+        assertEquals(null, tracker.snapshot().firstTokenMs)
+
+        nowMs = 150L
+        readAt = timing.nowMs()
+        buffer.append(content.drop(20)).append("\n\n").append(content)
+        OfficialPassthroughUsage.extractObservationFromSseBuffer(buffer) {
+            if (it.hasMeaningfulContent) tracker.recordMeaningfulContent(readAt)
+        }
+        // 下游慢写和 EOF 等待不能把最后一个上游事件推迟到交付完成时刻。
+        nowMs = 9_000L
+        OfficialPassthroughUsage.extractObservationFromSseBuffer(buffer, isFinal = true) {
+            if (it.hasMeaningfulContent) tracker.recordMeaningfulContent(readAt)
+        }
+        val snapshot = tracker.snapshot()
+        assertEquals(50L, snapshot.firstTokenMs)
+        assertEquals(50L, snapshot.lastTokenMs)
+        assertEquals(0L, snapshot.maxChunkGapMs)
+        assertEquals(0, snapshot.stallCount)
+        assertEquals(8_900L, timing.elapsedMs())
+        assertTrue(buffer.isEmpty())
+    }
+
+    @Test
+    fun unterminatedTailIsNotObservedUntilNormalEof() {
+        val buffer = StringBuilder("""data: {"candidates":[{"content":{"parts":[{"text":"tail"}]}}]}""")
+        val observations = mutableListOf<OfficialSseObservation>()
+        OfficialPassthroughUsage.extractObservationFromSseBuffer(buffer, onEvent = observations::add)
+        assertTrue(observations.isEmpty())
+        assertTrue(buffer.isNotEmpty())
+
+        OfficialPassthroughUsage.extractObservationFromSseBuffer(buffer, isFinal = true, onEvent = observations::add)
+        assertEquals(1, observations.size)
+        assertTrue(observations.single().hasMeaningfulContent)
+        assertTrue(buffer.isEmpty())
+    }
+
+    @Test
+    fun metadataOnlyStreamHasNoFirstTokenCandidateToPublishAfterFlush() {
+        val buffer = StringBuilder(": ping\n\ndata: {\"usageMetadata\":{\"candidatesTokenCount\":0}}\n\ndata: [DONE]\n\n")
+        val tracker = StreamTimingTracker(100L)
+        OfficialPassthroughUsage.extractObservationFromSseBuffer(buffer, isFinal = true) {
+            if (it.hasMeaningfulContent) tracker.recordMeaningfulContent(150L)
+        }
+        // 即使这些字节已 flush 成功，没有业务内容也不能发布实时 TTFT。
+        assertEquals(null, tracker.snapshot().firstTokenMs)
+    }
+
 }

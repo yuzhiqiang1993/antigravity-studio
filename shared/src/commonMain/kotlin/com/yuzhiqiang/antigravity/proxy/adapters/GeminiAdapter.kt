@@ -5,6 +5,7 @@ import com.yuzhiqiang.antigravity.domain.model.ReasoningMappingSupport
 import com.yuzhiqiang.antigravity.proxy.model.NeutralChatRequest
 import com.yuzhiqiang.antigravity.proxy.model.NeutralContent
 import com.yuzhiqiang.antigravity.proxy.model.NeutralRole
+import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
 import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
 import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
@@ -37,18 +38,22 @@ import kotlinx.serialization.json.put
 class GeminiAdapter : ProviderAdapter {
     private val json = Json { ignoreUnknownKeys = true }
 
-    override suspend fun sendStream(provider: Provider, request: NeutralChatRequest): Flow<NeutralStreamChunk> = flow {
+    override suspend fun sendStream(
+        provider: Provider,
+        request: NeutralChatRequest,
+        clockMs: () -> Long
+    ): Flow<ObservedChunk> = flow {
         val model = request.targetUpstreamModelId.removePrefix("models/")
         val stream = request.stream
         val url = buildGenerateUrl(provider, model, stream)
         val requestBodyResult = buildRequestBody(request)
         if (requestBodyResult.isFailure) {
-            emit(
+            emit(ObservedChunk(
                 NeutralStreamChunk.Error(
                     "Invalid Gemini request: ${requestBodyResult.exceptionOrNull()?.message ?: "invalid JSON"}",
                     502
                 )
-            )
+            ))
             return@flow
         }
         val requestBody = requestBodyResult.getOrThrow()
@@ -78,12 +83,12 @@ class GeminiAdapter : ProviderAdapter {
                         val status = bodyResult.exceptionOrNull()
                             ?.let(ProviderAdapter::upstreamFailureStatus)
                             ?: response.status.value
-                        emit(
+                        emit(ObservedChunk(
                             NeutralStreamChunk.Error(
                                 "Gemini API error (${response.status.value}): $body",
                                 status
                             )
-                        )
+                        ))
                         return@execute
                     }
                     responseStarted = true
@@ -94,27 +99,28 @@ class GeminiAdapter : ProviderAdapter {
                         var sawCompletion = false
                         val toolIndices = mutableMapOf<Int, Int>()
                         while (!channel.isClosedForRead && !streamEnded) {
-                            val event = ProviderAdapter.readSseDataEvent(channel)
+                            val event = ProviderAdapter.readObservedSseDataEvent(channel, clockMs)
                             if (event.isFailure) {
-                                emit(
+                                emit(ObservedChunk(
                                     NeutralStreamChunk.Error(
                                         event.exceptionOrNull()?.message ?: "Invalid Gemini SSE frame",
                                         502,
                                         responseStarted = true
                                     )
-                                )
+                                ))
                                 return@execute
                             }
-                            val data = event.getOrNull() ?: break
+                            val observedEvent = event.getOrNull() ?: break
+                            val data = observedEvent.data
                             val parsed = parseResponse(data, toolIndices)
                             if (parsed.isFailure) {
-                                emit(
+                                emit(ObservedChunk(
                                     NeutralStreamChunk.Error(
                                         parsed.exceptionOrNull()?.message ?: "Invalid Gemini stream chunk",
                                         502,
                                         responseStarted = true
                                     )
-                                )
+                                ))
                                 return@execute
                             }
                             parsed.getOrThrow().forEach { chunk ->
@@ -125,42 +131,45 @@ class GeminiAdapter : ProviderAdapter {
                                 }
                                 if (effectiveChunk is NeutralStreamChunk.Completed) sawCompletion = true
                                 if (effectiveChunk is NeutralStreamChunk.Error) streamEnded = true
-                                emit(effectiveChunk)
+                                emit(ObservedChunk(effectiveChunk, observedEvent.observedAtMs))
                                 if (streamEnded) return@forEach
                             }
                         }
                         if (!sawCompletion && !streamEnded) {
-                            emit(
+                            emit(ObservedChunk(
                                 NeutralStreamChunk.Error(
                                     "Gemini stream ended before completion",
                                     502,
                                     responseStarted = true
                                 )
-                            )
+                            ))
                         }
                     } else {
                         val responseBody = ProviderAdapter.readResponseBodyText(response)
                         if (responseBody.isFailure) {
-                            emit(
+                            emit(ObservedChunk(
                                 NeutralStreamChunk.Error(
                                     responseBody.exceptionOrNull()?.message ?: "Failed to read Gemini response body",
                                     502
                                 )
-                            )
+                            ))
                             return@execute
                         }
+                        val observedAtMs = clockMs()
                         val parsed = parseResponse(responseBody.getOrThrow())
                         if (parsed.isFailure) {
-                            emit(
+                            emit(ObservedChunk(
                                 NeutralStreamChunk.Error(
                                     parsed.exceptionOrNull()?.message ?: "Invalid Gemini response", 502
                                 )
-                            )
+                            ))
                             return@execute
                         }
-                        parsed.getOrThrow().forEach { emit(it) }
+                        parsed.getOrThrow().forEach { chunk ->
+                            emit(ObservedChunk(chunk, observedAtMs))
+                        }
                         if (parsed.getOrThrow().none { it is NeutralStreamChunk.Completed }) {
-                            emit(NeutralStreamChunk.Completed())
+                            emit(ObservedChunk(NeutralStreamChunk.Completed()))
                         }
                     }
                 }
@@ -168,13 +177,13 @@ class GeminiAdapter : ProviderAdapter {
         } catch (error: Exception) {
             if (error is kotlinx.coroutines.CancellationException) throw error
             val status = ProviderAdapter.upstreamFailureStatus(error)
-            emit(
+            emit(ObservedChunk(
                 NeutralStreamChunk.Error(
                     "Gemini request failed: ${error.message ?: "unknown error"}",
                     status,
                     responseStarted = responseStarted
                 )
-            )
+            ))
         }
     }
 
