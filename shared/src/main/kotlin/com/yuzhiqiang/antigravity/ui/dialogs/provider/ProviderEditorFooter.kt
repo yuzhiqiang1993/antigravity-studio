@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,18 +83,25 @@ fun ProviderEditorFooter(
                 }
 
                 if (isDebugMode && currentStep != ProviderEditStep.SELECT_PRESET) {
+                    val isFormValid = name.isNotBlank() && baseUrl.isNotBlank()
                     OutlinedButton(
-                        enabled = name.isNotBlank() && baseUrl.isNotBlank() && !isFetching && !isDebugFetching,
+                        enabled = isFormValid && !isFetching && !isDebugFetching,
                         onClick = onDebugCatalog,
                         modifier = Modifier.height(38.dp),
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         border = BorderStroke(
                             1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                            if (isDebugFetching) MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
+                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
                         ),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            disabledContentColor = if (isDebugFetching) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                            }
                         )
                     ) {
                         Row(
@@ -115,7 +123,11 @@ fun ProviderEditorFooter(
                             }
                             Text(
                                 text = if (isDebugFetching) s.modelsFetchingModels else s.providerViewModelsResponse,
-                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp)
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (isDebugFetching) FontWeight.SemiBold else FontWeight.Normal
+                                ),
+                                color = if (isDebugFetching) MaterialTheme.colorScheme.primary else Color.Unspecified
                             )
                         }
                     }
@@ -150,32 +162,54 @@ fun ProviderEditorFooter(
                 }
 
                 if (currentStep == ProviderEditStep.CONFIG_CONNECTION) {
+                    val isFormValid = name.isNotBlank() && baseUrl.isNotBlank()
                     Button(
-                        enabled = name.isNotBlank() && baseUrl.isNotBlank() && !isFetching && !isDebugFetching,
+                        enabled = isFormValid && !isFetching && !isDebugFetching,
                         modifier = Modifier.height(38.dp),
                         shape = RoundedCornerShape(8.dp),
                         onClick = onFetchModels,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
-                            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                            disabledContainerColor = if (isFetching) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            disabledContentColor = if (isFetching) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                            }
                         )
                     ) {
                         if (isFetching) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(15.dp),
+                                    strokeWidth = 2.2.dp,
                                     color = MaterialTheme.colorScheme.onPrimary
                                 )
-                                Text(s.modelsFetchingModels, style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    text = s.modelsFetchingModels,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
                             }
                         } else {
-                            Text(s.modelsFetchModels, style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                text = s.modelsFetchModels,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            )
                         }
                     }
                 } else if (currentStep == ProviderEditStep.SELECT_MODELS) {

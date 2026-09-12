@@ -453,7 +453,9 @@ fun AccountSwitchDialog(
                             shape = RoundedCornerShape(8.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                disabledContainerColor = if (isSwitching) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                disabledContentColor = if (isSwitching) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
                             ),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp)
                         ) {
@@ -471,6 +473,7 @@ fun AccountSwitchDialog(
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
+                                color = if (isSwitching) MaterialTheme.colorScheme.onPrimary else Color.Unspecified,
                                 maxLines = 1,
                                 softWrap = false
                             )

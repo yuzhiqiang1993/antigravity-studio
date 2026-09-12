@@ -535,17 +535,24 @@ private fun ManualTokenContent(
             enabled = count > 0 && !isSubmitting,
             shape = RoundedCornerShape(8.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                disabledContainerColor = if (isSubmitting) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                disabledContentColor = if (isSubmitting) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
             )
         ) {
             if (isSubmitting) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
+                    strokeWidth = 2.2.dp,
                     color = MaterialTheme.colorScheme.onPrimary
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(s.accountsAddImporting, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    text = s.accountsAddImporting,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
             } else {
                 Icon(
                     imageVector = Icons.Outlined.Key,
