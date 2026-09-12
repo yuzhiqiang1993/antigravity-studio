@@ -224,11 +224,11 @@ class AnthropicAdapter : ProviderAdapter {
     }
 
     override suspend fun fetchModelCatalog(provider: Provider): ProviderAdapter.ModelCatalogResult {
-        val url = ProviderAdapter.appendCpaCatalogVersion(
-            provider.modelsEndpoint
-                ?.trim()
-                ?.takeIf { it.isNotEmpty() }
-                ?: normalizeUrl(provider.effectiveBaseUrl, "/models"))
+        val rawEndpoint = provider.modelsEndpoint
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: normalizeUrl(provider.effectiveBaseUrl, "/models")
+        val url = ProviderAdapter.appendCpaCatalogVersion(rawEndpoint, provider)
         return try {
             val response = ProviderAdapter.sharedHttpClient.get(url) {
                 ProviderAdapter.applyHeaders(
@@ -258,7 +258,7 @@ class AnthropicAdapter : ProviderAdapter {
                 models = com.yuzhiqiang.antigravity.proxy.catalog.UniversalModelCatalogParser.parse(
                     body,
                     protocol = provider.protocol,
-                    isCpaCatalog = ProviderAdapter.isCpaCatalogUrl(url)
+                    isCpaCatalog = ProviderAdapter.isCpaCatalogUrl(url, provider)
                 ),
                 rawBody = body
             )

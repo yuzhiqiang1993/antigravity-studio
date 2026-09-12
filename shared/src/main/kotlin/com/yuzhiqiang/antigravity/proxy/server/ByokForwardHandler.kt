@@ -217,11 +217,19 @@ class ByokForwardHandler(
                 }
 
                 suspend fun writeHeartbeat() {
-                    writeFrames(listOf(": ping\n\n"))
+                    try {
+                        flush()
+                    } catch (error: Throwable) {
+                        throw DownstreamWriteException(error)
+                    }
                 }
 
-                // SSE 注释先提交响应头但不提交业务内容，首个业务帧写出前仍可安全重试。
-                writeHeartbeat()
+                // 先提交 HTTP 200 与响应头，但不向下游发送任何破坏严格 JSON 解析器的非业务注释帧
+                try {
+                    flush()
+                } catch (error: Throwable) {
+                    throw DownstreamWriteException(error)
+                }
 
                 var finalResult: StreamAttemptResult? = null
                 var emptyResponseRetries = 0

@@ -41,6 +41,7 @@ object StudioHttpClientFactory {
                 config {
                     connectionPool(sharedConnectionPool)
                     proxySelector(PlatformNetworkConfig.createSmartProxySelector())
+                    retryOnConnectionFailure(true)
                     connectTimeout(10, TimeUnit.SECONDS)
                     readTimeout(15, TimeUnit.SECONDS)
                 }
@@ -84,6 +85,7 @@ object StudioHttpClientFactory {
                     dispatcher(sharedDispatcher)
                     connectionPool(sharedConnectionPool)
                     proxySelector(PlatformNetworkConfig.createSmartProxySelector())
+                    retryOnConnectionFailure(true)
                     connectTimeout(60, TimeUnit.SECONDS)
                     readTimeout(900, TimeUnit.SECONDS)
                     writeTimeout(900, TimeUnit.SECONDS)

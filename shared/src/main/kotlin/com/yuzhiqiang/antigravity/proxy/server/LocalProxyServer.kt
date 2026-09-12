@@ -47,8 +47,8 @@ class LocalProxyServer(
     val actualPort: StateFlow<Int> = _actualPort.asStateFlow()
 
 
-    private val generationSemaphore = Semaphore(4)
-    private val controlPlaneSemaphore = Semaphore(8)
+    private val generationSemaphore = Semaphore(16)
+    private val controlPlaneSemaphore = Semaphore(32)
 
     private val officialForwarder = OfficialPassthroughForwarder(
         configStore = configStore,
@@ -113,10 +113,22 @@ class LocalProxyServer(
                             }
 
                             isGenerationPath(normalizedPath) -> {
-                                generationSemaphore.withPermit {
-                                    handleChatRequest(
+                                val acquired = kotlinx.coroutines.withTimeoutOrNull(120_000L) {
+                                    generationSemaphore.withPermit {
+                                        handleChatRequest(
+                                            call = call,
+                                            timing = timing
+                                        )
+                                    }
+                                }
+                                if (acquired == null) {
+                                    respondFailure(
                                         call = call,
-                                        timing = timing
+                                        path = normalizedPath,
+                                        modelId = null,
+                                        timing = timing,
+                                        status = 504,
+                                        message = "生成请求并发排队等待超时 (120s)，请检查上游服务连接或稍后重试"
                                     )
                                 }
                             }
