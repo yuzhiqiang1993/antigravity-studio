@@ -18,8 +18,3 @@ fun copyToClipboard(text: String): Boolean {
 fun readFromClipboard(): String? {
     return DesktopPlatformService.readFromClipboard()
 }
-
-/** 兼容旧函数名，并保持原有 Unit 返回类型。 */
-fun copyTextToClipboard(text: String) {
-    copyToClipboard(text)
-}

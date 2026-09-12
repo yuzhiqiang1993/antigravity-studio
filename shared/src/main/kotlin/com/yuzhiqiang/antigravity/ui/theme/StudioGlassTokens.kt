@@ -2,7 +2,6 @@ package com.yuzhiqiang.antigravity.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
@@ -58,17 +57,6 @@ object StudioGlassTokens {
         } else {
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f)
         }
-    }
-
-    // 5. 活跃状态极光渐变边框 (多色平滑过渡)
-    fun activeAuroraBorderBrush(primaryColor: Color, secondaryColor: Color): Brush {
-        return Brush.linearGradient(
-            colors = listOf(
-                primaryColor,
-                secondaryColor,
-                primaryColor.copy(alpha = 0.85f)
-            )
-        )
     }
 
     // 6. 快捷获取当前主题下的卡片底色 (消费当前主题的 surfaceContainer 色调映射底色)

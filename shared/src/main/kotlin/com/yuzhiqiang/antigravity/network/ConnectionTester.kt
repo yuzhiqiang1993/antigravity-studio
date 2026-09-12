@@ -35,40 +35,6 @@ object ConnectionTester {
     )
 
     /**
-     * 测试代理连接是否正常。
-     * 对标 agy-byok 中 Overview 页的 "Test Connection" 按钮。
-     */
-    suspend fun testProxy(port: Int): TestResult = withContext(Dispatchers.IO) {
-        val startTime = System.currentTimeMillis()
-        try {
-            val url = URI("http://127.0.0.1:$port/v1/models").toURL()
-            val connection = url.openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 5000
-            connection.readTimeout = 5000
-            connection.setRequestProperty("Accept", "application/json")
-
-            val responseCode = connection.responseCode
-            val latency = System.currentTimeMillis() - startTime
-
-            connection.disconnect()
-
-            TestResult(
-                success = responseCode in 200..299,
-                latencyMs = latency,
-                statusCode = responseCode
-            )
-        } catch (e: Exception) {
-            val latency = System.currentTimeMillis() - startTime
-            TestResult(
-                success = false,
-                latencyMs = latency,
-                error = e.message ?: "Unknown error"
-            )
-        }
-    }
-
-    /**
      * 测试官方 Cloud Code 服务是否能够建立网络通信。
      * 该检查关注网络连通性，不把官方接口返回的鉴权或业务状态误判为网络失败。
      */

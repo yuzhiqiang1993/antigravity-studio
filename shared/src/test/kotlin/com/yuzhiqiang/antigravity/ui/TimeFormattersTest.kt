@@ -1,7 +1,6 @@
 package com.yuzhiqiang.antigravity.ui
 
 import com.yuzhiqiang.antigravity.ui.utils.formatDuration
-import com.yuzhiqiang.antigravity.ui.utils.formatTpot
 import com.yuzhiqiang.antigravity.ui.utils.formatTps
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -113,17 +112,12 @@ class TimeFormattersTest {
     }
 
     @Test
-    fun testTpsAndTpotFormatting() {
+    fun testTpsFormatting() {
         assertEquals("—", formatTps(null))
         assertEquals("—", formatTps(0.0))
         assertEquals("45 t/s", formatTps(45.0))
         assertEquals("42.5 t/s", formatTps(42.5))
         assertEquals("120 t/s", formatTps(120.0))
-
-        assertEquals("—", formatTpot(null))
-        assertEquals("—", formatTpot(0.0))
-        assertEquals("22 ms/t", formatTpot(22.0))
-        assertEquals("23.5 ms/t", formatTpot(23.5))
     }
 
     @Test

@@ -378,16 +378,3 @@ private fun RingQuotaRow(
         }
     }
 }
-
-@Composable
-fun StudioAccountQuotaMatrix(
-    groups: List<QuotaGroup>,
-    isDark: Boolean,
-    isRefreshing: Boolean = false,
-    modifier: Modifier = Modifier
-) = RingQuotaMatrixBlock(
-    groups = groups,
-    isDark = isDark,
-    isRefreshing = isRefreshing,
-    modifier = modifier
-)

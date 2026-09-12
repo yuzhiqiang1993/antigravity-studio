@@ -54,14 +54,6 @@ fun formatLastRefreshedText(
     return s.timeDaysAgo(diffDays)
 }
 
-/**
- * 格式化当前时分秒 (如 "13:04:50")
- */
-fun formatCurrentTimeClock(timestamp: Long = System.currentTimeMillis()): String {
-    val date = java.util.Date(timestamp)
-    val format = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
-    return format.format(date)
-}
 
 
 /**
@@ -127,19 +119,6 @@ fun formatTps(tps: Double?): String {
     }
 }
 
-/**
- * 格式化单 Token 耗时 TPOT (Time per output token)：
- * - 例如: 23.5 -> "23.5 ms/t", 15.0 -> "15 ms/t"
- */
-fun formatTpot(tpotMs: Double?): String {
-    if (tpotMs == null || tpotMs <= 0.0) return "—"
-    val rounded = round(tpotMs * 10) / 10.0
-    return if (rounded == rounded.toLong().toDouble()) {
-        "${rounded.toLong()} ms/t"
-    } else {
-        "${rounded} ms/t"
-    }
-}
 
 /**
  * 将延迟等级映射为当前主题的语义状态色彩

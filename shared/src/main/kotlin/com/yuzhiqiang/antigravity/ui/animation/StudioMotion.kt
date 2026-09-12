@@ -287,45 +287,6 @@ fun rememberAnimatedNumberLong(
 }
 
 /**
- * 智能记忆浮点数变动动效 (适用于金额、比率等)：
- * 以当前展示值为基准平滑过渡，杜绝突变重置。
- */
-@Composable
-fun rememberAnimatedNumberDouble(
-    targetValue: Double,
-    animationSpec: AnimationSpec<Float> = StudioMotionDefaults.numericSpringSpec
-): State<Double> {
-    val progress = remember { Animatable(1f) }
-    val currentValue = remember { mutableStateOf(targetValue) }
-    val lastTarget = remember { mutableStateOf(targetValue) }
-
-    LaunchedEffect(targetValue) {
-        if (lastTarget.value == targetValue) {
-            return@LaunchedEffect
-        }
-        val from = currentValue.value
-        lastTarget.value = targetValue
-
-        if (from == targetValue) {
-            progress.snapTo(1f)
-            return@LaunchedEffect
-        }
-
-        progress.snapTo(0f)
-        progress.animateTo(
-            targetValue = 1f,
-            animationSpec = animationSpec
-        ) {
-            val p = this.value.toDouble()
-            currentValue.value = from + (targetValue - from) * p
-        }
-        currentValue.value = targetValue
-    }
-
-    return currentValue
-}
-
-/**
  * 高质感连续平滑滚动计数器：
  * 采用单一 Text 节点 + 内部物理弹簧长整数插值，避免 AnimatedContent 在高频插值帧导致的字符层叠与狂暴闪烁。
  */
@@ -384,29 +345,6 @@ fun StudioTickerText(
             textAlign = textAlign
         )
     }
-}
-
-/**
- * 统一的滚动数字呈现组件 (支持带单位后缀，如 "89%")
- */
-@Composable
-fun StudioAnimatedNumericText(
-    value: Number,
-    suffix: String = "",
-    style: TextStyle = MaterialTheme.typography.bodyMedium,
-    color: Color = MaterialTheme.colorScheme.onSurface,
-    textAlign: TextAlign = TextAlign.Start,
-    modifier: Modifier = Modifier
-) {
-    val animatedValue by rememberAnimatedQuotaPercentage(targetPercentage = value.toInt())
-
-    Text(
-        text = "${animatedValue.toInt()}$suffix",
-        style = style,
-        color = color,
-        textAlign = textAlign,
-        modifier = modifier
-    )
 }
 
 /**

@@ -23,7 +23,6 @@ import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator
-import com.yuzhiqiang.antigravity.services.auth.SmartSwitchCoordinator
 import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
 import com.yuzhiqiang.antigravity.services.quota.QuotaFetchService
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
@@ -74,9 +73,6 @@ class AppViewModel(
             }
         }
     }
-    val smartSwitchCoordinator =
-        SmartSwitchCoordinator(accountStore, configStore, hotSwitchCoordinator) { quotaPoller.quotaSnapshots.value }
-
 
     val config: StateFlow<AppConfig> = configStore.configState
     val configLoadError: StateFlow<String?> = configStore.loadError
@@ -166,12 +162,6 @@ class AppViewModel(
     private val _confirmDialog = MutableStateFlow<ConfirmDialogState?>(null)
     val confirmDialog: StateFlow<ConfirmDialogState?> = _confirmDialog.asStateFlow()
 
-    
-    private val _isTestingConnection = MutableStateFlow(false)
-    val isTestingConnection: StateFlow<Boolean> = _isTestingConnection.asStateFlow()
-
-    private val _connectionTestResult = MutableStateFlow<ConnectionTester.TestResult?>(null)
-    val connectionTestResult: StateFlow<ConnectionTester.TestResult?> = _connectionTestResult.asStateFlow()
 
     private val providerModelDelegate = ProviderModelDelegate(
         scope = viewModelScope,
@@ -241,10 +231,6 @@ class AppViewModel(
 
     fun openOnboardingDialog() {
         _showOnboardingDialog.value = true
-    }
-
-    fun dismissOnboardingDialog() {
-        _showOnboardingDialog.value = false
     }
 
     fun completeOnboarding() {
@@ -382,17 +368,6 @@ class AppViewModel(
     val isAccountPoolRelayEnabled: Boolean
         get() = configStore.currentConfig.accountPoolRelayConfig.enabled
 
-    fun setPreemptiveThresholdPercent(percent: Int) {
-        val current = configStore.currentConfig.accountPoolRelayConfig
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = current.copy(
-                    preemptiveThresholdPercent = percent.coerceIn(0, 100),
-                    enablePreemptiveRelay = percent > 0
-                )
-            )
-        )
-    }
 
     fun saveAccountPoolRelayConfig(relayConfig: AccountPoolRelayConfig) {
         val wasEnabled = configStore.currentConfig.accountPoolRelayConfig.enabled
@@ -416,20 +391,6 @@ class AppViewModel(
         showNotice(notice, NoticeKind.SUCCESS)
     }
 
-    fun toggleExcludeAccountFromRelay(accountId: String) {
-        val current = configStore.currentConfig.accountPoolRelayConfig
-        val excluded = current.excludedAccountIds.toMutableList()
-        if (excluded.contains(accountId)) {
-            excluded.remove(accountId)
-        } else {
-            excluded.add(accountId)
-        }
-        configStore.saveConfig(
-            configStore.currentConfig.copy(
-                accountPoolRelayConfig = current.copy(excludedAccountIds = excluded)
-            )
-        )
-    }
 
     /**
      * 重置代理层出口，切回宿主当前主账号
@@ -603,17 +564,6 @@ class AppViewModel(
         }
     }
 
-    fun restartProxy() {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val result = restartProxyInternal()
-            refreshHostStatus()
-            if (result.isSuccess) {
-                showNotice(s.proxyRestarted(result.getOrThrow()), NoticeKind.SUCCESS)
-            } else {
-                showNotice(s.proxyRestartFailed(result.exceptionOrNull()?.message ?: s.commonUnknown), NoticeKind.ERROR)
-            }
-        }
-    }
 
     private suspend fun restartProxyInternal(): Result<Int> {
         proxyServer.stop()
@@ -622,7 +572,6 @@ class AppViewModel(
 
     fun toggleIdeHost() = hostDelegate.requestToggleIdeHost(actualProxyPort.value)
     fun requestToggleIdeHost() = hostDelegate.requestToggleIdeHost(actualProxyPort.value)
-    fun forceResetIdeHost() = hostDelegate.requestForceResetHost("ide", actualProxyPort.value)
     fun requestRestartOrLaunchIde(isIdeRunning: Boolean) {
         if (isIdeRunning) {
             showConfirmDialog(
@@ -647,11 +596,9 @@ class AppViewModel(
     fun copyCliLaunchCommand() = hostDelegate.copyCliLaunchCommand(actualProxyPort.value)
     fun migrateSharedHostEnvironment() = hostDelegate.requestMigrateSharedEnvironment(actualProxyPort.value)
     fun requestToggleCliHost() = hostDelegate.requestToggleCliHost(actualProxyPort.value)
-    fun forceResetCliHost() = hostDelegate.requestForceResetHost("cli", actualProxyPort.value)
 
     fun toggleAppHost() = hostDelegate.requestToggleAppHost(actualProxyPort.value)
     fun requestToggleAppHost() = hostDelegate.requestToggleAppHost(actualProxyPort.value)
-    fun forceResetAppHost() = hostDelegate.requestForceResetHost("app", actualProxyPort.value)
     fun forceResetHost(hostKey: String) = hostDelegate.requestForceResetHost(hostKey, actualProxyPort.value)
     fun requestRestartOrLaunchApp(isAppRunning: Boolean) {
         if (isAppRunning) {
@@ -673,20 +620,6 @@ class AppViewModel(
     fun restartApp() = hostDelegate.restartApp(actualProxyPort.value)
     fun launchApp() = hostDelegate.launchApp(actualProxyPort.value)
 
-    fun testProxyConnection() {
-        viewModelScope.launch {
-            _isTestingConnection.value = true
-            _connectionTestResult.value = null
-            val result = ConnectionTester.testProxy(actualProxyPort.value)
-            _connectionTestResult.value = result
-            _isTestingConnection.value = false
-            if (result.success) {
-                showNotice(s.proxyTestSuccess(result.latencyMs), NoticeKind.SUCCESS)
-            } else {
-                showNotice(s.proxyTestFailed(result.error ?: s.commonUnknown), NoticeKind.ERROR)
-            }
-        }
-    }
 
     fun toggleOfficialModel(modelId: String) = providerModelDelegate.toggleOfficialModel(modelId)
 

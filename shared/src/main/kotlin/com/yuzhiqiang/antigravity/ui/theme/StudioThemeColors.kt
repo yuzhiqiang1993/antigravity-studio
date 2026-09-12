@@ -306,18 +306,6 @@ object StudioThemeColors {
             else             -> scheme.critical.main
         }
     }
-
-    /**
-     * 获取指定配额水位对应的完整 MD3 四元样式
-     */
-    fun quotaStyle(percentage: Int, isDark: Boolean = false): QuotaLevelStyle {
-        val scheme = if (isDark) darkQuotaColors else lightQuotaColors
-        return when {
-            percentage >= 50 -> scheme.full
-            percentage >= 20 -> scheme.warning
-            else             -> scheme.critical
-        }
-    }
 }
 
 /**
