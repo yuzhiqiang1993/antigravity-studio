@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.server
 
+import com.yuzhiqiang.antigravity.logging.AppLog
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.request.setBody
@@ -146,7 +147,8 @@ internal object OfficialPassthroughRequestSupport {
             } else {
                 rawBody
             }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            AppLog.d("Proxy/Sanitizer") { "官方请求体清洗跳过（解析异常）: ${t.message}" }
             rawBody
         }
     }

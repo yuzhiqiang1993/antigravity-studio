@@ -293,7 +293,7 @@ class LocalProxyServer(
         val initialModelId = sniffedModelId ?: pathModelId
 
         // Fast-path: 若能明确嗅探出不是自定义模型（官方模型），直接快速透传，彻底跳过全量字符串解码与 JSON 解析
-        if (!initialModelId.isNullOrBlank() && !RouteResolver.isPotentialCustomModelId(config, initialModelId)) {
+        if (!isOfficialCatalogFetchPath(path) && !initialModelId.isNullOrBlank() && !RouteResolver.isPotentialCustomModelId(config, initialModelId)) {
             officialForwarder.forwardOfficial(
                 call = call,
                 path = path,

@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.server
 
+import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
 import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
@@ -18,8 +19,10 @@ import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -232,7 +235,9 @@ internal class OfficialPassthroughResponseHandler(
                             recordObservation(it, lastReadAt)
                         }
                         publishFirstToken()
-                    } catch (_: Throwable) {
+                    } catch (t: Throwable) {
+                        if (t is kotlinx.coroutines.CancellationException) throw t
+                        AppLog.w("Proxy/Passthrough", throwable = t) { "流式旁路观测解析异常" }
                     }
                 }
 
@@ -240,7 +245,9 @@ internal class OfficialPassthroughResponseHandler(
                     // 1. 优先立即写出首包并 flush，实现首字零延迟交付
                     writeFully(firstBuffer, 0, firstRead)
                     flush()
-                    observationChannel.trySend(firstBuffer.copyOf(firstRead) to firstReadAt)
+                    if (observationChannel.trySend(firstBuffer.copyOf(firstRead) to firstReadAt).isFailure) {
+                        AppLog.w("Proxy/Passthrough") { "流式旁路观测队列已满，首帧旁路投递失败" }
+                    }
 
                     val buffer = ByteArray(8192)
                     while (!source.isClosedForRead) {
@@ -254,7 +261,9 @@ internal class OfficialPassthroughResponseHandler(
                         writeFully(buffer, 0, read)
                         flush()
                         // 3. 异步旁路投递给后台协程，非阻塞解析 Usage 与 TTFT
-                        observationChannel.trySend(buffer.copyOf(read) to lastReadAt)
+                        if (observationChannel.trySend(buffer.copyOf(read) to lastReadAt).isFailure) {
+                            AppLog.w("Proxy/Passthrough") { "流式旁路观测队列满载，丢弃旁路帧以保障客户端传输" }
+                        }
                     }
                 } catch (streamError: Throwable) {
                     if (streamError is kotlinx.coroutines.CancellationException) throw streamError
@@ -273,9 +282,11 @@ internal class OfficialPassthroughResponseHandler(
                     }
                 } finally {
                     observationChannel.close()
-                    withTimeoutOrNull(2_000L) {
-                        observationJob.join()
-                    } ?: observationJob.cancel()
+                    withContext(NonCancellable) {
+                        withTimeoutOrNull(2_000L) {
+                            observationJob.join()
+                        } ?: observationJob.cancel()
+                    }
                 }
             }
             val streamTiming = timingTracker.deliveredSnapshot()

@@ -86,6 +86,7 @@ object RouteResolver {
         }
 
         val tieredVariant = resolveSyntheticTieredVariant(config, requestedModelId)
+            ?: resolveSyntheticTieredVariant(config, strippedRequestedModelId)
         if (tieredVariant != null) {
             return buildResolvedRoute(config, requestedModelId, tieredVariant, request)
         }

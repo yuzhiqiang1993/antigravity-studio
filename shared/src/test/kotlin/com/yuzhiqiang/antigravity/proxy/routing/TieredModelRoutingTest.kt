@@ -218,4 +218,41 @@ class TieredModelRoutingTest {
         assertEquals("kimi-k3", route.request.targetUpstreamModelId)
         assertEquals("adaptive", route.request.reasoningMapping?.kind)
     }
+
+    @Test
+    fun syntheticTieredVariantResolvesWithContextWindowSuffix() {
+        val provider = Provider(
+            id = "provider-claude",
+            name = "Claude Provider",
+            protocol = ProviderProtocol.ANTHROPIC_MESSAGES,
+            baseUrl = "https://api.anthropic.com"
+        )
+        val binding = ProviderModelBinding(
+            bindingId = "binding-sonnet",
+            providerConfigId = provider.id,
+            providerModelId = "claude-3-7-sonnet-20250219",
+            displayName = "Claude 3.7 Sonnet",
+            capabilities = ModelCapabilities(
+                reasoning = ReasoningCapability(supported = true)
+            )
+        )
+        val variant = ModelRouteVariant(
+            variantId = "claude-3-7-sonnet",
+            bindingId = binding.bindingId,
+            catalogModelId = "byok-claude-3-7-sonnet-high",
+            runtimeModelId = "MODEL_PLACEHOLDER_M777",
+            displayName = "Claude 3.7 Sonnet (High)",
+            reasoningProfile = ReasoningProfile(level = ReasoningLevel.HIGH)
+        )
+        val config = AppConfig(
+            providers = listOf(provider),
+            providerModelBindings = listOf(binding),
+            modelRouteVariants = listOf(variant)
+        )
+
+        // 请求带有 [200k] 容量后缀的 synthetic tiered 模型，能成功识别并匹配
+        val route = RouteResolver.resolve(config, request("byok-claude-3-7-sonnet-tiered[200k]")).getOrThrow()
+        assertEquals("claude-3-7-sonnet-20250219", route.request.targetUpstreamModelId)
+        assertEquals("claude-3-7-sonnet", route.modelRouteVariant.variantId)
+    }
 }
