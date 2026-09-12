@@ -475,8 +475,9 @@ class GeminiAdapter : ProviderAdapter {
     ): Result<List<NeutralStreamChunk>> {
         if (data == "[DONE]") return Result.success(listOf(NeutralStreamChunk.Completed()))
         return try {
-            val root = json.parseToJsonElement(data).jsonObject
-            root["error"]?.jsonObject?.let { error ->
+            val root = json.parseToJsonElement(data) as? JsonObject
+                ?: return Result.failure(IllegalArgumentException("Failed to parse Gemini response: response is not a JSON object"))
+            (root["error"] as? JsonObject)?.let { error ->
                 val statusCode = error["code"]?.jsonPrimitive?.intOrNull
                     ?: error["status"]?.jsonPrimitive?.intOrNull
                     ?: error["status_code"]?.jsonPrimitive?.intOrNull
@@ -496,13 +497,13 @@ class GeminiAdapter : ProviderAdapter {
                 ?.takeIf(String::isNotBlank)
                 ?.let { chunks += NeutralStreamChunk.ResponseMetadata(it) }
             val usage = parseUsage(root)
-            val candidates = root["candidates"]?.jsonArray ?: JsonArray(emptyList())
+            val candidates = root["candidates"] as? JsonArray ?: JsonArray(emptyList())
             candidates.forEach { candidateElement ->
-                val candidate = candidateElement.jsonObject
+                val candidate = candidateElement as? JsonObject ?: return@forEach
                 val index = candidate["index"]?.jsonPrimitive?.intOrNull ?: 0
-                val parts = candidate["content"]?.jsonObject?.get("parts")?.jsonArray ?: JsonArray(emptyList())
+                val parts = (candidate["content"] as? JsonObject)?.get("parts") as? JsonArray ?: JsonArray(emptyList())
                 parts.forEachIndexed { partIndex, partElement ->
-                    val part = partElement.jsonObject
+                    val part = partElement as? JsonObject ?: return@forEachIndexed
                     part["text"]?.jsonPrimitive?.contentOrNull?.let { text ->
                         if (part["thought"]?.jsonPrimitive?.contentOrNull == "true") {
                             chunks.add(
@@ -521,7 +522,7 @@ class GeminiAdapter : ProviderAdapter {
                             chunks.add(NeutralStreamChunk.ReasoningDelta("", signature, index))
                         }
                     }
-                    part["inlineData"]?.jsonObject?.let { inline ->
+                    (part["inlineData"] as? JsonObject)?.let { inline ->
                         chunks.add(
                             NeutralStreamChunk.InlineDataDelta(
                                 inline["mimeType"]?.jsonPrimitive?.contentOrNull ?: "application/octet-stream",
@@ -530,7 +531,7 @@ class GeminiAdapter : ProviderAdapter {
                             )
                         )
                     }
-                    part["functionCall"]?.jsonObject?.let { call ->
+                    (part["functionCall"] as? JsonObject)?.let { call ->
                         val toolIndex = toolIndices?.getOrElse(index) { 0 } ?: partIndex
                         toolIndices?.set(index, toolIndex + 1)
                         chunks.add(
@@ -553,7 +554,7 @@ class GeminiAdapter : ProviderAdapter {
                 }
             }
             val blockReason = if (candidates.isEmpty()) {
-                root["promptFeedback"]?.jsonObject
+                (root["promptFeedback"] as? JsonObject)
                     ?.get("blockReason")
                     ?.jsonPrimitive
                     ?.contentOrNull
@@ -572,7 +573,7 @@ class GeminiAdapter : ProviderAdapter {
     }
 
     private fun parseUsage(root: JsonObject): NeutralUsage? {
-        val usage = root["usageMetadata"]?.jsonObject ?: return null
+        val usage = root["usageMetadata"] as? JsonObject ?: return null
         fun long(key: String): Long? = usage[key]?.jsonPrimitive?.longOrNull
         val prompt = long("promptTokenCount")
         val cached = long("cachedContentTokenCount")

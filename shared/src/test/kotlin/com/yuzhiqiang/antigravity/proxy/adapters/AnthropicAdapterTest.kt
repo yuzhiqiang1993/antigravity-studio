@@ -110,4 +110,21 @@ class AnthropicAdapterTest {
         assertEquals(99L, start.usage?.cacheWriteTokens)
         assertEquals(2006L, start.usage?.totalTokens)
     }
+
+    @Test
+    fun parseResponseWithNonObjectOrMalformedContentHandlesGracefully() {
+        val adapter = AnthropicAdapter()
+        assertTrue(adapter.parseEvent("\"not an object\"").isFailure)
+        assertTrue(adapter.parseEvent("[1, 2, 3]").isFailure)
+        assertTrue(adapter.parseNonStreamingResponse("\"not an object\"").isFailure)
+        assertTrue(adapter.parseNonStreamingResponse("[1, 2, 3]").isFailure)
+
+        val malformedContent = """{"content": "not-an-array", "model": "claude-3-5-sonnet"}"""
+        val chunks = adapter.parseNonStreamingResponse(malformedContent).getOrThrow()
+        assertTrue(chunks.any { it is NeutralStreamChunk.ResponseMetadata })
+
+        val malformedBlock = """{"content": ["not-an-object"], "model": "claude-3-5-sonnet"}"""
+        val chunks2 = adapter.parseNonStreamingResponse(malformedBlock).getOrThrow()
+        assertTrue(chunks2.any { it is NeutralStreamChunk.ResponseMetadata })
+    }
 }

@@ -110,4 +110,18 @@ class GeminiAdapterTest {
         assertEquals(1, modelParts.size)
         assertEquals("回答文本", modelParts[0].jsonObject["text"]?.jsonPrimitive?.contentOrNull)
     }
+
+    @Test
+    fun parseResponseWithNonObjectOrMalformedStructureHandlesGracefully() {
+        assertTrue(adapter.parseResponse("\"not an object\"").isFailure)
+        assertTrue(adapter.parseResponse("[1, 2, 3]").isFailure)
+
+        val malformedCandidates = """{"candidates": "not-an-array"}"""
+        val chunks = adapter.parseResponse(malformedCandidates).getOrThrow()
+        assertTrue(chunks.isEmpty())
+
+        val malformedCandidateItem = """{"candidates": ["not-an-object"]}"""
+        val chunks2 = adapter.parseResponse(malformedCandidateItem).getOrThrow()
+        assertTrue(chunks2.isEmpty())
+    }
 }

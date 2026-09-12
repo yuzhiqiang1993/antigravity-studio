@@ -172,7 +172,8 @@ object OpenAiResponsesCodec {
 
     fun parseNonStreamingResponse(data: String): Result<List<NeutralStreamChunk>> {
         return try {
-            val root = json.parseToJsonElement(data).jsonObject
+            val root = json.parseToJsonElement(data) as? JsonObject
+                ?: return Result.failure(IllegalArgumentException("解析 OpenAI Responses 响应失败：响应不是有效 JSON 对象"))
             val error = responseError(root)
             if (error != null) return Result.success(listOf(error))
             val status = root.stringValue("status")?.lowercase() ?: "completed"
@@ -204,7 +205,8 @@ object OpenAiResponsesCodec {
 
     fun parseStreamEvent(data: String, state: StreamState): Result<List<NeutralStreamChunk>> {
         return try {
-            val root = json.parseToJsonElement(data).jsonObject
+            val root = json.parseToJsonElement(data) as? JsonObject
+                ?: return Result.failure(IllegalArgumentException("解析 OpenAI Responses 响应失败：响应不是有效 JSON 对象"))
             val type = root.stringValue("type")?.lowercase().orEmpty()
             val category = when (type.removePrefix("response.").substringBeforeLast('.')) {
                 "output_text", "refusal", "reasoning_summary_text", "reasoning_text", "function_call_arguments", "output_item" -> type
@@ -419,8 +421,8 @@ object OpenAiResponsesCodec {
 
     private fun parseFinalOutput(response: JsonObject, state: StreamState, allowTools: Boolean): List<NeutralStreamChunk> {
         val chunks = mutableListOf<NeutralStreamChunk>()
-        response["output"]?.jsonArray?.forEachIndexed { index, element ->
-            val item = requireNotNull(element as? JsonObject) { "Responses 输出项必须是对象" }
+        (response["output"] as? JsonArray)?.forEachIndexed { index, element ->
+            val item = element as? JsonObject ?: return@forEachIndexed
             chunks += parseOutputItem(JsonObject(emptyMap()), item, state, done = true, fallbackIndex = index, allowTools = allowTools)
             if (chunks.any { it is NeutralStreamChunk.Error }) return chunks
         }
@@ -494,7 +496,7 @@ object OpenAiResponsesCodec {
         if (!done) return emptyList()
         val chunks = mutableListOf<NeutralStreamChunk>()
         for (field in if (type == "reasoning") listOf("summary", "content") else listOf("content")) {
-            val parts = item[field]?.jsonArray ?: continue
+            val parts = item[field] as? JsonArray ?: continue
             parts.forEachIndexed { index, element ->
                 val part = element as? JsonObject ?: return@forEachIndexed
                 val kind = if (field == "summary") "reasoning_summary_text" else part.stringValue("type").orEmpty()

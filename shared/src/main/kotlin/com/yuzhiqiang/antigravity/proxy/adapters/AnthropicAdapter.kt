@@ -468,9 +468,10 @@ class AnthropicAdapter : ProviderAdapter {
         tools: MutableMap<Int, NeutralStreamChunk.ToolCallDelta> = mutableMapOf()
     ): Result<AnthropicStreamEventResult> {
         return try {
-            val root = json.parseToJsonElement(data).jsonObject
+            val root = json.parseToJsonElement(data) as? JsonObject
+                ?: return Result.failure(IllegalArgumentException("Failed to parse Anthropic stream event: response is not a JSON object"))
             if (root["type"]?.jsonPrimitive?.contentOrNull == "error") {
-                val errorObj = root["error"]?.jsonObject
+                val errorObj = root["error"] as? JsonObject
                 val statusCode = errorObj?.get("status")?.jsonPrimitive?.intOrNull
                     ?: errorObj?.get("status_code")?.jsonPrimitive?.intOrNull
                     ?: errorObj?.get("code")?.jsonPrimitive?.intOrNull
@@ -490,14 +491,14 @@ class AnthropicAdapter : ProviderAdapter {
             val type = root["type"]?.jsonPrimitive?.contentOrNull
             val chunks = mutableListOf<NeutralStreamChunk>()
             when (type) {
-                "message_start" -> root["message"]?.jsonObject
+                "message_start" -> (root["message"] as? JsonObject)
                     ?.get("model")?.jsonPrimitive?.contentOrNull
                     ?.takeIf(String::isNotBlank)
                     ?.let { chunks += NeutralStreamChunk.ResponseMetadata(it) }
 
                 "content_block_start" -> {
                     val index = root["index"]?.jsonPrimitive?.intOrNull ?: 0
-                    val block = root["content_block"]?.jsonObject
+                    val block = root["content_block"] as? JsonObject
                     if (block?.get("type")?.jsonPrimitive?.contentOrNull == "tool_use") {
                         chunks.add(
                             NeutralStreamChunk.ToolCallDelta(
@@ -516,7 +517,7 @@ class AnthropicAdapter : ProviderAdapter {
 
                 "content_block_delta" -> {
                     val index = root["index"]?.jsonPrimitive?.intOrNull ?: 0
-                    val delta = root["delta"]?.jsonObject ?: JsonObject(emptyMap())
+                    val delta = root["delta"] as? JsonObject ?: JsonObject(emptyMap())
                     when (delta["type"]?.jsonPrimitive?.contentOrNull) {
                         "text_delta" -> delta["text"]?.jsonPrimitive?.contentOrNull?.let {
                             chunks.add(NeutralStreamChunk.TextDelta(it))
@@ -549,13 +550,13 @@ class AnthropicAdapter : ProviderAdapter {
                 }
 
                 "message_delta" -> {
-                    val reason = root["delta"]?.jsonObject?.get("stop_reason")?.jsonPrimitive?.contentOrNull
+                    val reason = (root["delta"] as? JsonObject)?.get("stop_reason")?.jsonPrimitive?.contentOrNull
                     if (reason != null) chunks.add(NeutralStreamChunk.Completed(reason))
                 }
 
                 "message_stop" -> chunks.add(NeutralStreamChunk.Completed())
                 "error" -> {
-                    val error = root["error"]?.jsonObject
+                    val error = root["error"] as? JsonObject
                     chunks.add(
                         NeutralStreamChunk.Error(
                             error?.get("message")?.jsonPrimitive?.contentOrNull ?: "Anthropic stream error",
@@ -581,14 +582,15 @@ class AnthropicAdapter : ProviderAdapter {
 
     internal fun parseNonStreamingResponse(data: String): Result<List<NeutralStreamChunk>> {
         return try {
-            val root = json.parseToJsonElement(data).jsonObject
+            val root = json.parseToJsonElement(data) as? JsonObject
+                ?: return Result.failure(IllegalArgumentException("Failed to parse Anthropic response: response is not a JSON object"))
             val chunks = mutableListOf<NeutralStreamChunk>()
             root["model"]?.jsonPrimitive?.contentOrNull
                 ?.takeIf(String::isNotBlank)
                 ?.let { chunks += NeutralStreamChunk.ResponseMetadata(it) }
             val usage = parseUsage(root)
-            root["content"]?.jsonArray?.forEachIndexed { index, blockElement ->
-                val block = blockElement.jsonObject
+            (root["content"] as? JsonArray)?.forEachIndexed { index, blockElement ->
+                val block = blockElement as? JsonObject ?: return@forEachIndexed
                 when (block["type"]?.jsonPrimitive?.contentOrNull) {
                     "text" -> block["text"]?.jsonPrimitive?.contentOrNull?.let {
                         chunks.add(NeutralStreamChunk.TextDelta(it))
@@ -626,12 +628,12 @@ class AnthropicAdapter : ProviderAdapter {
     }
 
     private fun parseUsage(root: JsonObject): NeutralUsage? {
-        return parseUsageObject(root["usage"]?.jsonObject)
+        return parseUsageObject(root["usage"] as? JsonObject)
     }
 
     private fun parseStreamUsage(root: JsonObject): NeutralUsage? {
-        val usage = root["usage"]?.jsonObject
-            ?: root["message"]?.jsonObject?.get("usage")?.jsonObject
+        val usage = (root["usage"] as? JsonObject)
+            ?: (root["message"] as? JsonObject)?.get("usage")?.let { it as? JsonObject }
         return parseUsageObject(usage)
     }
 

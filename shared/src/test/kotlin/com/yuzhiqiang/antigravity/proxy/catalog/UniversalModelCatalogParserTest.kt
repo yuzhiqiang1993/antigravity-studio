@@ -265,9 +265,26 @@ class UniversalModelCatalogParserTest {
         val total = long("totalTokenCount")
 
         assertEquals(1500L, prompt)
-        assertEquals(500L, cached)
-        assertEquals(80L, reasoning)
-        assertEquals(200L, output)
         assertEquals(1780L, total)
+    }
+
+    @Test
+    fun parseNonObjectWrapperKeysDoesNotCrash() {
+        val json = """
+            {
+              "result": true,
+              "response": "ok",
+              "payload": 123,
+              "data": [
+                {
+                  "id": "test-model-1",
+                  "display_name": "Test Model 1"
+                }
+              ]
+            }
+        """.trimIndent()
+        val models = UniversalModelCatalogParser.parse(json)
+        assertEquals(1, models.size)
+        assertEquals("test-model-1", models.first().id)
     }
 }

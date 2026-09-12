@@ -14,6 +14,7 @@ import io.ktor.http.isSuccess
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -91,14 +92,19 @@ internal object OpenAiImageHandler {
                 return@flow
             }
             val observedAtMs = clockMs()
-            val root = json.parseToJsonElement(responseBody.getOrThrow()).jsonObject
-            val data = root["data"]?.jsonArray.orEmpty()
+            val parsedElement = runCatching { json.parseToJsonElement(responseBody.getOrThrow()) }.getOrNull()
+            val root = parsedElement as? JsonObject
+            if (root == null) {
+                emit(ObservedChunk(NeutralStreamChunk.Error("OpenAI image response is not a valid JSON object", 502)))
+                return@flow
+            }
+            val data = (root["data"] as? JsonArray).orEmpty()
             if (data.isEmpty()) {
                 emit(ObservedChunk(NeutralStreamChunk.Error("OpenAI image response did not contain data", 502)))
                 return@flow
             }
             data.forEach { element ->
-                val image = element.jsonObject
+                val image = element as? JsonObject ?: return@forEach
                 val base64 = image["b64_json"]?.jsonPrimitive?.contentOrNull
                 if (!base64.isNullOrBlank()) {
                     emit(ObservedChunk(NeutralStreamChunk.InlineDataDelta("image/png", base64.replace(Regex("\\s+"), "")), observedAtMs))

@@ -97,9 +97,9 @@ object UniversalModelCatalogParser {
         isCpaCatalog: Boolean
     ): List<DiscoveredModelInfo> {
         // 0. 外层包装层：response, result, payload
-        obj["response"]?.jsonObject?.let { return parseJsonObject(it, protocol, isCpaCatalog) }
-        obj["result"]?.jsonObject?.let { return parseJsonObject(it, protocol, isCpaCatalog) }
-        obj["payload"]?.jsonObject?.let { return parseJsonObject(it, protocol, isCpaCatalog) }
+        (obj["response"] as? JsonObject)?.let { return parseJsonObject(it, protocol, isCpaCatalog) }
+        (obj["result"] as? JsonObject)?.let { return parseJsonObject(it, protocol, isCpaCatalog) }
+        (obj["payload"] as? JsonObject)?.let { return parseJsonObject(it, protocol, isCpaCatalog) }
 
         // 1. 常见包装键：data (OpenAI / OpenRouter / Anthropic / Sub2API / CPA)
         obj["data"]?.let { dataElem ->
@@ -567,12 +567,12 @@ object UniversalModelCatalogParser {
     }
 
     fun parseCompressionPolicy(model: JsonObject): ModelCompressionPolicy? {
-        val raw = model["modelExperiments"]?.jsonObject
-            ?.get("experiments")?.jsonObject
-            ?.get("CASCADE_USE_EXPERIMENT_CHECKPOINTER")?.jsonObject
-            ?.get("stringValue")?.jsonPrimitive?.contentOrNull
+        val raw = (model["modelExperiments"] as? JsonObject)
+            ?.get("experiments")?.let { it as? JsonObject }
+            ?.get("CASCADE_USE_EXPERIMENT_CHECKPOINTER")?.let { it as? JsonObject }
+            ?.get("stringValue")?.let { (it as? JsonPrimitive)?.contentOrNull }
             ?: return null
-        val payload = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
+        val payload = runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return null
         // byok 只把包含完整核心阈值的实验配置提升为默认策略；缺少
         // enabled/max_token_limit 等关键字段时返回 null，不能用 Studio 默认值伪造。
         if (listOf("enabled", "token_threshold", "max_token_limit", "max_output_tokens")
@@ -583,7 +583,7 @@ object UniversalModelCatalogParser {
             ?: payload[key]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
             ?: fallback
         fun string(key: String, fallback: String) = payload[key]?.jsonPrimitive?.contentOrNull ?: fallback
-        val retry = payload["retry_config"]?.jsonObject
+        val retry = payload["retry_config"] as? JsonObject
         val policy = ModelCompressionPolicy(
             enabled = bool("enabled", true),
             checkpointModel = string("checkpoint_model", ModelCompressionPolicy.DEFAULT_CHECKPOINT_MODEL),

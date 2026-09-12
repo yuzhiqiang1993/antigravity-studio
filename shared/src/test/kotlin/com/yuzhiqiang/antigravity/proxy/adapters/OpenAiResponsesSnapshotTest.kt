@@ -274,6 +274,25 @@ class OpenAiResponsesSnapshotTest {
         assertTrue(original.isComplete)
     }
 
+    @Test
+    fun nonObjectPayloadReturnsGracefulFailure() {
+        assertTrue(OpenAiResponsesCodec.parseNonStreamingResponse("\"not an object\"").isFailure)
+        assertTrue(OpenAiResponsesCodec.parseNonStreamingResponse("[1, 2, 3]").isFailure)
+        assertTrue(OpenAiResponsesCodec.parseStreamEvent("\"not an object\"", OpenAiResponsesCodec.StreamState()).isFailure)
+        assertTrue(OpenAiResponsesCodec.parseStreamEvent("[1, 2, 3]", OpenAiResponsesCodec.StreamState()).isFailure)
+    }
+
+    @Test
+    fun malformedOutputDoesNotCrashWithClassCast() {
+        val nonArrayOutput = """{"status":"completed","output":"invalid"}"""
+        val chunks = OpenAiResponsesCodec.parseNonStreamingResponse(nonArrayOutput).getOrThrow()
+        assertTrue(chunks.any { it is NeutralStreamChunk.Completed })
+
+        val invalidElementOutput = """{"status":"completed","output":["not-an-object"]}"""
+        val chunks2 = OpenAiResponsesCodec.parseNonStreamingResponse(invalidElementOutput).getOrThrow()
+        assertTrue(chunks2.any { it is NeutralStreamChunk.Completed })
+    }
+
     private fun parse(data: String, state: OpenAiResponsesCodec.StreamState = OpenAiResponsesCodec.StreamState()) =
         OpenAiResponsesCodec.parseStreamEvent(data, state).getOrThrow()
 
