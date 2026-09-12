@@ -16,6 +16,10 @@ import io.ktor.server.response.respondBytesWriter
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
 internal data class OfficialResponseHandlingResult(
@@ -211,20 +215,33 @@ internal class OfficialPassthroughResponseHandler(
             call.response.headers.append("X-Accel-Buffering", "no")
             OfficialPassthroughHttpSupport.copyForwardResponseHeaders(call, response)
             call.respondBytesWriter(contentType = responseContentType, status = response.status) {
-                val firstText = firstBuffer.decodeToString(0, firstRead)
-                debugStreamBody?.append(firstText)
-                sseBuffer.append(firstText)
-                // 先记录上游 read 完成时刻，再执行可能受下游背压影响的写出。
-                OfficialPassthroughUsage.extractObservationFromSseBuffer(sseBuffer) {
-                    recordObservation(it, firstReadAt)
+                val observationChannel = Channel<Pair<ByteArray, Long>>(Channel.UNLIMITED)
+                val observationJob = CoroutineScope(Dispatchers.Default).launch {
+                    try {
+                        for ((chunkBytes, atMs) in observationChannel) {
+                            val chunkText = chunkBytes.decodeToString()
+                            debugStreamBody?.append(chunkText)
+                            sseBuffer.append(chunkText)
+                            OfficialPassthroughUsage.extractObservationFromSseBuffer(sseBuffer) {
+                                recordObservation(it, atMs)
+                            }
+                            publishFirstToken()
+                        }
+                        OfficialPassthroughUsage.extractObservationFromSseBuffer(sseBuffer, isFinal = true) {
+                            recordObservation(it, lastReadAt)
+                        }
+                        publishFirstToken()
+                    } catch (_: Throwable) {
+                    }
                 }
-                writeFully(firstBuffer, 0, firstRead)
-                flush()
-                // 观测时刻保持上游 read 时间，实时 TTFT 只在对应内容交付成功后发布。
-                publishFirstToken()
 
-                val buffer = ByteArray(8192)
                 try {
+                    // 1. 优先立即写出首包并 flush，实现首字零延迟交付
+                    writeFully(firstBuffer, 0, firstRead)
+                    flush()
+                    observationChannel.trySend(firstBuffer.copyOf(firstRead) to firstReadAt)
+
+                    val buffer = ByteArray(8192)
                     while (!source.isClosedForRead) {
                         val read = source.readAvailable(buffer)
                         if (read <= 0) {
@@ -232,21 +249,12 @@ internal class OfficialPassthroughResponseHandler(
                             continue
                         }
                         lastReadAt = timing.nowMs()
-                        val chunkText = buffer.decodeToString(0, read)
-                        debugStreamBody?.append(chunkText)
-                        sseBuffer.append(chunkText)
-                        OfficialPassthroughUsage.extractObservationFromSseBuffer(sseBuffer) {
-                            recordObservation(it, lastReadAt)
-                        }
+                        // 2. 先发后审：立即写出给客户端，消除主传输管道上的 JSON 阻塞
                         writeFully(buffer, 0, read)
                         flush()
-                        publishFirstToken()
+                        // 3. 异步旁路投递给后台协程，非阻塞解析 Usage 与 TTFT
+                        observationChannel.trySend(buffer.copyOf(read) to lastReadAt)
                     }
-                    // 仅正常 EOF 才解析残帧，沿用最后 read 时刻，不把交付尾部等待计为产出。
-                    OfficialPassthroughUsage.extractObservationFromSseBuffer(sseBuffer, isFinal = true) {
-                        recordObservation(it, lastReadAt)
-                    }
-                    publishFirstToken()
                 } catch (streamError: Throwable) {
                     if (streamError is kotlinx.coroutines.CancellationException) throw streamError
                     streamErrorCaught = streamError
@@ -262,6 +270,9 @@ internal class OfficialPassthroughResponseHandler(
                         writeFully(frame.toByteArray(Charsets.UTF_8))
                         flush()
                     }
+                } finally {
+                    observationChannel.close()
+                    observationJob.join()
                 }
             }
             val streamTiming = timingTracker.deliveredSnapshot()

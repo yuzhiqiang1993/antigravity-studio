@@ -83,10 +83,10 @@ object AccountHttpClientRegistry {
             }
         } else null
 
-        val connectionPool = ConnectionPool(8, 3, TimeUnit.MINUTES)
+        val connectionPool = ConnectionPool(32, 5, TimeUnit.MINUTES)
         val dispatcher = Dispatcher().apply {
-            maxRequests = 64
-            maxRequestsPerHost = 16
+            maxRequests = 128
+            maxRequestsPerHost = 32
         }
 
         return HttpClient(OkHttp) {

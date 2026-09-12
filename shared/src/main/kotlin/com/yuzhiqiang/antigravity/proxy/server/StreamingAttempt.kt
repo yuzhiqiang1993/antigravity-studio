@@ -58,6 +58,7 @@ internal suspend fun streamProviderAttempt(
     val eventCounts = mutableMapOf<String, Int>()
     var pendingReceived: ChannelResult<ObservedChunk>? = null
     var idleDeadlineMs = clockMs() + idleTimeoutMs
+    var lastHeartbeatMs = clockMs()
 
     var publishedFirstToken = false
 
@@ -188,6 +189,12 @@ internal suspend fun streamProviderAttempt(
             return result(error = mapError(failure), errorFrames = frames)
         }
         emitFrames(frames, meaningfulContent || encoder.emittedToolCallCount > previousToolCount)
+        if (frames.isEmpty() && chunk is NeutralStreamChunk.ToolCallDelta) {
+            if (chunkReceivedAt - lastHeartbeatMs >= 1_000L) {
+                lastHeartbeatMs = chunkReceivedAt
+                onHeartbeat()
+            }
+        }
         if (!receivedModelContent && !sawCandidateFinish) {
             // 元数据后最多预取一次，优先交付已就绪的正文/结束；连续元数据仍不能饿死提示。
             if (!checkedReadyEvent) {

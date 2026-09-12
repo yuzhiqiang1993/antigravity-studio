@@ -105,15 +105,28 @@ object OpenAiResponsesCodec {
         var closed: Boolean = false
     )
 
+    private val schemaCache = java.util.concurrent.ConcurrentHashMap<JsonElement, JsonObject>()
+
     fun buildRequestBody(request: NeutralChatRequest): Result<JsonObject> {
-        val tools = request.tools.map { tool ->
-            val schema = parseJsonObject(tool.parametersJson, "Responses tool ${tool.name} parameters")
-            if (schema.isFailure) {
-                return Result.failure(
-                    schema.exceptionOrNull() ?: IllegalArgumentException("工具参数不是有效 JSON 对象")
-                )
+        val tools = mutableListOf<Pair<com.yuzhiqiang.antigravity.proxy.model.NeutralToolDefinition, JsonObject>>()
+        for (tool in request.tools) {
+            val cached = schemaCache[tool.parametersJson]
+            val normalized = if (cached != null) {
+                cached
+            } else {
+                val schema = parseJsonObject(tool.parametersJson, "Responses tool ${tool.name} parameters")
+                if (schema.isFailure) {
+                    return Result.failure(
+                        schema.exceptionOrNull() ?: IllegalArgumentException("工具参数不是有效 JSON 对象")
+                    )
+                }
+                val result = normalizeJsonSchema(schema.getOrThrow()) as JsonObject
+                if (schemaCache.size < 512) {
+                    schemaCache[tool.parametersJson] = result
+                }
+                result
             }
-            tool to (normalizeJsonSchema(schema.getOrThrow()) as JsonObject)
+            tools.add(tool to normalized)
         }
         val rawInput = request.messages.flatMap(::messageItems)
         val input = sanitizeResponsesInput(rawInput)

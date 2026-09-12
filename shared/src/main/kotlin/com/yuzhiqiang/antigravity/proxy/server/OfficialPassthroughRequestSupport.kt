@@ -65,12 +65,34 @@ internal object OfficialPassthroughRequestSupport {
         copyRequestHeaders(call, builder)
     }
 
+    private val THOUGHT_BYTES = "\"thought\"".toByteArray(Charsets.US_ASCII)
+    private val STUDIO_WAIT_BYTES = "[Studio]".toByteArray(Charsets.US_ASCII)
+
+    internal fun containsAsciiBytes(source: ByteArray, target: ByteArray): Boolean {
+        if (source.size < target.size) return false
+        val maxIndex = source.size - target.size
+        val first = target[0]
+        for (i in 0..maxIndex) {
+            if (source[i] == first) {
+                var match = true
+                for (j in 1 until target.size) {
+                    if (source[i + j] != target[j]) {
+                        match = false
+                        break
+                    }
+                }
+                if (match) return true
+            }
+        }
+        return false
+    }
+
     internal fun sanitizeOfficialRequestBody(rawBody: ByteArray): ByteArray {
         if (rawBody.isEmpty()) return rawBody
-        val text = rawBody.decodeToString()
-        if (!text.contains("\"thought\"") && !text.contains("[Studio]")) {
+        if (!containsAsciiBytes(rawBody, THOUGHT_BYTES) && !containsAsciiBytes(rawBody, STUDIO_WAIT_BYTES)) {
             return rawBody
         }
+        val text = rawBody.decodeToString()
         return try {
             val root = OfficialPassthroughJson.catalog.parseToJsonElement(text) as? JsonObject ?: return rawBody
             val contents = root["contents"] as? JsonArray ?: return rawBody

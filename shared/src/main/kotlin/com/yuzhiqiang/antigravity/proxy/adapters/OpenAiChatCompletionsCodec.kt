@@ -30,15 +30,26 @@ import kotlinx.serialization.json.put
  */
 internal object OpenAiChatCompletionsCodec {
     private val json = Json { ignoreUnknownKeys = true }
+    private val schemaCache = java.util.concurrent.ConcurrentHashMap<JsonElement, JsonObject>()
 
     fun buildRequestBody(request: NeutralChatRequest): Result<JsonObject> {
         val tools = mutableListOf<Pair<com.yuzhiqiang.antigravity.proxy.model.NeutralToolDefinition, JsonObject>>()
         for (tool in request.tools) {
-            val schema = parseJsonObject(tool.parametersJson, "OpenAI tool " + tool.name + " parameters")
-            if (schema.isFailure) {
-                return Result.failure(schema.exceptionOrNull() ?: IllegalArgumentException("Invalid tool schema"))
+            val cached = schemaCache[tool.parametersJson]
+            val normalized = if (cached != null) {
+                cached
+            } else {
+                val schema = parseJsonObject(tool.parametersJson, "OpenAI tool " + tool.name + " parameters")
+                if (schema.isFailure) {
+                    return Result.failure(schema.exceptionOrNull() ?: IllegalArgumentException("Invalid tool schema"))
+                }
+                val result = normalizeJsonSchema(schema.getOrThrow()) as JsonObject
+                if (schemaCache.size < 512) {
+                    schemaCache[tool.parametersJson] = result
+                }
+                result
             }
-            tools.add(tool to (normalizeJsonSchema(schema.getOrThrow()) as JsonObject))
+            tools.add(tool to normalized)
         }
 
         val messages = mutableListOf<JsonObject>()

@@ -47,7 +47,7 @@ class LocalProxyServer(
     val actualPort: StateFlow<Int> = _actualPort.asStateFlow()
 
 
-    private val generationSemaphore = Semaphore(16)
+    private val generationSemaphore = Semaphore(64)
     private val controlPlaneSemaphore = Semaphore(32)
 
     private val officialForwarder = OfficialPassthroughForwarder(
@@ -287,6 +287,23 @@ class LocalProxyServer(
             )
             return
         }
+        val pathModelId = extractPathModelId(path)
+        val sniffScope = if (rawBytes.size > 4096) rawBytes.decodeToString(0, 4096) else rawBytes.decodeToString()
+        val sniffedModelId = fastSniffModelId(sniffScope)
+        val initialModelId = sniffedModelId ?: pathModelId
+
+        // Fast-path: 若能明确嗅探出不是自定义模型（官方模型），直接快速透传，彻底跳过全量字符串解码与 JSON 解析
+        if (!initialModelId.isNullOrBlank() && !RouteResolver.isPotentialCustomModelId(config, initialModelId)) {
+            officialForwarder.forwardOfficial(
+                call = call,
+                path = path,
+                rawBody = rawBytes,
+                modelId = initialModelId,
+                timing = timing
+            )
+            return
+        }
+
         val rawBody = rawBytes.toString(Charsets.UTF_8)
 
         if (isOfficialCatalogFetchPath(path)) {
@@ -294,7 +311,6 @@ class LocalProxyServer(
             return
         }
 
-        val pathModelId = extractPathModelId(path)
         val requestRoot = AntigravityRequestParser.parseObject(rawBody).getOrElse { error ->
             val message = error.message ?: "Invalid request body"
             respondFailure(
@@ -664,6 +680,13 @@ class LocalProxyServer(
 
     companion object {
         const val MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024L // 32 MiB
+        private val FAST_MODEL_REGEX = Regex("""["'](?:model|requestedModel|requested_model|planModel|plan_model|modelId|model_id)["']\s*:\s*["']([^"']+)["']""")
+
+        internal fun fastSniffModelId(rawBody: String): String? {
+            if (rawBody.isEmpty()) return null
+            val searchScope = if (rawBody.length > 4096) rawBody.subSequence(0, 4096) else rawBody
+            return FAST_MODEL_REGEX.find(searchScope)?.groupValues?.get(1)?.trim()?.removePrefix("models/")
+        }
 
         internal fun isAllowedHost(hostHeader: String?): Boolean {
             if (hostHeader.isNullOrBlank()) return true

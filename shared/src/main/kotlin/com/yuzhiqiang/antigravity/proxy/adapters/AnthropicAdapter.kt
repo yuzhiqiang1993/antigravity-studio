@@ -269,14 +269,26 @@ class AnthropicAdapter : ProviderAdapter {
         }
     }
 
+    private val schemaCache = java.util.concurrent.ConcurrentHashMap<JsonElement, JsonObject>()
+
     internal fun buildRequestBody(request: NeutralChatRequest): Result<JsonObject> {
         val tools = mutableListOf<Pair<com.yuzhiqiang.antigravity.proxy.model.NeutralToolDefinition, JsonObject>>()
         for (tool in request.tools) {
-            val schema = parseJsonObject(tool.parametersJson, "Anthropic tool ${tool.name} input_schema")
-            if (schema.isFailure) {
-                return Result.failure(schema.exceptionOrNull() ?: IllegalArgumentException("Invalid tool schema"))
+            val cached = schemaCache[tool.parametersJson]
+            val schema = if (cached != null) {
+                cached
+            } else {
+                val parsed = parseJsonObject(tool.parametersJson, "Anthropic tool ${tool.name} input_schema")
+                if (parsed.isFailure) {
+                    return Result.failure(parsed.exceptionOrNull() ?: IllegalArgumentException("Invalid tool schema"))
+                }
+                val result = parsed.getOrThrow()
+                if (schemaCache.size < 512) {
+                    schemaCache[tool.parametersJson] = result
+                }
+                result
             }
-            tools.add(tool to schema.getOrThrow())
+            tools.add(tool to schema)
         }
 
         val messages = mutableListOf<JsonObject>()
