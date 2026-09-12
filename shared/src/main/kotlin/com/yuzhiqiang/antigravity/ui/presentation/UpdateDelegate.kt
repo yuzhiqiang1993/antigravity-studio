@@ -22,17 +22,31 @@ import kotlinx.coroutines.launch
  *
  * 下载任务仍使用传入的 ViewModel scope，生命周期和原实现保持一致。
  */
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
 class UpdateDelegate(
     private val scope: CoroutineScope,
     private val configStore: ConfigStore,
-    private val updateStateFlow: MutableStateFlow<UpdateState>,
-    private val showUpdateDialogFlow: MutableStateFlow<Boolean>,
-    private val activeReleaseFlow: MutableStateFlow<ReleaseInfo?>,
-    private val downloadStateFlow: MutableStateFlow<AppUpdateDownloadState>,
-    private val showNotice: (String, NoticeKind) -> Unit,
-    private val showUpdateRestrictedDialogFlow: MutableStateFlow<Boolean>? = null,
-    private val updateRestrictedErrorFlow: MutableStateFlow<String?>? = null
+    private val showNotice: (String, NoticeKind) -> Unit
 ) {
+    private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
+
+    private val _showUpdateDialog = MutableStateFlow(false)
+    val showUpdateDialog: StateFlow<Boolean> = _showUpdateDialog.asStateFlow()
+
+    private val _activeRelease = MutableStateFlow<ReleaseInfo?>(null)
+    val activeRelease: StateFlow<ReleaseInfo?> = _activeRelease.asStateFlow()
+
+    private val _downloadState = MutableStateFlow<AppUpdateDownloadState>(AppUpdateDownloadState.Idle)
+    val downloadState: StateFlow<AppUpdateDownloadState> = _downloadState.asStateFlow()
+
+    private val _showUpdateRestrictedDialog = MutableStateFlow(false)
+    val showUpdateRestrictedDialog: StateFlow<Boolean> = _showUpdateRestrictedDialog.asStateFlow()
+
+    private val _updateRestrictedError = MutableStateFlow<String?>(null)
+    val updateRestrictedError: StateFlow<String?> = _updateRestrictedError.asStateFlow()
 
     private val s get() = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
     private var downloadJob: Job? = null
@@ -43,7 +57,7 @@ class UpdateDelegate(
 
     fun checkForUpdates(isManual: Boolean = true) {
         scope.launch(Dispatchers.IO) {
-            updateStateFlow.value = UpdateState.Checking(isManual)
+            _updateState.value = UpdateState.Checking(isManual)
             val result = UpdateChecker.checkUpdate(currentVersion = AppVersion.CURRENT)
             val now = System.currentTimeMillis()
             configStore.updateConfig { it.copy(lastCheckUpdateTimestamp = now) }
@@ -51,12 +65,12 @@ class UpdateDelegate(
             result.fold(
                 onSuccess = { release ->
                     if (release != null) {
-                        updateStateFlow.value = UpdateState.Available(
+                        _updateState.value = UpdateState.Available(
                             release = release,
                             currentVersion = AppVersion.CURRENT,
                             isManual = isManual
                         )
-                        activeReleaseFlow.value = release
+                        _activeRelease.value = release
                         val isIgnored =
                             configStore.currentConfig.ignoredVersion.equals(release.cleanVersion, ignoreCase = true)
                         
@@ -66,7 +80,7 @@ class UpdateDelegate(
 
                         if (isManual) {
                             checkAndPreloadLocalArtifact(release)
-                            showUpdateDialogFlow.value = true
+                            _showUpdateDialog.value = true
                             showNotice(s.updateAvailableTitle + ": v${release.cleanVersion}", NoticeKind.SUCCESS)
                         } else if (!isIgnored) {
                             // 启动静默检查：不强弹全屏大窗打扰用户，仅激活侧边栏红点与轻量通知
@@ -74,7 +88,7 @@ class UpdateDelegate(
                             showNotice("${s.updateNewVersionNotice}: v${release.cleanVersion}", NoticeKind.INFO)
                         }
                     } else {
-                        updateStateFlow.value = UpdateState.UpToDate(
+                        _updateState.value = UpdateState.UpToDate(
                             currentVersion = AppVersion.CURRENT,
                             lastCheckedTimestamp = now,
                             isManual = isManual
@@ -86,10 +100,10 @@ class UpdateDelegate(
                 },
                 onFailure = { error ->
                     val msg = error.message ?: s.commonUnknown
-                    updateStateFlow.value = UpdateState.Error(msg, isManual)
+                    _updateState.value = UpdateState.Error(msg, isManual)
                     if (isManual) {
-                        showUpdateRestrictedDialogFlow?.value = true
-                        updateRestrictedErrorFlow?.value = msg
+                        _showUpdateRestrictedDialog.value = true
+                        _updateRestrictedError.value = msg
                         showNotice(s.updateCheckFailed(msg), NoticeKind.ERROR)
                     }
                 }
@@ -98,43 +112,43 @@ class UpdateDelegate(
     }
 
     fun dismissUpdateDialog() {
-        showUpdateDialogFlow.value = false
+        _showUpdateDialog.value = false
     }
 
     fun dismissUpdateRestrictedDialog() {
-        showUpdateRestrictedDialogFlow?.value = false
-        updateRestrictedErrorFlow?.value = null
+        _showUpdateRestrictedDialog.value = false
+        _updateRestrictedError.value = null
     }
 
     fun openUpdateDialog() {
         _hasNewVersionBadge.value = false
-        val release = activeReleaseFlow.value
+        val release = _activeRelease.value
         if (release != null) {
             checkAndPreloadLocalArtifact(release)
-            showUpdateDialogFlow.value = true
+            _showUpdateDialog.value = true
         } else {
             checkForUpdates(isManual = true)
         }
     }
 
     private fun checkAndPreloadLocalArtifact(release: ReleaseInfo) {
-        if (downloadStateFlow.value is AppUpdateDownloadState.Downloading) return
+        if (_downloadState.value is AppUpdateDownloadState.Downloading) return
         val asset = release.resolvePlatformAsset() ?: return
-        val completed = downloadStateFlow.value as? AppUpdateDownloadState.Completed
+        val completed = _downloadState.value as? AppUpdateDownloadState.Completed
         if (completed?.targetFile?.name == asset.name) return
         preloadJob?.cancel()
         preloadJob = scope.launch(Dispatchers.IO) {
             try {
                 val targetFile = AppUpdateDownloader.resolveTargetFile(asset.name)
                 val artifact = AppUpdateDownloader.tryValidateExistingArtifact(asset, release.cleanVersion, targetFile)
-                if (downloadStateFlow.value !is AppUpdateDownloadState.Downloading) {
-                    downloadStateFlow.value = artifact?.let(AppUpdateDownloadState::Completed) ?: AppUpdateDownloadState.Idle
+                if (_downloadState.value !is AppUpdateDownloadState.Downloading) {
+                    _downloadState.value = artifact?.let(AppUpdateDownloadState::Completed) ?: AppUpdateDownloadState.Idle
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                if (downloadStateFlow.value !is AppUpdateDownloadState.Downloading) {
-                    downloadStateFlow.value = AppUpdateDownloadState.Failed(error.message ?: s.commonUnknown)
+                if (_downloadState.value !is AppUpdateDownloadState.Downloading) {
+                    _downloadState.value = AppUpdateDownloadState.Failed(error.message ?: s.commonUnknown)
                 }
             }
         }
@@ -152,14 +166,14 @@ class UpdateDelegate(
         val asset = release.resolvePlatformAsset()
         if (asset == null) {
             val message = "No update asset matches the current platform"
-            downloadStateFlow.value = AppUpdateDownloadState.Failed(message)
+            _downloadState.value = AppUpdateDownloadState.Failed(message)
             showNotice(s.updateDownloadFailed(message), NoticeKind.ERROR)
             return
         }
         preloadJob?.cancel()
         downloadJob?.cancel()
         downloadJob = scope.launch(Dispatchers.IO) {
-            downloadStateFlow.value = AppUpdateDownloadState.Downloading(
+            _downloadState.value = AppUpdateDownloadState.Downloading(
                 bytesDownloaded = 0L,
                 totalBytes = -1L,
                 progressRatio = 0f,
@@ -170,7 +184,7 @@ class UpdateDelegate(
                 if (targetFile.exists()) {
                     val existingArtifact = AppUpdateDownloader.tryValidateExistingArtifact(asset, release.cleanVersion, targetFile)
                     if (existingArtifact != null) {
-                        downloadStateFlow.value = AppUpdateDownloadState.Completed(existingArtifact)
+                        _downloadState.value = AppUpdateDownloadState.Completed(existingArtifact)
                         showNotice(s.updatePackageReady, NoticeKind.SUCCESS)
                         return@launch
                     }
@@ -180,7 +194,7 @@ class UpdateDelegate(
                     .collect { progress ->
                         when (progress) {
                             is DownloadProgress.Progress -> {
-                                downloadStateFlow.value = AppUpdateDownloadState.Downloading(
+                                _downloadState.value = AppUpdateDownloadState.Downloading(
                                     bytesDownloaded = progress.bytesDownloaded,
                                     totalBytes = progress.totalBytes,
                                     progressRatio = progress.progressRatio,
@@ -189,17 +203,17 @@ class UpdateDelegate(
                             }
 
                             is DownloadProgress.Completed -> {
-                                downloadStateFlow.value = AppUpdateDownloadState.Completed(progress.artifact)
+                                _downloadState.value = AppUpdateDownloadState.Completed(progress.artifact)
                                 showNotice(s.updateDownloadCompleted, NoticeKind.SUCCESS)
                             }
                         }
                     }
             } catch (ce: kotlinx.coroutines.CancellationException) {
-                downloadStateFlow.value = AppUpdateDownloadState.Idle
+                _downloadState.value = AppUpdateDownloadState.Idle
                 throw ce
             } catch (e: Exception) {
                 val errMsg = e.message ?: s.commonUnknown
-                downloadStateFlow.value = AppUpdateDownloadState.Failed(errMsg)
+                _downloadState.value = AppUpdateDownloadState.Failed(errMsg)
                 showNotice(s.updateDownloadFailed(errMsg), NoticeKind.ERROR)
             }
         }
@@ -208,7 +222,7 @@ class UpdateDelegate(
     fun cancelDownloadUpdate() {
         downloadJob?.cancel()
         downloadJob = null
-        downloadStateFlow.value = AppUpdateDownloadState.Idle
+        _downloadState.value = AppUpdateDownloadState.Idle
     }
 
     fun installUpdate(artifact: com.yuzhiqiang.antigravity.update.engine.DownloadedUpdateArtifact) {
@@ -230,12 +244,12 @@ class UpdateDelegate(
         preloadJob?.cancel()
         downloadJob?.cancel()
         downloadJob = null
-        downloadStateFlow.value = AppUpdateDownloadState.Idle
+        _downloadState.value = AppUpdateDownloadState.Idle
     }
 
     fun ignoreUpdateVersion(version: String) {
         configStore.updateConfig { it.copy(ignoredVersion = version) }
-        showUpdateDialogFlow.value = false
+        _showUpdateDialog.value = false
         showNotice(s.updateIgnoredNotice, NoticeKind.INFO)
     }
 

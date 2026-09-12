@@ -83,57 +83,14 @@ class AppViewModel(
     val isProxyRunning: StateFlow<Boolean> = proxyServer.isRunning
     val actualProxyPort: StateFlow<Int> = proxyServer.actualPort
 
-    // --- 调用日志分页控制流 ---
-    private val _activityCurrentPage = MutableStateFlow(1)
-    val activityCurrentPage: StateFlow<Int> = _activityCurrentPage.asStateFlow()
+    val activityDelegate = ActivityDelegate(viewModelScope, configStore)
 
-    private val _activityPageSize = MutableStateFlow(50)
-    val activityPageSize: StateFlow<Int> = _activityPageSize.asStateFlow()
-
-    private val _activityHistoricalLogs = MutableStateFlow<List<ActivityLog>>(emptyList())
-
-    val activityTotalCount: StateFlow<Int> = ActivityDatabaseManager.observeTotalCount()
-        .catch { emit(0) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
-
-    val activityLogs: StateFlow<List<ActivityLog>> = combine(
-        ActivityRecorder.logs,
-        _activityCurrentPage,
-        _activityPageSize,
-        _activityHistoricalLogs
-    ) { liveLogs, page, pageSize, histLogs ->
-        if (page == 1) {
-            liveLogs.take(pageSize)
-        } else {
-            histLogs
-        }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
-
-    val proxySummaryMetrics: StateFlow<ProxySummaryMetrics> = ActivityRecorder.logs
-        .map { logs ->
-            if (logs.isEmpty()) {
-                ProxySummaryMetrics()
-            } else {
-                val total = logs.size
-                val failedCount = logs.count { it.statusCode >= 400 }
-                val rate = ((total - failedCount) * 100f / total).toInt()
-                val avgLatency = logs.map { it.durationMs }.average().toLong()
-                ProxySummaryMetrics(
-                    totalRequests = total,
-                    successRateText = "$rate%",
-                    avgLatencyText = com.yuzhiqiang.antigravity.ui.utils.formatDuration(avgLatency)
-                )
-            }
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = ProxySummaryMetrics()
-        )
+    val activityCurrentPage get() = activityDelegate.currentPage
+    val activityPageSize get() = activityDelegate.pageSize
+    val activityTotalCount get() = activityDelegate.totalCount
+    val activityLogs get() = activityDelegate.activityLogs
+    val proxySummaryMetrics get() = activityDelegate.proxySummaryMetrics
+    val isPrivacyMode get() = activityDelegate.isPrivacyMode
 
     val accounts: StateFlow<List<AccountInfo>> = accountStore.accountsState
     val activeAccount: StateFlow<AccountInfo?> = accountStore.activeAccountState
@@ -265,19 +222,19 @@ class AppViewModel(
         _isSidebarCollapsed.value = false
     }
 
-    private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
-    val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
+    val updateDelegate = UpdateDelegate(
+        scope = viewModelScope,
+        configStore = configStore,
+        showNotice = ::showNotice
+    )
 
-    private val _showUpdateDialog = MutableStateFlow(false)
-    val showUpdateDialog: StateFlow<Boolean> = _showUpdateDialog.asStateFlow()
-
-    private val _showUpdateRestrictedDialog = MutableStateFlow(false)
-    val showUpdateRestrictedDialog: StateFlow<Boolean> = _showUpdateRestrictedDialog.asStateFlow()
-
-    private val _updateRestrictedError = MutableStateFlow<String?>(null)
-    val updateRestrictedError: StateFlow<String?> = _updateRestrictedError.asStateFlow()
-
-    val hasNewVersionBadge: StateFlow<Boolean> get() = updateDelegate.hasNewVersionBadge
+    val updateState get() = updateDelegate.updateState
+    val showUpdateDialog get() = updateDelegate.showUpdateDialog
+    val showUpdateRestrictedDialog get() = updateDelegate.showUpdateRestrictedDialog
+    val updateRestrictedError get() = updateDelegate.updateRestrictedError
+    val hasNewVersionBadge get() = updateDelegate.hasNewVersionBadge
+    val activeRelease get() = updateDelegate.activeRelease
+    val downloadState get() = updateDelegate.downloadState
 
     private val _showOnboardingDialog = MutableStateFlow(false)
     val showOnboardingDialog: StateFlow<Boolean> = _showOnboardingDialog.asStateFlow()
@@ -299,11 +256,6 @@ class AppViewModel(
         }
     }
 
-    private val _activeRelease = MutableStateFlow<ReleaseInfo?>(null)
-    val activeRelease: StateFlow<ReleaseInfo?> = _activeRelease.asStateFlow()
-
-    private val _downloadState = MutableStateFlow<AppUpdateDownloadState>(AppUpdateDownloadState.Idle)
-    val downloadState: StateFlow<AppUpdateDownloadState> = _downloadState.asStateFlow()
     private val usageDelegate = UsageDelegate(
         scope = viewModelScope,
         usageRepository = usageRepository,
@@ -337,18 +289,6 @@ class AppViewModel(
             usageDelegate.recompute()
         }
     }
-
-    private val updateDelegate = UpdateDelegate(
-        scope = viewModelScope,
-        configStore = configStore,
-        updateStateFlow = _updateState,
-        showUpdateDialogFlow = _showUpdateDialog,
-        activeReleaseFlow = _activeRelease,
-        downloadStateFlow = _downloadState,
-        showNotice = ::showNotice,
-        showUpdateRestrictedDialogFlow = _showUpdateRestrictedDialog,
-        updateRestrictedErrorFlow = _updateRestrictedError
-    )
 
     private val s get() = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
 
@@ -771,45 +711,11 @@ class AppViewModel(
         policy: ModelCompressionPolicy?
     ) = providerModelDelegate.saveCompressionPolicy(targetType, targetId, policy)
 
-    fun setActivityPage(page: Int) {
-        val newPage = page.coerceAtLeast(1)
-        _activityCurrentPage.value = newPage
-        if (newPage > 1) {
-            loadHistoricalLogs(newPage, _activityPageSize.value)
-        }
-    }
-
-    fun setActivityPageSize(size: Int) {
-        val newSize = size.coerceIn(1, 200)
-        _activityPageSize.value = newSize
-        _activityCurrentPage.value = 1
-    }
-
-    fun jumpToLatestActivityPage() {
-        _activityCurrentPage.value = 1
-    }
-
-    private fun loadHistoricalLogs(page: Int, pageSize: Int) {
-        viewModelScope.launch(Dispatchers.IO) {
-            ActivityDatabaseManager.flush()
-            val logs = ActivityDatabaseManager.getLogsPage(page, pageSize)
-            _activityHistoricalLogs.value = logs
-        }
-    }
-
-    fun clearActivityLogs() {
-        viewModelScope.launch(Dispatchers.IO) {
-            ActivityRecorder.clear()
-            ActivityDatabaseManager.flush()
-            ActivityDatabaseManager.clearAll()
-            _activityHistoricalLogs.value = emptyList()
-            _activityCurrentPage.value = 1
-        }
-    }
-
-    fun setActivityAutoScroll(enabled: Boolean) {
-        configStore.updateConfig { it.copy(activityAutoScroll = enabled) }
-    }
+    fun setActivityPage(page: Int) = activityDelegate.setPage(page)
+    fun setActivityPageSize(size: Int) = activityDelegate.setPageSize(size)
+    fun jumpToLatestActivityPage() = activityDelegate.jumpToLatestPage()
+    fun clearActivityLogs() = activityDelegate.clearLogs()
+    fun setActivityAutoScroll(enabled: Boolean) = activityDelegate.setAutoScroll(enabled)
 
     fun testSingleModel(binding: ProviderModelBinding, provider: Provider) =
         providerModelDelegate.testSingleModel(binding, provider)
@@ -965,12 +871,7 @@ class AppViewModel(
 
     fun refreshAccountTokens(email: String) = accountDelegate.refreshAccountTokens(email)
 
-    private val _isPrivacyMode = MutableStateFlow(false)
-    val isPrivacyMode: StateFlow<Boolean> = _isPrivacyMode.asStateFlow()
-
-    fun togglePrivacyMode() {
-        _isPrivacyMode.value = !_isPrivacyMode.value
-    }
+    fun togglePrivacyMode() = activityDelegate.togglePrivacyMode()
 
     fun updateAccountNote(id: String, note: String?) = accountDelegate.updateAccountNote(id, note)
 
