@@ -114,6 +114,36 @@ data class ModelCompressionPolicy(
     companion object {
         const val DEFAULT_CHECKPOINT_MODEL = "MODEL_PLACEHOLDER_M50"
         const val DEFAULT_STRATEGY = "CHECKPOINT_STRATEGY_UNSPECIFIED"
+
+        fun defaultForCustomModel(
+            contextWindow: Long? = null,
+            outputTokenLimit: Long? = null
+        ): ModelCompressionPolicy {
+            val rawLimit = if (contextWindow != null && contextWindow > 0L) {
+                (contextWindow * 50L) / 100L
+            } else {
+                256_000L
+            }
+            val limit = rawLimit.coerceAtLeast(4L)
+            val safeOutput = minOf(outputTokenLimit ?: 16_384L, 16_384L)
+                .coerceAtMost((limit / 2L).coerceAtLeast(1L))
+                .coerceAtLeast(1L)
+            val threshold = ((limit * 54L) / 100L)
+                .coerceAtMost(limit - safeOutput)
+                .coerceAtLeast(1L)
+            val base = ModelCompressionPolicy(
+                strategy = "CHECKPOINT_STRATEGY_SAME_MODEL",
+                useLastPlannerModel = true,
+                tokenThreshold = threshold,
+                maxTokenLimit = limit,
+                maxOutputTokens = safeOutput
+            )
+            return if (contextWindow != null) {
+                base.resolveEffective(contextWindow, safeOutput) ?: base
+            } else {
+                base
+            }
+        }
     }
 }
 

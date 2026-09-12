@@ -141,15 +141,31 @@ class ProviderModelDelegate(
 
             configStore.updateConfig { current ->
                 val updatedProviders = current.providers.filterNot { it.id == provider.id } + provider
+                val retainedAssignments = retainValidCompressionPolicyAssignments(
+                    assignments = current.compressionPolicyAssignments,
+                    bindings = syncResult.providerModelBindings,
+                    variants = syncResult.modelRouteVariants
+                )
+                val existingBindingIds = retainedAssignments
+                    .filter { it.targetType == CompressionPolicyTargetType.PROVIDER_MODEL_BINDING }
+                    .mapTo(mutableSetOf()) { it.targetId }
+                val newAssignments = syncResult.providerModelBindings
+                    .filter { it.bindingId !in existingBindingIds }
+                    .map { binding ->
+                        ModelCompressionPolicyAssignment(
+                            targetType = CompressionPolicyTargetType.PROVIDER_MODEL_BINDING,
+                            targetId = binding.bindingId,
+                            policy = binding.compressionPolicy ?: ModelCompressionPolicy.defaultForCustomModel(
+                                contextWindow = binding.tokenLimits.contextWindow ?: binding.tokenLimits.inputTokenLimit,
+                                outputTokenLimit = binding.tokenLimits.outputTokenLimit
+                            )
+                        )
+                    }
                 current.copy(
                     providers = updatedProviders,
                     providerModelBindings = syncResult.providerModelBindings,
                     modelRouteVariants = syncResult.modelRouteVariants,
-                    compressionPolicyAssignments = retainValidCompressionPolicyAssignments(
-                        assignments = current.compressionPolicyAssignments,
-                        bindings = syncResult.providerModelBindings,
-                        variants = syncResult.modelRouteVariants
-                    )
+                    compressionPolicyAssignments = retainedAssignments + newAssignments
                 )
             }
             showNotice(s.modelsProviderSaved(provider.name), NoticeKind.SUCCESS)
@@ -225,14 +241,30 @@ class ProviderModelDelegate(
                     provider = provider,
                     selectedBindings = providerBindings
                 ).getOrThrow()
+                val retainedAssignments = retainValidCompressionPolicyAssignments(
+                    assignments = current.compressionPolicyAssignments,
+                    bindings = synchronized.providerModelBindings,
+                    variants = synchronized.modelRouteVariants
+                )
+                val existingBindingIds = retainedAssignments
+                    .filter { it.targetType == CompressionPolicyTargetType.PROVIDER_MODEL_BINDING }
+                    .mapTo(mutableSetOf()) { it.targetId }
+                val newAssignments = synchronized.providerModelBindings
+                    .filter { it.bindingId !in existingBindingIds }
+                    .map { binding ->
+                        ModelCompressionPolicyAssignment(
+                            targetType = CompressionPolicyTargetType.PROVIDER_MODEL_BINDING,
+                            targetId = binding.bindingId,
+                            policy = binding.compressionPolicy ?: ModelCompressionPolicy.defaultForCustomModel(
+                                contextWindow = binding.tokenLimits.contextWindow ?: binding.tokenLimits.inputTokenLimit,
+                                outputTokenLimit = binding.tokenLimits.outputTokenLimit
+                            )
+                        )
+                    }
                 current.copy(
                     providerModelBindings = synchronized.providerModelBindings,
                     modelRouteVariants = synchronized.modelRouteVariants,
-                    compressionPolicyAssignments = retainValidCompressionPolicyAssignments(
-                        assignments = current.compressionPolicyAssignments,
-                        bindings = synchronized.providerModelBindings,
-                        variants = synchronized.modelRouteVariants
-                    )
+                    compressionPolicyAssignments = retainedAssignments + newAssignments
                 )
             }
             showNotice(s.modelsModelUpdated(updatedBinding.effectiveName), NoticeKind.SUCCESS)

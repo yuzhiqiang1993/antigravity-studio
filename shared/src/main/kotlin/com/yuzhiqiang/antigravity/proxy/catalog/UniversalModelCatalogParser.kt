@@ -566,7 +566,7 @@ object UniversalModelCatalogParser {
         ).any(text::contains) || Regex("(?:image|imagen)[-_ ]?(?:\\d|v\\d)").containsMatchIn(text)
     }
 
-    private fun parseCompressionPolicy(model: JsonObject): ModelCompressionPolicy? {
+    fun parseCompressionPolicy(model: JsonObject): ModelCompressionPolicy? {
         val raw = model["modelExperiments"]?.jsonObject
             ?.get("experiments")?.jsonObject
             ?.get("CASCADE_USE_EXPERIMENT_CHECKPOINTER")?.jsonObject

@@ -413,6 +413,7 @@ object OfficialCatalogProbe {
                     tierGroupIds = tierGroupsByModel[catalogModelId].orEmpty().distinct(),
                     quotaInfo = quota,
                     tags = tags,
+                    compressionPolicy = UniversalModelCatalogParser.parseCompressionPolicy(item),
                     rawExtra = item
                 )
             }.sortedWith(

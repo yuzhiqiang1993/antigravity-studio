@@ -32,8 +32,12 @@ data class OfficialCatalogModel(
     @SerialName("tier_group_ids") val tierGroupIds: List<String> = emptyList(),
     @SerialName("quota_info") val quotaInfo: OfficialModelQuotaInfo? = null,
     @SerialName("tags") val tags: OfficialModelTags? = null,
+    @SerialName("compression_policy") val compressionPolicy: ModelCompressionPolicy? = null,
     @SerialName("raw_extra") val rawExtra: JsonObject = JsonObject(emptyMap())
-)
+) {
+    val effectiveCompressionPolicy: ModelCompressionPolicy?
+        get() = compressionPolicy ?: com.yuzhiqiang.antigravity.proxy.catalog.UniversalModelCatalogParser.parseCompressionPolicy(rawExtra)
+}
 
 @Serializable
 data class OfficialModelQuotaInfo(
