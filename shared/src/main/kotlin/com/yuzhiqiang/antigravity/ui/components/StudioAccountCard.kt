@@ -96,6 +96,7 @@ fun StudioAccountCard(
     onDelete: () -> Unit,
     onCopyEmail: (() -> Unit)? = null,
     onResetToHost: (() -> Unit)? = null,
+    onConfigureProxy: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val s = strings()
@@ -335,6 +336,38 @@ fun StudioAccountCard(
                         }
                     }
 
+                    if (account.proxyConfig?.isValid() == true) {
+                        val proxy = account.proxyConfig
+                        val proxyBadgeStyle = StudioBadgeColors.hostBadge(isDualActive = false, isIdeActive = true, isDark = isDark)
+                        StudioTooltip(text = "${s.accountsProxyConfigTitle}: ${proxy.protocol.name}://${proxy.host}:${proxy.port}") {
+                            Surface(
+                                shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                color = proxyBadgeStyle.bg,
+                                border = BorderStroke(1.dp, proxyBadgeStyle.border),
+                                modifier = if (onConfigureProxy != null) Modifier.clickable { onConfigureProxy() } else Modifier
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Dns,
+                                        contentDescription = null,
+                                        tint = proxyBadgeStyle.text,
+                                        modifier = Modifier.size(10.dp)
+                                    )
+                                    Text(
+                                        text = "${proxy.protocol.name} ${proxy.port}",
+                                        fontSize = StudioDesignTokens.TextSize.badge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = proxyBadgeStyle.text
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     val tier: AccountTier = when {
                         quotaSnapshot?.tier == AccountTier.ULTRA ||
                                 quotaSnapshot?.tierName?.contains("ultra", ignoreCase = true) == true ||
@@ -450,6 +483,15 @@ fun StudioAccountCard(
                         rotating = isRefreshing,
                         onClick = { if (!isRefreshing) onRefresh() }
                     )
+
+                    // 4.5. 配置专属代理
+                    if (onConfigureProxy != null) {
+                        StudioCardActionButton(
+                            icon = Icons.Outlined.Dns,
+                            tooltip = s.accountsProxyConfigTitle,
+                            onClick = onConfigureProxy
+                        )
+                    }
 
                     // 5. 删除账号
                     StudioCardActionButton(

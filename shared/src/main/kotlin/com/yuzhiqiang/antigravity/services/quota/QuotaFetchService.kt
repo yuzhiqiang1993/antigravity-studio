@@ -122,10 +122,16 @@ class QuotaFetchService(
         var detectedTier: com.yuzhiqiang.antigravity.domain.model.account.AccountTier = com.yuzhiqiang.antigravity.domain.model.account.AccountTier.FREE
         var aiCredits: Double? = null
 
+        val client = if (account.proxyConfig?.isValid() == true) {
+            com.yuzhiqiang.antigravity.network.AccountHttpClientRegistry.getApiClient(account)
+        } else {
+            httpClient
+        }
+
         for (host in CLOUD_CODE_HOSTS) {
             try {
                 val url = "$host/v1internal:loadCodeAssist"
-                val response: HttpResponse = httpClient.post(url) {
+                val response: HttpResponse = client.post(url) {
                     header(HttpHeaders.Authorization, "Bearer $token")
                     header(HttpHeaders.UserAgent, USER_AGENT)
                     contentType(ContentType.Application.Json)

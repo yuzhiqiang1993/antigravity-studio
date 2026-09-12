@@ -549,4 +549,13 @@ class AccountDelegate(
             )
         }
     }
+
+    fun updateAccountProxyConfig(accountId: String, proxyConfig: com.yuzhiqiang.antigravity.domain.model.account.AccountProxyConfig?) {
+        scope.launch(Dispatchers.IO) {
+            val target = accountStore.currentAccounts().firstOrNull { it.id == accountId } ?: return@launch
+            val updated = target.copy(proxyConfig = proxyConfig)
+            accountStore.upsertAccount(updated)
+            showNotice("专属代理配置已更新", NoticeKind.SUCCESS)
+        }
+    }
 }

@@ -823,6 +823,9 @@ class AppViewModel(
 
     fun refreshSingleAccountQuota(accountId: String) = accountDelegate.refreshSingleAccountQuota(accountId)
 
+    fun updateAccountProxyConfig(accountId: String, proxyConfig: com.yuzhiqiang.antigravity.domain.model.account.AccountProxyConfig?) =
+        accountDelegate.updateAccountProxyConfig(accountId, proxyConfig)
+
     suspend fun shutdown() {
         tokenRenewalManager.stop()
         quotaPoller.stop()

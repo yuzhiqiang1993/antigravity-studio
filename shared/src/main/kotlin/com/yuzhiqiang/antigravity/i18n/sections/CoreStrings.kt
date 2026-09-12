@@ -39,6 +39,19 @@ interface CoreStrings {
     val accountsRelayReasonRateLimit: String
     val accountsRelayReasonAuth: String
     val accountsRelayTokenRefreshed: String
+    val accountsProxyConfigTitle: String
+    val accountsProxyConfigDesc: String
+    val accountsProxyInheritGlobal: String
+    val accountsProxyCustomDedicated: String
+    val accountsProxyProtocol: String
+    val accountsProxyHost: String
+    val accountsProxyPort: String
+    val accountsProxyUsername: String
+    val accountsProxyPassword: String
+    val accountsProxyTestBtn: String
+    val accountsProxyTesting: String
+    val accountsProxyTestSuccess: String
+    fun accountsProxyTestFailed(reason: String): String
     val relayDialogTitle: String
     val relayDialogSubtitle: String
     val relayDialogThresholdLabel: String

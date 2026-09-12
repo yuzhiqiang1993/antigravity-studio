@@ -1,7 +1,23 @@
 package com.yuzhiqiang.antigravity.domain.model.account
 
+import com.yuzhiqiang.antigravity.domain.model.OutboundProxyProtocol
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+
+/**
+ * 账号专属网络代理配置
+ */
+@Serializable
+data class AccountProxyConfig(
+    val enabled: Boolean = false,
+    val protocol: OutboundProxyProtocol = OutboundProxyProtocol.SOCKS5,
+    val host: String = "",
+    val port: Int = 1080,
+    val username: String? = null,
+    val password: String? = null
+) {
+    fun isValid(): Boolean = enabled && host.isNotBlank() && port in 1..65535
+}
 
 /**
  * 完整账号聚合模型
@@ -26,7 +42,9 @@ data class AccountInfo(
     @SerialName("last_error_message")
     val lastErrorMessage: String? = null,
     @SerialName("custom_note")
-    val customNote: String? = null
+    val customNote: String? = null,
+    @SerialName("proxy_config")
+    val proxyConfig: AccountProxyConfig? = null
 ) {
     val email: String
         get() = profile.email

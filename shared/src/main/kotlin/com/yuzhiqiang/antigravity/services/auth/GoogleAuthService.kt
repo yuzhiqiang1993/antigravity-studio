@@ -358,11 +358,16 @@ class GoogleAuthService(
     /**
      * 使用 Refresh Token 刷新获取新的 Access Token
      */
-    suspend fun refreshAccessToken(refreshToken: String): Result<OAuthTokens> = withContext(Dispatchers.IO) {
+    suspend fun refreshAccessToken(refreshToken: String, account: com.yuzhiqiang.antigravity.domain.model.account.AccountInfo? = null): Result<OAuthTokens> = withContext(Dispatchers.IO) {
         try {
             val jitter = kotlin.random.Random.nextLong(200L, 800L)
             kotlinx.coroutines.delay(jitter)
-            val responseText: String = httpClient.submitForm(
+            val client = if (account != null) {
+                com.yuzhiqiang.antigravity.network.AccountHttpClientRegistry.getApiClient(account)
+            } else {
+                httpClient
+            }
+            val responseText: String = client.submitForm(
                 url = TOKEN_URL,
                 formParameters = Parameters.build {
                     append("client_id", CLIENT_ID)
@@ -402,16 +407,21 @@ class GoogleAuthService(
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
         } catch (e: Exception) {
-            Result.failure(IllegalStateException(e.message ?: "刷新 Token 失败", e))
+            Result.failure(IllegalStateException(e.message ?: "刷新 OAuth Token 失败", e))
         }
     }
 
     /**
      * 获取 Google 用户信息 (Email, Name, Picture)
      */
-    suspend fun fetchUserInfo(accessToken: String): Result<GoogleUserInfo> = withContext(Dispatchers.IO) {
+    suspend fun fetchUserInfo(accessToken: String, account: com.yuzhiqiang.antigravity.domain.model.account.AccountInfo? = null): Result<GoogleUserInfo> = withContext(Dispatchers.IO) {
         try {
-            val responseText: String = httpClient.get(USERINFO_URL) {
+            val client = if (account != null) {
+                com.yuzhiqiang.antigravity.network.AccountHttpClientRegistry.getApiClient(account)
+            } else {
+                httpClient
+            }
+            val responseText: String = client.get(USERINFO_URL) {
                 header(HttpHeaders.Authorization, "Bearer $accessToken")
             }.body()
 

@@ -145,7 +145,8 @@ internal class OfficialPassthroughForwarder(
                     } else {
                         null
                     }
-                    val result = ProviderAdapter.officialClientFor(officialUrl).prepareRequest(officialUrl) {
+                    val officialClient = com.yuzhiqiang.antigravity.network.AccountHttpClientRegistry.getGatewayClient(currentAccount)
+                    val result = officialClient.prepareRequest(officialUrl) {
                         OfficialPassthroughRequestSupport.applyRequest(
                             this,
                             call,

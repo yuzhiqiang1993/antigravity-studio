@@ -57,6 +57,7 @@ import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
 import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
 import com.yuzhiqiang.antigravity.ui.dialogs.AccountSwitchDialog
+import com.yuzhiqiang.antigravity.ui.dialogs.AccountProxyConfigDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.AddAccountDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.QuotaRefreshConfigDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.AccountPoolRelayConfigDialog
@@ -123,6 +124,7 @@ fun AccountsScreen(
     var showQuotaRefreshConfigDialog by remember { mutableStateOf(false) }
     var showAccountPoolRelayConfigDialog by remember { mutableStateOf(false) }
     var accountToSwitch by remember { mutableStateOf<AccountInfo?>(null) }
+    var accountToConfigureProxy by remember { mutableStateOf<AccountInfo?>(null) }
 
     val isDark = MaterialTheme.isDark
 
@@ -342,6 +344,9 @@ fun AccountsScreen(
                                                             viewModel.showNotice(s.accountsCopyToken, NoticeKind.SUCCESS)
                                                         }
                                                     },
+                                                    onConfigureProxy = {
+                                                        accountToConfigureProxy = acc
+                                                    },
                                                     onDelete = {
                                                         viewModel.showConfirmDialog(
                                                             AppViewModel.ConfirmDialogState(
@@ -423,6 +428,17 @@ fun AccountsScreen(
                 if (!isAccountSwitching) {
                     accountToSwitch = null
                 }
+            }
+        )
+    }
+
+    accountToConfigureProxy?.let { acc ->
+        AccountProxyConfigDialog(
+            account = acc,
+            onDismiss = { accountToConfigureProxy = null },
+            onSave = { newConfig ->
+                viewModel.updateAccountProxyConfig(acc.id, newConfig)
+                accountToConfigureProxy = null
             }
         )
     }
