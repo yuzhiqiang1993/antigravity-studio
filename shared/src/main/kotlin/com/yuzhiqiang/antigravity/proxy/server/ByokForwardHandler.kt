@@ -268,8 +268,7 @@ class ByokForwardHandler(
                                 onFirstToken = { elapsedMs ->
                                     ActivityRecorder.updateFirstToken(logId, elapsedMs)
                                 },
-                                onHeartbeat = ::writeHeartbeat,
-                                progressMessage = "[Studio] 正在等待模型响应…\n"
+                                onHeartbeat = ::writeHeartbeat
                             )
                         } finally {
                             channel.cancel()

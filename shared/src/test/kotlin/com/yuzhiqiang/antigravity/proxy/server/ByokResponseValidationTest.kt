@@ -234,21 +234,6 @@ class ByokResponseValidationTest {
         assertFailure(empty, 502, empty = true)
     }
 
-    @Test
-    fun singleProgressPromptCommitsButDoesNotMakeEmptyResponseSuccessfulOrRecordFirstToken() = runBlocking {
-        val fixture = fixtures().single { it.name == "Chat" }
-        val prompt = "[Studio] 正在等待模型响应…"
-        val response = exchange(
-            fixture.completed, fixture.decode, expectedBeforeFinish = prompt, progressMessage = prompt
-        )
-        assertFailure(response, 502, empty = true)
-        assertTrue(response.attempt.committed)
-        assertEquals(listOf(prompt), response.thoughts)
-        assertNull(response.attempt.firstTokenMs)
-        assertNull(response.attempt.lastTokenMs)
-        assertTrue(response.firstTokens.isEmpty())
-    }
-
     private fun assertSuccessful(response: HttpResult) {
         assertTrue(response.attempt.isSuccessful, response.attempt.error?.toString())
         assertTrue(response.attempt.committed)
@@ -361,8 +346,7 @@ class ByokResponseValidationTest {
         decode: (String) -> List<NeutralStreamChunk>,
         startedEvents: List<String> = emptyList(),
         earlyEvents: List<String> = emptyList(),
-        expectedBeforeFinish: String? = null,
-        progressMessage: String? = null
+        expectedBeforeFinish: String? = null
     ): HttpResult {
         val release = CompletableDeferred<Unit>()
         val upstreamFinished = CompletableDeferred<Unit>()
@@ -418,9 +402,7 @@ class ByokResponseValidationTest {
                                                 encoder = ResponseEncoder.newStreamEncoder(),
                                                 requestStartTimeMs = monotonicTimeMs(),
                                                 idleTimeoutMs = 30_000L,
-                                                progressMessage = progressMessage,
-                                                progressDelayMs = 0L,
-                                                heartbeatIntervalMs = if (progressMessage != null) 10L else 15_000L,
+                                                heartbeatIntervalMs = 15_000L,
                                                 onHeartbeat = {
                                                     if (++heartbeatCount == 2) progressHeartbeats.complete(Unit)
                                                 },
@@ -467,8 +449,6 @@ class ByokResponseValidationTest {
                             assertFalse(release.isCompleted)
                             assertFalse(upstreamFinished.isCompleted)
                             assertFalse(forwardingFinished.isCompleted)
-                            // 明确跨过两轮等待，验证提示不会像心跳一样重复发送，不靠固定 sleep 推测。
-                            if (progressMessage != null) progressHeartbeats.await()
                             release.complete(Unit)
                         }
                         while (true) {

@@ -47,9 +47,7 @@ internal suspend fun streamProviderAttempt(
     mapError: (NeutralStreamChunk.Error) -> NeutralStreamChunk.Error = { it },
     onFrames: suspend (List<String>) -> Unit,
     onFirstToken: suspend (Long) -> Unit = {},
-    onHeartbeat: suspend () -> Unit = {},
-    progressMessage: String? = null,
-    progressDelayMs: Long = 5_000L
+    onHeartbeat: suspend () -> Unit = {}
 ): StreamAttemptResult {
     var latestUsage: NeutralUsage? = null
     var responseModelId: String? = null
@@ -57,7 +55,6 @@ internal suspend fun streamProviderAttempt(
     var sawCompleted = false
     var sawCandidateFinish = false
     var receivedModelContent = false
-    var progressSent = false
     val eventCounts = mutableMapOf<String, Int>()
     var pendingReceived: ChannelResult<ObservedChunk>? = null
     var idleDeadlineMs = clockMs() + idleTimeoutMs
@@ -88,7 +85,7 @@ internal suspend fun streamProviderAttempt(
             AppLog.w("Proxy/Stream") {
                 "流响应失败 source=${error.source} status=${error.statusCode} " +
                         "events=$eventCounts completed=$sawCompleted committed=$committed " +
-                        "progress=$progressSent modelContent=$receivedModelContent tools=${encoder.emittedToolCallCount}"
+                        "modelContent=$receivedModelContent tools=${encoder.emittedToolCallCount}"
             }
         }
         return StreamAttemptResult(
@@ -124,26 +121,10 @@ internal suspend fun streamProviderAttempt(
         return result(completed = true)
     }
 
-    suspend fun emitProgressIfDue() {
-        if (!progressMessage.isNullOrBlank() && !progressSent && !receivedModelContent && !sawCandidateFinish &&
-            clockMs() - requestStartTimeMs >= progressDelayMs && clockMs() < idleDeadlineMs
-        ) {
-            emitFrames(
-                encoder.encode(NeutralStreamChunk.ReasoningDelta(progressMessage))
-            )
-            progressSent = true
-        }
-    }
-
     while (true) {
         val now = clockMs()
-        val canSendProgress = !progressMessage.isNullOrBlank() && !progressSent &&
-                !receivedModelContent && !sawCandidateFinish
-        val progressRemainingMs = if (canSendProgress) {
-            maxOf(1L, requestStartTimeMs + progressDelayMs - now)
-        } else Long.MAX_VALUE
         val remainingIdleMs = maxOf(1L, idleDeadlineMs - now)
-        val receiveTimeoutMs = minOf(heartbeatIntervalMs, remainingIdleMs, progressRemainingMs)
+        val receiveTimeoutMs = minOf(heartbeatIntervalMs, remainingIdleMs)
         val checkedReadyEvent = pendingReceived != null
         // 原子选择接收或超时，避免超时取消恰好吞掉已出队的首个业务事件。
         val received = pendingReceived ?: select<ChannelResult<ObservedChunk>?> {
@@ -163,7 +144,6 @@ internal suspend fun streamProviderAttempt(
                 )
             }
             onHeartbeat()
-            emitProgressIfDue()
             continue
         }
 
@@ -208,12 +188,11 @@ internal suspend fun streamProviderAttempt(
             return result(error = mapError(failure), errorFrames = frames)
         }
         emitFrames(frames, meaningfulContent || encoder.emittedToolCallCount > previousToolCount)
-        if (!receivedModelContent && !sawCandidateFinish && !progressSent) {
+        if (!receivedModelContent && !sawCandidateFinish) {
             // 元数据后最多预取一次，优先交付已就绪的正文/结束；连续元数据仍不能饿死提示。
             if (!checkedReadyEvent) {
                 pendingReceived = channel.tryReceive().takeIf { it.isSuccess || it.isClosed }
             }
-            if (pendingReceived == null) emitProgressIfDue()
         }
     }
 }

@@ -21,7 +21,7 @@ class ResponseEncoderValidationTest {
             listOf(NeutralStreamChunk.TextDelta(" \n\t"), NeutralStreamChunk.Completed()),
             listOf(NeutralStreamChunk.ReasoningDelta("正在分析"), NeutralStreamChunk.Completed()),
             listOf(NeutralStreamChunk.ReasoningDelta("", signature = "signed")),
-            listOf(NeutralStreamChunk.ReasoningDelta("[Studio] 正在等待模型响应…")),
+            listOf(NeutralStreamChunk.ReasoningDelta("思考中…")),
             listOf(NeutralStreamChunk.InlineDataDelta("image/png", " ")),
             listOf(NeutralStreamChunk.InlineDataDelta(" ", "YWJj"))
         )
