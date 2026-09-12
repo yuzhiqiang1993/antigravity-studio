@@ -325,7 +325,7 @@ class AppViewModel(
         showNotice = ::showNotice,
         onRefreshHostStatus = ::refreshHostStatus,
         onFetchOfficialModels = providerModelDelegate::fetchOfficialModels,
-        servingAccountIdProvider = { accountPoolManager.servingAccountId.value },
+        servingAccountIdsProvider = { accountPoolManager.hostServingAccounts.value.values.toSet() },
         backupAccountsProvider = { accountPoolManager.getTopRelayBackupAccounts() }
     )
 
@@ -377,7 +377,7 @@ class AppViewModel(
         }
     }
 
-    val servingAccountId: StateFlow<String?> = accountPoolManager.servingAccountId
+    val hostServingAccounts: StateFlow<Map<String, String>> = accountPoolManager.hostServingAccounts
 
     val isAccountPoolRelayEnabled: Boolean
         get() = configStore.currentConfig.accountPoolRelayConfig.enabled

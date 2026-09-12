@@ -76,7 +76,7 @@ class AccountRelayPriorityAndRefreshTest {
 
     @Test
     fun testServingRelayAccountIncludedInActiveAccountsForSameRefreshInterval() {
-        var currentServingId: String? = "acc_relay"
+        var currentServingIds = setOf(accountRelay.id)
 
         val ideEmailFlow = MutableStateFlow<String?>("ide@example.com")
         val appCliEmailFlow = MutableStateFlow<String?>("app@example.com")
@@ -97,7 +97,7 @@ class AccountRelayPriorityAndRefreshTest {
             showNotice = { _, _ -> },
             onRefreshHostStatus = {},
             onFetchOfficialModels = { Job() },
-            servingAccountIdProvider = { currentServingId },
+            servingAccountIdsProvider = { currentServingIds },
             backupAccountsProvider = { listOf(accountRelay) }
         )
 
@@ -109,6 +109,17 @@ class AccountRelayPriorityAndRefreshTest {
         assertTrue(activeIds.contains("acc_app"), "必须包含 App 活跃账号")
         assertTrue(activeIds.contains("acc_relay"), "处于正在使用的备用号必须作为活跃账号，以保证额度刷新周期同 App/IDE 完全一致")
         assertEquals(3, activeAccounts.size, "普通闲置账号不应进入高频活跃刷新列表")
+
+        // 多宿主使用不同接力出口时，所有出口都必须参与活跃刷新；与宿主、候选重叠时仍只保留一份。
+        currentServingIds = setOf(accountRelay.id, accountIdle.id, accountApp.id)
+        val multipleServingAccounts = accountDelegate.currentActiveAccounts()
+        assertEquals(setOf(accountApp.id, accountIde.id, accountRelay.id, accountIdle.id), multipleServingAccounts.map { it.id }.toSet())
+        assertEquals(4, multipleServingAccounts.size)
+
+        // 一个出口解除接力后，只移除该出口，另一接力出口和两个宿主仍保持活跃。
+        currentServingIds = setOf(accountRelay.id)
+        assertEquals(setOf(accountApp.id, accountIde.id, accountRelay.id), accountDelegate.currentActiveAccounts().map { it.id }.toSet())
+
     }
 
     @Test

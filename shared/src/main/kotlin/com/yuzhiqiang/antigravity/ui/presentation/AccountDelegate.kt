@@ -41,7 +41,7 @@ class AccountDelegate(
     private val showNotice: (String, NoticeKind) -> Unit,
     private val onRefreshHostStatus: () -> Unit,
     private val onFetchOfficialModels: () -> Job,
-    private val servingAccountIdProvider: (() -> String?)? = null,
+    private val servingAccountIdsProvider: (() -> Set<String>)? = null,
     private val backupAccountsProvider: (() -> List<AccountInfo>)? = null
 ) {
 
@@ -510,10 +510,8 @@ class AccountDelegate(
     fun currentActiveAccounts(): List<AccountInfo> {
         val list = currentHostActiveAccounts().toMutableList()
         val hostIds = list.map { it.id }.toSet()
-        val servingId = servingAccountIdProvider?.invoke()
-        if (!servingId.isNullOrBlank() && servingId !in hostIds) {
-            accountStore.currentAccounts().firstOrNull { it.id == servingId }?.let { list.add(it) }
-        }
+        val servingIds = servingAccountIdsProvider?.invoke().orEmpty() - hostIds
+        list.addAll(accountStore.currentAccounts().filter { it.id in servingIds })
         val backups = backupAccountsProvider?.invoke().orEmpty()
         list.addAll(backups)
         return list.distinctBy { it.id }

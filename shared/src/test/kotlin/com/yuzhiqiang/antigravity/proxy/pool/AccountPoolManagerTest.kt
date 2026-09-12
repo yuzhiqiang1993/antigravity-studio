@@ -193,6 +193,84 @@ class AccountPoolManagerTest {
         assertNull(poolManager.servingAccountId.value)
     }
 
+    @Test
+    fun testHealthyHostDoesNotClearOtherHostsRelayInEitherDirection() {
+        poolManager.ideActiveEmailProvider = { accountA.email }
+        poolManager.appCliActiveEmailProvider = { accountB.email }
+        for ((lowHost, healthyHost, lowSource, healthySource) in listOf(
+            listOf(accountA.id, accountB.id, "Antigravity IDE", "Antigravity App"),
+            listOf(accountB.id, accountA.id, "Antigravity App", "Antigravity IDE")
+        )) {
+            poolManager.resetToHostActive()
+            poolManager.quotasProvider = {
+                listOf(accountA, accountB, accountC).associate { account ->
+                    account.id to quota(account, 100, if (account.id == lowHost) 0.03 else 0.9)
+                }
+            }
+            assertEquals(accountC.id, poolManager.getOrSelectServingAccount(clientSource = lowSource)?.id)
+            val expectedRelays = mapOf(lowHost to accountC.id)
+            assertEquals(expectedRelays, poolManager.hostServingAccounts.value)
+            assertEquals(healthyHost, poolManager.getOrSelectServingAccount(clientSource = healthySource)?.id)
+            assertEquals(expectedRelays, poolManager.hostServingAccounts.value, "健康宿主请求不能清除另一宿主的接力")
+            assertEquals(accountC.id, poolManager.servingAccountId.value)
+            assertEquals(accountC.id, poolManager.getOrSelectServingAccount(clientSource = lowSource)?.id)
+            assertEquals(expectedRelays, poolManager.hostServingAccounts.value)
+        }
+    }
+
+    @Test
+    fun testRecoveringOneHostPreservesOtherHostsDistinctRelay() = runBlocking {
+        val accountD = accountC.copy(id = "acc_d", profile = accountC.profile.copy(email = "d@example.com"))
+        accountStore.upsertAccount(accountD)
+        poolManager.ideActiveEmailProvider = { accountA.email }
+        poolManager.appCliActiveEmailProvider = { accountB.email }
+        val quotas = mutableMapOf(
+            accountA.id to quota(accountA, 100, 0.03),
+            accountB.id to quota(accountB, 100, 0.03),
+            accountC.id to quota(accountC, 100, 0.9),
+            accountD.id to quota(accountD, 100, 0.8)
+        )
+        poolManager.quotasProvider = { quotas }
+        assertEquals(accountC.id, poolManager.getOrSelectServingAccount(clientSource = "Antigravity IDE")?.id)
+        // 新宿主必须根据最新候选排序独立选 D，不能沿用全局最后服务的 C。
+        quotas[accountC.id] = quota(accountC, 101, 0.7)
+        assertEquals(accountD.id, poolManager.getOrSelectServingAccount(clientSource = "Antigravity App")?.id)
+        assertEquals(accountC.id, poolManager.getOrSelectServingAccount(clientSource = "Antigravity IDE")?.id)
+        assertEquals(mapOf(accountA.id to accountC.id, accountB.id to accountD.id), poolManager.hostServingAccounts.value)
+
+        quotas[accountA.id] = quota(accountA, 101)
+        assertEquals(accountA.id, poolManager.getOrSelectServingAccount(clientSource = "Antigravity IDE")?.id)
+        assertEquals(mapOf(accountB.id to accountD.id), poolManager.hostServingAccounts.value)
+        assertEquals(accountD.id, poolManager.servingAccountId.value)
+        assertEquals(accountD.id, poolManager.getOrSelectServingAccount(clientSource = "Antigravity App")?.id)
+        assertEquals(mapOf(accountB.id to accountD.id), poolManager.hostServingAccounts.value)
+    }
+
+    @Test
+    fun testResetAndDisablingRelayClearAllHostMappings() {
+        poolManager.ideActiveEmailProvider = { accountA.email }
+        poolManager.appCliActiveEmailProvider = { accountB.email }
+        poolManager.quotasProvider = {
+            mapOf(accountA.id to quota(accountA, 100, 0.03), accountB.id to quota(accountB, 100, 0.03))
+        }
+        for (disableRelay in listOf(false, true)) {
+            assertEquals(accountC.id, poolManager.getOrSelectServingAccount(clientSource = "Antigravity IDE")?.id)
+            assertEquals(accountC.id, poolManager.getOrSelectServingAccount(clientSource = "Antigravity App")?.id)
+            assertEquals(mapOf(accountA.id to accountC.id, accountB.id to accountC.id), poolManager.hostServingAccounts.value)
+            if (disableRelay) {
+                configStore.saveConfig(configStore.currentConfig.copy(
+                    accountPoolRelayConfig = configStore.currentConfig.accountPoolRelayConfig.copy(enabled = false)
+                ))
+                assertEquals(accountA.id, poolManager.getOrSelectServingAccount(clientSource = "Antigravity IDE")?.id)
+                assertEquals(accountB.id, poolManager.getOrSelectServingAccount(clientSource = "Antigravity App")?.id)
+            } else {
+                poolManager.resetToHostActive()
+            }
+            assertTrue(poolManager.hostServingAccounts.value.isEmpty())
+            assertNull(poolManager.servingAccountId.value)
+        }
+    }
+
     private fun quota(account: AccountInfo, version: Long, remaining: Double = 0.9) = AccountQuotaSnapshot(
         accountId = account.id,
         email = account.email,

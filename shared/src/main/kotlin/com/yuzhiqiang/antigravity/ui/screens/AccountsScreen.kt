@@ -106,7 +106,7 @@ fun AccountsScreen(
     val isAppInstalled by viewModel.isAppInstalled.collectAsState()
     val isCliInstalled by viewModel.isCliInstalled.collectAsState()
     val isAccountSwitching by viewModel.isAccountSwitching.collectAsState()
-    val servingAccountId by viewModel.servingAccountId.collectAsState()
+    val hostServingAccounts by viewModel.hostServingAccounts.collectAsState()
     val lastSwitchApplyToIde = config.lastSwitchApplyToIde
     val lastSwitchApplyToAppCli = config.lastSwitchApplyToAppCli
 
@@ -129,14 +129,17 @@ fun AccountsScreen(
     // 自动换号运行态状态与候选排序
     val isRelayEnabled = config.accountPoolRelayConfig.enabled
     val effectiveHostAccount = activeAccount ?: accounts.firstOrNull()
-    val topRelayAccounts = remember(accounts, quotas, config.accountPoolRelayConfig, effectiveHostAccount, servingAccountId) {
+    // 看板展示一组实际接力，卡片仍按各自宿主映射独立判断。
+    val dashboardHostAccount = accounts.firstOrNull { it.id in hostServingAccounts } ?: effectiveHostAccount
+    val servingAccountId = hostServingAccounts[dashboardHostAccount?.id]
+    val topRelayAccounts = remember(accounts, quotas, config.accountPoolRelayConfig, dashboardHostAccount, hostServingAccounts) {
         if (isRelayEnabled) {
-            viewModel.getTopRelayBackupAccounts(effectiveHostAccount?.id)
+            viewModel.getTopRelayBackupAccounts(dashboardHostAccount?.id)
         } else {
             emptyList()
         }
     }
-    val isCurrentlyRelaying = isRelayEnabled && servingAccountId != null && servingAccountId != effectiveHostAccount?.id
+    val isCurrentlyRelaying = isRelayEnabled && servingAccountId != null && servingAccountId != dashboardHostAccount?.id
 
     val currentRelayAccount: AccountInfo? = topRelayAccounts.firstOrNull()
     val nextRelayAccount: AccountInfo? = topRelayAccounts.getOrNull(1)
@@ -210,7 +213,7 @@ fun AccountsScreen(
                     accounts = accounts,
                     quotas = quotas,
                     relayConfig = config.accountPoolRelayConfig,
-                    hostAccount = effectiveHostAccount,
+                    hostAccount = dashboardHostAccount,
                     servingAccount = accounts.firstOrNull { it.id == servingAccountId },
                     standbyAccounts = topRelayAccounts,
                     isRelaying = isCurrentlyRelaying,
@@ -291,11 +294,11 @@ fun AccountsScreen(
                                                 ignoreCase = true
                                             )
 
-                                            val isServingThis = isRelayEnabled && servingAccountId != null && acc.id == servingAccountId
+                                            val isServingThis = isRelayEnabled && acc.id in hostServingAccounts.values
                                             val hasExplicitHost = !ideActiveEmail.isNullOrBlank() || !appCliActiveEmail.isNullOrBlank()
                                             val isFallbackHost = !hasExplicitHost && ((effectiveHostAccount != null && acc.id == effectiveHostAccount.id) || acc.isActive)
                                             val isHostAccount = matchesIde || matchesAppCli || isFallbackHost
-                                            val isHostSuspended = isCurrentlyRelaying && isHostAccount
+                                            val isHostSuspended = isRelayEnabled && isHostAccount && acc.id in hostServingAccounts
 
                                             val standbyLabel = when {
                                                 !isRelayEnabled || isHostAccount || isServingThis -> null
