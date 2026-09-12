@@ -186,6 +186,11 @@ fun ProviderEditorDialog(
     }
 
     fun handleSave() {
+        val hasIncomplete = fetchedModelConfigs.any {
+            it.id in selectedModelIds && (it.inputTokenLimit == null || it.inputTokenLimit <= 0L || it.outputTokenLimit == null || it.outputTokenLimit <= 0L)
+        }
+        if (hasIncomplete) return
+
         val finalProvider = currentProvider()
         val finalModels = ProviderModelConfigMapper.buildFinalProviderModelBindings(
             fetchedModelConfigs = fetchedModelConfigs,
@@ -308,6 +313,10 @@ fun ProviderEditorDialog(
                                     }
                                     markDirty()
                                 },
+                                onBatchUpdateModelConfigs = { updatedConfigs ->
+                                    fetchedModelConfigs = updatedConfigs
+                                    markDirty()
+                                },
                                 onAddNewModel = { newModel ->
                                     fetchedModelConfigs =
                                         listOf(newModel) + fetchedModelConfigs.filter { it.id != newModel.id }
@@ -321,6 +330,12 @@ fun ProviderEditorDialog(
                     }
                 }
 
+                val incompleteSelectedCount = remember(fetchedModelConfigs, selectedModelIds) {
+                    fetchedModelConfigs.count {
+                        it.id in selectedModelIds && (it.inputTokenLimit == null || it.inputTokenLimit <= 0L || it.outputTokenLimit == null || it.outputTokenLimit <= 0L)
+                    }
+                }
+
                 ProviderEditorFooter(
                     currentStep = currentStep,
                     isSingleModelMode = isSingleModelMode,
@@ -331,6 +346,7 @@ fun ProviderEditorDialog(
                     name = name,
                     baseUrl = baseUrl,
                     selectedModelCount = selectedModelIds.size,
+                    incompleteSelectedCount = incompleteSelectedCount,
                     onPrevStep = {
                         currentStep = when (currentStep) {
                             ProviderEditStep.SELECT_MODELS -> ProviderEditStep.CONFIG_CONNECTION

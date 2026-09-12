@@ -392,15 +392,20 @@ fun CatalogModelRowCard(
                 ) {
                     Box {
                         val inputLabel = formatTokenDisplay(config.inputTokenLimit)
+                        val isInputMissing = isChecked && (config.inputTokenLimit == null || config.inputTokenLimit <= 0L)
 
                         Box(
                             modifier = Modifier
                                 .height(24.dp)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                .background(
+                                    if (isInputMissing) statusColors.warning.copy(alpha = 0.12f)
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                )
                                 .border(
                                     1.dp,
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                    if (isInputMissing) statusColors.warning.copy(alpha = 0.85f)
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                                     RoundedCornerShape(6.dp)
                                 )
                                 .clickable { expandedInputMenu = true }
@@ -412,14 +417,18 @@ fun CatalogModelRowCard(
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Text(
-                                    s.providerInputTokenPrefix(inputLabel),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    if (isInputMissing) "${s.providerInputTokenPrefix(inputLabel)} *"
+                                    else s.providerInputTokenPrefix(inputLabel),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isInputMissing) FontWeight.SemiBold else FontWeight.Normal
+                                    ),
+                                    color = if (isInputMissing) statusColors.warning else MaterialTheme.colorScheme.onSurface
                                 )
                                 Icon(
                                     imageVector = Icons.Outlined.ExpandMore,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = if (isInputMissing) statusColors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(14.dp)
                                 )
                             }
@@ -487,15 +496,20 @@ fun CatalogModelRowCard(
 
                     Box {
                         val outputLabel = formatTokenDisplay(config.outputTokenLimit)
+                        val isOutputMissing = isChecked && (config.outputTokenLimit == null || config.outputTokenLimit <= 0L)
 
                         Box(
                             modifier = Modifier
                                 .height(24.dp)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                .background(
+                                    if (isOutputMissing) statusColors.warning.copy(alpha = 0.12f)
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                )
                                 .border(
                                     1.dp,
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                    if (isOutputMissing) statusColors.warning.copy(alpha = 0.85f)
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                                     RoundedCornerShape(6.dp)
                                 )
                                 .clickable { expandedOutputMenu = true }
@@ -507,14 +521,18 @@ fun CatalogModelRowCard(
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Text(
-                                    s.providerOutputTokenPrefix(outputLabel),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    if (isOutputMissing) "${s.providerOutputTokenPrefix(outputLabel)} *"
+                                    else s.providerOutputTokenPrefix(outputLabel),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isOutputMissing) FontWeight.SemiBold else FontWeight.Normal
+                                    ),
+                                    color = if (isOutputMissing) statusColors.warning else MaterialTheme.colorScheme.onSurface
                                 )
                                 Icon(
                                     imageVector = Icons.Outlined.ExpandMore,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = if (isOutputMissing) statusColors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(14.dp)
                                 )
                             }

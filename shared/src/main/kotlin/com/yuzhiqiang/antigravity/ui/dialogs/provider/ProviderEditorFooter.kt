@@ -26,6 +26,7 @@ fun ProviderEditorFooter(
     name: String,
     baseUrl: String,
     selectedModelCount: Int,
+    incompleteSelectedCount: Int = 0,
     onPrevStep: () -> Unit,
     onDebugCatalog: () -> Unit,
     onSkipFetch: () -> Unit,
@@ -178,8 +179,18 @@ fun ProviderEditorFooter(
                         }
                     }
                 } else if (currentStep == ProviderEditStep.SELECT_MODELS) {
+                    if (incompleteSelectedCount > 0) {
+                        Text(
+                            text = s.providerTokenLimitRequiredPrompt,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 11.5.sp,
+                                color = com.yuzhiqiang.antigravity.ui.theme.AppStatusColors.warning
+                            ),
+                            modifier = Modifier.padding(end = 4.dp)
+                        )
+                    }
                     Button(
-                        enabled = selectedModelCount > 0,
+                        enabled = selectedModelCount > 0 && incompleteSelectedCount == 0,
                         modifier = Modifier.height(38.dp),
                         shape = RoundedCornerShape(8.dp),
                         onClick = onSave,

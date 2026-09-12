@@ -75,6 +75,14 @@ interface ProviderStrings {
     val providerModelAlreadyExists: String
     val providerAddAndSelect: String
     val providerNoModelsEmptyPrompt: String
+    fun providerFilterIncomplete(count: Int): String
+    val providerBatchSetContext: String
+    val providerBatchSetOutput: String
+    val providerBatchContextTitle: String
+    val providerBatchOutputTitle: String
+    fun providerIncompleteWarningMessage(count: Int): String
+    val providerTokenLimitRequiredPrompt: String
+    val providerBatchApplyPrompt: String
 
 }
 
@@ -153,6 +161,14 @@ object ProviderStringsZh : ProviderStrings {
     override val providerModelAlreadyExists = "该模型 ID 已在列表中"
     override val providerAddAndSelect = "添加并选中"
     override val providerNoModelsEmptyPrompt = "暂无模型，可点击上方「添加模型」手动录入"
+    override fun providerFilterIncomplete(count: Int) = "待完善 ($count)"
+    override val providerBatchSetContext = "批量设置上下文"
+    override val providerBatchSetOutput = "批量设置最大输出"
+    override val providerBatchContextTitle = "批量设置模型上下文 (Tokens)"
+    override val providerBatchOutputTitle = "批量设置最大输出限制 (Tokens)"
+    override fun providerIncompleteWarningMessage(count: Int) = "选中的模型中有 $count 个尚未配置模型上下文或最大输出限制，请完善后保存。"
+    override val providerTokenLimitRequiredPrompt = "已选模型必须完整配置模型上下文与最大输出"
+    override val providerBatchApplyPrompt = "应用到所选模型"
 
 }
 
@@ -232,5 +248,13 @@ object ProviderStringsEn : ProviderStrings {
     override val providerModelAlreadyExists = "Model ID already exists in the list"
     override val providerAddAndSelect = "Add & Select"
     override val providerNoModelsEmptyPrompt = "No models available. Click \"Add Model\" above to add one manually."
+    override fun providerFilterIncomplete(count: Int) = "Incomplete ($count)"
+    override val providerBatchSetContext = "Batch Set Context"
+    override val providerBatchSetOutput = "Batch Set Max Output"
+    override val providerBatchContextTitle = "Batch Set Context Window (Tokens)"
+    override val providerBatchOutputTitle = "Batch Set Max Output Limit (Tokens)"
+    override fun providerIncompleteWarningMessage(count: Int) = "$count selected model(s) are missing context window or max output limits. Please configure them before saving."
+    override val providerTokenLimitRequiredPrompt = "Selected models must have both context window and max output limits configured."
+    override val providerBatchApplyPrompt = "Apply to Selected Models"
 
 }

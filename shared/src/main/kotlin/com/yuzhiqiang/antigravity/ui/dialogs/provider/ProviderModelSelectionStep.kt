@@ -11,9 +11,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenu
+import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem
+import com.yuzhiqiang.antigravity.ui.components.StudioMenuDivider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +48,7 @@ fun ProviderModelSelectionStep(
     onConfigureReasoning: (String) -> Unit,
     onUpdateModelConfig: (CatalogModelConfig) -> Unit,
     onAddNewModel: ((CatalogModelConfig) -> Unit)? = null,
+    onBatchUpdateModelConfigs: ((List<CatalogModelConfig>) -> Unit)? = null,
     currentProvider: () -> Provider,
     coroutineScope: CoroutineScope,
     modifier: Modifier = Modifier
@@ -50,6 +56,20 @@ fun ProviderModelSelectionStep(
     var modelSearchQuery by remember { mutableStateOf("") }
     var modelFilterTab by remember { mutableStateOf(ModelSelectionFilter.ALL) }
     var showAddManualDialog by remember { mutableStateOf(false) }
+    var showBatchCustomContextDialog by remember { mutableStateOf(false) }
+    var showBatchCustomOutputDialog by remember { mutableStateOf(false) }
+    var expandedBatchContextMenu by remember { mutableStateOf(false) }
+    var expandedBatchOutputMenu by remember { mutableStateOf(false) }
+
+    val incompleteSelectedModels = remember(fetchedModelConfigs, selectedModelIds) {
+        fetchedModelConfigs.filter { model ->
+            model.id in selectedModelIds && (
+                model.inputTokenLimit == null || model.inputTokenLimit <= 0L ||
+                model.outputTokenLimit == null || model.outputTokenLimit <= 0L
+            )
+        }
+    }
+    val incompleteCount = incompleteSelectedModels.size
 
     val filteredFetchedModels = remember(fetchedModelConfigs, modelSearchQuery, modelFilterTab, selectedModelIds) {
         fetchedModelConfigs.filter { model ->
@@ -58,17 +78,43 @@ fun ProviderModelSelectionStep(
                     model.id.contains(modelSearchQuery, ignoreCase = true)
 
             val isSelected = selectedModelIds.contains(model.id)
+            val isIncomplete = isSelected && (
+                model.inputTokenLimit == null || model.inputTokenLimit <= 0L ||
+                model.outputTokenLimit == null || model.outputTokenLimit <= 0L
+            )
             val matchFilter = when (modelFilterTab) {
                 ModelSelectionFilter.ALL -> true
                 ModelSelectionFilter.SELECTED -> isSelected
                 ModelSelectionFilter.UNSELECTED -> !isSelected
+                ModelSelectionFilter.INCOMPLETE -> isIncomplete
             }
 
             matchSearch && matchFilter
         }
     }
 
+    fun applyBatchTokenLimits(inputLimit: Long? = null, outputLimit: Long? = null) {
+        val updated = fetchedModelConfigs.map { model ->
+            if (model.id in selectedModelIds) {
+                model.copy(
+                    inputTokenLimit = inputLimit ?: model.inputTokenLimit,
+                    inputTokenLimitSource = if (inputLimit != null) TokenLimitSource.CONFIGURED else model.inputTokenLimitSource,
+                    outputTokenLimit = outputLimit ?: model.outputTokenLimit,
+                    outputTokenLimitSource = if (outputLimit != null) TokenLimitSource.CONFIGURED else model.outputTokenLimitSource
+                )
+            } else {
+                model
+            }
+        }
+        if (onBatchUpdateModelConfigs != null) {
+            onBatchUpdateModelConfigs(updated)
+        } else {
+            updated.filter { it.id in selectedModelIds }.forEach(onUpdateModelConfig)
+        }
+    }
+
     val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val statusColors = com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier
@@ -89,7 +135,7 @@ fun ProviderModelSelectionStep(
                         value = modelSearchQuery,
                         onValueChange = { modelSearchQuery = it },
                         placeholder = s.providerSearchModelsPlaceholder,
-                        modifier = Modifier.width(220.dp)
+                        modifier = Modifier.width(200.dp)
                     )
 
                     Row(
@@ -103,18 +149,23 @@ fun ProviderModelSelectionStep(
                         val selCount = selectedModelIds.size
                         val unselCount = totalCount - selCount
 
-                        listOf(
-                            ModelSelectionFilter.ALL to s.providerFilterAll(totalCount),
-                            ModelSelectionFilter.SELECTED to s.providerFilterSelected(selCount),
-                            ModelSelectionFilter.UNSELECTED to s.providerFilterUnselected(unselCount)
-                        ).forEach { (filter, label) ->
+                        buildList {
+                            add(ModelSelectionFilter.ALL to s.providerFilterAll(totalCount))
+                            add(ModelSelectionFilter.SELECTED to s.providerFilterSelected(selCount))
+                            add(ModelSelectionFilter.UNSELECTED to s.providerFilterUnselected(unselCount))
+                            if (incompleteCount > 0) {
+                                add(ModelSelectionFilter.INCOMPLETE to s.providerFilterIncomplete(incompleteCount))
+                            }
+                        }.forEach { (filter, label) ->
                             val isTabActive = modelFilterTab == filter
+                            val isWarningTab = filter == ModelSelectionFilter.INCOMPLETE
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(AppTokens.Radius.pill))
                                     .background(
-                                        if (isTabActive) MaterialTheme.colorScheme.surface
-                                        else Color.Transparent
+                                        if (isTabActive) {
+                                            if (isWarningTab) statusColors.warningContainer else MaterialTheme.colorScheme.surface
+                                        } else Color.Transparent
                                     )
                                     .clickable { modelFilterTab = filter }
                                     .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -126,7 +177,12 @@ fun ProviderModelSelectionStep(
                                         fontSize = 11.sp,
                                         fontWeight = if (isTabActive) FontWeight.Bold else FontWeight.Normal
                                     ),
-                                    color = if (isTabActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = when {
+                                        isTabActive && isWarningTab -> statusColors.onWarningContainer
+                                        isTabActive -> MaterialTheme.colorScheme.primary
+                                        isWarningTab -> statusColors.warning
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
                                 )
                             }
                         }
@@ -189,6 +245,185 @@ fun ProviderModelSelectionStep(
                                 text = s.providerAddNewModel,
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                             )
+                        }
+                    }
+                }
+            }
+
+            if (incompleteCount > 0) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(statusColors.warningContainer.copy(alpha = 0.5f))
+                        .border(1.dp, statusColors.warning.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = null,
+                            tint = statusColors.warning,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = s.providerIncompleteWarningMessage(incompleteCount),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = statusColors.onWarningContainer
+                        )
+                    }
+                    TextButton(
+                        onClick = { modelFilterTab = ModelSelectionFilter.INCOMPLETE },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.height(26.dp)
+                    ) {
+                        Text(
+                            text = s.providerFilterIncomplete(incompleteCount),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.5.sp,
+                                color = statusColors.warning
+                            )
+                        )
+                    }
+                }
+            }
+
+            if (selectedModelIds.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = s.providerFilterSelected(selectedModelIds.size),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.5.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box {
+                            OutlinedButton(
+                                onClick = { expandedBatchContextMenu = true },
+                                shape = RoundedCornerShape(6.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier.height(28.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.primary
+                                ),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        s.providerBatchSetContext,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Outlined.ExpandMore,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+
+                            StudioDropdownMenu(
+                                expanded = expandedBatchContextMenu,
+                                onDismissRequest = { expandedBatchContextMenu = false }
+                            ) {
+                                INPUT_TOKEN_LIMIT_OPTIONS.forEach { (valLimit, label) ->
+                                    StudioDropdownMenuItem(
+                                        text = label,
+                                        onClick = {
+                                            expandedBatchContextMenu = false
+                                            applyBatchTokenLimits(inputLimit = valLimit)
+                                        }
+                                    )
+                                }
+                                StudioMenuDivider()
+                                StudioDropdownMenuItem(
+                                    text = s.providerCustomTokenOption,
+                                    onClick = {
+                                        expandedBatchContextMenu = false
+                                        showBatchCustomContextDialog = true
+                                    }
+                                )
+                            }
+                        }
+
+                        Box {
+                            OutlinedButton(
+                                onClick = { expandedBatchOutputMenu = true },
+                                shape = RoundedCornerShape(6.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier.height(28.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.primary
+                                ),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        s.providerBatchSetOutput,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Outlined.ExpandMore,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+
+                            StudioDropdownMenu(
+                                expanded = expandedBatchOutputMenu,
+                                onDismissRequest = { expandedBatchOutputMenu = false }
+                            ) {
+                                OUTPUT_TOKEN_LIMIT_OPTIONS.forEach { (valLimit, label) ->
+                                    StudioDropdownMenuItem(
+                                        text = label,
+                                        onClick = {
+                                            expandedBatchOutputMenu = false
+                                            applyBatchTokenLimits(outputLimit = valLimit)
+                                        }
+                                    )
+                                }
+                                StudioMenuDivider()
+                                StudioDropdownMenuItem(
+                                    text = s.providerCustomTokenOption,
+                                    onClick = {
+                                        expandedBatchOutputMenu = false
+                                        showBatchCustomOutputDialog = true
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -364,6 +599,34 @@ fun ProviderModelSelectionStep(
                 onAddNewModel?.invoke(newConfig)
                 showAddManualDialog = false
             }
+        )
+    }
+
+    if (showBatchCustomContextDialog) {
+        CustomTokenInputDialog(
+            title = s.providerBatchContextTitle,
+            initialValue = 131_072L,
+            onConfirm = { limit ->
+                if (limit != null) {
+                    applyBatchTokenLimits(inputLimit = limit)
+                }
+                showBatchCustomContextDialog = false
+            },
+            onDismiss = { showBatchCustomContextDialog = false }
+        )
+    }
+
+    if (showBatchCustomOutputDialog) {
+        CustomTokenInputDialog(
+            title = s.providerBatchOutputTitle,
+            initialValue = 8_192L,
+            onConfirm = { limit ->
+                if (limit != null) {
+                    applyBatchTokenLimits(outputLimit = limit)
+                }
+                showBatchCustomOutputDialog = false
+            },
+            onDismiss = { showBatchCustomOutputDialog = false }
         )
     }
 }
