@@ -2,11 +2,18 @@ package com.yuzhiqiang.antigravity.session.data.sync
 
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.Proxy
+import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.HostnameVerifier
+import javax.net.ssl.HttpsURLConnection
 
 data class ActiveLsEndpoint(
     val pid: String,
@@ -206,7 +213,7 @@ object LanguageServerRpcNotifier {
     /**
      * 并发竞速探测候选端口，命中首个健康端点立即返回
      */
-    private suspend fun findActiveRpcPort(cand: LsProcessCandidate): Pair<Int, String>? = kotlinx.coroutines.coroutineScope {
+    private suspend fun findActiveRpcPort(cand: LsProcessCandidate): Pair<Int, String>? = coroutineScope {
         val ports = getListeningPortsForPid(cand.pid)
         if (ports.isEmpty()) return@coroutineScope null
 
@@ -218,27 +225,39 @@ object LanguageServerRpcNotifier {
             )
         )
 
-        val deferreds = sortedPorts.map { port ->
-            async(Dispatchers.IO) {
-                if (probePort("https", port, cand.csrfToken)) {
-                    Pair(port, "https")
-                } else if (probePort("http", port, cand.csrfToken)) {
-                    Pair(port, "http")
-                } else {
-                    null
+        val channel = Channel<Pair<Int, String>?>(Channel.UNLIMITED)
+        sortedPorts.forEach { port ->
+            launch(Dispatchers.IO) {
+                val hit = when {
+                    probePort("https", port, cand.csrfToken) -> Pair(port, "https")
+                    probePort("http", port, cand.csrfToken) -> Pair(port, "http")
+                    else -> null
                 }
+                channel.send(hit)
             }
         }
-        deferreds.firstNotNullOfOrNull { it.await() }
+
+        var remaining = sortedPorts.size
+        while (remaining > 0) {
+            val res = channel.receive()
+            remaining--
+            if (res != null) {
+                coroutineContext.cancelChildren()
+                return@coroutineScope res
+            }
+        }
+        null
     }
 
     private fun probePort(protocol: String, port: Int, csrfToken: String): Boolean {
+        var connection: HttpURLConnection? = null
         return try {
             val url = "$protocol://127.0.0.1:$port/exa.language_server_pb.LanguageServerService/GetHeartbeat"
-            val connection = java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection
-            if (connection is javax.net.ssl.HttpsURLConnection) {
+            connection = URI(url).toURL().openConnection(Proxy.NO_PROXY) as HttpURLConnection
+            connection.useCaches = false
+            if (connection is HttpsURLConnection) {
                 connection.sslSocketFactory = trustAllSslContext.socketFactory
-                connection.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
+                connection.hostnameVerifier = HostnameVerifier { _, _ -> true }
             }
             connection.requestMethod = "POST"
             connection.connectTimeout = 150
@@ -246,19 +265,26 @@ object LanguageServerRpcNotifier {
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("Connect-Protocol-Version", "1")
             connection.setRequestProperty("X-Codeium-Csrf-Token", csrfToken)
-            connection.responseCode in 200..499
+            val code = connection.responseCode
+            runCatching { connection.inputStream?.close() }
+            runCatching { connection.errorStream?.close() }
+            code in 200..499
         } catch (_: Throwable) {
             false
+        } finally {
+            connection?.disconnect()
         }
     }
 
     private fun trySendRpc(protocol: String, port: Int, csrfToken: String, method: String, payload: String): Boolean {
+        var connection: HttpURLConnection? = null
         return try {
             val url = "$protocol://127.0.0.1:$port/exa.language_server_pb.LanguageServerService/$method"
-            val connection = java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection
-            if (connection is javax.net.ssl.HttpsURLConnection) {
+            connection = URI(url).toURL().openConnection(Proxy.NO_PROXY) as HttpURLConnection
+            connection.useCaches = false
+            if (connection is HttpsURLConnection) {
                 connection.sslSocketFactory = trustAllSslContext.socketFactory
-                connection.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
+                connection.hostnameVerifier = HostnameVerifier { _, _ -> true }
             }
 
             connection.requestMethod = "POST"
@@ -274,9 +300,14 @@ object LanguageServerRpcNotifier {
                 os.flush()
             }
 
-            connection.responseCode == 200
+            val code = connection.responseCode
+            runCatching { connection.inputStream?.close() }
+            runCatching { connection.errorStream?.close() }
+            code == 200
         } catch (_: Throwable) {
             false
+        } finally {
+            connection?.disconnect()
         }
     }
 }

@@ -39,10 +39,13 @@ object ActivityDatabaseManager {
     private var database: ActivityRoomDatabase? = null
     private val isInitializedState = MutableStateFlow(false)
     private var scope: CoroutineScope? = null
-    private val writeChannel = Channel<WriteCommand>(
+
+    private fun createWriteChannel() = Channel<WriteCommand>(
         capacity = WRITE_QUEUE_CAPACITY,
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
+
+    private var writeChannel = createWriteChannel()
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -61,6 +64,10 @@ object ActivityDatabaseManager {
             val db = createActivityRoomDatabase(dbFile)
             database = db
             isInitializedState.value = true
+
+            if (writeChannel.isClosedForSend) {
+                writeChannel = createWriteChannel()
+            }
 
             val coroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob() + CoroutineName("ActivityDbWorker"))
             scope = coroutineScope
@@ -91,6 +98,7 @@ object ActivityDatabaseManager {
      * 立即同步将缓冲区内积压的所有日志刷盘入库（例如在应用退出或切换前调用）
      */
     suspend fun flush() {
+        if (database == null || writeChannel.isClosedForSend) return
         val completion = CompletableDeferred<Unit>()
         try {
             writeChannel.send(WriteCommand.Flush(completion))
@@ -98,6 +106,19 @@ object ActivityDatabaseManager {
         } catch (e: Throwable) {
             AppLog.w(TAG, e) { "执行日志 Flush 失败" }
         }
+    }
+
+    /**
+     * 停止写入队列并安全关闭数据库
+     */
+    suspend fun close() = withContext(Dispatchers.IO) {
+        flush()
+        writeChannel.close()
+        scope?.cancel()
+        scope = null
+        runCatching { database?.close() }
+        database = null
+        isInitializedState.value = false
     }
 
     /**

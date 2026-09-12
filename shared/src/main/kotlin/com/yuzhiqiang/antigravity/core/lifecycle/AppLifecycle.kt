@@ -1,12 +1,16 @@
 package com.yuzhiqiang.antigravity.core.lifecycle
 
 import com.yuzhiqiang.antigravity.logging.AppLog
+import com.yuzhiqiang.antigravity.network.AccountHttpClientRegistry
 import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
+import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
 import com.yuzhiqiang.antigravity.services.events.HostFileWatcher
 import com.yuzhiqiang.antigravity.services.events.HostProcessWatcher
+import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
+import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -42,23 +46,33 @@ object AppLifecycle {
             }
         }
 
-        // 3. 刷盘未入库的活动日志
-        safeRun("ActivityDatabaseManager.flush", timeoutMs = 1500L) {
+        // 3. 停止后台轮询服务
+        safeRun("BackgroundPollers") {
+            val vm = koin?.getOrNull<AppViewModel>()
+            vm?.quotaPoller?.stop()
+            vm?.tokenRenewalManager?.stop()
+            koin?.getOrNull<QuotaPoller>()?.stop()
+            koin?.getOrNull<TokenRenewalManager>()?.stop()
+        }
+
+        // 4. 刷盘并关闭活动日志数据库
+        safeRun("ActivityDatabaseManager.close", timeoutMs = 2000L) {
             runBlocking(Dispatchers.IO) {
-                withTimeoutOrNull(1200L) {
-                    ActivityDatabaseManager.flush()
+                withTimeoutOrNull(1800L) {
+                    ActivityDatabaseManager.close()
                 }
             }
         }
 
-        // 4. 关闭 Google 认证服务
+        // 5. 关闭 Google 认证服务
         val authService = koin?.getOrNull<GoogleAuthService>()
         if (authService != null) {
             safeRun("GoogleAuthService") { authService.close() }
         }
 
-        // 5. 关闭所有共享 HTTP 客户端
+        // 6. 关闭所有 HTTP 客户端连接池（共享与多账号专属代理池）
         safeRun("StudioHttpClientFactory") { StudioHttpClientFactory.closeAll() }
+        safeRun("AccountHttpClientRegistry") { AccountHttpClientRegistry.closeAll() }
 
         AppLog.i(TAG) { "全局资源清理完成" }
     }

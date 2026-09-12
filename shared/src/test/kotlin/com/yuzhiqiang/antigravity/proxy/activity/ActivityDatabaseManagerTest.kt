@@ -30,6 +30,7 @@ class ActivityDatabaseManagerTest {
     fun tearDown() {
         runBlocking {
             ActivityDatabaseManager.clearAll()
+            ActivityDatabaseManager.close()
         }
         tempDir.deleteRecursively()
     }
@@ -226,6 +227,33 @@ class ActivityDatabaseManagerTest {
         ActivityDatabaseManager.clearAll()
         val afterClearTotal = ActivityDatabaseManager.getTotalLogCount()
         assertEquals(0, afterClearTotal, "清空后数据库总记录必须为 0")
+    }
+
+    @Test
+    fun testCloseAndReinitialize() = runBlocking {
+        ActivityDatabaseManager.enqueue(
+            ActivityLog(
+                id = "close-test-log",
+                timestamp = System.currentTimeMillis(),
+                method = "GET",
+                path = "/health"
+            )
+        )
+        ActivityDatabaseManager.close()
+        assertEquals(0, ActivityDatabaseManager.getTotalLogCount())
+
+        // 重新初始化
+        ActivityDatabaseManager.initialize(dataDir = tempDir, retentionDays = 7)
+        ActivityDatabaseManager.enqueue(
+            ActivityLog(
+                id = "reinit-test-log",
+                timestamp = System.currentTimeMillis(),
+                method = "POST",
+                path = "/v1/models"
+            )
+        )
+        ActivityDatabaseManager.flush()
+        assertEquals(2, ActivityDatabaseManager.getTotalLogCount(), "持久化数据在 close 并重新初始化后应完整保留")
     }
 }
 
