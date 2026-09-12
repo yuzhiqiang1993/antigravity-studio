@@ -151,7 +151,7 @@ object ProviderStringsZh : ProviderStrings {
     override fun providerFetchFailedWithError(error: String) = "获取模型列表失败: $error"
     override val providerDiscardConfirmTitle = "放弃未保存的更改？"
     override val providerDiscardConfirmMessage = "当前正在编辑的服务商配置尚未保存，退出后更改将丢失。"
-    override val providerSkipFetchManualAdd = "跳过探测，手动配置模型"
+    override val providerSkipFetchManualAdd = "手动配置模型"
     override val providerAddNewModel = "添加模型"
     override val providerManualAddModelTitle = "手动添加自定义模型"
     override val providerModelIdPlaceholder = "模型 ID (如 gpt-4o, claude-3-7-sonnet)"
@@ -238,7 +238,7 @@ object ProviderStringsEn : ProviderStrings {
     override val providerDiscardConfirmTitle = "Discard unsaved changes?"
     override val providerDiscardConfirmMessage =
         "The provider configuration has not been saved. Changes will be lost upon exit."
-    override val providerSkipFetchManualAdd = "Skip fetch, add models manually"
+    override val providerSkipFetchManualAdd = "Configure models manually"
     override val providerAddNewModel = "Add Model"
     override val providerManualAddModelTitle = "Manually Add Custom Model"
     override val providerModelIdPlaceholder = "Model ID (e.g. gpt-4o, claude-3-7-sonnet)"
