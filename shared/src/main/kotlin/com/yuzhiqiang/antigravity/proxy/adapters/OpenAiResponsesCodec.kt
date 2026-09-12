@@ -255,6 +255,7 @@ object OpenAiResponsesCodec {
     }
 
     private fun messageItems(message: NeutralMessage): List<JsonElement> {
+        val reasonings = mutableListOf<JsonElement>()
         val content = mutableListOf<JsonElement>()
         val functionCalls = mutableListOf<JsonElement>()
         val functionOutputs = mutableListOf<JsonElement>()
@@ -293,10 +294,24 @@ object OpenAiResponsesCodec {
                     put("output", item.content)
                 }
 
-                is NeutralContent.Thinking -> Unit
+                is NeutralContent.Thinking -> {
+                    if (item.text.isNotBlank()) {
+                        reasonings += buildJsonObject {
+                            put("type", "reasoning")
+                            put("summary", buildJsonArray { })
+                            put("content", buildJsonArray {
+                                add(buildJsonObject {
+                                    put("type", "reasoning_text")
+                                    put("text", item.text)
+                                })
+                            })
+                        }
+                    }
+                }
             }
         }
         val items = mutableListOf<JsonElement>()
+        items += reasonings
         if (content.isNotEmpty()) {
             items += buildJsonObject {
                 put("role", responsesRole(message.role))

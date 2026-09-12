@@ -147,4 +147,37 @@ class OpenAiResponsesReasoningTest {
         assertTrue(frames.any { it.contains("\"text\":\"9.8 更大\"") })
         assertTrue(frames.last().contains("[DONE]"))
     }
+
+    @Test
+    fun buildRequestBodyIncludesThinkingAsReasoningItem() {
+        val request = com.yuzhiqiang.antigravity.proxy.model.NeutralChatRequest(
+            originalModelId = "deepseek-flash",
+            targetUpstreamModelId = "deepseek-flash",
+            messages = listOf(
+                com.yuzhiqiang.antigravity.proxy.model.NeutralMessage(
+                    role = com.yuzhiqiang.antigravity.proxy.model.NeutralRole.USER,
+                    contents = listOf(com.yuzhiqiang.antigravity.proxy.model.NeutralContent.Text("9.8 和 9.11 哪个大？"))
+                ),
+                com.yuzhiqiang.antigravity.proxy.model.NeutralMessage(
+                    role = com.yuzhiqiang.antigravity.proxy.model.NeutralRole.ASSISTANT,
+                    contents = listOf(
+                        com.yuzhiqiang.antigravity.proxy.model.NeutralContent.Thinking("先比较十分位，8大于1，所以9.8更大。"),
+                        com.yuzhiqiang.antigravity.proxy.model.NeutralContent.Text("9.8 比 9.11 大。")
+                    )
+                )
+            )
+        )
+
+        val body = OpenAiResponsesCodec.buildRequestBody(request).getOrThrow()
+        val input = body["input"] as kotlinx.serialization.json.JsonArray
+        assertEquals(3, input.size) // user message, assistant reasoning, assistant message
+
+        val reasoningItem = input[1] as kotlinx.serialization.json.JsonObject
+        assertEquals("reasoning", (reasoningItem["type"] as kotlinx.serialization.json.JsonPrimitive).content)
+
+        val contentParts = reasoningItem["content"] as kotlinx.serialization.json.JsonArray
+        val firstPart = contentParts[0] as kotlinx.serialization.json.JsonObject
+        assertEquals("reasoning_text", (firstPart["type"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertEquals("先比较十分位，8大于1，所以9.8更大。", (firstPart["text"] as kotlinx.serialization.json.JsonPrimitive).content)
+    }
 }
