@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.CompressionPolicyTargetType
+import com.yuzhiqiang.antigravity.domain.model.ModelCompressionPolicy
 import com.yuzhiqiang.antigravity.domain.model.Provider
 import com.yuzhiqiang.antigravity.domain.model.ProviderModelBinding
 import com.yuzhiqiang.antigravity.ui.dialogs.*
@@ -444,14 +445,32 @@ fun ModelsScreen(
             ?: customMatch?.effectiveName
             ?: targetId
 
-        val contextWindow = officialMatch?.baseItem?.let { it.contextWindow ?: it.maxTokens }
+        val officialModel = officialMatch?.variants?.firstOrNull { it.model.catalogModelId == targetId }?.model
+            ?: officialMatch?.baseItem
+        val contextWindow = officialModel?.let {
+            listOfNotNull(it.contextWindow, it.maxTokens, it.inputTokenLimit).filter { limit -> limit > 0L }.minOrNull()
+        }
             ?: customMatch?.tokenLimits?.let { it.contextWindow ?: it.inputTokenLimit }
+        val outputTokenLimit = (officialModel?.outputTokenLimit ?: customMatch?.tokenLimits?.outputTokenLimit)
+            ?.takeIf { it > 0L }
+
+        val isCustomModel = targetType == CompressionPolicyTargetType.PROVIDER_MODEL_BINDING
+        val initialPolicy = currentPolicy ?: customMatch?.compressionPolicy
+        val defaultPolicy = if (isCustomModel) {
+            ModelCompressionPolicy.defaultForCustomModel(contextWindow, outputTokenLimit)
+        } else {
+            officialModel?.effectiveCompressionPolicy
+                ?: ModelCompressionPolicy.defaultForCustomModel(contextWindow, outputTokenLimit)
+        }
 
         PolicyEditorDialog(
             modelId = targetId,
             modelDisplayName = modelDisplayName,
-            initialPolicy = currentPolicy,
+            initialPolicy = initialPolicy,
+            defaultPolicy = defaultPolicy,
             contextWindow = contextWindow,
+            outputTokenLimit = outputTokenLimit,
+            isCustomModel = isCustomModel,
             onDismiss = { policyEditingTarget = null },
             onSave = { policy ->
                 viewModel.saveCompressionPolicy(targetType, targetId, policy)

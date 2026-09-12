@@ -330,7 +330,7 @@ object CoreStringsEn : CoreStrings {
     override val tourStep2Desc = "Add and manage multiple accounts. Check remaining model quotas and recovery countdowns, and switch accounts anytime."
 
     override val tourStep3Title = "Model Management"
-    override val tourStep3Desc = "Connect your own model APIs directly into the host model list, and freely adjust context compression strategies as needed."
+    override val tourStep3Desc = "Connect your own model APIs directly into the host model list, and freely adjust context window configurations as needed."
 
     override val tourStep4Title = "Usage Analytics"
     override val tourStep4Desc = "Track token consumption, request volume, and estimated costs with hourly/daily trends and multi-source filtering."
@@ -350,8 +350,8 @@ object CoreStringsEn : CoreStrings {
     override val tourStep9Title = "Add & Manage Accounts"
     override val tourStep9Desc = "Click 'Add Account' to log in via browser or paste a Token. Sort by remaining quota, mask emails for privacy, and export backups."
 
-    override val tourStep10Title = "Custom Providers & Strategies"
-    override val tourStep10Desc = "Click 'Add Provider' to connect your custom model services directly into the host model list, and freely adjust compression strategies."
+    override val tourStep10Title = "Custom Providers & Context Window"
+    override val tourStep10Desc = "Click 'Add Provider' to connect your custom model services directly into the host model list, and freely adjust context window configurations."
 
     override val tourStep11Title = "Cost Estimation & Usage Trends"
     override val tourStep11Desc = "Filter by time presets, models, and sources. The dashboard visualizes 5D token breakdowns, daily trend charts, and top model rankings."

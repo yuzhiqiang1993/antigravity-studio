@@ -101,18 +101,18 @@ fun PolicyMetricCard(
 }
 
 /**
- * 自定义模式下的参数配置卡片 (.policy-custom-field)
+ * 自定义模式下的智能灵活输入卡片 (.policy-custom-field)
+ * 提供单行文本输入框，内置紧凑的 [ Tokens | % ] 切换胶囊，以及底部的实时换算辅助提示。
  */
 @Composable
 fun PolicyCustomFieldCard(
     title: String,
     badgeText: String,
-    isPercentMode: Boolean,
-    onModeChange: (Boolean) -> Unit,
-    modeTabLabels: Pair<String, String>,
-    rawInputValue: String,
+    unit: PolicyInputMode,
+    onUnitChange: (PolicyInputMode) -> Unit,
+    inputValue: String,
     onValueChange: (String) -> Unit,
-    percentContent: @Composable () -> Unit,
+    helperText: String,
     modifier: Modifier = Modifier
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -127,7 +127,7 @@ fun PolicyCustomFieldCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // 1. Header (.policy-field-header)
+            // 1. Header: 标题与当前数值 Badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -158,228 +158,140 @@ fun PolicyCustomFieldCard(
                 }
             }
 
-            // 2. 输入模式切换分段器 (.policy-input-mode-segmented)
-            val modeItems = remember(modeTabLabels) {
-                listOf(
-                    StudioTabItem(true, modeTabLabels.first),
-                    StudioTabItem(false, modeTabLabels.second)
-                )
-            }
-            StudioSegmentedControl(
-                items = modeItems,
-                selectedKey = isPercentMode,
-                onSelect = onModeChange,
-                modifier = Modifier.fillMaxWidth(),
-                height = 26.dp
+            // 2. 交互输入框 (单行整合输入与单位切换)
+            PolicyInteractiveInputField(
+                value = inputValue,
+                onValueChange = onValueChange,
+                unit = unit,
+                onUnitChange = onUnitChange
             )
 
-            // 3. 内容区：等高容器 (height = 60.dp) 保证三张卡片底部绝对平齐！
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(60.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isPercentMode) {
-                    percentContent()
-                } else {
-                    PolicyInputWrapper(
-                        value = rawInputValue,
-                        onValueChange = onValueChange
-                    )
-                }
-            }
+            // 3. 底部实时换算辅助说明
+            Text(
+                text = helperText,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
         }
     }
 }
 
 /**
- * 百分比选择网格 (4 列排布，共 7~8 个药丸)
+ * 单行整合输入控件：包含文本输入区与微型单位切换胶囊
  */
 @Composable
-fun PolicyPercentageGrid(
-    percentages: List<Int>,
-    baseCapacity: Long,
-    currentValue: Long,
-    onSelect: (Long) -> Unit
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        // 第一行 4 个
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            percentages.take(4).forEach { pct ->
-                val calcVal = (baseCapacity * (pct / 100.0)).toLong()
-                val isMatch = Math.abs(currentValue - calcVal) <= (baseCapacity * 0.025)
-                PolicyPercentagePill(
-                    text = "$pct%",
-                    isSelected = isMatch,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onSelect(calcVal) }
-                )
-            }
-        }
-
-        // 第二行剩余项
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            percentages.drop(4).forEach { pct ->
-                val calcVal = (baseCapacity * (pct / 100.0)).toLong()
-                val isMatch = Math.abs(currentValue - calcVal) <= (baseCapacity * 0.025)
-                PolicyPercentagePill(
-                    text = "$pct%",
-                    isSelected = isMatch,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onSelect(calcVal) }
-                )
-            }
-            // 占位补齐
-            if (percentages.drop(4).size < 4) {
-                Spacer(modifier = Modifier.weight((4 - percentages.drop(4).size).toFloat()))
-            }
-        }
-    }
-}
-
-/**
- * 预设备选网格 (2 列排布，共 4 个药丸)
- */
-@Composable
-fun PolicyReserveGrid(
-    reserves: List<Pair<Long, String>>,
-    currentValue: Long,
-    onSelect: (Long) -> Unit
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            reserves.take(2).forEach { (valTokens, label) ->
-                val isMatch = currentValue == valTokens
-                PolicyPercentagePill(
-                    text = label,
-                    isSelected = isMatch,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onSelect(valTokens) }
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            reserves.drop(2).forEach { (valTokens, label) ->
-                val isMatch = currentValue == valTokens
-                PolicyPercentagePill(
-                    text = label,
-                    isSelected = isMatch,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onSelect(valTokens) }
-                )
-            }
-        }
-    }
-}
-
-/**
- * 精致百分比药丸按钮 (.policy-percentage-btn)
- */
-@Composable
-fun PolicyPercentagePill(
-    text: String,
-    isSelected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val bg = if (isSelected) MaterialTheme.colorScheme.primaryContainer else if (isDark) MaterialTheme.colorScheme.surfaceContainerLow else Color.White
-    val borderCol = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-    val textCol = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-
-    Box(
-        modifier = modifier
-            .height(27.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(bg)
-            .border(1.dp, borderCol, RoundedCornerShape(6.dp))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.5.sp,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = textCol
-            ),
-            maxLines = 1
-        )
-    }
-}
-
-/**
- * 单行输入框封装 (.policy-input-wrapper)
- */
-@Composable
-fun PolicyInputWrapper(
+fun PolicyInteractiveInputField(
     value: String,
-    onValueChange: (String) -> Unit
+    onValueChange: (String) -> Unit,
+    unit: PolicyInputMode,
+    onUnitChange: (PolicyInputMode) -> Unit
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     var isFocused by remember { mutableStateOf(false) }
 
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        textStyle = MaterialTheme.typography.bodyMedium.copy(
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        ),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .onFocusChanged { isFocused = it.isFocused },
-        decorationBox = { innerTextField ->
-            Row(
+            .height(38.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (isDark) MaterialTheme.colorScheme.surfaceContainerLow else Color.White)
+            .border(
+                1.dp,
+                if (isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                RoundedCornerShape(8.dp)
+            )
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        // 左侧：文本输入区域
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 4.dp, end = 6.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(36.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(if (isDark) MaterialTheme.colorScheme.surfaceContainerLow else Color.White)
-                    .border(
-                        1.dp,
-                        if (isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        RoundedCornerShape(7.dp)
-                    )
-                    .padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    innerTextField()
-                }
+                    .onFocusChanged { isFocused = it.isFocused }
+            )
+
+            if (value.isEmpty()) {
                 Text(
-                    text = "Tokens",
-                    style = MaterialTheme.typography.labelSmall.copy(
+                    text = if (unit == PolicyInputMode.PERCENT) "例如 54" else "例如 500,000 或 500k",
+                    style = MaterialTheme.typography.bodySmall.copy(
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                     )
                 )
             }
         }
-    )
+
+        // 右侧：微型切换胶囊 [ Tokens | % ]
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (isDark) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f) else Color(0xFFF1F3F5))
+                .padding(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PolicyUnitPill(
+                label = "Tokens",
+                isSelected = unit == PolicyInputMode.TOKENS,
+                onClick = { onUnitChange(PolicyInputMode.TOKENS) }
+            )
+            PolicyUnitPill(
+                label = "%",
+                isSelected = unit == PolicyInputMode.PERCENT,
+                onClick = { onUnitChange(PolicyInputMode.PERCENT) }
+            )
+        }
+    }
+}
+
+/**
+ * 紧凑型单位药丸按钮
+ */
+@Composable
+private fun PolicyUnitPill(
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    val bg = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent
+    val textColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                color = textColor
+            )
+        )
+    }
 }

@@ -28,9 +28,7 @@ fun createOfficialCardState(
     }?.policy
     val hasPolicy = policy != null
     val compressionLabel = policy?.let {
-        val limit = formatTokenDisplay(it.maxTokenLimit)
-        val prep = formatTokenDisplay(it.tokenThreshold)
-        s.modelsPolicyCapacityWithPrep(limit, prep)
+        formatTokenDisplay(it.maxTokenLimit)
     } ?: s.modelsOfficialDefault
     val contextText = item.contextWindow?.let(::formatTokenDisplay)
         ?: item.maxTokens?.let(::formatTokenDisplay)
@@ -80,11 +78,11 @@ fun createCustomCardState(
         model.capabilities.reasoning.supportsReasoning -> listOf("High", "Medium", "Low")
         else -> emptyList()
     }
-    val compressionLabel = policy?.let {
-        val limit = formatTokenDisplay(it.maxTokenLimit)
-        val prep = formatTokenDisplay(it.tokenThreshold)
-        s.modelsPolicyCapacityWithPrep(limit, prep)
-    } ?: s.modelsOfficialDefault
+    val effectivePolicy = policy ?: ModelCompressionPolicy.defaultForCustomModel(
+        contextWindow = model.tokenLimits.contextWindow ?: model.tokenLimits.inputTokenLimit,
+        outputTokenLimit = model.tokenLimits.outputTokenLimit
+    )
+    val compressionLabel = formatTokenDisplay(effectivePolicy.maxTokenLimit)
 
     return UniversalModelCardUiState(
         title = modelTitle,

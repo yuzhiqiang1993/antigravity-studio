@@ -322,7 +322,7 @@ object CoreStringsZh : CoreStrings {
     override val tourStep2Desc = "在这里添加和管理你的多个账号，随时查看各个模型的剩余额度和恢复倒计时，还能随时换号使用。"
 
     override val tourStep3Title = "模型"
-    override val tourStep3Desc = "如果你有自己的大模型 API，可以在这里接进来并直接加入到宿主模型列表中，还能根据需要自由调整上下文压缩策略。"
+    override val tourStep3Desc = "如果你有自己的大模型 API，可以在这里接进来并直接加入到宿主模型列表中，还能根据需要自由调整上下文窗口配置。"
 
     override val tourStep4Title = "用量"
     override val tourStep4Desc = "全面统计各模型的 Token 消耗量、调用频次与费用预估，支持按天/按小时走势分析及多端来源过滤。"
@@ -342,8 +342,8 @@ object CoreStringsZh : CoreStrings {
     override val tourStep9Title = "添加与管理账号"
     override val tourStep9Desc = "点「添加账号」可以用浏览器登录或直接粘贴 Token。上方还支持一键按剩余额度排序、隐藏邮箱防窥，以及把账号配置导出备份。"
 
-    override val tourStep10Title = "接入第三方服务与压缩策略"
-    override val tourStep10Desc = "点「添加提供商」就能接入你自备的模型服务，直接加入到宿主的模型列表中使用。还可以自由调整上下文压缩策略，灵活掌控上下文长度。"
+    override val tourStep10Title = "接入第三方服务与上下文窗口"
+    override val tourStep10Desc = "点「添加提供商」就能接入你自备的模型服务，直接加入到宿主的模型列表中使用。还可以自由调整上下文窗口配置，灵活掌控会话长度。"
 
     override val tourStep11Title = "费用预估与用量走势"
     override val tourStep11Desc = "顶部可快速切换时间范围与筛选模型/来源。下方看板清晰展示 Token 五维分布、每日消耗走势图以及热门模型消耗排行。"

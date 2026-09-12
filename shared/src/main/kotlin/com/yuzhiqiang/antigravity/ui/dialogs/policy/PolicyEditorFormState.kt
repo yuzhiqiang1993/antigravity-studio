@@ -9,153 +9,277 @@ import com.yuzhiqiang.antigravity.domain.model.ModelCompressionPolicy
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.dialogs.provider.formatTokenDisplay
 
+/**
+ * 自定义模式下的输入单位模式 (Tokens 还是 百分比)
+ */
+enum class PolicyInputMode {
+    TOKENS,
+    PERCENT
+}
+
 internal class PolicyEditorFormState(
     val modelId: String,
-    initialPolicy: ModelCompressionPolicy?
+    private val initialPolicy: ModelCompressionPolicy?,
+    private val contextWindow: Long? = null,
+    private val outputTokenLimit: Long? = null,
+    val defaultPolicy: ModelCompressionPolicy = ModelCompressionPolicy.defaultForCustomModel(
+        contextWindow = contextWindow,
+        outputTokenLimit = minOf(16_384L, outputTokenLimit ?: 16_384L)
+    )
 ) {
-    val defaultNativeThreshold: Long = defaultNativeThresholdForModel(modelId)
-    val defaultNativeLimit: Long = defaultNativeLimitForModel(modelId)
-    val defaultNativeReserve: Long = DEFAULT_NATIVE_RESERVE
+    val safeOutputReserve: Long = defaultPolicy.maxOutputTokens
 
-    var selectedTab by mutableStateOf(detectPresetTab(initialPolicy))
-    var maxLimitText by mutableStateOf((initialPolicy?.maxTokenLimit ?: 153_600L).toString())
-    var thresholdText by mutableStateOf((initialPolicy?.tokenThreshold ?: 102_400L).toString())
-    var reserveText by mutableStateOf((initialPolicy?.maxOutputTokens ?: 30_720L).toString())
-    var useSameModel by mutableStateOf(
-        initialPolicy?.useLastPlannerModel == true && initialPolicy.strategy == "CHECKPOINT_STRATEGY_SAME_MODEL"
+    // 基础参数只用于创建自定义配置，不代表宿主的原生默认策略。
+    private val seed = initialPolicy ?: defaultPolicy
+    var selectedTab by mutableStateOf(detectPresetTab(initialPolicy, defaultPolicy))
+
+    // 输入单位与文本状态
+    var limitMode by mutableStateOf(PolicyInputMode.TOKENS)
+    var thresholdMode by mutableStateOf(
+        if (initialPolicy == null) PolicyInputMode.PERCENT else PolicyInputMode.TOKENS
     )
 
-    var thresholdModeByPercent by mutableStateOf(false)
-    var limitModeByPercent by mutableStateOf(false)
-    var reserveModeByPreset by mutableStateOf(false)
+    var maxLimitText by mutableStateOf(seed.maxTokenLimit.toString())
+    var thresholdText by mutableStateOf(
+        if (initialPolicy == null) "54" else seed.tokenThreshold.toString()
+    )
+
+    var thresholdModeByPercent: Boolean
+        get() = thresholdMode == PolicyInputMode.PERCENT
+        set(value) {
+            setThresholdInputMode(if (value) PolicyInputMode.PERCENT else PolicyInputMode.TOKENS)
+        }
+
+    var limitModeByPercent: Boolean
+        get() = limitMode == PolicyInputMode.PERCENT
+        set(value) {
+            setLimitInputMode(if (value) PolicyInputMode.PERCENT else PolicyInputMode.TOKENS)
+        }
 
     val isDefaultMode: Boolean get() = selectedTab == PolicyPresetTab.DEFAULT
     val isCustomMode: Boolean get() = selectedTab == PolicyPresetTab.CUSTOM
 
-    val displayThreshold: Long
-        get() = if (isDefaultMode) defaultNativeThreshold else (thresholdText.toLongOrNull() ?: 0L)
-
     val displayLimit: Long
-        get() = if (isDefaultMode) defaultNativeLimit else (maxLimitText.toLongOrNull() ?: 0L)
+        get() = when {
+            selectedTab == PolicyPresetTab.DEFAULT -> defaultPolicy.maxTokenLimit
+            limitMode == PolicyInputMode.PERCENT -> {
+                val trimmed = maxLimitText.trim()
+                if (!trimmed.all { it.isDigit() }) 0L
+                else {
+                    val pct = trimmed.toIntOrNull() ?: 0
+                    if (pct <= 0 || pct > 100) 0L
+                    else {
+                        val base = contextWindow ?: 256_000L
+                        ((base * pct.toLong()) / 100L).coerceAtLeast(0L)
+                    }
+                }
+            }
+            else -> parseTokenOrSuffix(maxLimitText) ?: 0L
+        }
 
-    val displayReserve: Long
-        get() = if (isDefaultMode) defaultNativeReserve else (reserveText.toLongOrNull() ?: 0L)
+    val displayThreshold: Long
+        get() = when {
+            selectedTab == PolicyPresetTab.DEFAULT -> defaultPolicy.tokenThreshold
+            thresholdMode == PolicyInputMode.PERCENT -> {
+                val trimmed = thresholdText.trim()
+                if (!trimmed.all { it.isDigit() }) 0L
+                else {
+                    val pct = trimmed.toIntOrNull() ?: 0
+                    if (pct <= 0 || pct >= 100) 0L
+                    else {
+                        val base = displayLimit
+                        ((base * pct.toLong()) / 100L).coerceAtLeast(0L)
+                    }
+                }
+            }
+            else -> parseTokenOrSuffix(thresholdText) ?: 0L
+        }
 
+    val hasChanges: Boolean get() = buildPolicyToSave() != initialPolicy
 
     fun selectPreset(tab: PolicyPresetTab) {
         selectedTab = tab
-        when (tab) {
-            PolicyPresetTab.DEFAULT -> {}
-            PolicyPresetTab.CONTEXT_256K -> {
-                thresholdText = "102400"
-                maxLimitText = "153600"
-                reserveText = "30720"
-            }
-
-            PolicyPresetTab.CONTEXT_372K -> {
-                thresholdText = "148800"
-                maxLimitText = "223200"
-                reserveText = "44640"
-            }
-
-            PolicyPresetTab.CONTEXT_500K -> {
-                thresholdText = "200000"
-                maxLimitText = "300000"
-                reserveText = "60000"
-            }
-
-            PolicyPresetTab.CONTEXT_1M -> {
-                thresholdText = "419430"
-                maxLimitText = "629145"
-                reserveText = "65535"
-            }
-
-            PolicyPresetTab.CUSTOM -> {}
+        if (tab.limitTokens != null && tab.thresholdTokens != null) {
+            limitMode = PolicyInputMode.TOKENS
+            thresholdMode = PolicyInputMode.TOKENS
+            maxLimitText = tab.limitTokens.toString()
+            thresholdText = tab.thresholdTokens.toString()
         }
     }
 
-    fun calculateValidationError(s: Strings, contextWindow: Long?): String? {
-        val curLimit = displayLimit
-        val curThreshold = displayThreshold
-        val curReserve = displayReserve
-        val curSafeLimit = if (contextWindow != null) {
-            (contextWindow - curReserve).coerceAtLeast(1L)
+    fun isPresetAvailable(tab: PolicyPresetTab): Boolean {
+        if (tab.limitTokens == null) return true
+        val safeLimit = contextWindow?.minus(safeOutputReserve) ?: return true
+        return tab.limitTokens <= safeLimit
+    }
+
+    fun setLimitInputMode(mode: PolicyInputMode) {
+        if (limitMode == mode) return
+        val currentLimit = displayLimit
+        limitMode = mode
+        maxLimitText = if (mode == PolicyInputMode.PERCENT) {
+            val base = (contextWindow ?: 256_000L).toDouble()
+            val pct = if (base > 0) kotlin.math.round((currentLimit / base) * 100).toInt() else 50
+            pct.toString()
         } else {
-            null
+            currentLimit.toString()
+        }
+    }
+
+    fun setThresholdInputMode(mode: PolicyInputMode) {
+        if (thresholdMode == mode) return
+        val currentThresh = displayThreshold
+        thresholdMode = mode
+        thresholdText = if (mode == PolicyInputMode.PERCENT) {
+            val base = displayLimit.toDouble()
+            val pct = if (base > 0) kotlin.math.round((currentThresh / base) * 100).toInt() else 54
+            pct.toString()
+        } else {
+            currentThresh.toString()
+        }
+    }
+
+    fun updateThreshold(value: String) {
+        selectedTab = PolicyPresetTab.CUSTOM
+        val trimmed = value.trim()
+        if (trimmed.contains("%")) {
+            thresholdMode = PolicyInputMode.PERCENT
+            thresholdText = trimmed.replace("%", "").trim()
+            return
         }
 
-        return when {
-            curLimit <= 0L -> s.policyLimitMustPositive
-            curThreshold <= 0L -> s.policyThresholdMustPositive
-            curReserve <= 0L -> s.policyReserveMustPositive
-            curSafeLimit != null && curLimit > curSafeLimit -> s.policyLimitExceedsSafeLimit(
-                formatTokenDisplay(curLimit),
-                formatTokenDisplay(curSafeLimit),
-                formatTokenDisplay(contextWindow ?: 0L),
-                formatTokenDisplay(curReserve)
-            )
+        val parsedVal = parseTokenOrSuffix(trimmed)
+        if (parsedVal != null && parsedVal > 100L) {
+            thresholdMode = PolicyInputMode.TOKENS
+            thresholdText = trimmed
+        } else {
+            thresholdText = trimmed
+        }
+    }
 
-            contextWindow != null && curLimit > contextWindow -> s.policyLimitExceedsContext(
-                formatTokenDisplay(curLimit),
+    fun updateLimit(value: String, autoSyncThreshold: Boolean = true) {
+        selectedTab = PolicyPresetTab.CUSTOM
+        val trimmed = value.trim()
+        if (trimmed.contains("%")) {
+            limitMode = PolicyInputMode.PERCENT
+            maxLimitText = trimmed.replace("%", "").trim()
+        } else {
+            val parsedVal = parseTokenOrSuffix(trimmed)
+            if (parsedVal != null && parsedVal > 100L && limitMode == PolicyInputMode.PERCENT) {
+                limitMode = PolicyInputMode.TOKENS
+            }
+            maxLimitText = trimmed
+        }
+
+        if (autoSyncThreshold) {
+            thresholdMode = PolicyInputMode.PERCENT
+            thresholdText = "54"
+        }
+    }
+
+    fun getLimitHelperText(): String {
+        return if (contextWindow != null && contextWindow > 0) {
+            if (limitMode == PolicyInputMode.TOKENS) {
+                val pct = kotlin.math.round((displayLimit.toDouble() / contextWindow) * 1000) / 10.0
+                "≈ $pct% 模型上下文窗口 (总计 ${formatCommaNumber(contextWindow)})"
+            } else {
+                "≈ ${formatCommaNumber(displayLimit)} Tokens (基于模型上下文)"
+            }
+        } else {
+            "上下文窗口容量: ${formatCommaNumber(displayLimit)} Tokens"
+        }
+    }
+
+    fun getThresholdHelperText(): String {
+        return if (thresholdMode == PolicyInputMode.PERCENT) {
+            val pctStr = thresholdText.ifBlank { "54" }
+            "≈ ${formatCommaNumber(displayThreshold)} Tokens (容量上限的 $pctStr%)"
+        } else {
+            val pct = if (displayLimit > 0) {
+                kotlin.math.round((displayThreshold.toDouble() / displayLimit) * 1000) / 10.0
+            } else 0.0
+            "≈ $pct% 上下文窗口容量 (${formatCommaNumber(displayLimit)} Tokens)"
+        }
+    }
+
+    fun calculateValidationError(s: Strings): String? {
+        if (isDefaultMode) return null
+        val limit = displayLimit
+        val threshold = displayThreshold
+        val safeLimit = contextWindow?.minus(safeOutputReserve)
+        return when {
+            limit <= 0L -> s.policyLimitMustPositive
+            threshold <= 0L -> s.policyThresholdMustPositive
+            listOf(limit, threshold).any { it > MAX_TOKEN_VALUE } -> s.policyTokenValueTooLarge
+            safeLimit != null && limit > safeLimit -> s.policyLimitExceedsSafeLimit(
+                formatTokenDisplay(limit), formatTokenDisplay(safeLimit.coerceAtLeast(0L)),
+                formatTokenDisplay(contextWindow ?: 0L), formatTokenDisplay(safeOutputReserve)
+            )
+            contextWindow != null && limit > contextWindow -> s.policyLimitExceedsContext(
+                formatTokenDisplay(limit),
                 formatTokenDisplay(contextWindow)
             )
-
-            curThreshold >= curLimit -> s.policyThresholdExceedsLimit(
-                formatTokenDisplay(curThreshold),
-                formatTokenDisplay(curLimit)
+            threshold >= limit -> s.policyThresholdExceedsLimit(formatTokenDisplay(threshold), formatTokenDisplay(limit))
+            threshold > limit - safeOutputReserve -> s.policySumExceedsLimit(
+                formatTokenDisplay(threshold + safeOutputReserve), formatTokenDisplay(limit)
             )
-
-            curThreshold + curReserve > curLimit -> s.policySumExceedsLimit(
-                formatTokenDisplay(curThreshold + curReserve),
-                formatTokenDisplay(curLimit)
-            )
-
             else -> null
         }
     }
 
-    fun buildPolicyToSave(initialPolicy: ModelCompressionPolicy?): ModelCompressionPolicy? {
+    fun buildPolicyToSave(): ModelCompressionPolicy? {
         if (isDefaultMode) return null
-        val basePolicy = initialPolicy ?: ModelCompressionPolicy()
-        return basePolicy.copy(
+        return seed.copy(
             tokenThreshold = displayThreshold,
             maxTokenLimit = displayLimit,
-            maxOutputTokens = displayReserve,
-            useLastPlannerModel = useSameModel,
-            strategy = if (useSameModel) "CHECKPOINT_STRATEGY_SAME_MODEL" else "CHECKPOINT_STRATEGY_UNSPECIFIED"
+            maxOutputTokens = safeOutputReserve,
+            useLastPlannerModel = true,
+            strategy = "CHECKPOINT_STRATEGY_SAME_MODEL"
         )
     }
 
     companion object {
-        const val DEFAULT_NATIVE_RESERVE: Long = 16_384L
+        private const val MAX_TOKEN_VALUE = 4_294_967_295L
+
+        fun parseTokenOrSuffix(text: String): Long? {
+            val trimmed = text.trim().replace(",", "")
+            if (trimmed.isBlank()) return null
+            val lower = trimmed.lowercase()
+            if (lower.endsWith("k")) {
+                val num = lower.removeSuffix("k").toLongOrNull() ?: return null
+                return if (num > Long.MAX_VALUE / 1000L) Long.MAX_VALUE else num * 1000L
+            }
+            if (lower.endsWith("m")) {
+                val num = lower.removeSuffix("m").toLongOrNull() ?: return null
+                return if (num > Long.MAX_VALUE / 1_000_000L) Long.MAX_VALUE else num * 1_000_000L
+            }
+            if (!trimmed.all { it.isDigit() }) return null
+            return trimmed.toLongOrNull() ?: Long.MAX_VALUE
+        }
 
         fun cleanModelDisplayName(modelDisplayName: String?, modelId: String): String {
             val raw = modelDisplayName?.takeIf { it.isNotBlank() } ?: modelId
             val cleaned = raw
                 .replace(Regex("^p_[0-9a-zA-Z]+-"), "")
                 .replace(Regex("^upstream-[0-9a-fA-F-]+-?"), "")
-            return if (cleaned.isNotBlank()) cleaned else raw
+            return cleaned.ifBlank { raw }
         }
 
-        fun defaultNativeThresholdForModel(modelId: String): Long = when {
-            modelId.contains("gemini", ignoreCase = true) -> 140_000L
-            modelId.contains("claude", ignoreCase = true) || modelId.contains("sonnet", ignoreCase = true) -> 50_000L
-            else -> 140_000L
-        }
-
-        fun defaultNativeLimitForModel(modelId: String): Long = when {
-            modelId.contains("gemini", ignoreCase = true) -> 256_000L
-            modelId.contains("claude", ignoreCase = true) || modelId.contains("sonnet", ignoreCase = true) -> 160_000L
-            else -> 256_000L
-        }
-
-        fun detectPresetTab(initialPolicy: ModelCompressionPolicy?): PolicyPresetTab = when {
-            initialPolicy == null -> PolicyPresetTab.DEFAULT
-            initialPolicy.tokenThreshold == 102_400L && initialPolicy.maxTokenLimit == 153_600L -> PolicyPresetTab.CONTEXT_256K
-            initialPolicy.tokenThreshold == 148_800L && initialPolicy.maxTokenLimit == 223_200L -> PolicyPresetTab.CONTEXT_372K
-            initialPolicy.tokenThreshold == 200_000L && initialPolicy.maxTokenLimit == 300_000L -> PolicyPresetTab.CONTEXT_500K
-            initialPolicy.tokenThreshold == 419_430L && initialPolicy.maxTokenLimit == 629_145L -> PolicyPresetTab.CONTEXT_1M
-            else -> PolicyPresetTab.CUSTOM
+        fun detectPresetTab(
+            policy: ModelCompressionPolicy?,
+            defaultPolicy: ModelCompressionPolicy? = null
+        ): PolicyPresetTab {
+            if (policy == null || (defaultPolicy != null && policy == defaultPolicy)) return PolicyPresetTab.DEFAULT
+            return listOf(
+                PolicyPresetTab.K256,
+                PolicyPresetTab.K384,
+                PolicyPresetTab.K512,
+                PolicyPresetTab.K640,
+                PolicyPresetTab.K768,
+                PolicyPresetTab.K896
+            ).firstOrNull {
+                policy.maxTokenLimit == it.limitTokens && policy.tokenThreshold == it.thresholdTokens
+            } ?: PolicyPresetTab.CUSTOM
         }
     }
 }
@@ -163,12 +287,20 @@ internal class PolicyEditorFormState(
 @Composable
 internal fun rememberPolicyEditorFormState(
     modelId: String,
-    initialPolicy: ModelCompressionPolicy?
-): PolicyEditorFormState {
-    return remember(modelId) {
-        PolicyEditorFormState(
-            modelId = modelId,
-            initialPolicy = initialPolicy
-        )
-    }
+    initialPolicy: ModelCompressionPolicy?,
+    contextWindow: Long?,
+    outputTokenLimit: Long?,
+    defaultPolicy: ModelCompressionPolicy? = null
+): PolicyEditorFormState = remember(modelId, initialPolicy, contextWindow, outputTokenLimit, defaultPolicy) {
+    val resolvedDefault = defaultPolicy ?: ModelCompressionPolicy.defaultForCustomModel(
+        contextWindow = contextWindow,
+        outputTokenLimit = outputTokenLimit
+    )
+    PolicyEditorFormState(
+        modelId = modelId,
+        initialPolicy = initialPolicy,
+        contextWindow = contextWindow,
+        outputTokenLimit = outputTokenLimit,
+        defaultPolicy = resolvedDefault
+    )
 }
