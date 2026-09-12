@@ -210,8 +210,6 @@ fun PolicyEditorDialog(
                                         else -> byokTextSecondary
                                     }
 
-                                    val showRecommended = tab == PolicyPresetTab.DEFAULT
-
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
@@ -223,40 +221,15 @@ fun PolicyEditorDialog(
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            Text(
-                                                text = tab.label(s),
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontSize = 12.sp,
-                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                    color = txt
-                                                ),
-                                                maxLines = 1
-                                            )
-                                            if (showRecommended) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(4.dp))
-                                                        .background(
-                                                            if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.25f)
-                                                            else MaterialTheme.statusColors.successContainer
-                                                        )
-                                                        .padding(horizontal = 4.dp, vertical = 1.dp)
-                                                ) {
-                                                    Text(
-                                                        text = s.policyRecommended,
-                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontSize = 9.5.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.statusColors.onSuccessContainer
-                                                        )
-                                                    )
-                                                }
-                                            }
-                                        }
+                                        Text(
+                                            text = tab.label(s),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 12.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = txt
+                                            ),
+                                            maxLines = 1
+                                        )
                                     }
                                 }
                             }
