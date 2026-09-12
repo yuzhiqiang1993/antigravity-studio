@@ -179,8 +179,9 @@ internal fun SessionFacetFilterBar(
                             )
                         }
 
-                        if (currentCleanWs != null && !isCurrentWsInTop) {
-                            val name = File(state.currentFilter.selectedWorkspace!!.removePrefix("file://")).name.ifBlank { state.currentFilter.selectedWorkspace!! }
+                        val selectedWs = state.currentFilter.selectedWorkspace
+                        if (currentCleanWs != null && !isCurrentWsInTop && selectedWs != null) {
+                            val name = File(selectedWs.removePrefix("file://")).name.ifBlank { selectedWs }
                             val count = workspaceSessionCounts[currentCleanWs] ?: 0
                             QuickWorkspaceChip(
                                 label = name,

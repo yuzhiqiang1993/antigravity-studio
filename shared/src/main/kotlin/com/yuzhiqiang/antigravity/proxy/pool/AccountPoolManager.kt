@@ -6,12 +6,16 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import kotlinx.coroutines.sync.Mutex
@@ -77,9 +81,18 @@ class AccountPoolManager(
     // 轮询计数器
     private val roundRobinCounter = AtomicInteger(0)
 
-    // 兼容单出口摘要；宿主调度与界面状态以 hostServingAccounts 为准。
-    private val _servingAccountId = MutableStateFlow<String?>(null)
-    val servingAccountId: StateFlow<String?> = _servingAccountId.asStateFlow()
+    // 兼容单出口摘要；作为 _hostServingAccounts 的衍生状态保持单一真实源 (SSOT)。
+    val servingAccountId: StateFlow<String?> = object : StateFlow<String?> {
+        override val value: String? get() = _hostServingAccounts.value.values.firstOrNull()
+        override val replayCache: List<String?> get() = listOf(value)
+        override suspend fun collect(collector: FlowCollector<String?>): Nothing {
+            _hostServingAccounts
+                .map { it.values.firstOrNull() }
+                .distinctUntilChanged()
+                .collect(collector)
+            awaitCancellation()
+        }
+    }
 
     // 接力事件广播流
     private val _relayEvents = MutableSharedFlow<AccountRelayEvent>(extraBufferCapacity = 64)
@@ -207,7 +220,6 @@ class AccountPoolManager(
 
         if (!isRelayEnabled) {
             _hostServingAccounts.value = emptyMap()
-            _servingAccountId.value = null
             return effectiveHost
         }
 
@@ -225,7 +237,6 @@ class AccountPoolManager(
             if (hostServingMap.containsKey(effectiveHost.id)) {
                 setHostServingAccount(effectiveHost.id, null)
                 AppLog.i(logTag) { "宿主主账号 ${effectiveHost.email} 状态健康，恢复由主账号服务" }
-                _servingAccountId.value = hostServingMap.values.firstOrNull()
             }
             return effectiveHost
         }
@@ -241,7 +252,6 @@ class AccountPoolManager(
                     val next = selectCandidate(failedAccountId = currentRelay.id, hostAccountId = effectiveHost.id)
                     if (next != null && next.id != currentRelay.id) {
                         setHostServingAccount(effectiveHost.id, next.id)
-                        _servingAccountId.value = next.id
                         val threshold = configStore.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent
                         _relayEvents.tryEmit(
                             AccountRelayEvent(
@@ -254,11 +264,9 @@ class AccountPoolManager(
                     }
                 }
                 setHostServingAccount(effectiveHost.id, currentRelay.id)
-                _servingAccountId.value = currentRelay.id
                 return currentRelay
             } else if (isExcluded) {
                 setHostServingAccount(effectiveHost.id, null)
-                _servingAccountId.value = hostServingMap.values.firstOrNull()
             }
         }
 
@@ -266,7 +274,6 @@ class AccountPoolManager(
         val candidate = selectCandidate(failedAccountId = effectiveHost.id, hostAccountId = effectiveHost.id)
         if (candidate != null) {
             setHostServingAccount(effectiveHost.id, candidate.id)
-            _servingAccountId.value = candidate.id
             val threshold = configStore.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent
             val reason = s.accountsRelayReasonThreshold(threshold)
             AppLog.i(logTag) {
@@ -284,7 +291,6 @@ class AccountPoolManager(
 
         // 池内无可用备用账号，回退由主账号勉力响应
         setHostServingAccount(effectiveHost.id, null)
-        _servingAccountId.value = hostServingMap.values.firstOrNull()
         return effectiveHost
     }
 
@@ -305,7 +311,6 @@ class AccountPoolManager(
 
         if (nextAccount != null) {
             setHostServingAccount(effectiveHostId, nextAccount.id)
-            _servingAccountId.value = nextAccount.id
             if (fromAccount != null && fromAccount.id != nextAccount.id) {
                 AppLog.i(logTag) {
                     "⚡️ 触发自动接力：账号 ${fromAccount.email} 额度耗尽(429)，已自动切换至 ${nextAccount.email} 接力服务"
@@ -321,7 +326,6 @@ class AccountPoolManager(
         } else {
             AppLog.w(logTag) { "⚠️ 账号池所有备用账号均已排除或无可用候选账号！" }
             setHostServingAccount(effectiveHostId, null)
-            _servingAccountId.value = hostServingMap.values.firstOrNull()
         }
 
         return nextAccount
@@ -482,7 +486,6 @@ class AccountPoolManager(
     fun resetToHostActive() {
         exhaustedQuotaVersions.clear()
         _hostServingAccounts.value = emptyMap()
-        _servingAccountId.value = null
         AppLog.i(logTag) { "已重置代理层出口，恢复由主账号原生服务" }
     }
 

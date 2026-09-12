@@ -254,10 +254,11 @@ object SessionHostSyncService {
                         }
                     }
 
-                    if (rawBase64.isNullOrBlank()) continue
+                    val currentRawBase64 = rawBase64 ?: continue
+                    if (currentRawBase64.isBlank()) continue
 
-                    val updatedBase64 = updateTrajectorySummariesBase64(rawBase64!!, sessionId, newTitle)
-                    if (updatedBase64 != null && updatedBase64 != rawBase64) {
+                    val updatedBase64 = updateTrajectorySummariesBase64(currentRawBase64, sessionId, newTitle)
+                    if (updatedBase64 != null && updatedBase64 != currentRawBase64) {
                         conn.prepareStatement("UPDATE ItemTable SET value = ? WHERE key = ?").use { stmt ->
                             stmt.setString(1, updatedBase64)
                             stmt.setString(2, targetKey)
@@ -411,10 +412,11 @@ object SessionHostSyncService {
                         }
                     }
 
-                    if (rawBase64.isNullOrBlank()) continue
+                    val currentRawBase64 = rawBase64 ?: continue
+                    if (currentRawBase64.isBlank()) continue
 
-                    val updatedBase64 = deleteTrajectorySummaryFromBase64(rawBase64!!, sessionId)
-                    if (updatedBase64 != null && updatedBase64 != rawBase64) {
+                    val updatedBase64 = deleteTrajectorySummaryFromBase64(currentRawBase64, sessionId)
+                    if (updatedBase64 != null && updatedBase64 != currentRawBase64) {
                         conn.prepareStatement("UPDATE ItemTable SET value = ? WHERE key = ?").use { stmt ->
                             stmt.setString(1, updatedBase64)
                             stmt.setString(2, targetKey)

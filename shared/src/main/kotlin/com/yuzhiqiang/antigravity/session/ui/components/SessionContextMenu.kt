@@ -130,10 +130,11 @@ fun SessionContextMenuArea(
                     showMenu = false
                     val cleanPath = session.workspacePath.removePrefix("file://")
                     val file = File(cleanPath)
+                    val parent = file.parentFile
                     if (file.exists()) {
                         DesktopPlatformService.openDirectory(file)
-                    } else if (file.parentFile?.exists() == true) {
-                        DesktopPlatformService.openDirectory(file.parentFile!!)
+                    } else if (parent?.exists() == true) {
+                        DesktopPlatformService.openDirectory(parent)
                     }
                 }
             )

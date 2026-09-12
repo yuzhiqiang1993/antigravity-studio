@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -17,6 +18,7 @@ import kotlinx.coroutines.sync.withLock
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
@@ -234,7 +236,7 @@ class QuotaPoller(
         val activeIds = activeAccounts.map { it.id }.toSet()
 
         return try {
-            coroutineScope.launch {
+            coroutineScope {
                 val tasks = accounts.map { account ->
                     val isActive = account.id in activeIds
                     async {
@@ -242,7 +244,7 @@ class QuotaPoller(
                     }
                 }
                 tasks.awaitAll()
-            }.join()
+            }
             lastBackgroundFetchTime = System.currentTimeMillis()
             Result.success(Unit)
         } finally {
@@ -274,19 +276,16 @@ class QuotaPoller(
 
                 result.fold(
                     onSuccess = { snapshot ->
-                        val currentMap = synchronized(this) {
-                            val updated = _quotaSnapshots.value.toMutableMap()
-                            updated[account.id] = snapshot
-                            _quotaSnapshots.value = updated
-                            updated
+                        val currentMap = _quotaSnapshots.updateAndGet { current ->
+                            current + (account.id to snapshot)
                         }
                         persistSnapshots(currentMap)
                         onAccountSnapshotUpdated?.invoke(snapshot)
                     },
                     onFailure = { error ->
                         // 如果失败且当前本地尚未有此账号快照，生成一个保底的基础快照，避免 UI 永远卡在骨架屏
-                        synchronized(this) {
-                            if (!_quotaSnapshots.value.containsKey(account.id)) {
+                        _quotaSnapshots.update { current ->
+                            if (!current.containsKey(account.id)) {
                                 val fallbackSnapshot = AccountQuotaSnapshot(
                                     accountId = account.id,
                                     email = account.email,
@@ -299,9 +298,9 @@ class QuotaPoller(
                                     isError = true,
                                     errorMessage = error.message
                                 )
-                                val updated = _quotaSnapshots.value.toMutableMap()
-                                updated[account.id] = fallbackSnapshot
-                                _quotaSnapshots.value = updated
+                                current + (account.id to fallbackSnapshot)
+                            } else {
+                                current
                             }
                         }
                     }

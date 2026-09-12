@@ -117,9 +117,9 @@ fun SessionMoveWorkspaceDialog(
     }
 
     // 确认按钮是否可用
-    val canConfirm = selectedTargetWorkspace != null &&
-            selectedTargetWorkspace!!.isNotBlank() &&
-            (isMultiple || !selectedTargetWorkspace.equals(originalClean, ignoreCase = true))
+    val targetWorkspace = selectedTargetWorkspace
+    val canConfirm = !targetWorkspace.isNullOrBlank() &&
+            (isMultiple || !targetWorkspace.equals(originalClean, ignoreCase = true))
 
     StudioDialogScaffold(
         title = if (isMultiple) s.sessionsMoveWorkspaceBatchTitle else s.sessionsMoveWorkspaceTitle,
@@ -220,7 +220,8 @@ fun SessionMoveWorkspaceDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (selectedTargetWorkspace != null && !selectedTargetWorkspace.equals(originalClean, ignoreCase = true)) {
+                val targetWs = selectedTargetWorkspace
+                if (targetWs != null && !targetWs.equals(originalClean, ignoreCase = true)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -231,7 +232,7 @@ fun SessionMoveWorkspaceDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = File(selectedTargetWorkspace!!).name.ifBlank { selectedTargetWorkspace!! },
+                            text = File(targetWs).name.ifBlank { targetWs },
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary
                         )

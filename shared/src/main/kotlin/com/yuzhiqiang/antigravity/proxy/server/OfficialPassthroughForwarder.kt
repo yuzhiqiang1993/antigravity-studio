@@ -182,8 +182,9 @@ internal class OfficialPassthroughForwarder(
                         }
 
                         // 2. 首包前遭遇 401 Unauthorized：触发后台静默续签
-                        if (lastStatus == 401 && accountPoolManager?.isRelayEnabled == true && currentAccount != null) {
-                            val refreshResult = accountPoolManager.refreshAccountToken(currentAccount!!.id)
+                        val account = currentAccount
+                        if (lastStatus == 401 && accountPoolManager?.isRelayEnabled == true && account != null) {
+                            val refreshResult = accountPoolManager.refreshAccountToken(account.id)
                             if (refreshResult.isSuccess) {
                                 currentAccount = refreshResult.getOrThrow()
                                 tokenRefreshed = true
@@ -195,7 +196,7 @@ internal class OfficialPassthroughForwarder(
                                 )
                             } else {
                                 val nextAccount = accountPoolManager.handle429AndSelectNext(
-                                    failedAccountId = currentAccount!!.id,
+                                    failedAccountId = account.id,
                                     hostAccountId = hostAccount?.id,
                                     reason = s.accountsRelayReasonAuth
                                 )
