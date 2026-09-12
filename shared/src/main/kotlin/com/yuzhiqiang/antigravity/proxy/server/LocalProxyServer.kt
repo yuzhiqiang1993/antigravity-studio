@@ -73,151 +73,164 @@ class LocalProxyServer(
             PlatformNetworkConfig.awaitSystemProxyPrewarm()
         }
 
-        val availablePort = findAvailablePort(desiredPort, (desiredPort + 20).coerceAtMost(65535))
-            ?: return Result.failure(IllegalStateException("No available port found near $desiredPort"))
+        val maxPort = (desiredPort + 20).coerceAtMost(65535)
+        var lastError: Exception? = null
 
-        return try {
-            val server = embeddedServer(CIO, host = "127.0.0.1", port = availablePort) {
-                intercept(ApplicationCallPipeline.Plugins) {
-                    val hostHeader = call.request.headers[HttpHeaders.Host]
-                    if (!isAllowedHost(hostHeader)) {
-                        call.respond(HttpStatusCode.Forbidden, "Forbidden: Invalid Host header")
-                        finish()
-                        return@intercept
-                    }
-                    val originHeader = call.request.headers[HttpHeaders.Origin]
-                    if (originHeader != null && !isTrustedOrigin(originHeader)) {
-                        call.respond(HttpStatusCode.Forbidden, "Forbidden: Untrusted Origin")
-                        finish()
-                        return@intercept
-                    }
-                    applyCorsHeaders(call)
+        for (candidatePort in desiredPort..maxPort) {
+            try {
+                val server = buildServer(candidatePort)
+                server.start(wait = false)
+                persistActualPort(server, candidatePort)
+                serverEngine = server
+                _isRunning.value = true
+                _actualPort.value = candidatePort
+                return Result.success(candidatePort)
+            } catch (error: Exception) {
+                lastError = error
+                val isBindError = error is java.net.BindException ||
+                        error.cause is java.net.BindException ||
+                        error.message?.contains("Address already in use", ignoreCase = true) == true
+                if (!isBindError) {
+                    return Result.failure(error)
                 }
-                routing {
-                    options("/{...}") {
-                        applyCorsHeaders(call)
-                        call.respond(HttpStatusCode.OK)
-                    }
-                    post("/{...}") {
-                        val normalizedPath = normalizeProxyPath(call.request.path())
-                        val timing = RequestTiming()
-                        when {
-                            isFixedGetPath(normalizedPath) -> respondMethodNotAllowed(call)
-                            isOfficialCatalogFetchPath(normalizedPath) -> {
-                                controlPlaneSemaphore.withPermit {
+            }
+        }
+        return Result.failure(lastError ?: IllegalStateException("No available port found near $desiredPort"))
+    }
+
+    private fun buildServer(port: Int): EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration> {
+        return embeddedServer(CIO, host = "127.0.0.1", port = port) {
+            intercept(ApplicationCallPipeline.Plugins) {
+                val hostHeader = call.request.headers[HttpHeaders.Host]
+                if (!isAllowedHost(hostHeader)) {
+                    call.respond(HttpStatusCode.Forbidden, "Forbidden: Invalid Host header")
+                    finish()
+                    return@intercept
+                }
+                val originHeader = call.request.headers[HttpHeaders.Origin]
+                if (originHeader != null && !isTrustedOrigin(originHeader)) {
+                    call.respond(HttpStatusCode.Forbidden, "Forbidden: Untrusted Origin")
+                    finish()
+                    return@intercept
+                }
+                applyCorsHeaders(call)
+            }
+            routing {
+                options("/{...}") {
+                    applyCorsHeaders(call)
+                    call.respond(HttpStatusCode.OK)
+                }
+                post("/{...}") {
+                    val normalizedPath = normalizeProxyPath(call.request.path())
+                    val timing = RequestTiming()
+                    when {
+                        isFixedGetPath(normalizedPath) -> respondMethodNotAllowed(call)
+                        isOfficialCatalogFetchPath(normalizedPath) -> {
+                            controlPlaneSemaphore.withPermit {
+                                handleChatRequest(
+                                    call = call,
+                                    timing = timing
+                                )
+                            }
+                        }
+
+                        isGenerationPath(normalizedPath) -> {
+                            val acquired = kotlinx.coroutines.withTimeoutOrNull(120_000L) {
+                                generationSemaphore.withPermit {
                                     handleChatRequest(
                                         call = call,
                                         timing = timing
                                     )
                                 }
                             }
-
-                            isGenerationPath(normalizedPath) -> {
-                                val acquired = kotlinx.coroutines.withTimeoutOrNull(120_000L) {
-                                    generationSemaphore.withPermit {
-                                        handleChatRequest(
-                                            call = call,
-                                            timing = timing
-                                        )
-                                    }
-                                }
-                                if (acquired == null) {
-                                    respondFailure(
-                                        call = call,
-                                        path = normalizedPath,
-                                        modelId = null,
-                                        timing = timing,
-                                        status = 504,
-                                        message = "生成请求并发排队等待超时 (120s)，请检查上游服务连接或稍后重试"
-                                    )
-                                }
-                            }
-
-                            else -> controlPlaneSemaphore.withPermit {
-                                handlePassthroughRequest(
+                            if (acquired == null) {
+                                respondFailure(
                                     call = call,
-                                    timing = timing
+                                    path = normalizedPath,
+                                    modelId = null,
+                                    timing = timing,
+                                    status = 504,
+                                    message = "生成请求并发排队等待超时 (120s)，请检查上游服务连接或稍后重试"
                                 )
                             }
                         }
-                    }
-                    get("/{...}") {
-                        val timing = RequestTiming()
-                        val requestPath = call.request.path()
-                        if (requestPath == "/" || requestPath == "/health" || requestPath == "/healthz") {
-                            if (requestPath == "/health" || requestPath == "/") {
-                                call.respondText(
-                                    """{"status":"ok","product":"antigravity-studio","port":$availablePort,"capabilities":{"models":true,"generate":true,"stream":true}}""",
-                                    ContentType.Application.Json
-                                )
-                            } else {
-                                call.respondText(
-                                    """{"status":"ok","product":"antigravity-studio","port":$availablePort}""",
-                                    ContentType.Application.Json
-                                )
-                            }
-                            return@get
-                        }
-                        val normalizedPath = normalizeProxyPath(call.request.path())
-                        when (normalizedPath) {
-                            "/v1/models", "/v1beta/models" -> {
-                                controlPlaneSemaphore.withPermit {
-                                    respondModelCatalog(call, timing)
-                                }
-                            }
 
-                            "/antigravity/official-catalog" -> {
-                                controlPlaneSemaphore.withPermit { respondPureOfficialCatalog(call) }
-                            }
-
-                            else -> if (isGenerationPath(normalizedPath)) {
-                                respondMethodNotAllowed(call)
-                            } else {
-                                controlPlaneSemaphore.withPermit {
-                                    handlePassthroughRequest(call, timing)
-                                }
-                            }
-                        }
-                    }
-                    delete("/{...}") {
-                        val timing = RequestTiming()
-                        controlPlaneSemaphore.withPermit {
-                            handlePassthroughRequest(call, timing)
-                        }
-                    }
-                    put("/{...}") {
-                        val timing = RequestTiming()
-                        controlPlaneSemaphore.withPermit {
-                            handlePassthroughRequest(call, timing)
-                        }
-                    }
-                    patch("/{...}") {
-                        val timing = RequestTiming()
-                        controlPlaneSemaphore.withPermit {
-                            handlePassthroughRequest(call, timing)
-                        }
-                    }
-                    head("/{...}") {
-                        val timing = RequestTiming()
-                        val requestPath = call.request.path()
-                        if (requestPath == "/" || requestPath == "/health" || requestPath == "/healthz") {
-                            call.respond(HttpStatusCode.OK)
-                            return@head
-                        }
-                        controlPlaneSemaphore.withPermit {
-                            handlePassthroughRequest(call, timing)
+                        else -> controlPlaneSemaphore.withPermit {
+                            handlePassthroughRequest(
+                                call = call,
+                                timing = timing
+                            )
                         }
                     }
                 }
+                get("/{...}") {
+                    val timing = RequestTiming()
+                    val requestPath = call.request.path()
+                    if (requestPath == "/" || requestPath == "/health" || requestPath == "/healthz") {
+                        if (requestPath == "/health" || requestPath == "/") {
+                            call.respondText(
+                                """{"status":"ok","product":"antigravity-studio","port":$port,"capabilities":{"models":true,"generate":true,"stream":true}}""",
+                                ContentType.Application.Json
+                            )
+                        } else {
+                            call.respondText(
+                                """{"status":"ok","product":"antigravity-studio","port":$port}""",
+                                ContentType.Application.Json
+                            )
+                        }
+                        return@get
+                    }
+                    val normalizedPath = normalizeProxyPath(call.request.path())
+                    when (normalizedPath) {
+                        "/v1/models", "/v1beta/models" -> {
+                            controlPlaneSemaphore.withPermit {
+                                respondModelCatalog(call, timing)
+                            }
+                        }
+
+                        "/antigravity/official-catalog" -> {
+                            controlPlaneSemaphore.withPermit { respondPureOfficialCatalog(call) }
+                        }
+
+                        else -> if (isGenerationPath(normalizedPath)) {
+                            respondMethodNotAllowed(call)
+                        } else {
+                            controlPlaneSemaphore.withPermit {
+                                handlePassthroughRequest(call, timing)
+                            }
+                        }
+                    }
+                }
+                delete("/{...}") {
+                    val timing = RequestTiming()
+                    controlPlaneSemaphore.withPermit {
+                        handlePassthroughRequest(call, timing)
+                    }
+                }
+                put("/{...}") {
+                    val timing = RequestTiming()
+                    controlPlaneSemaphore.withPermit {
+                        handlePassthroughRequest(call, timing)
+                    }
+                }
+                patch("/{...}") {
+                    val timing = RequestTiming()
+                    controlPlaneSemaphore.withPermit {
+                        handlePassthroughRequest(call, timing)
+                    }
+                }
+                head("/{...}") {
+                    val timing = RequestTiming()
+                    val requestPath = call.request.path()
+                    if (requestPath == "/" || requestPath == "/health" || requestPath == "/healthz") {
+                        call.respond(HttpStatusCode.OK)
+                        return@head
+                    }
+                    controlPlaneSemaphore.withPermit {
+                        handlePassthroughRequest(call, timing)
+                    }
+                }
             }
-            server.start(wait = false)
-            persistActualPort(server, availablePort)
-            serverEngine = server
-            _isRunning.value = true
-            _actualPort.value = availablePort
-            Result.success(availablePort)
-        } catch (error: Exception) {
-            Result.failure(error)
         }
     }
 
@@ -236,17 +249,6 @@ class LocalProxyServer(
         }
     }
 
-    private fun findAvailablePort(startPort: Int, endPort: Int): Int? {
-        for (port in startPort..endPort) {
-            try {
-                java.net.ServerSocket(port, 50, java.net.InetAddress.getByName("127.0.0.1")).use {
-                    return it.localPort
-                }
-            } catch (_: Exception) {
-            }
-        }
-        return null
-    }
 
     suspend fun stop() = lifecycleMutex.withLock {
         try {

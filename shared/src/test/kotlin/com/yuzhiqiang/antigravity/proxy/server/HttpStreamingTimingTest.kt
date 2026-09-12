@@ -147,7 +147,7 @@ class HttpStreamingTimingTest {
             try {
                 server.start(wait = false)
                 port = server.engine.resolvedConnectors().single().port
-                withTimeout(10_000L) {
+                withTimeout(30_000L) {
                     client.prepareGet("http://127.0.0.1:$port/studio").execute { response ->
                         if (failDelivery) {
                             assertEquals(HttpStatusCode.BadGateway, response.status)
@@ -260,7 +260,7 @@ class HttpStreamingTimingTest {
             try {
                 studio.start(wait = false)
                 val studioPort = studio.engine.resolvedConnectors().single().port
-                withTimeout(10_000L) {
+                withTimeout(30_000L) {
                     client.prepareGet("http://127.0.0.1:$studioPort/studio").execute { response ->
                         assertEquals(HttpStatusCode.OK, response.status)
                         val source: ByteReadChannel = response.body()

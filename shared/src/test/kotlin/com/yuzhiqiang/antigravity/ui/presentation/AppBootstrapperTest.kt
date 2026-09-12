@@ -14,6 +14,7 @@ import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionDelegate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -91,11 +92,16 @@ class AppBootstrapperTest {
             onShowOnboarding = { onboardingShown.set(true) }
         )
 
-        // 执行冷启动引导流水线
-        bootstrapper.bootstrap()
+        try {
+            // 执行冷启动引导流水线
+            bootstrapper.bootstrap()
 
-        // 验证 Phase 1 同步基座已执行
-        assertNotNull(com.yuzhiqiang.antigravity.i18n.I18nManager.currentLanguage)
+            // 验证 Phase 1 同步基座已执行
+            assertNotNull(com.yuzhiqiang.antigravity.i18n.I18nManager.currentLanguage)
+        } finally {
+            testScope.cancel()
+            proxyServer.stop()
+        }
         }
     }
 }
