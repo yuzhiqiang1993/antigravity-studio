@@ -98,7 +98,7 @@ object AccountHttpClientRegistry {
                     retryOnConnectionFailure(true)
                     auth?.let { proxyAuthenticator(it) }
                     if (isStreaming) {
-                        connectTimeout(60, TimeUnit.SECONDS)
+                        connectTimeout(15, TimeUnit.SECONDS)
                         readTimeout(900, TimeUnit.SECONDS)
                         writeTimeout(900, TimeUnit.SECONDS)
                     } else {
@@ -109,7 +109,7 @@ object AccountHttpClientRegistry {
             }
             install(HttpTimeout) {
                 if (isStreaming) {
-                    connectTimeoutMillis = 60_000L
+                    connectTimeoutMillis = 15_000L
                     requestTimeoutMillis = 900_000L
                     socketTimeoutMillis = 900_000L
                 } else {

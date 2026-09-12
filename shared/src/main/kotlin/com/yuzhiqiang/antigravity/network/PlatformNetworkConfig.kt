@@ -185,6 +185,8 @@ object PlatformNetworkConfig {
                 isPrivate172
     }
 
+    private val envProxyCache = java.util.concurrent.ConcurrentHashMap<String, Proxy>()
+
     private fun resolveEnvProxy(environment: Map<String, String>): Proxy? {
         val raw = environment["https_proxy"]
             ?: environment["http_proxy"]
@@ -194,7 +196,8 @@ object PlatformNetworkConfig {
             ?: environment["ALL_PROXY"]
             ?: return null
 
-        return parseProxy(raw)
+        return envProxyCache.computeIfAbsent(raw) { parseProxy(it) ?: Proxy.NO_PROXY }
+            .takeUnless { it == Proxy.NO_PROXY }
     }
 
     private fun parseProxy(raw: String): Proxy? {

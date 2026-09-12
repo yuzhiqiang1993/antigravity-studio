@@ -86,13 +86,13 @@ object StudioHttpClientFactory {
                     connectionPool(sharedConnectionPool)
                     proxySelector(PlatformNetworkConfig.createSmartProxySelector())
                     retryOnConnectionFailure(true)
-                    connectTimeout(60, TimeUnit.SECONDS)
+                    connectTimeout(15, TimeUnit.SECONDS)
                     readTimeout(900, TimeUnit.SECONDS)
                     writeTimeout(900, TimeUnit.SECONDS)
                 }
             }
             install(HttpTimeout) {
-                connectTimeoutMillis = 60_000L
+                connectTimeoutMillis = 15_000L
                 requestTimeoutMillis = 900_000L
                 socketTimeoutMillis = 900_000L
             }

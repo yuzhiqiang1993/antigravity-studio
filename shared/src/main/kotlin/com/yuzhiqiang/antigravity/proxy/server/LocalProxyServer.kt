@@ -556,7 +556,8 @@ class LocalProxyServer(
                 throw PayloadTooLargeException("Request body exceeds 32 MiB limit (Content-Length: $contentLength)")
             }
             val channel = call.receiveChannel()
-            val output = java.io.ByteArrayOutputStream()
+            val initialCapacity = contentLength?.takeIf { it in 1L..MAX_REQUEST_BODY_BYTES }?.toInt() ?: 16384
+            val output = java.io.ByteArrayOutputStream(initialCapacity)
             val buffer = ByteArray(8192)
             var totalBytes = 0L
             while (!channel.isClosedForRead) {
