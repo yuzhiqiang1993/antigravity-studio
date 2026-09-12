@@ -42,13 +42,19 @@ object ModelIdentity {
         return displayName.replace(pattern, "").trim()
     }
 
-    fun acceptedIds(variant: ModelRouteVariant): List<String> = listOf(
-        normalizeModelId(variant.variantId),
-        normalizeModelId(effectiveRuntimeModelId(variant)),
-        catalogKey(variant)
-    ).flatMap { id ->
-        listOf(id, stripContextWindowSuffix(id))
-    }.distinct()
+    fun acceptedIds(variant: ModelRouteVariant): List<String> {
+        val result = ArrayList<String>(6)
+        fun appendUnique(id: String) {
+            val normalized = normalizeModelId(id)
+            if (!result.contains(normalized)) result.add(normalized)
+            val stripped = stripContextWindowSuffix(normalized)
+            if (!result.contains(stripped)) result.add(stripped)
+        }
+        appendUnique(variant.variantId)
+        appendUnique(effectiveRuntimeModelId(variant))
+        appendUnique(catalogKey(variant))
+        return result
+    }
 
     fun stripReasoningLevelSuffix(value: String): String {
         val normalized = normalizeModelId(value)

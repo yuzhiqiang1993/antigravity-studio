@@ -294,14 +294,26 @@ class GeminiAdapter : ProviderAdapter {
         }
     }
 
+    private val schemaCache = java.util.concurrent.ConcurrentHashMap<JsonElement, JsonObject>()
+
     internal fun buildRequestBody(request: NeutralChatRequest): Result<JsonObject> {
         val tools = mutableListOf<Pair<com.yuzhiqiang.antigravity.proxy.model.NeutralToolDefinition, JsonObject>>()
         for (tool in request.tools) {
-            val schema = parseJsonObject(tool.parametersJson, "Gemini tool ${tool.name} parameters")
-            if (schema.isFailure) {
-                return Result.failure(schema.exceptionOrNull() ?: IllegalArgumentException("Invalid tool schema"))
+            val cached = schemaCache[tool.parametersJson]
+            val schema = if (cached != null) {
+                cached
+            } else {
+                val parsed = parseJsonObject(tool.parametersJson, "Gemini tool ${tool.name} parameters")
+                if (parsed.isFailure) {
+                    return Result.failure(parsed.exceptionOrNull() ?: IllegalArgumentException("Invalid tool schema"))
+                }
+                val result = parsed.getOrThrow()
+                if (schemaCache.size < 512) {
+                    schemaCache[tool.parametersJson] = result
+                }
+                result
             }
-            tools.add(tool to schema.getOrThrow())
+            tools.add(tool to schema)
         }
 
         val validCallNames = mutableSetOf<String>()

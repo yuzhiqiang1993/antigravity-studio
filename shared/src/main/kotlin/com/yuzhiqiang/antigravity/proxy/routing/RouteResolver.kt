@@ -17,6 +17,9 @@ import com.yuzhiqiang.antigravity.domain.model.ReasoningMappingSupport
 import com.yuzhiqiang.antigravity.domain.model.ReasoningProfile
 import com.yuzhiqiang.antigravity.proxy.model.NeutralChatRequest
 import com.yuzhiqiang.antigravity.proxy.model.NeutralContent
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -461,6 +464,27 @@ object RouteResolver {
             }) return Result.success(Unit)
 
         fun estimate(text: String): Long = (text.length + 3L) / 4L
+        fun estimateJson(element: JsonElement): Long {
+            var len = 0L
+            fun walk(el: JsonElement) {
+                when (el) {
+                    is JsonPrimitive -> len += el.content.length + 2L
+                    is JsonObject -> {
+                        len += 2L
+                        el.forEach { (k, v) ->
+                            len += k.length + 3L
+                            walk(v)
+                        }
+                    }
+                    is JsonArray -> {
+                        len += 2L
+                        el.forEach { walk(it) }
+                    }
+                }
+            }
+            walk(element)
+            return (len + 3L) / 4L
+        }
         var tokens = 3L
         request.systemPrompt?.let { tokens += 4L + estimate(it) }
         request.messages.forEach { message ->
@@ -484,10 +508,10 @@ object RouteResolver {
         }
         request.tools.forEach { tool ->
             tokens += 8L + estimate(tool.name) + estimate(tool.description) +
-                    estimate(tool.parametersJson.toString())
+                    estimateJson(tool.parametersJson)
         }
         request.extraBody.forEach { (key, value) ->
-            tokens += 8L + estimate(key) + estimate(value.toString())
+            tokens += 8L + estimate(key) + estimateJson(value)
         }
         val protectedTokens = tokens + maxOf(256L, (tokens * 5L + 99L) / 100L)
         return if (protectedTokens <= limit) {

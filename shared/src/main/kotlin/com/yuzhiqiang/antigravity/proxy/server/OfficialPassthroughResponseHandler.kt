@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class OfficialResponseHandlingResult(
     val status: Int,
@@ -215,7 +216,7 @@ internal class OfficialPassthroughResponseHandler(
             call.response.headers.append("X-Accel-Buffering", "no")
             OfficialPassthroughHttpSupport.copyForwardResponseHeaders(call, response)
             call.respondBytesWriter(contentType = responseContentType, status = response.status) {
-                val observationChannel = Channel<Pair<ByteArray, Long>>(Channel.UNLIMITED)
+                val observationChannel = Channel<Pair<ByteArray, Long>>(128)
                 val observationJob = CoroutineScope(Dispatchers.Default).launch {
                     try {
                         for ((chunkBytes, atMs) in observationChannel) {
@@ -272,7 +273,9 @@ internal class OfficialPassthroughResponseHandler(
                     }
                 } finally {
                     observationChannel.close()
-                    observationJob.join()
+                    withTimeoutOrNull(2_000L) {
+                        observationJob.join()
+                    } ?: observationJob.cancel()
                 }
             }
             val streamTiming = timingTracker.deliveredSnapshot()
