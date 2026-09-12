@@ -383,9 +383,14 @@ class GeminiAdapter : ProviderAdapter {
                     }
                 }
             }
+            val safeParts = if (parts.isEmpty()) {
+                listOf(buildJsonObject { put("text", "") })
+            } else {
+                parts
+            }
             contents.add(buildJsonObject {
                 put("role", if (message.role == NeutralRole.ASSISTANT) "model" else "user")
-                put("parts", JsonArray(parts))
+                put("parts", JsonArray(safeParts))
             })
         }
 
