@@ -6,6 +6,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -82,6 +83,7 @@ class AccountPoolManager(
     private val roundRobinCounter = AtomicInteger(0)
 
     // 兼容单出口摘要；作为 _hostServingAccounts 的衍生状态保持单一真实源 (SSOT)。
+    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
     val servingAccountId: StateFlow<String?> = object : StateFlow<String?> {
         override val value: String? get() = _hostServingAccounts.value.values.firstOrNull()
         override val replayCache: List<String?> get() = listOf(value)

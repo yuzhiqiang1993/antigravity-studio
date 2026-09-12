@@ -265,6 +265,9 @@ class UniversalModelCatalogParserTest {
         val total = long("totalTokenCount")
 
         assertEquals(1500L, prompt)
+        assertEquals(500L, cached)
+        assertEquals(80L, reasoning)
+        assertEquals(200L, output)
         assertEquals(1780L, total)
     }
 

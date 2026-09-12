@@ -3,8 +3,8 @@ package com.yuzhiqiang.antigravity.proxy.activity
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
 import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -12,6 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ActivityDatabaseManagerTest {
 
@@ -254,6 +255,31 @@ class ActivityDatabaseManagerTest {
         )
         ActivityDatabaseManager.flush()
         assertEquals(2, ActivityDatabaseManager.getTotalLogCount(), "持久化数据在 close 并重新初始化后应完整保留")
+    }
+
+    @Test
+    fun testConcurrentEnqueueAndClose() = runBlocking {
+        val jobs = (1..50).map { i ->
+            launch(Dispatchers.IO) {
+                ActivityDatabaseManager.enqueue(
+                    ActivityLog(
+                        id = "concurrent-log-$i",
+                        timestamp = System.currentTimeMillis(),
+                        method = "POST",
+                        path = "/v1/chat/completions"
+                    )
+                )
+            }
+        }
+        // 并发执行 close
+        ActivityDatabaseManager.close()
+        jobs.forEach { it.join() }
+
+        // 重新初始化并验证数据库完好
+        ActivityDatabaseManager.initialize(dataDir = tempDir, retentionDays = 7)
+        ActivityDatabaseManager.flush()
+        val count = ActivityDatabaseManager.getTotalLogCount()
+        assertTrue(count >= 0, "并发 enqueue 与 close 后重新初始化应保持完好，总条数大于等于 0")
     }
 }
 

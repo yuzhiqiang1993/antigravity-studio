@@ -39,6 +39,7 @@ object ActivityDatabaseManager {
     private var database: ActivityRoomDatabase? = null
     private val isInitializedState = MutableStateFlow(false)
     private var scope: CoroutineScope? = null
+    private var workerJob: Job? = null
 
     private fun createWriteChannel() = Channel<WriteCommand>(
         capacity = WRITE_QUEUE_CAPACITY,
@@ -65,15 +66,13 @@ object ActivityDatabaseManager {
             database = db
             isInitializedState.value = true
 
-            if (writeChannel.isClosedForSend) {
-                writeChannel = createWriteChannel()
-            }
+            writeChannel = createWriteChannel()
 
             val coroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob() + CoroutineName("ActivityDbWorker"))
             scope = coroutineScope
 
             // 1. 启动批量写入消费协程
-            startBatchWriter(coroutineScope, db.activityLogDao())
+            workerJob = startBatchWriter(coroutineScope, db.activityLogDao())
 
             // 2. 启动时执行一次过期日志清理
             coroutineScope.launch {
@@ -98,7 +97,7 @@ object ActivityDatabaseManager {
      * 立即同步将缓冲区内积压的所有日志刷盘入库（例如在应用退出或切换前调用）
      */
     suspend fun flush() {
-        if (database == null || writeChannel.isClosedForSend) return
+        if (database == null) return
         val completion = CompletableDeferred<Unit>()
         try {
             writeChannel.send(WriteCommand.Flush(completion))
@@ -112,11 +111,14 @@ object ActivityDatabaseManager {
      * 停止写入队列并安全关闭数据库
      */
     suspend fun close() = withContext(Dispatchers.IO) {
+        val db = database ?: return@withContext
         flush()
         writeChannel.close()
+        workerJob?.join()
+        workerJob = null
         scope?.cancel()
         scope = null
-        runCatching { database?.close() }
+        runCatching { db.close() }
         database = null
         isInitializedState.value = false
     }
@@ -244,8 +246,8 @@ object ActivityDatabaseManager {
         }
     }
 
-    private fun startBatchWriter(coroutineScope: CoroutineScope, dao: ActivityLogDao) {
-        coroutineScope.launch {
+    private fun startBatchWriter(coroutineScope: CoroutineScope, dao: ActivityLogDao): Job {
+        return coroutineScope.launch {
             val logBatch = ArrayList<ActivityLogEntity>(BATCH_SIZE)
             val payloadBatch = ArrayList<ActivityPayloadEntity>(BATCH_SIZE)
             var lastFlushTime = System.currentTimeMillis()
@@ -264,37 +266,51 @@ object ActivityDatabaseManager {
                 }
             }
 
-            while (isActive) {
-                val cmd = try {
-                    withTimeoutOrNull(BATCH_FLUSH_INTERVAL_MS) {
-                        writeChannel.receive()
-                    }
-                } catch (_: Exception) {
-                    null
-                }
-
-                when (cmd) {
-                    is WriteCommand.Log -> {
-                        val (entity, payload) = cmd.log.toEntities(json)
-                        logBatch.add(entity)
-                        if (payload != null) {
-                            payloadBatch.add(payload)
+            try {
+                while (isActive) {
+                    val result = try {
+                        withTimeoutOrNull(BATCH_FLUSH_INTERVAL_MS) {
+                            writeChannel.receiveCatching()
                         }
+                    } catch (_: CancellationException) {
+                        null
                     }
-                    is WriteCommand.Flush -> {
-                        doFlush()
-                        cmd.completion.complete(Unit)
+
+                    if (result == null) {
+                        // 超时无新数据或被取消，检查是否超时需要刷盘
+                        val now = System.currentTimeMillis()
+                        if (logBatch.isNotEmpty() && now - lastFlushTime >= BATCH_FLUSH_INTERVAL_MS) {
+                            doFlush()
+                        }
+                        if (!isActive) break
+                        continue
                     }
-                    null -> {
-                        // 超时无新数据，检查是否需要刷出存量
+
+                    if (result.isClosed) {
+                        // 队列已关闭且所有缓冲元素已消费完毕，退出循环
+                        break
+                    }
+
+                    when (val cmd = result.getOrNull()) {
+                        is WriteCommand.Log -> {
+                            val (entity, payload) = cmd.log.toEntities(json)
+                            logBatch.add(entity)
+                            if (payload != null) {
+                                payloadBatch.add(payload)
+                            }
+                            if (logBatch.size >= BATCH_SIZE) {
+                                doFlush()
+                            }
+                        }
+                        is WriteCommand.Flush -> {
+                            doFlush()
+                            cmd.completion.complete(Unit)
+                        }
+                        null -> Unit
                     }
                 }
-
-                val now = System.currentTimeMillis()
-                val shouldFlush = logBatch.size >= BATCH_SIZE ||
-                        (logBatch.isNotEmpty() && (now - lastFlushTime >= BATCH_FLUSH_INTERVAL_MS))
-
-                if (shouldFlush) {
+            } finally {
+                withContext(NonCancellable) {
                     doFlush()
                 }
             }
