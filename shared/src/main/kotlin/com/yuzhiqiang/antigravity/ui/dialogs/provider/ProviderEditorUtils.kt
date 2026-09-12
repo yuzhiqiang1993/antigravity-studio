@@ -29,11 +29,11 @@ fun formatTokenDisplay(limit: Long?): String {
     OUTPUT_TOKEN_LIMIT_OPTIONS.find { it.first == limit }?.let { return it.second.substringBefore(" ") }
 
     return when {
-        limit >= 1_048_576L && limit % 1_048_576L == 0L -> "${limit / 1_048_576L}M"
         limit >= 1_000_000L && limit % 1_000_000L == 0L -> "${limit / 1_000_000L}M"
+        limit >= 1_048_576L && limit % 1_048_576L == 0L -> "${limit / 1_048_576L}M"
         limit >= 1_000_000L -> "${((limit / 100_000.0).toInt()) / 10.0}M"
-        limit >= 1024L && limit % 1024L == 0L -> "${limit / 1024L}K"
         limit >= 1000L && limit % 1000L == 0L -> "${limit / 1000L}K"
+        limit >= 1024L && limit % 1024L == 0L -> "${limit / 1024L}K"
         limit >= 1000L -> "${limit / 1000L}K"
         else -> limit.toString()
     }
