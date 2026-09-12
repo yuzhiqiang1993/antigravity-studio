@@ -153,17 +153,6 @@ fun ActivityDetailDialog(
                             MaterialTheme.colorScheme.primary
                         }
                         DetailItemRow(s.activityDetailDuration, durationFormatted, highlightColor = durationColor)
-                        log.queueWaitMs?.let {
-                            DetailItemRow(s.activityDetailQueueWait, formatDuration(it))
-                        }
-                        log.firstByteMs?.let { ttfb ->
-                            DetailItemRow(
-                                s.activityDetailFirstByte,
-                                formatDuration(ttfb),
-                                highlightColor = getFirstTokenLatencyTier(ttfb)
-                                    .toColor(MaterialTheme.colorScheme.secondary)
-                            )
-                        }
                         log.firstTokenMs?.let { ttft ->
                             val ttftFormatted = if (ttft >= 1000L) {
                                 "${formatDuration(ttft)} ($ttft ms)"

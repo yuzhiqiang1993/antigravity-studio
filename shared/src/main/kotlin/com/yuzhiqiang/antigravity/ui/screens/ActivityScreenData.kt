@@ -77,8 +77,6 @@ data class ModelLatencyStat(
     val modelId: String,
     val displayName: String? = null,
     val sampleCount: Int,
-    val p50FirstByteMs: Long = 0L,
-    val p95FirstByteMs: Long = 0L,
     val averageFirstTokenMs: Long,
     val minFirstTokenMs: Long,
     val maxFirstTokenMs: Long,
@@ -95,7 +93,6 @@ data class ModelLatencyStat(
     val p50Tps: Double? = null,
     val throughputSampleCount: Int = 0,
     val p95MaxChunkGapMs: Long = 0L,
-    val averageQueueWaitMs: Long? = null,
     val totalStallCount: Int = 0,
     val completedCount: Int,
     val totalRequests: Int
@@ -182,7 +179,6 @@ internal fun calculateModelLatencyStats(logs: List<ActivityLog>): List<ModelLate
             val (modelId, resolvedDisplayName) = groupedLogs.first().first
             val modelLogs = groupedLogs.map { it.second }
             val successfulLogs = modelLogs.filter { !it.isPending && it.statusCode in 200..399 }
-            val firstByteLogs = successfulLogs.mapNotNull { it.firstByteMs?.takeIf { ms -> ms >= 0L } }
             val firstTokenLogs = firstTokenSamples(modelLogs)
             val avgFirstToken = if (firstTokenLogs.isNotEmpty()) firstTokenLogs.average().toLong() else 0L
             val minFirstToken = if (firstTokenLogs.isNotEmpty()) firstTokenLogs.minOrNull() ?: 0L else 0L
@@ -211,17 +207,12 @@ internal fun calculateModelLatencyStats(logs: List<ActivityLog>): List<ModelLate
             val gapList = successfulLogs.mapNotNull { it.maxChunkGapMs?.takeIf { gap -> gap > 0 } }
             val p95MaxGap = calculatePercentile(gapList, 95.0)
 
-            val queueWaitList = successfulLogs.mapNotNull { it.queueWaitMs }
-            val avgQueueWait = if (queueWaitList.isNotEmpty()) queueWaitList.average().toLong() else null
-
             val totalStalls = successfulLogs.sumOf { it.stallCount }
 
             ModelLatencyStat(
                 modelId = modelId,
                 displayName = resolvedDisplayName,
                 sampleCount = firstTokenLogs.size,
-                p50FirstByteMs = calculatePercentile(firstByteLogs, 50.0),
-                p95FirstByteMs = calculatePercentile(firstByteLogs, 95.0),
                 averageFirstTokenMs = avgFirstToken,
                 minFirstTokenMs = minFirstToken,
                 maxFirstTokenMs = maxFirstToken,
@@ -238,7 +229,6 @@ internal fun calculateModelLatencyStats(logs: List<ActivityLog>): List<ModelLate
                 p50Tps = p50Tps,
                 throughputSampleCount = tpsList.size,
                 p95MaxChunkGapMs = p95MaxGap,
-                averageQueueWaitMs = avgQueueWait,
                 totalStallCount = totalStalls,
                 completedCount = completedLogs.size,
                 totalRequests = modelLogs.size

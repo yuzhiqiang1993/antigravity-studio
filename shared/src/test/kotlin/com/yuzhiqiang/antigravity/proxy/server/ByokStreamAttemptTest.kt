@@ -204,7 +204,6 @@ class ByokStreamAttemptTest {
 
         val result = attempt.await()
         assertTrue(result.isSuccessful)
-        assertEquals(200L, result.firstByteMs)
         assertEquals(200L, result.firstTokenMs)
         assertEquals(2600L, result.lastTokenMs)
         assertEquals(2100L, result.maxChunkGapMs)
@@ -437,7 +436,6 @@ class ByokStreamAttemptTest {
             clockMs = { now }, onFrames = { now += 5000L }
         )
         assertTrue(result.isSuccessful)
-        assertEquals(200L, result.firstByteMs)
         assertEquals(200L, result.firstTokenMs)
         assertEquals(200L, result.lastTokenMs)
         assertEquals(0L, result.maxChunkGapMs)
@@ -456,7 +454,6 @@ class ByokStreamAttemptTest {
             clockMs = { 9000L }, onFrames = {}, onFirstToken = { published += it }
         )
         assertTrue(result.isSuccessful)
-        assertEquals(null, result.firstByteMs)
         assertEquals(null, result.firstTokenMs)
         assertEquals(null, result.lastTokenMs)
         assertTrue(published.isEmpty())
@@ -485,7 +482,6 @@ class ByokStreamAttemptTest {
             clockMs = { 5000L }, onFrames = {}, onFirstToken = { published += it }
         )
         assertTrue(result.isSuccessful)
-        assertEquals(3000L, result.firstByteMs)
         assertEquals(3000L, result.firstTokenMs)
         assertEquals(listOf(3000L), published)
     }

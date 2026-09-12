@@ -114,8 +114,7 @@ class LocalProxyServer(
                                 controlPlaneSemaphore.withPermit {
                                     handleChatRequest(
                                         call = call,
-                                        timing = timing,
-                                        queueWaitMs = timing.elapsedMs()
+                                        timing = timing
                                     )
                                 }
                             }
@@ -124,8 +123,7 @@ class LocalProxyServer(
                                 generationSemaphore.withPermit {
                                     handleChatRequest(
                                         call = call,
-                                        timing = timing,
-                                        queueWaitMs = timing.elapsedMs()
+                                        timing = timing
                                     )
                                 }
                             }
@@ -133,8 +131,7 @@ class LocalProxyServer(
                             else -> controlPlaneSemaphore.withPermit {
                                 handlePassthroughRequest(
                                     call = call,
-                                    timing = timing,
-                                    queueWaitMs = timing.elapsedMs()
+                                    timing = timing
                                 )
                             }
                         }
@@ -160,7 +157,7 @@ class LocalProxyServer(
                         when (normalizedPath) {
                             "/v1/models", "/v1beta/models" -> {
                                 controlPlaneSemaphore.withPermit {
-                                    respondModelCatalog(call, timing, queueWaitMs = timing.elapsedMs())
+                                    respondModelCatalog(call, timing)
                                 }
                             }
 
@@ -172,7 +169,7 @@ class LocalProxyServer(
                                 respondMethodNotAllowed(call)
                             } else {
                                 controlPlaneSemaphore.withPermit {
-                                    handlePassthroughRequest(call, timing, queueWaitMs = timing.elapsedMs())
+                                    handlePassthroughRequest(call, timing)
                                 }
                             }
                         }
@@ -180,19 +177,19 @@ class LocalProxyServer(
                     delete("/{...}") {
                         val timing = RequestTiming()
                         controlPlaneSemaphore.withPermit {
-                            handlePassthroughRequest(call, timing, queueWaitMs = timing.elapsedMs())
+                            handlePassthroughRequest(call, timing)
                         }
                     }
                     put("/{...}") {
                         val timing = RequestTiming()
                         controlPlaneSemaphore.withPermit {
-                            handlePassthroughRequest(call, timing, queueWaitMs = timing.elapsedMs())
+                            handlePassthroughRequest(call, timing)
                         }
                     }
                     patch("/{...}") {
                         val timing = RequestTiming()
                         controlPlaneSemaphore.withPermit {
-                            handlePassthroughRequest(call, timing, queueWaitMs = timing.elapsedMs())
+                            handlePassthroughRequest(call, timing)
                         }
                     }
                     head("/{...}") {
@@ -203,7 +200,7 @@ class LocalProxyServer(
                             return@head
                         }
                         controlPlaneSemaphore.withPermit {
-                            handlePassthroughRequest(call, timing, queueWaitMs = timing.elapsedMs())
+                            handlePassthroughRequest(call, timing)
                         }
                     }
                 }
@@ -258,8 +255,7 @@ class LocalProxyServer(
 
     private suspend fun handleChatRequest(
         call: ApplicationCall,
-        timing: RequestTiming,
-        queueWaitMs: Long
+        timing: RequestTiming
     ) {
         val path = normalizeProxyPath(call.request.path())
         val clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call)
@@ -278,7 +274,6 @@ class LocalProxyServer(
                 timing = timing,
                 status = status.value,
                 message = message,
-                queueWaitMs = queueWaitMs,
                 clientSource = clientSource,
                 requestHeaders = reqHeaders,
                 responseBody = if (isDebug) message else null
@@ -288,7 +283,7 @@ class LocalProxyServer(
         val rawBody = rawBytes.toString(Charsets.UTF_8)
 
         if (isOfficialCatalogFetchPath(path)) {
-            officialCatalogHandler.forwardOfficialCatalog(call, path, rawBody, timing, queueWaitMs)
+            officialCatalogHandler.forwardOfficialCatalog(call, path, rawBody, timing)
             return
         }
 
@@ -302,7 +297,6 @@ class LocalProxyServer(
                 timing,
                 400,
                 message,
-                queueWaitMs = queueWaitMs,
                 clientSource = clientSource,
                 requestHeaders = reqHeaders,
                 requestBody = if (isDebug) rawBody else null,
@@ -321,7 +315,6 @@ class LocalProxyServer(
                 timing,
                 400,
                 "Missing model ID in request",
-                queueWaitMs = queueWaitMs,
                 clientSource = clientSource,
                 requestHeaders = reqHeaders,
                 requestBody = if (isDebug) rawBody else null,
@@ -344,7 +337,6 @@ class LocalProxyServer(
                     timing,
                     400,
                     message,
-                    queueWaitMs = queueWaitMs,
                     clientSource = clientSource,
                     requestHeaders = reqHeaders,
                     requestBody = if (isDebug) rawBody else null,
@@ -367,7 +359,6 @@ class LocalProxyServer(
                     timing,
                     status,
                     message,
-                    queueWaitMs = queueWaitMs,
                     clientSource = clientSource,
                     requestHeaders = reqHeaders,
                     requestBody = if (isDebug) rawBody else null,
@@ -380,8 +371,7 @@ class LocalProxyServer(
                 path,
                 timing,
                 routeResult.getOrThrow(),
-                rawBody,
-                queueWaitMs
+                rawBody
             )
             return
         }
@@ -391,15 +381,13 @@ class LocalProxyServer(
             path,
             rawBytes,
             requestedModelId,
-            timing,
-            queueWaitMs
+            timing
         )
     }
 
     private suspend fun handlePassthroughRequest(
         call: ApplicationCall,
-        timing: RequestTiming,
-        queueWaitMs: Long? = null
+        timing: RequestTiming
     ) {
         val path = normalizeProxyPath(call.request.path())
         val clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call)
@@ -421,7 +409,6 @@ class LocalProxyServer(
                     status = status.value,
                     message = message,
                     method = call.request.httpMethod.value,
-                    queueWaitMs = queueWaitMs,
                     clientSource = clientSource,
                     requestHeaders = reqHeaders,
                     responseBody = if (isDebug) message else null
@@ -436,8 +423,7 @@ class LocalProxyServer(
             path = path,
             rawBody = rawBody,
             modelId = null,
-            timing = timing,
-            queueWaitMs = queueWaitMs
+            timing = timing
         )
     }
 
@@ -487,8 +473,7 @@ class LocalProxyServer(
 
     private suspend fun respondModelCatalog(
         call: ApplicationCall,
-        timing: RequestTiming,
-        queueWaitMs: Long
+        timing: RequestTiming
     ) {
         val path = call.request.path().ifBlank { "/v1beta/models" }
         val config = configStore.currentConfig
@@ -518,7 +503,6 @@ class LocalProxyServer(
                     isOfficialPassthrough = false,
                     timestamp = timing.wallTimeMs,
                     errorMessage = responseError?.let { "响应交付失败：${it.message ?: it::class.simpleName}" },
-                    queueWaitMs = queueWaitMs,
                     requestHeaders = if (isDebug) extractRequestHeaders(call) else null,
                     responseBody = if (isDebug) responseJson.toString() else null
                 )
@@ -640,7 +624,6 @@ class LocalProxyServer(
         status: Int,
         message: String,
         method: String = "POST",
-        queueWaitMs: Long? = null,
         clientSource: String? = null,
         requestHeaders: Map<String, String>? = null,
         requestBody: String? = null,
@@ -667,7 +650,6 @@ class LocalProxyServer(
                 isOfficialPassthrough = false,
                 timestamp = timing.wallTimeMs,
                 errorMessage = responseError?.let { "$message；响应交付失败：${it.message ?: it::class.simpleName}" } ?: message,
-                queueWaitMs = queueWaitMs,
                 requestHeaders = requestHeaders,
                 requestBody = requestBody,
                 responseHeaders = responseHeaders,

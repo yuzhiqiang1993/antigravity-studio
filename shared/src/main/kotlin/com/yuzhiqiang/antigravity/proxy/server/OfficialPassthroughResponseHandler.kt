@@ -124,7 +124,6 @@ internal class OfficialPassthroughResponseHandler(
                     id = logId,
                     statusCode = if (deliveryError == null) status else 502,
                     durationMs = timing.elapsedMs(),
-                    firstByteMs = bodyReadyMs,
                     errorMessage = deliveryError?.message,
                     errorSource = deliveryError?.let { StreamErrorSource.STUDIO_PROXY.name },
                     usage = nonStreamingUsage,
@@ -185,7 +184,7 @@ internal class OfficialPassthroughResponseHandler(
         }
 
         var lastReadAt = firstReadAt
-        val timingTracker = StreamTimingTracker(timing.startTimeMs).apply { recordFirstByte(firstReadAt) }
+        val timingTracker = StreamTimingTracker(timing.startTimeMs)
         var latestUsage: NeutralUsage? = null
         var latestResponseModelId: String? = null
         val sseBuffer = StringBuilder()
@@ -274,7 +273,6 @@ internal class OfficialPassthroughResponseHandler(
                     id = logId,
                     statusCode = if (streamErrorCaught != null) 502 else status,
                     durationMs = timing.elapsedMs(),
-                    firstByteMs = streamTiming.firstByteMs,
                     firstTokenMs = streamTiming.firstTokenMs,
                     lastTokenMs = streamTiming.lastTokenMs,
                     maxChunkGapMs = streamTiming.maxChunkGapMs,
@@ -309,7 +307,6 @@ internal class OfficialPassthroughResponseHandler(
                     },
                     usage = latestUsage,
                     responseModelId = latestResponseModelId,
-                    firstByteMs = streamTiming.firstByteMs,
                     firstTokenMs = streamTiming.firstTokenMs,
                     lastTokenMs = streamTiming.lastTokenMs,
                     maxChunkGapMs = streamTiming.maxChunkGapMs,

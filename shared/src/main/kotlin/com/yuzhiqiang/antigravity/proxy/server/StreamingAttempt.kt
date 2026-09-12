@@ -17,7 +17,6 @@ internal data class StreamAttemptResult(
     val error: NeutralStreamChunk.Error?,
     val usage: NeutralUsage?,
     val responseModelId: String? = null,
-    val firstByteMs: Long? = null,
     val firstTokenMs: Long? = null,
     val lastTokenMs: Long? = null,
     val maxChunkGapMs: Long? = null,
@@ -96,7 +95,6 @@ internal suspend fun streamProviderAttempt(
             error = error,
             usage = latestUsage,
             responseModelId = responseModelId,
-            firstByteMs = timing.firstByteMs,
             firstTokenMs = timing.firstTokenMs,
             lastTokenMs = timing.lastTokenMs,
             maxChunkGapMs = timing.maxChunkGapMs,
@@ -186,7 +184,6 @@ internal suspend fun streamProviderAttempt(
         val eventType = chunk.javaClass.simpleName
         eventCounts[eventType] = (eventCounts[eventType] ?: 0) + 1
         val chunkReceivedAt = clockMs()
-        observed.observedAtMs?.let(timingTracker::recordFirstByte)
         idleDeadlineMs = chunkReceivedAt + idleTimeoutMs
         if (chunk is NeutralStreamChunk.Error) return fail(chunk)
 

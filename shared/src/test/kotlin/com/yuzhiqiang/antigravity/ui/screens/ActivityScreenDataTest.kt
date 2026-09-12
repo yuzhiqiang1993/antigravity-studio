@@ -33,42 +33,6 @@ class ActivityScreenDataTest {
     }
 
     @Test
-    fun firstBytePercentilesKeepZero() {
-        val success = ActivityLog(
-            id = "success", method = "POST", path = "/generate",
-            modelIdentity = ActivityModelIdentity(variantId = "model"),
-            firstByteMs = 100L
-        )
-        val stat = calculateModelLatencyStats(
-            listOf(success, success.copy(id = "zero", firstByteMs = 0L))
-        ).single()
-
-        assertEquals(0L, stat.p50FirstByteMs)
-        assertEquals(100L, stat.p95FirstByteMs)
-    }
-
-    @Test
-    fun firstBytePercentilesExcludeNegativeMissingFailedAndPending() {
-        val success = ActivityLog(
-            id = "success", method = "POST", path = "/generate",
-            modelIdentity = ActivityModelIdentity(variantId = "model"),
-            firstByteMs = 100L
-        )
-        val excludedLogs = listOf(
-            success.copy(id = "negative", firstByteMs = -1L),
-            success.copy(id = "missing", firstByteMs = null),
-            success.copy(id = "failed", statusCode = 502, firstByteMs = 300L),
-            success.copy(id = "pending", isPending = true, firstByteMs = 200L)
-        )
-
-        for (excluded in excludedLogs) {
-            val stat = calculateModelLatencyStats(listOf(success, excluded)).single()
-            assertEquals(100L, stat.p50FirstByteMs, excluded.id)
-            assertEquals(100L, stat.p95FirstByteMs, excluded.id)
-        }
-    }
-
-    @Test
     fun testCalculatePercentiles() {
         val longs = listOf(100L, 200L, 300L, 400L, 500L)
         assertEquals(300L, calculatePercentile(longs, 50.0))
@@ -91,7 +55,6 @@ class ActivityScreenDataTest {
                 modelIdentity = ActivityModelIdentity(variantId = "claude-3-7-sonnet"),
                 statusCode = 200,
                 durationMs = 4000L,
-                firstByteMs = 600L,
                 firstTokenMs = 1000L,
                 lastTokenMs = 3500L,
                 generationDurationMs = 2500L,
@@ -100,8 +63,7 @@ class ActivityScreenDataTest {
                 timePerOutputTokenMs = 20.0,
                 maxChunkGapMs = 300L,
                 stallCount = 0,
-                stallDurationMs = 0L,
-                queueWaitMs = 20L
+                stallDurationMs = 0L
             ),
             ActivityLog(
                 id = "2",
@@ -110,7 +72,6 @@ class ActivityScreenDataTest {
                 modelIdentity = ActivityModelIdentity(variantId = "claude-3-7-sonnet"),
                 statusCode = 200,
                 durationMs = 6000L,
-                firstByteMs = 900L,
                 firstTokenMs = 2000L,
                 lastTokenMs = 5000L,
                 generationDurationMs = 3000L,
@@ -119,8 +80,7 @@ class ActivityScreenDataTest {
                 timePerOutputTokenMs = 33.3,
                 maxChunkGapMs = 2500L,
                 stallCount = 1,
-                stallDurationMs = 2500L,
-                queueWaitMs = 80L
+                stallDurationMs = 2500L
             ),
             ActivityLog(
                 id = "failed",
@@ -129,11 +89,9 @@ class ActivityScreenDataTest {
                 modelIdentity = ActivityModelIdentity(variantId = "claude-3-7-sonnet"),
                 statusCode = 500,
                 durationMs = 100L,
-                firstByteMs = 50L,
                 firstTokenMs = 60L,
                 tokensPerSecond = 1000.0,
-                stallCount = 3,
-                queueWaitMs = 1L
+                stallCount = 3
             )
         )
 
@@ -142,8 +100,6 @@ class ActivityScreenDataTest {
         val stat = stats.first()
         assertEquals("claude-3-7-sonnet", stat.modelId)
         assertEquals(2, stat.sampleCount)
-        assertEquals(600L, stat.p50FirstByteMs)
-        assertEquals(900L, stat.p95FirstByteMs)
         assertEquals(1500L, stat.averageFirstTokenMs)
         assertEquals(1000L, stat.minFirstTokenMs)
         assertEquals(2000L, stat.maxFirstTokenMs)
@@ -158,7 +114,6 @@ class ActivityScreenDataTest {
         assertEquals(500.0, stat.maxTps)
         assertEquals(1, stat.totalStallCount)
         assertEquals(2500L, stat.p95MaxChunkGapMs)
-        assertEquals(50L, stat.averageQueueWaitMs)
         assertEquals(2, stat.completedCount)
         assertEquals(3, stat.totalRequests)
     }

@@ -107,7 +107,6 @@ class ActivityDatabaseManagerTest {
                 statusCode = 200,
                 durationMs = 2500L,
                 isOfficialPassthrough = false,
-                firstByteMs = 150L,
                 firstTokenMs = 450L,
                 lastTokenMs = 2400L,
                 generationDurationMs = 1950L,
@@ -116,7 +115,6 @@ class ActivityDatabaseManagerTest {
                 maxChunkGapMs = 80L,
                 stallCount = 1,
                 stallDurationMs = 90L,
-                queueWaitMs = 15L,
                 retryCount = 1,
                 sessionId = "sess-123",
                 hostAccountEmail = "host@test.com",
@@ -144,7 +142,6 @@ class ActivityDatabaseManagerTest {
             // 验证核心推理指标与流式卡顿观测指标均未丢失
             assertEquals(650L, restored.reasoningTokens, "reasoningTokens 应正确持久化与还原")
             assertEquals(10L, restored.unattributedTokens, "unattributedTokens 应正确持久化与还原")
-            assertEquals(150L, restored.firstByteMs, "firstByteMs (TTFB) 应正确持久化与还原")
             assertEquals(2400L, restored.lastTokenMs, "lastTokenMs 应正确持久化与还原")
             assertEquals(1950L, restored.generationDurationMs, "generationDurationMs 应正确持久化与还原")
             assertEquals(51.2, restored.tokensPerSecond, "tokensPerSecond 应正确持久化与还原")
@@ -152,7 +149,6 @@ class ActivityDatabaseManagerTest {
             assertEquals(80L, restored.maxChunkGapMs, "maxChunkGapMs 应正确持久化与还原")
             assertEquals(1, restored.stallCount, "stallCount 应正确持久化与还原")
             assertEquals(90L, restored.stallDurationMs, "stallDurationMs 应正确持久化与还原")
-            assertEquals(15L, restored.queueWaitMs, "queueWaitMs 应正确持久化与还原")
             assertEquals("host@test.com", restored.hostAccountEmail, "hostAccountEmail 应正确持久化与还原")
             assertEquals("target-account-id", restored.routedAccountId, "routedAccountId 应正确持久化与还原")
 

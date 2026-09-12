@@ -33,8 +33,7 @@ class ByokForwardHandler(
         path: String,
         timing: RequestTiming,
         route: ResolvedRoute,
-        rawBody: String? = null,
-        queueWaitMs: Long? = null
+        rawBody: String? = null
     ) {
         val cloudCode = path.contains("/v1internal")
         val stream = route.request.stream
@@ -67,7 +66,6 @@ class ByokForwardHandler(
             providerName = route.provider.name,
             isOfficialPassthrough = false,
             timestamp = timing.wallTimeMs,
-            queueWaitMs = queueWaitMs,
             sessionId = sessionId,
             requestHeaders = reqHeaders,
             requestBody = if (isDebug) rawBody else null
@@ -357,7 +355,6 @@ class ByokForwardHandler(
             errorSource = errorSource?.name,
             usage = latestUsage,
             responseModelId = latestResponseModelId,
-            firstByteMs = snapshot.firstByteMs,
             firstTokenMs = snapshot.firstTokenMs,
             lastTokenMs = snapshot.lastTokenMs,
             maxChunkGapMs = snapshot.maxChunkGapMs,

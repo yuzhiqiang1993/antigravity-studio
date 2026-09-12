@@ -3,7 +3,6 @@ package com.yuzhiqiang.antigravity.proxy.server
 internal const val STREAM_STALL_THRESHOLD_MS = 2_000L
 
 internal data class StreamTimingSnapshot(
-    val firstByteMs: Long?,
     val firstTokenMs: Long?,
     val lastTokenMs: Long?,
     val maxChunkGapMs: Long?,
@@ -11,13 +10,12 @@ internal data class StreamTimingSnapshot(
     val stallDurationMs: Long?
 )
 
-/** 统一采集 BYOK 与官方透传流的首包、有效内容间隔和卡顿指标。 */
+/** 统一采集 BYOK 与官方透传流的有效内容间隔和卡顿指标。 */
 internal class StreamTimingTracker(
     private val requestStartTimeMs: Long,
     private val stallThresholdMs: Long = STREAM_STALL_THRESHOLD_MS
 ) {
     private var delivered: StreamTimingSnapshot? = null
-    private var firstByteMs: Long? = null
     private var firstTokenMs: Long? = null
     private var lastTokenMs: Long? = null
     private var lastMeaningfulAtMs: Long? = null
@@ -26,15 +24,8 @@ internal class StreamTimingTracker(
     private var stallCount = 0
     private var stallDurationMs = 0L
 
-    fun recordFirstByte(atMs: Long) {
-        if (firstByteMs == null) {
-            firstByteMs = elapsed(atMs)
-        }
-    }
-
     /** 返回当前内容耗时及它是否为首个有效内容事件。 */
     fun recordMeaningfulContent(atMs: Long): Pair<Long, Boolean> {
-        recordFirstByte(atMs)
         val elapsedMs = elapsed(atMs)
         val isFirst = firstTokenMs == null
         if (isFirst) {
@@ -54,7 +45,6 @@ internal class StreamTimingTracker(
     }
 
     fun snapshot(): StreamTimingSnapshot = StreamTimingSnapshot(
-        firstByteMs = firstByteMs,
         firstTokenMs = firstTokenMs,
         lastTokenMs = lastTokenMs,
         maxChunkGapMs = maxChunkGapMs.takeIf { meaningfulEventCount >= 2 },
@@ -67,8 +57,8 @@ internal class StreamTimingTracker(
         delivered = snapshot()
     }
 
-    fun deliveredSnapshot(): StreamTimingSnapshot = delivered?.copy(firstByteMs = firstByteMs)
-        ?: StreamTimingSnapshot(firstByteMs, null, null, null, 0, null)
+    fun deliveredSnapshot(): StreamTimingSnapshot = delivered
+        ?: StreamTimingSnapshot(null, null, null, 0, null)
 
     private fun elapsed(atMs: Long): Long = maxOf(0L, atMs - requestStartTimeMs)
 }

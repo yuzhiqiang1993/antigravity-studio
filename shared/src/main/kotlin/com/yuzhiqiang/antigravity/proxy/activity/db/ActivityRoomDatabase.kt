@@ -9,7 +9,7 @@ import java.io.File
 
 @Database(
     entities = [ActivityLogEntity::class, ActivityPayloadEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class ActivityRoomDatabase : RoomDatabase() {

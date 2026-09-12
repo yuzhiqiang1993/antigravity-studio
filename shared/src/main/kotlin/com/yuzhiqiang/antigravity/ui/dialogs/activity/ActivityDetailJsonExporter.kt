@@ -35,8 +35,6 @@ fun ActivityLog.toJsonString(): String {
         put("durationMs", log.durationMs)
         put("isPending", log.isPending)
         if (log.retryCount > 0) put("retryCount", log.retryCount)
-        log.queueWaitMs?.let { put("queueWaitMs", it) }
-        log.firstByteMs?.let { put("firstByteMs", it) }
         log.firstTokenMs?.let { put("firstTokenMs", it) }
         log.lastTokenMs?.let { put("lastTokenMs", it) }
         log.generationDurationMs?.let { put("generationDurationMs", it) }

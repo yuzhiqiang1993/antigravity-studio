@@ -32,8 +32,7 @@ class ActivityRecorderTest {
             clientSource = "Antigravity IDE",
             providerName = "OpenAI",
             isOfficialPassthrough = false,
-            timestamp = 1000L,
-            queueWaitMs = 120L
+            timestamp = 1000L
         )
         assertNotNull(logId)
         val initialLogs = ActivityRecorder.logs.value
@@ -59,7 +58,6 @@ class ActivityRecorderTest {
             id = logId,
             statusCode = 200,
             durationMs = 3500L,
-            firstByteMs = 900L,
             lastTokenMs = 3500L,
             maxChunkGapMs = 450L,
             stallCount = 1,
@@ -83,8 +81,6 @@ class ActivityRecorderTest {
         assertFalse(finishedLog.isPending)
         assertEquals(200, finishedLog.statusCode)
         assertEquals(3500L, finishedLog.durationMs)
-        assertEquals(120L, finishedLog.queueWaitMs)
-        assertEquals(900L, finishedLog.firstByteMs)
         assertEquals(1500L, finishedLog.firstTokenMs)
         assertEquals(3500L, finishedLog.lastTokenMs)
         assertEquals(2000L, finishedLog.generationDurationMs)

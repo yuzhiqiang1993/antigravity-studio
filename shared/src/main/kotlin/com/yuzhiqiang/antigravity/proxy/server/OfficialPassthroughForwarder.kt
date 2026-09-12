@@ -33,8 +33,7 @@ internal class OfficialPassthroughForwarder(
         path: String,
         rawBody: ByteArray,
         modelId: String?,
-        timing: RequestTiming,
-        queueWaitMs: Long? = null
+        timing: RequestTiming
     ) {
         val isDebug = configStore.currentConfig.isDebugMode
         val requestHeaders = if (isDebug) extractRequestHeaders(call) else null
@@ -81,7 +80,6 @@ internal class OfficialPassthroughForwarder(
                 providerName = "Official Cloud Code",
                 isOfficialPassthrough = true,
                 timestamp = timing.wallTimeMs,
-                queueWaitMs = queueWaitMs,
                 sessionId = sessionId,
                 hostAccountEmail = hostEmail,
                 routedAccountId = effectiveAccountId,

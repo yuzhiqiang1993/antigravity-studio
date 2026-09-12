@@ -40,9 +40,6 @@ data class ActivityLogEntity(
     val durationMs: Long,
 
     // --- 网络与流式延迟/速率指标 ---
-    @ColumnInfo(name = "first_byte_ms")
-    val firstByteMs: Long? = null,
-
     @ColumnInfo(name = "first_token_ms")
     val firstTokenMs: Long? = null,
 
@@ -104,9 +101,6 @@ data class ActivityLogEntity(
     val isOfficialPassthrough: Boolean = false,
 
     // --- 调度、会话与多账号路由 ---
-    @ColumnInfo(name = "queue_wait_ms")
-    val queueWaitMs: Long? = null,
-
     @ColumnInfo(name = "retry_count")
     val retryCount: Int = 0,
 

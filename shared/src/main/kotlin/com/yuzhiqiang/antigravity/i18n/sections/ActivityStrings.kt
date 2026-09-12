@@ -92,8 +92,6 @@ interface ActivityStrings {
     val activityDetailMethod: String
     val activityDetailPath: String
     val activityDetailDuration: String
-    val activityDetailQueueWait: String
-    val activityDetailFirstByte: String
     val activityDetailFirstToken: String
     val activityDetailSpeedSection: String
     val activityDetailTps: String
@@ -281,8 +279,6 @@ object ActivityStringsZh : ActivityStrings {
     override val activityDetailMethod = "请求方法"
     override val activityDetailPath = "完整请求路径"
     override val activityDetailDuration = "总响应耗时"
-    override val activityDetailQueueWait = "Studio 排队耗时"
-    override val activityDetailFirstByte = "首个上游观测"
     override val activityDetailFirstToken = "首字响应耗时 (TTFT)"
     override val activityDetailSpeedSection = "速度与流式指标"
     override val activityDetailTps = "输出速率 (TPS)"
@@ -473,8 +469,6 @@ object ActivityStringsEn : ActivityStrings {
     override val activityDetailMethod = "HTTP Method"
     override val activityDetailPath = "Full Request Path"
     override val activityDetailDuration = "Total Response Latency"
-    override val activityDetailQueueWait = "Studio Queue Wait"
-    override val activityDetailFirstByte = "First upstream observation"
     override val activityDetailFirstToken = "Time to First Token (TTFT)"
     override val activityDetailSpeedSection = "Speed & Streaming Metrics"
     override val activityDetailTps = "Tokens Per Second (TPS)"

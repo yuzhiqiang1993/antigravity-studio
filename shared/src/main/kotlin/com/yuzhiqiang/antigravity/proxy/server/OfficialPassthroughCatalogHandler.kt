@@ -28,8 +28,7 @@ internal class OfficialPassthroughCatalogHandler(
         call: ApplicationCall,
         path: String,
         rawBody: String,
-        timing: RequestTiming,
-        queueWaitMs: Long? = null
+        timing: RequestTiming
     ) {
         val officialUrlResult = OfficialPassthroughRouting.officialUrl(
             path,
@@ -55,8 +54,7 @@ internal class OfficialPassthroughCatalogHandler(
                     timing,
                     502,
                     message,
-                    errorSource = StreamErrorSource.STUDIO_PROXY,
-                    queueWaitMs = queueWaitMs
+                    errorSource = StreamErrorSource.STUDIO_PROXY
                 )
             }
             return
@@ -93,7 +91,6 @@ internal class OfficialPassthroughCatalogHandler(
                         if (deliveryError == null) response.status.value else 502,
                         deliveryError?.message ?: body,
                         errorSource = if (deliveryError == null) StreamErrorSource.UPSTREAM_RESPONSE else StreamErrorSource.STUDIO_PROXY,
-                        queueWaitMs = queueWaitMs,
                         requestHeaders = requestHeaders,
                         requestBody = if (isDebug) rawBody else null,
                         responseHeaders = responseHeaders,
@@ -142,8 +139,7 @@ internal class OfficialPassthroughCatalogHandler(
                     requestHeaders = requestHeaders,
                     requestBody = if (isDebug) rawBody else null,
                     responseHeaders = responseHeaders,
-                    responseBody = if (isDebug) responseJson.toString() else null,
-                    queueWaitMs = queueWaitMs
+                    responseBody = if (isDebug) responseJson.toString() else null
                 )
             }
         } catch (error: Exception) {
@@ -153,8 +149,7 @@ internal class OfficialPassthroughCatalogHandler(
                 path,
                 timing,
                 error.message ?: "官方目录获取失败",
-                rawBody,
-                queueWaitMs
+                rawBody
             )
         }
     }
@@ -164,8 +159,7 @@ internal class OfficialPassthroughCatalogHandler(
         path: String,
         timing: RequestTiming,
         reason: String,
-        rawBody: String? = null,
-        queueWaitMs: Long? = null
+        rawBody: String? = null
     ) {
         val config = configStore.currentConfig
         val isDebug = config.isDebugMode
@@ -224,8 +218,7 @@ internal class OfficialPassthroughCatalogHandler(
                 clientSource = clientSource,
                 requestHeaders = requestHeaders,
                 requestBody = if (isDebug) rawBody else null,
-                responseBody = if (isDebug) fallback.toString() else null,
-                queueWaitMs = queueWaitMs
+                responseBody = if (isDebug) fallback.toString() else null
             )
         }
     }
@@ -238,7 +231,6 @@ internal class OfficialPassthroughCatalogHandler(
         message: String?,
         method: String = "POST",
         errorSource: StreamErrorSource = StreamErrorSource.STUDIO_PROXY,
-        queueWaitMs: Long? = null,
         clientSource: String? = null,
         requestHeaders: Map<String, String>? = null,
         requestBody: String? = null,
@@ -253,7 +245,6 @@ internal class OfficialPassthroughCatalogHandler(
             message,
             method,
             errorSource = errorSource,
-            queueWaitMs = queueWaitMs,
             clientSource = clientSource,
             requestHeaders = requestHeaders,
             requestBody = requestBody,
@@ -270,7 +261,6 @@ internal class OfficialPassthroughCatalogHandler(
         message: String?,
         method: String = "POST",
         errorSource: StreamErrorSource? = null,
-        queueWaitMs: Long? = null,
         clientSource: String? = null,
         requestHeaders: Map<String, String>? = null,
         requestBody: String? = null,
@@ -292,7 +282,6 @@ internal class OfficialPassthroughCatalogHandler(
             timestamp = timing.wallTimeMs,
             errorMessage = message,
             errorSource = errorSource?.name,
-            queueWaitMs = queueWaitMs,
             requestHeaders = requestHeaders,
             requestBody = requestBody,
             responseHeaders = responseHeaders,
