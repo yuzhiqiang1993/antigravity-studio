@@ -6,13 +6,10 @@ import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.logging.AppLog
-import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
 import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.session.data.source.SessionTitleGenerator
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
-import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -26,7 +23,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 import java.io.File
 import java.sql.DriverManager
-import java.util.concurrent.TimeUnit
 
 /**
  * 工业级 AI 会话标题智能提炼引擎（严格对齐 Cockpit ConversationTitleGenerator 规范）：
@@ -82,7 +78,6 @@ class SessionAiTitleService(
         private const val TAG = "SessionAiTitleService"
         private const val DEFAULT_PROJECT_ID = "cloudaicompanion-enterprise"
 
-        fun createDefaultHttpClient(): HttpClient = StudioHttpClientFactory.apiClient
 
         // 真实 Cloud Code streamGenerateContent 接口端点（对齐 Cockpit STREAM_GENERATE_ENDPOINTS）
         private val STREAM_GENERATE_ENDPOINTS = listOf(

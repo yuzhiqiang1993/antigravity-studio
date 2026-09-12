@@ -39,7 +39,6 @@ data class PresetProviderTemplate(
 ) {
     fun displayName(isZh: Boolean): String = if (isZh) name else nameEn
     fun displayIconChar(isZh: Boolean): String = if (isZh) iconChar else iconCharEn
-    fun displayDescription(isZh: Boolean): String = if (isZh) description else descriptionEn
 }
 
 object ProviderPresets {

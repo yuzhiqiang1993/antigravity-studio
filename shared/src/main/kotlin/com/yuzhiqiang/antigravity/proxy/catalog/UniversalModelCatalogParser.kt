@@ -375,8 +375,6 @@ object UniversalModelCatalogParser {
     }
     private fun JsonObject.longField(vararg keys: String): Long? = keys.firstNotNullOfOrNull { key -> this[key]?.jsonPrimitive?.longOrNull }
     private fun JsonObject.booleanField(vararg keys: String): Boolean? = keys.firstNotNullOfOrNull { key -> this[key]?.jsonPrimitive?.booleanOrNull }
-    private fun JsonObject.nestedString(parentKey: String, childKey: String): String? = (this[parentKey] as? JsonObject)?.stringField(childKey)
-    private fun JsonObject.nestedLong(parentKey: String, childKey: String): Long? = (this[parentKey] as? JsonObject)?.longField(childKey)
     private fun JsonObject.nestedBoolean(parentKey: String, childKey: String): Boolean? = (this[parentKey] as? JsonObject)?.booleanField(childKey)
 
     private fun JsonObject.findLong(vararg keys: String): Long? {

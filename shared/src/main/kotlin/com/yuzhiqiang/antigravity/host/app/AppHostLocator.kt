@@ -1,7 +1,5 @@
 package com.yuzhiqiang.antigravity.host.app
 
-import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
-import com.yuzhiqiang.antigravity.logging.AppLog
 import java.io.File
 
 internal data class LanguageServerFiles(

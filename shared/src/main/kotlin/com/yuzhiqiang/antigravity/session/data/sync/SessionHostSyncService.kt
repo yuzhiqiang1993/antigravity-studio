@@ -4,22 +4,11 @@ import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.data.usage.ProtobufLite
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
-import io.ktor.client.plugins.HttpTimeout
-import io.ktor.client.request.header
-import io.ktor.client.request.post
-import io.ktor.client.request.setBody
-import io.ktor.http.ContentType
-import io.ktor.http.HttpStatusCode
-import io.ktor.http.contentType
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import java.io.File
 import java.sql.DriverManager
 import java.util.Base64
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 
 /**
  * 跨宿主客户端（Antigravity App / IDE / CLI）会话标题全量物理同步与运行时热刷新服务。

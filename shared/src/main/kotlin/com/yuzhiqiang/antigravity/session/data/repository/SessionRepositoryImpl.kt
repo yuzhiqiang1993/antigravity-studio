@@ -3,7 +3,6 @@ package com.yuzhiqiang.antigravity.session.data.repository
 import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
 import com.yuzhiqiang.antigravity.session.data.cache.SafeLruDetailCache
 import com.yuzhiqiang.antigravity.session.data.source.SessionDataSource
-import com.yuzhiqiang.antigravity.session.data.source.SessionTitleGenerator
 import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.session.domain.model.*
 import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository

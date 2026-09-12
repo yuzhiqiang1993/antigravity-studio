@@ -82,6 +82,8 @@ abstract class CheckUnusedTask : DefaultTask() {
             "shared/src/main/kotlin/com/yuzhiqiang/antigravity/ui/components/DetailedQuotaPoolBlock.kt",
             "shared/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageActivityHeatmap.kt",
             "shared/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/ProxyAccessTokenStore.kt",
+            "shared/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/ProxyEndpoint.kt",
+            "shared/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/checkpoint/Checkpointer.kt",
             "shared/src/main/kotlin/com/yuzhiqiang/antigravity/host/process/ProcessDetector.kt"
         )
         val orphanFiles = mutableListOf<File>()
@@ -108,16 +110,22 @@ abstract class CheckUnusedTask : DefaultTask() {
             Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/host/app/AppHostManager.kt", "buildWindowsShimScript", "废弃的 Windows 命令脚本生成（已由 WindowsShimBinary 替代）"),
             Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/host/ownership/HostOwnershipStore.kt", "buildEnvironmentReceipt", "未使用的私有收据构建方法（已内联构建）"),
             Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/ReasoningMappingSupport.kt", "parseLevel", "未使用的私有推理等级解析方法"),
+            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/ModelCompressionPolicy.kt", "preset200k", "废弃的 Checkpointer 压缩预设工厂方法"),
+            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/ModelIdentity.kt", "configuredModelDisplayName", "废弃的模型展示名称方法（已由 ModelDisplayNameResolver 替代）"),
             Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/SystemCredentialInjector.kt", "ERROR_NOT_FOUND", "未使用的私有常量定义"),
             Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/GoogleAuthService.kt", "clearOAuthFlow", "未使用的私有 OAuth 清理方法"),
+            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/GoogleAuthService.kt", "GoogleTokenResponse", "未使用的 Google 响应反序列化类（已由手动提取替代）"),
             Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/HostAccountDetector.kt", "isMacOs", "未使用的私有操作系统探测方法"),
+            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/HostAccountDetector.kt", "detectIdeActiveEmail", "未使用的废弃 IDE 邮箱探测方法"),
             Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/session/data/source/AgyHubSummariesDecoder.kt", "fun sanitizeWorkspace(", "未使用的私有工作空间净化方法"),
             Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/session/data/sync/SessionHostSyncService.kt", "val httpClient", "未使用的私有 HTTP 客户端实例"),
+            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/adapters/ProviderAdapter.kt", "readLimitedResponseBytes", "已废弃未使用的响应读取包装方法"),
             Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/encoder/ResponseEncoder.kt", "encodeChunkToGeminiSse", "已废弃未使用的无状态流编码方法（已由 newStreamEncoder 替代）"),
             Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/OfficialPassthroughUsage.kt", "extractUsageFromSseBuffer", "已废弃未使用的包装方法"),
             Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageComponents.kt", "TokenCompositionCard", "旧版用量五维构成卡片（已整合入 KPI 概览）"),
             Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageComponents.kt", "TopConversationsCard", "旧版会话消耗排行卡片"),
             Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageComponents.kt", "CustomDateRangeDialog", "旧版自定义日期弹窗（已由 UsageDateRangePicker 替代）"),
+            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageKpiGrid.kt", "TokenCompositionBar", "未使用的废弃 Token 构成条组件"),
             Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageSkeletonDashboard.kt", "ActivityHeatmapSkeleton", "废弃的热力图骨架"),
             Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageSkeletonDashboard.kt", "TopConversationsSkeleton", "废弃的会话排行骨架")
         )

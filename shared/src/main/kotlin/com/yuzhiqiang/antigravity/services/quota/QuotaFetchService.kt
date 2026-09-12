@@ -5,12 +5,7 @@ import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
-import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
-import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
 import io.ktor.client.HttpClient
-import io.ktor.client.call.body
-import io.ktor.client.engine.okhttp.OkHttp
-import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -24,7 +19,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import java.time.Instant
-import java.util.concurrent.TimeUnit
 
 /**
  * 账号配额抓取服务 (1:1 深度对齐 Cockpit 插件 QuotaApiService & quotaSummary 规范)：

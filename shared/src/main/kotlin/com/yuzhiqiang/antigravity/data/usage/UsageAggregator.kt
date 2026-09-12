@@ -5,12 +5,9 @@ import com.yuzhiqiang.antigravity.domain.model.ModelIdentityStatus
 import com.yuzhiqiang.antigravity.domain.model.ModelObservation
 import com.yuzhiqiang.antigravity.domain.model.ResolvedModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.usage.*
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.temporal.TemporalAdjusters
 
 /**
  * 纯函数用量数据聚合器；输出字段语义与插件端 DeepUsageStats 保持一致。

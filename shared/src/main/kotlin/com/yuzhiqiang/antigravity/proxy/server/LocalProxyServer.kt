@@ -16,7 +16,6 @@ import io.ktor.server.engine.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
-import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,7 +28,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
@@ -48,11 +46,6 @@ class LocalProxyServer(
     private val _actualPort = MutableStateFlow(8321)
     val actualPort: StateFlow<Int> = _actualPort.asStateFlow()
 
-    val endpoint: String
-        get() = "http://127.0.0.1:${_actualPort.value}"
-
-    val secureEndpoint: String
-        get() = endpoint
 
     private val generationSemaphore = Semaphore(4)
     private val controlPlaneSemaphore = Semaphore(8)
@@ -525,9 +518,6 @@ class LocalProxyServer(
         )
     }
 
-    private suspend fun readRequestBody(call: ApplicationCall): Result<String> {
-        return readRequestBodyBytes(call).map { it.toString(Charsets.UTF_8) }
-    }
 
     private suspend fun readRequestBodyBytes(call: ApplicationCall): Result<ByteArray> {
         return runCatching {

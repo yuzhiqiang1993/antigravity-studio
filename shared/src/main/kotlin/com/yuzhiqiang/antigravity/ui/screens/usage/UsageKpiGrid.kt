@@ -558,25 +558,6 @@ private fun SubmetricTag(
 }
 
 @Composable
-private fun TokenCompositionBar(stats: DeepUsageStats, colors: UsageTokenColors) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(UsageVisualTokens.progressHeight)
-            .clip(RoundedCornerShape(UsageVisualTokens.progressRadius))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.46f))
-    ) {
-        if (stats.totalTokens > 0L) {
-            TokenCompositionSegment(stats.totalInput + stats.totalCacheWrite, colors.input)
-            TokenCompositionSegment(stats.totalCacheRead, colors.cacheRead)
-            TokenCompositionSegment(stats.totalOutput, colors.output)
-            TokenCompositionSegment(stats.totalReasoning, colors.reasoning)
-            TokenCompositionSegment(stats.totalUnattributed, colors.unattributed)
-        }
-    }
-}
-
-@Composable
 internal fun RowScope.TokenCompositionSegment(value: Long, color: Color) {
     if (value > 0L) {
         val animatedWeight by animateFloatAsState(
@@ -600,11 +581,3 @@ internal fun RowScope.TokenCompositionSegment(value: Long, color: Color) {
         )
     }
 }
-
-private fun localizedSourceName(source: String, s: com.yuzhiqiang.antigravity.i18n.Strings): String =
-    when (source.lowercase()) {
-        "ide" -> s.usageSourceIde
-        "standalone", "app" -> s.usageSourceApp
-        "cli" -> s.usageSourceCli
-        else -> source
-    }

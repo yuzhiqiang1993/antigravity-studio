@@ -2,18 +2,14 @@ package com.yuzhiqiang.antigravity.proxy.adapters
 
 import com.yuzhiqiang.antigravity.domain.model.ParameterOverrides
 import com.yuzhiqiang.antigravity.domain.model.Provider
-import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
 import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 import com.yuzhiqiang.antigravity.proxy.catalog.DiscoveredModelInfo
 import com.yuzhiqiang.antigravity.proxy.model.NeutralChatRequest
 import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
 import com.yuzhiqiang.antigravity.proxy.server.monotonicTimeMs
 import io.ktor.client.*
-import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.*
-import io.ktor.client.plugins.HttpRequestRetry
-import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
@@ -21,20 +17,15 @@ import io.ktor.client.request.header
 import io.ktor.client.statement.HttpResponse
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.http.HttpHeaders
-import io.ktor.http.Url
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.readUTF8Line
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import java.io.ByteArrayOutputStream
-import java.net.Proxy
 import java.net.URI
 import java.net.SocketTimeoutException
-import java.util.concurrent.TimeUnit
 
 interface ProviderAdapter {
     /** 模型目录解析结果；rawBody 只用于调试查看，不参与业务配置持久化。 */
@@ -68,12 +59,6 @@ interface ProviderAdapter {
         val sharedHttpClient: HttpClient
             get() = StudioHttpClientFactory.gatewayClient
 
-        val officialHttpClient: HttpClient
-            get() = StudioHttpClientFactory.gatewayClient
-
-        fun closeAll() {
-            // 资源生命周期由 StudioHttpClientFactory 统一管理
-        }
 
         fun officialClientFor(url: String): HttpClient {
             return StudioHttpClientFactory.gatewayClient
@@ -292,11 +277,6 @@ interface ProviderAdapter {
             }
         }
 
-        suspend fun readLimitedResponseBytes(
-            response: HttpResponse,
-            maxBytes: Long = MAX_RESPONSE_BODY_BYTES
-        ): Result<ByteArray> =
-            readResponseBodyBytes(response, maxBytes)
 
         private fun mergeJsonElement(parent: JsonElement?, child: JsonElement): JsonElement {
             if (parent !is JsonObject || child !is JsonObject) return child

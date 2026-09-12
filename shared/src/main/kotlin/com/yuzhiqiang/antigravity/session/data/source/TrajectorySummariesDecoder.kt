@@ -1,7 +1,6 @@
 package com.yuzhiqiang.antigravity.session.data.source
 
 import com.yuzhiqiang.antigravity.data.usage.ProtobufLite
-import java.net.URLDecoder
 import java.util.Base64
 
 data class TrajectorySummaryItem(

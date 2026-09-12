@@ -28,36 +28,6 @@ object ModelIdentity {
 
     fun catalogKey(variant: ModelRouteVariant): String = normalizeModelId(variant.catalogModelId)
 
-    /**
-     * 对齐宿主目录的显示规则。此函数只生成展示文本，返回值不能用于 identity、
-     * 聚合、路由或价格匹配。
-     */
-    fun configuredModelDisplayName(
-        modelName: String,
-        reasoningLevel: ReasoningLevel?,
-        providerName: String,
-        supportsReasoning: Boolean
-    ): String {
-        val providerSuffix = "($providerName)"
-        var baseName = modelName.trim()
-        if (baseName.endsWith(providerSuffix, ignoreCase = true)) {
-            baseName = baseName.substring(0, baseName.length - providerSuffix.length).trimEnd()
-        }
-        val knownReasoning = listOf(
-            "default", "off", "low", "medium", "high", "xhigh", "x-high", "max", "adaptive", "auto", "custom"
-        )
-        for (known in knownReasoning) {
-            for (suffix in listOf(" ($known)", " $known")) {
-                if (baseName.endsWith(suffix, ignoreCase = true)) {
-                    baseName = baseName.substring(0, baseName.length - suffix.length).trimEnd()
-                    break
-                }
-            }
-        }
-        if (!supportsReasoning) return "$baseName$providerSuffix"
-        val level = reasoningLevel ?: return baseName
-        return "$baseName (${reasoningLabel(level)})"
-    }
 
     fun stripDisplayLevelSuffix(displayName: String): String {
         val pattern = Regex(
@@ -86,13 +56,6 @@ object ModelIdentity {
 
     fun modelFamilyBase(value: String): String = stripReasoningLevelSuffix(value).removeSuffix("-tiered")
 
-    fun matchesFamilyBase(variant: ModelRouteVariant, familyBase: String): Boolean {
-        val normalizedBase = normalizeModelId(familyBase)
-        return modelFamilyBase(variant.variantId) == normalizedBase ||
-                modelFamilyBase(catalogKey(variant)) == normalizedBase ||
-                modelFamilyBase(catalogFamilyBase(variant)) == normalizedBase ||
-                modelFamilyBase(effectiveRuntimeModelId(variant)) == normalizedBase
-    }
 
     fun catalogFamilyBase(variant: ModelRouteVariant): String = modelFamilyBase(catalogKey(variant))
 

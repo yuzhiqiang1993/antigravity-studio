@@ -7,8 +7,6 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
-import io.ktor.client.engine.okhttp.OkHttp
-import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.forms.submitForm
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -44,16 +42,6 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
-import java.util.concurrent.TimeUnit
-
-@Serializable
-data class GoogleTokenResponse(
-    val access_token: String,
-    val refresh_token: String? = null,
-    val expires_in: Long = 3600L,
-    val token_type: String = "Bearer",
-    val id_token: String? = null
-)
 
 @Serializable
 data class GoogleUserInfo(

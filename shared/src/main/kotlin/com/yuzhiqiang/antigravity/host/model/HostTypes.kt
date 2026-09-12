@@ -6,11 +6,6 @@ enum class HostType {
     CLI
 }
 
-enum class HostStatus {
-    ACTIVE,
-    INACTIVE,
-    NOT_INSTALLED
-}
 
 enum class ClientIntegrationState {
     OFFICIAL,
@@ -56,12 +51,4 @@ data class HostDetailedStatus(
         get() = integrationState.isReady && !needsUpdate
 }
 
-data class HostInspectionState(
-    val type: HostType,
-    val isInstalled: Boolean,
-    val isRunning: Boolean,
-    val isActive: Boolean,
-    val configPath: String? = null,
-    val description: String = ""
-)
 

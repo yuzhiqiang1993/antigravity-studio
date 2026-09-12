@@ -62,10 +62,4 @@ object ProtobufExtractor {
         }
         return fields
     }
-
-    fun extractStringField(buffer: ByteArray, targetFieldNumber: Int): String? {
-        val fields = readFields(buffer)
-        val match = fields.firstOrNull { it.fieldNumber == targetFieldNumber && it.wireType == 2 }
-        return match?.bytesValue?.decodeToString()
-    }
 }

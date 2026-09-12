@@ -9,7 +9,6 @@ import com.yuzhiqiang.antigravity.domain.model.ReasoningMappingSupport
 import java.net.HttpURLConnection
 import java.net.Proxy
 import java.net.URI
-import java.net.URL
 import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
 
 /**

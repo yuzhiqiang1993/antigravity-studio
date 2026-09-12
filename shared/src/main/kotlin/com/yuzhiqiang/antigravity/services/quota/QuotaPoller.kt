@@ -112,9 +112,6 @@ class QuotaPoller(
     }
 
     companion object {
-        const val ACTIVE_INTERVAL_MS = 60_000L      // 激活账号 1 分钟刷新一次
-        const val BACKGROUND_INTERVAL_MS = 600_000L // 后台账号 10 分钟刷新一次
-
         /**
          * 根据账号总数自适应计算最优并发数：
          * 账号少时保底 8 并发，账号多时为账号总数的 1/2，上限封顶 32 并发。

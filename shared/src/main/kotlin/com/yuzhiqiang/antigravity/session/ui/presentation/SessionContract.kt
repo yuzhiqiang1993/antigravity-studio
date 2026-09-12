@@ -69,11 +69,3 @@ sealed interface SessionIntent {
     data class CopySessionId(val sessionId: String) : SessionIntent
     data object FixConversations : SessionIntent
 }
-
-/**
- * 一次性副作用事件（Single Live Event）
- */
-sealed interface SessionSingleEvent {
-    data class ShowToast(val message: String, val isError: Boolean = false) : SessionSingleEvent
-    data class ConfirmDeleteDialog(val targetIds: List<String>, val count: Int) : SessionSingleEvent
-}

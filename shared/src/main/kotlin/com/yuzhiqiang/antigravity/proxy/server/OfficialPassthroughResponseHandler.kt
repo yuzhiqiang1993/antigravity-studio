@@ -9,7 +9,6 @@ import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
 import io.ktor.client.call.body
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
-import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.respondBytes
@@ -18,7 +17,6 @@ import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.JsonElement
 
 internal data class OfficialResponseHandlingResult(
     val status: Int,
@@ -91,7 +89,6 @@ internal class OfficialPassthroughResponseHandler(
         }.getOrElse { error ->
             throw IllegalStateException(error.message ?: "Failed to read official response body", error)
         }
-        val bodyReadyMs = timing.elapsedMs()
 
         val responseBodyString = if (OfficialPassthroughRouting.isTextualContentType(responseContentType)) {
             OfficialPassthroughRouting.rewriteOfficialUrls(

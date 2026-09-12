@@ -1,6 +1,5 @@
 package com.yuzhiqiang.antigravity.services.auth
 
-import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.host.app.AppHostManager
 import com.yuzhiqiang.antigravity.host.ide.IdeHostManager
 import kotlinx.coroutines.Dispatchers
@@ -124,12 +123,6 @@ object HostAccountDetector {
         }
     }
 
-    /**
-     * 严格探测 App 与 CLI 共用的共享凭据文件中的账号邮箱。
-     */
-    fun detectSharedExternalActiveEmail(customCredentialsFile: File? = null): String? {
-        return detectSharedExternalProfile(customCredentialsFile)?.email
-    }
 
     private fun detectStaticCliAppProfile(customCredentialsFile: File?): Pair<CliAppAccountProfile, Long>? {
         val candidates = resolveCliCredentialFiles(customCredentialsFile)
@@ -365,77 +358,6 @@ object HostAccountDetector {
         }
     }
 
-    /**
-     * 探测 Antigravity IDE 当前生效登录的账号邮箱
-     */
-    suspend fun detectIdeActiveEmail(): String? {
-        return detectIdeActiveProfile()?.email
-    }
-
-    /**
-     * 探测 Antigravity App & CLI 共享认证生效的 Profile。
-     *
-     * 优先级：运行态 API → 凭据文件回退（仅 App 在运行但 API 失败时）。
-     * App/CLI 未运行时返回 null，UI 不显示账号 tag。
-     */
-    suspend fun detectAppCliActiveProfile(): IdeAccountProfile? = withContext(Dispatchers.IO) {
-        // 运行态：优先使用 RuntimeAppAccountProbe 直通探测
-        val runtimeProfile = RuntimeAppAccountProbe.detectProfile().getOrNull()
-        if (runtimeProfile != null) {
-            return@withContext runtimeProfile
-        }
-
-        // 运行态未响应时，若检测到 App 运行则回退到共享凭据文件
-        if (AppHostManager.isRunning()) {
-            val sharedProfile = detectSharedExternalProfile()
-            if (sharedProfile != null) {
-                return@withContext IdeAccountProfile(
-                    email = sharedProfile.email,
-                    name = sharedProfile.name
-                )
-            }
-        }
-
-        null
-    }
-
-    /**
-     * 探测 Antigravity App & CLI 共享认证生效的邮箱。
-     */
-    suspend fun detectAppCliActiveEmail(): String? {
-        return detectAppCliActiveProfile()?.email
-    }
-
-    /**
-     * 探测 Antigravity App 当前生效登录的账号 Profile（对齐 App & CLI 共享认证实体）。
-     */
-    suspend fun detectAppActiveProfile(): IdeAccountProfile? = detectAppCliActiveProfile()
-
-    /**
-     * 探测 Antigravity App 当前生效登录的账号邮箱（对齐 App & CLI 共享认证实体）。
-     */
-    suspend fun detectAppActiveEmail(): String? = detectAppCliActiveEmail()
-
-    /**
-     * 探测 Antigravity IDE 完整的活跃用户 Profile（包含邮箱、姓名、头像、订阅文本）。
-     *
-     * 优先级：运行态 API → SQLite 回退（仅 IDE 在运行但 API 失败时）。
-     * IDE 未运行时返回 null，UI 不显示账号 tag。
-     */
-    suspend fun detectIdeActiveProfile(): IdeAccountProfile? = withContext(Dispatchers.IO) {
-        // 运行态：优先使用 RuntimeIdeAccountProbe 直通探测
-        val runtimeProfile = RuntimeIdeAccountProbe.detectProfile().getOrNull()
-        if (runtimeProfile != null) {
-            return@withContext runtimeProfile
-        }
-
-        // 运行态未响应时，若检测到 IDE 运行则回退到 SQLite
-        if (IdeHostManager.isRunning()) {
-            return@withContext detectProfileFromCanonicalStateDb(StateDbInjector.TargetHost.IDE)
-        }
-
-        null
-    }
 
     /**
      * 仅从与注入器一致的 canonical globalStorage/state.vscdb 提取 Profile。
@@ -558,12 +480,6 @@ object HostAccountDetector {
         return null
     }
 
-    /**
-     * 保持向后兼容的邮箱提取接口
-     */
-    fun parseEmailFromUserStatusRaw(raw: String): String? {
-        return parseProfileFromUserStatusRaw(raw)?.email
-    }
 
     /**
      * 根据邮箱查找系统中可用的 RefreshToken

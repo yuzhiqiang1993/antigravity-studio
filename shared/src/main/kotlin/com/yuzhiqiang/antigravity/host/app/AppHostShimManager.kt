@@ -1,12 +1,9 @@
 package com.yuzhiqiang.antigravity.host.app
 
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
-import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
-import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore
 import com.yuzhiqiang.antigravity.host.windows.WindowsShimBinary
 import com.yuzhiqiang.antigravity.logging.AppLog
 import java.io.File
-import java.io.IOException
 import java.nio.file.Files
 import com.yuzhiqiang.antigravity.host.app.AppHostManager.HostPermissionDeniedException
 

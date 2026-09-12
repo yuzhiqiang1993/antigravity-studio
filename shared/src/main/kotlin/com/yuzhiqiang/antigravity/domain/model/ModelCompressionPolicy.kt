@@ -114,66 +114,6 @@ data class ModelCompressionPolicy(
     companion object {
         const val DEFAULT_CHECKPOINT_MODEL = "MODEL_PLACEHOLDER_M50"
         const val DEFAULT_STRATEGY = "CHECKPOINT_STRATEGY_UNSPECIFIED"
-
-        fun preset128k() = ModelCompressionPolicy(
-            tokenThreshold = 50_000L,
-            maxTokenLimit = 128_000L,
-            maxOutputTokens = 16_384L
-        )
-
-        fun preset200k() = ModelCompressionPolicy(
-            tokenThreshold = 150_000L,
-            maxTokenLimit = 200_000L,
-            maxOutputTokens = 16_000L
-        )
-
-        fun preset300k() = ModelCompressionPolicy(
-            tokenThreshold = 225_000L,
-            maxTokenLimit = 300_000L,
-            maxOutputTokens = 16_000L
-        )
-
-        fun preset400k() = ModelCompressionPolicy(
-            tokenThreshold = 300_000L,
-            maxTokenLimit = 400_000L,
-            maxOutputTokens = 20_000L
-        )
-
-        fun preset500k() = ModelCompressionPolicy(
-            tokenThreshold = 375_000L,
-            maxTokenLimit = 500_000L,
-            maxOutputTokens = 24_000L
-        )
-
-        fun preset600k() = ModelCompressionPolicy(
-            tokenThreshold = 450_000L,
-            maxTokenLimit = 600_000L,
-            maxOutputTokens = 30_000L
-        )
-
-        fun preset700k() = ModelCompressionPolicy(
-            tokenThreshold = 520_000L,
-            maxTokenLimit = 700_000L,
-            maxOutputTokens = 32_000L
-        )
-
-        fun preset256k() = ModelCompressionPolicy(
-            tokenThreshold = 102_400L,
-            maxTokenLimit = 153_600L,
-            maxOutputTokens = 30_720L
-        )
-
-        fun preset372k() = ModelCompressionPolicy(
-            tokenThreshold = 148_800L,
-            maxTokenLimit = 223_200L,
-            maxOutputTokens = 44_640L
-        )
-
-        fun preset1m() = ModelCompressionPolicy(
-            tokenThreshold = 419_430L,
-            maxTokenLimit = 629_145L,
-            maxOutputTokens = 65_535L
-        )
     }
 }
 
