@@ -19,9 +19,6 @@ interface ActivityStrings {
     val activityFailedTotal: String
     val activityAverage: String
     val activityAvgTtft: String
-    val activityGenerationSpeed: String
-    val activityUnmeasurable: String
-    val activityGenerationUnavailableSummary: String
     val activityAvgTps: String
     val activityAvgDuration: String
     val activityCacheHitRate: String
@@ -119,6 +116,9 @@ interface ActivityStrings {
     val activityDetailProvider: String
     val activityDetailRoutedAccount: String
     val activityDetailRoutedAccountId: String
+    val activityDetailHostAccount: String
+    val activityDetailRelayedAccount: String
+    val activityDetailRelayActive: String
     val activityDetailRelayed: String
     val activitySessionId: String
     val activityAccountBadgeRelayed: String
@@ -181,10 +181,7 @@ object ActivityStringsZh : ActivityStrings {
     override val activityFailedTotal = "异常请求"
     override val activityAverage = "首字平均耗时"
     override val activityAvgTtft = "首字耗时"
-    override val activityGenerationSpeed = "生成速度"
-    override val activityUnmeasurable = "不可测"
-    override val activityGenerationUnavailableSummary = "生成速度不可测 · 有效样本 0：当前适配器缺少已验证的生成计时或累计 Token 观测；端到端吞吐不代表模型生成速度，数值后括号为有效吞吐样本数。"
-    override val activityAvgTps = "端到端吞吐"
+    override val activityAvgTps = "输出速率"
     override val activityAvgDuration = "会话耗时"
     override val activityCacheHitRate = "缓存命中率"
     override val activityModelLatencyDialogTitle = "模型速度与耗时统计"
@@ -193,13 +190,13 @@ object ActivityStringsZh : ActivityStrings {
     override val activityModelLatencyActiveModels = "模型数量"
     override val activityModelLatencyOverallAvg = "首字均值"
     override val activityModelLatencyOverallAvgDuration = "总耗时均值"
-    override val activityModelLatencyOverallAvgTps = "平均端到端吞吐"
+    override val activityModelLatencyOverallAvgTps = "平均输出速率"
     override val activityModelLatencyEmpty = "暂无模型耗时数据"
     override val activityModelLatencyEmptyDesc = "发起模型对话后，首字响应、生成速率与总耗时将自动汇总展示于此处"
     override val activityModelLatencyColModel = "模型名称"
     override val activityModelLatencyColSamples = "样本数"
     override val activityModelLatencyColAvgTtft = "首字响应 (TTFT)"
-    override val activityModelLatencyColAvgTps = "端到端输出吞吐 (token/s)"
+    override val activityModelLatencyColAvgTps = "输出速率 (TPS)"
     override val activityModelLatencyColAvgDuration = "会话总耗时"
     override val activityModelLatencyRange = "波动区间"
     override val activityModelLatencyMedian = "中位数"
@@ -208,7 +205,7 @@ object ActivityStringsZh : ActivityStrings {
     override fun activityModelLatencyCompletedCalls(completed: Int, total: Int) = "$completed / $total 次完成"
     override fun activityModelLatencyStallBadge(count: Int) = "卡顿 $count 次"
     override val activityModelLatencyP95Gap = "长尾间隔"
-    override val activityFirstTokenLabel = "首字耗时"
+    override val activityFirstTokenLabel = "首字"
     override fun activityStallsCount(count: Int) = "$count 次卡顿"
     override val activityPending = "请求中"
     override val activityProcessing = "处理中..."
@@ -288,7 +285,7 @@ object ActivityStringsZh : ActivityStrings {
     override val activityDetailFirstByte = "首个上游观测"
     override val activityDetailFirstToken = "首字响应耗时 (TTFT)"
     override val activityDetailSpeedSection = "速度与流式指标"
-    override val activityDetailTps = "端到端输出吞吐 (token/s)"
+    override val activityDetailTps = "输出速率 (TPS)"
     override val activityDetailTpot = "单 Token 耗时 (TPOT)"
     override val activityDetailGenerationDuration = "纯生成耗时"
     override val activityDetailLastToken = "末字到达耗时"
@@ -308,9 +305,12 @@ object ActivityStringsZh : ActivityStrings {
     override val activityDetailProvider = "接入服务商"
     override val activityDetailRoutedAccount = "出口账号"
     override val activityDetailRoutedAccountId = "账号 ID"
-    override val activityDetailRelayed = "替补状态"
+    override val activityDetailHostAccount = "宿主主账号"
+    override val activityDetailRelayedAccount = "接力服务账号"
+    override val activityDetailRelayActive = "⚡️ 接力生效"
+    override val activityDetailRelayed = "接力状态"
     override val activitySessionId = "会话 ID"
-    override val activityAccountBadgeRelayed = "替补"
+    override val activityAccountBadgeRelayed = "接力"
     override val activityDetailTokenSection = "Token 消耗明细"
     override val activityDetailPromptTokens = "输入 (Prompt)"
     override val activityDetailCompletionTokens = "输出 (Completion)"
@@ -369,12 +369,9 @@ object ActivityStringsEn : ActivityStrings {
     override val activityRecent = "Recent logs"
     override val activityTotal = "Total requests"
     override val activityFailedTotal = "Failed requests"
-    override val activityAverage = "Avg First Token"
-    override val activityAvgTtft = "First Token"
-    override val activityGenerationSpeed = "Generation Speed"
-    override val activityUnmeasurable = "Unmeasurable"
-    override val activityGenerationUnavailableSummary = "Generation speed unmeasurable · 0 valid samples: adapters lack verified generation timing or cumulative token observations. End-to-end throughput is not model generation speed; parentheses show valid throughput sample counts."
-    override val activityAvgTps = "E2E Throughput"
+    override val activityAverage = "Avg TTFT"
+    override val activityAvgTtft = "TTFT"
+    override val activityAvgTps = "TPS"
     override val activityAvgDuration = "Duration"
     override val activityCacheHitRate = "Cache Hit Rate"
     override val activityModelLatencyDialogTitle = "Model Speed & Latency"
@@ -382,16 +379,16 @@ object ActivityStringsEn : ActivityStrings {
         "TTFT measures request arrival to first content written, including queueing, retries, reasoning text and tool calls. Non-streaming requests are excluded. Older records may use a different definition."
     override val activityModelLatencyTotalSamples = "Total Samples"
     override val activityModelLatencyActiveModels = "Models"
-    override val activityModelLatencyOverallAvg = "Avg First Token"
+    override val activityModelLatencyOverallAvg = "Avg TTFT"
     override val activityModelLatencyOverallAvgDuration = "Avg Duration"
-    override val activityModelLatencyOverallAvgTps = "Avg E2E Throughput"
+    override val activityModelLatencyOverallAvgTps = "Avg TPS"
     override val activityModelLatencyEmpty = "No model latency recorded"
     override val activityModelLatencyEmptyDesc =
-        "First token response, speed, and session duration will be summarized here after model requests"
+        "TTFT, generation TPS, and session duration will be summarized here after model requests"
     override val activityModelLatencyColModel = "Model"
     override val activityModelLatencyColSamples = "Samples"
-    override val activityModelLatencyColAvgTtft = "First Token (TTFT)"
-    override val activityModelLatencyColAvgTps = "E2E Throughput (token/s)"
+    override val activityModelLatencyColAvgTtft = "TTFT"
+    override val activityModelLatencyColAvgTps = "TPS"
     override val activityModelLatencyColAvgDuration = "Total Duration"
     override val activityModelLatencyRange = "Range"
     override val activityModelLatencyMedian = "Median"
@@ -400,7 +397,7 @@ object ActivityStringsEn : ActivityStrings {
     override fun activityModelLatencyCompletedCalls(completed: Int, total: Int) = "$completed / $total completed"
     override fun activityModelLatencyStallBadge(count: Int) = "$count stalls"
     override val activityModelLatencyP95Gap = "Tail Gap"
-    override val activityFirstTokenLabel = "First Token"
+    override val activityFirstTokenLabel = "TTFT"
     override fun activityStallsCount(count: Int) = "$count stalls"
     override val activityPending = "Processing"
     override val activityProcessing = "In progress..."
@@ -480,10 +477,10 @@ object ActivityStringsEn : ActivityStrings {
     override val activityDetailFirstByte = "First upstream observation"
     override val activityDetailFirstToken = "Time to First Token (TTFT)"
     override val activityDetailSpeedSection = "Speed & Streaming Metrics"
-    override val activityDetailTps = "End-to-End Output Throughput (token/s)"
-    override val activityDetailTpot = "Time per Token (TPOT)"
+    override val activityDetailTps = "Tokens Per Second (TPS)"
+    override val activityDetailTpot = "Time Per Output Token (TPOT)"
     override val activityDetailGenerationDuration = "Generation Duration"
-    override val activityDetailLastToken = "Time to Last Token"
+    override val activityDetailLastToken = "Time to Last Token (TTLT)"
     override val activityDetailMaxChunkGap = "Max Stream Chunk Gap"
     override val activityDetailStallCount = "Stream Stalls (≥2s)"
     override val activityDetailStallDuration = "Total Stall Duration"
@@ -500,9 +497,12 @@ object ActivityStringsEn : ActivityStrings {
     override val activityDetailProvider = "Upstream Provider"
     override val activityDetailRoutedAccount = "Routed Account"
     override val activityDetailRoutedAccountId = "Account ID"
-    override val activityDetailRelayed = "Failover Status"
+    override val activityDetailHostAccount = "Host Account"
+    override val activityDetailRelayedAccount = "Relaying Account"
+    override val activityDetailRelayActive = "⚡️ Relay Active"
+    override val activityDetailRelayed = "Relay Status"
     override val activitySessionId = "Session ID"
-    override val activityAccountBadgeRelayed = "Backup"
+    override val activityAccountBadgeRelayed = "Relay"
     override val activityDetailTokenSection = "Token Usage Metrics (Unmasked)"
     override val activityDetailPromptTokens = "Prompt Tokens"
     override val activityDetailCompletionTokens = "Completion Tokens"

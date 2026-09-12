@@ -51,13 +51,13 @@ object AccountDisplaySorter {
                 return 2
             }
 
-            // 2. 然后显示最高的替补账号，然后展示下一个替补的账号
+            // 2. 然后显示最高的接力账号，然后展示下一个接力账号
             if (isRelayEnabled) {
                 if (currentRelayAccount != null && acc.id == currentRelayAccount.id) {
-                    return 3 // 最高的替补账号（当前替补服务中或首选待命）
+                    return 3 // 最高的接力账号（当前接力服务中或首选待命）
                 }
                 if (nextRelayAccount != null && acc.id == nextRelayAccount.id) {
-                    return 4 // 下一个替补账号（下个待命或次选待命）
+                    return 4 // 下一个接力账号（下个待命或次选待命）
                 }
             }
 

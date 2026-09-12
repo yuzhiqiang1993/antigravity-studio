@@ -22,7 +22,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.yuzhiqiang.antigravity.domain.model.endToEndTokensPerSecond
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
@@ -174,14 +173,20 @@ fun ActivityDetailDialog(
                             val ttftColor = getFirstTokenLatencyTier(ttft).toColor(MaterialTheme.colorScheme.secondary)
                             DetailItemRow(s.activityDetailFirstToken, ttftFormatted, highlightColor = ttftColor)
                         }
-                        DetailItemRow(s.activityGenerationSpeed, s.activityUnmeasurable)
-                        log.endToEndTokensPerSecond?.let { tps ->
-                            DetailItemRow(
-                                s.activityDetailTps,
-                                formatTps(tps),
-                                highlightColor = MaterialTheme.colorScheme.primary
-                            )
+                        val tpsText = if (log.tokensPerSecond != null && log.tokensPerSecond > 0.0) {
+                            formatTps(log.tokensPerSecond)
+                        } else {
+                            "--"
                         }
+                        DetailItemRow(
+                            s.activityDetailTps,
+                            tpsText,
+                            highlightColor = if (log.tokensPerSecond != null && log.tokensPerSecond > 0.0) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
                         DetailItemRow(s.activityDetailTimestamp, formatFullTime(log.timestamp))
                         if (log.retryCount > 0) {
                             DetailItemRow(
@@ -195,11 +200,11 @@ fun ActivityDetailDialog(
                         if (log.isRelayed) {
                             val host = if (isPrivacyMode) com.yuzhiqiang.antigravity.logging.AppLog.maskEmail(log.hostAccountEmail) else log.hostAccountEmail
                             val routed = if (isPrivacyMode) com.yuzhiqiang.antigravity.logging.AppLog.maskEmail(log.routedAccountEmail) else log.routedAccountEmail
-                            host?.let { DetailItemRow("宿主主账号", it) }
-                            routed?.let { DetailItemRow("替补服务账号", it) }
+                            host?.let { DetailItemRow(s.activityDetailHostAccount, it) }
+                            routed?.let { DetailItemRow(s.activityDetailRelayedAccount, it) }
                             DetailItemRow(
                                 s.activityDetailRelayed,
-                                "⚡️ 替补生效",
+                                s.activityDetailRelayActive,
                                 highlightColor = MaterialTheme.colorScheme.tertiary
                             )
                         } else {

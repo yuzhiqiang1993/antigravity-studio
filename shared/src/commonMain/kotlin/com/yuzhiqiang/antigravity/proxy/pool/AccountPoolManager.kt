@@ -69,7 +69,7 @@ class AccountPoolManager(
     // 轮询计数器
     private val roundRobinCounter = AtomicInteger(0)
 
-    // 当前实际对外充当出口凭据的账号 ID (仅在替补生效时非空且不等于主账号)
+    // 当前实际对外充当出口凭据的账号 ID (仅在接力生效时非空且不等于主账号)
     private val _servingAccountId = MutableStateFlow<String?>(null)
     val servingAccountId: StateFlow<String?> = _servingAccountId.asStateFlow()
 
@@ -183,7 +183,7 @@ class AccountPoolManager(
      * 获取当前用于转发的有效账号。
      * 核心规则：
      * - 各宿主主账号（如 IDE 宿主 vs App&CLI 宿主）接力状态彼此隔离，互不踩踏；
-     * - 仅当对应宿主主账号额度低于用户设置的临界阈值时，替补账号才会介入接管；
+     * - 仅当对应宿主主账号额度低于用户设置的临界阈值时，接力账号才会介入接管；
      * - 只要对应宿主账号额度充足，严格使用该宿主主账号原生服务。
      */
     fun getOrSelectServingAccount(
@@ -210,7 +210,7 @@ class AccountPoolManager(
 
         // 1. 当前宿主主账号状态健康 (额度高于临界阈值)：
         if (!isHostBelowThreshold) {
-            // 如果该宿主此前处于被替补状态，现在已完全恢复健康，仅解除该宿主自己的替补，绝不影响其他宿主
+            // 如果该宿主此前处于被接力状态，现在已完全恢复健康，仅解除该宿主自己的接力，绝不影响其他宿主
             if (hostServingMap.remove(effectiveHost.id) != null) {
                 AppLog.i(logTag) { "宿主主账号 ${effectiveHost.email} 状态健康，恢复由主账号服务" }
                 _servingAccountId.value = hostServingMap.values.firstOrNull()
@@ -218,13 +218,13 @@ class AccountPoolManager(
             return effectiveHost
         }
 
-        // 2.2 当前宿主主账号额度低于临界阈值：替补账号生效接管
+        // 2.2 当前宿主主账号额度低于临界阈值：接力账号生效接管
         val currentRelayId = hostServingMap[effectiveHost.id] ?: _servingAccountId.value
         if (currentRelayId != null && currentRelayId != effectiveHost.id) {
             val currentRelay = allAccounts.firstOrNull { it.id == currentRelayId }
             val isExcluded = configStore.currentConfig.accountPoolRelayConfig.excludedAccountIds.contains(currentRelayId)
             if (currentRelay != null && !isExcluded) {
-                // 检查当前替补账号是否自身也需要交接
+                // 检查当前接力账号是否自身也需要交接
                 if (isAccountBelowThreshold(currentRelay.id)) {
                     val next = selectCandidate(failedAccountId = currentRelay.id, hostAccountId = effectiveHost.id)
                     if (next != null && next.id != currentRelay.id) {
@@ -252,7 +252,7 @@ class AccountPoolManager(
             }
         }
 
-        // 首次为该宿主主账号挑选替补账号
+        // 首次为该宿主主账号挑选接力账号
         val candidate = selectCandidate(failedAccountId = effectiveHost.id, hostAccountId = effectiveHost.id)
         if (candidate != null) {
             hostServingMap[effectiveHost.id] = candidate.id
@@ -260,7 +260,7 @@ class AccountPoolManager(
             val threshold = configStore.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent
             val reason = s.accountsRelayReasonThreshold(threshold)
             AppLog.i(logTag) {
-                "⚡️ 宿主主账号 ${effectiveHost.email}${if (clientSource != null) " [$clientSource]" else ""} $reason，自动换由备用账号 ${candidate.email} 替补服务"
+                "⚡️ 宿主主账号 ${effectiveHost.email}${if (clientSource != null) " [$clientSource]" else ""} $reason，自动换由备用账号 ${candidate.email} 接力服务"
             }
             _relayEvents.tryEmit(
                 AccountRelayEvent(
@@ -299,7 +299,7 @@ class AccountPoolManager(
             _servingAccountId.value = nextAccount.id
             if (fromAccount != null && fromAccount.id != nextAccount.id) {
                 AppLog.i(logTag) {
-                    "⚡️ 触发自动替补：账号 ${fromAccount.email} 额度耗尽(429)，已自动切换至 ${nextAccount.email} 替补服务"
+                    "⚡️ 触发自动接力：账号 ${fromAccount.email} 额度耗尽(429)，已自动切换至 ${nextAccount.email} 接力服务"
                 }
                 _relayEvents.tryEmit(
                     AccountRelayEvent(
@@ -375,7 +375,7 @@ class AccountPoolManager(
     }
 
     /**
-     * 获取当前处于高优先级的替补账号梯队（包含当前最高替补账号与下一个待命替补账号）
+     * 获取当前处于高优先级的接力账号梯队（包含当前最高接力账号与下一个待命接力账号）
      */
     fun getTopRelayBackupAccounts(hostAccountId: String? = null): List<AccountInfo> {
         val config = configStore.currentConfig.accountPoolRelayConfig
@@ -385,12 +385,12 @@ class AccountPoolManager(
         val candidates = getRankedBackupCandidates(hostAccountId)
         val servingId = _servingAccountId.value
 
-        // 判断当前是否正在替补 (非主账号提供替补服务)
+        // 判断当前是否正在接力 (非主账号提供接力服务)
         val isCurrentlyRelaying = servingId != null && servingId != hostAccountId
 
         val result = mutableListOf<AccountInfo>()
 
-        // 1. 最高替补账号: 优先取当前正在提供替补服务的账号，否则取候选池首位
+        // 1. 最高接力账号: 优先取当前正在提供接力服务的账号，否则取候选池首位
         val topRelay = if (isCurrentlyRelaying) {
             allAccounts.firstOrNull { it.id == servingId } ?: candidates.firstOrNull()
         } else {
@@ -400,7 +400,7 @@ class AccountPoolManager(
             result.add(topRelay)
         }
 
-        // 2. 下一个替补账号: 排除当前最高替补账号后的下一顺位账号
+        // 2. 下一个接力账号: 排除当前最高接力账号后的下一顺位账号
         val nextRelay = if (isCurrentlyRelaying) {
             candidates.firstOrNull { it.id != servingId }
         } else {

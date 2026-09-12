@@ -67,7 +67,7 @@ internal class OfficialPassthroughForwarder(
         val hostEmail = hostAccount?.email ?: fallbackEmail
 
         AppLog.i("Proxy/Forwarder") {
-            "🌐 官方转发 [$path] | 客户端=$clientSource | 原主账号=${hostEmail ?: "未知"} | 实际响应账号=${effectiveAccountEmail ?: "未知"}${if (isRelayed) " (⚡️替补生效)" else " (主账号原生)"}"
+            "🌐 官方转发 [$path] | 客户端=$clientSource | 原主账号=${hostEmail ?: "未知"} | 实际响应账号=${effectiveAccountEmail ?: "未知"}${if (isRelayed) " (⚡️接力生效)" else " (主账号原生)"}"
         }
 
         val logId = if (shouldRecord) {

@@ -272,11 +272,11 @@ class AccountPoolManagerTest {
             )
         )
 
-        // 主账号配额健康且未被限流：替补账号绝不生效，直接使用主账号！
+        // 主账号配额健康且未被限流：接力账号绝不生效，直接使用主账号！
         val servingWhenHealthy = poolManager.getOrSelectServingAccount()
         assertNotNull(servingWhenHealthy)
-        assertEquals("acc_a", servingWhenHealthy.id, "主账号健康时必须由主账号响应，替补绝不能介入")
-        assertNull(poolManager.servingAccountId.value, "主账号健康时 servingAccountId 必须为空，不打替补标记")
+        assertEquals("acc_a", servingWhenHealthy.id, "主账号健康时必须由主账号响应，接力绝不能介入")
+        assertNull(poolManager.servingAccountId.value, "主账号健康时 servingAccountId 必须为空，不打接力标记")
 
         // 2. 主账号 A 配额见底 (低于阈值 5%，如 3%)
         mockQuotas["acc_a"] = mockQuotas["acc_a"]!!.copy(
@@ -285,11 +285,11 @@ class AccountPoolManagerTest {
             )
         )
 
-        // 主账号低于阈值：此时替补账号才被唤醒生效！
+        // 主账号低于阈值：此时接力账号才被唤醒生效！
         val servingWhenLow = poolManager.getOrSelectServingAccount()
         assertNotNull(servingWhenLow)
-        assertEquals("acc_b", servingWhenLow.id, "主账号低于阈值时，替补账号生效接管")
-        assertEquals("acc_b", poolManager.servingAccountId.value, "替补生效后 servingAccountId 应指向替补账号")
+        assertEquals("acc_b", servingWhenLow.id, "主账号低于阈值时，接力账号生效接管")
+        assertEquals("acc_b", poolManager.servingAccountId.value, "接力生效后 servingAccountId 应指向接力账号")
 
         // 3. 主账号 A 配额恢复健康 (例如额度重置回 100%)
         mockQuotas["acc_a"] = mockQuotas["acc_a"]!!.copy(
@@ -298,11 +298,11 @@ class AccountPoolManagerTest {
             )
         )
 
-        // 主账号恢复健康：自动解除替补，切回主账号服务！
+        // 主账号恢复健康：自动解除接力，切回主账号服务！
         val servingWhenRestored = poolManager.getOrSelectServingAccount()
         assertNotNull(servingWhenRestored)
         assertEquals("acc_a", servingWhenRestored.id, "主账号恢复后自动恢复主账号服务")
-        assertNull(poolManager.servingAccountId.value, "切回主账号后替补标记自动解除")
+        assertNull(poolManager.servingAccountId.value, "切回主账号后接力标记自动解除")
     }
 
     @Test
@@ -375,14 +375,14 @@ class AccountPoolManagerTest {
         assertEquals("acc_c", appServing.id, "App 账号额度不足时必须自动切换至备用账号 accountC")
         assertEquals("acc_c", poolManager.servingAccountId.value)
 
-        // 2. IDE 发起请求: 对应宿主账号 accountA (额度 100%)，必须走 accountA 原生服务，且绝不能冲掉 App 的替补
+        // 2. IDE 发起请求: 对应宿主账号 accountA (额度 100%)，必须走 accountA 原生服务，且绝不能冲掉 App 的接力
         val ideServing = poolManager.getOrSelectServingAccount(clientSource = "Antigravity IDE")
         assertNotNull(ideServing)
         assertEquals("acc_a", ideServing.id, "IDE 账号额度充裕时必须走原生账号 accountA")
 
-        // 3. App 再次发起后续请求: 依然稳定由 accountC 替补服务，未被 IDE 的健康请求冲掉
+        // 3. App 再次发起后续请求: 依然稳定由 accountC 接力服务，未被 IDE 的健康请求冲掉
         val appServingAgain = poolManager.getOrSelectServingAccount(clientSource = "Antigravity App")
         assertNotNull(appServingAgain)
-        assertEquals("acc_c", appServingAgain.id, "App 的后续请求必须持续稳定由替补账号响应")
+        assertEquals("acc_c", appServingAgain.id, "App 的后续请求必须持续稳定由接力账号响应")
     }
 }

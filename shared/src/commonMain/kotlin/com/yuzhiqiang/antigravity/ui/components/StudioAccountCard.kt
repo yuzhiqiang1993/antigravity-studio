@@ -512,8 +512,8 @@ private fun StudioCardActionButton(
 @Composable
 private fun servingBorder(): Modifier {
     val phase = rememberInfiniteTransition(label = "servingBorder").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
+        initialValue = 1f,
+        targetValue = 0f,
         animationSpec = infiniteRepeatable(tween(3600, easing = LinearEasing)),
         label = "servingBorderPhase"
     )
@@ -533,9 +533,9 @@ private fun servingBorder(): Modifier {
         val segment = Path()
         onDrawWithContent {
             drawContent()
-            // 分段渐亮的短光带沿圆角路径移动，跨过路径起点时保持连续。
+            // 分段渐亮的短光带顺时针沿圆角路径移动，跨过路径起点时保持连续。
             repeat(12) { index ->
-                val start = (phase.value + index * 0.012f) % 1f * measure.length
+                val start = (phase.value + (11 - index) * 0.012f) % 1f * measure.length
                 val end = start + measure.length * 0.013f
                 segment.reset()
                 measure.getSegment(start, minOf(end, measure.length), segment)

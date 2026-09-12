@@ -101,7 +101,7 @@ class AccountRelayPriorityAndRefreshTest {
             backupAccountsProvider = { listOf(accountRelay) }
         )
 
-        // 1. 替补账号和当前登录账号必须都包含在 currentActiveAccounts 中，刷新周期保持一致
+        // 1. 接力账号和当前登录账号必须都包含在 currentActiveAccounts 中，刷新周期保持一致
         val activeAccounts = accountDelegate.currentActiveAccounts()
         val activeIds = activeAccounts.map { it.id }.toSet()
 
@@ -129,10 +129,10 @@ class AccountRelayPriorityAndRefreshTest {
             if (isIde) return 1
             if (isAppCli) return 2
 
-            // 未登录账号绝不抢占替补账号的前排
+            // 未登录账号绝不抢占接力账号的前排
             if (!hasExplicitHostLogin && acc.isActive) return 2
 
-            // 2. 然后显示最高的替补账号，然后展示下一个替补的账号
+            // 2. 然后显示最高的接力账号，然后展示下一个待命接力账号
             if (acc.id == currentRelayAccount.id) return 3
             if (acc.id == nextRelayAccount.id) return 4
 
@@ -143,10 +143,10 @@ class AccountRelayPriorityAndRefreshTest {
         val allList = listOf(accountIdle, accountRelay, accountApp, accountIde)
         val sortedList = allList.sortedBy { hostActiveRank(it) }
 
-        // 验证最终展现顺序：IDE(1) -> App(2) -> 最高替补账号(3) -> 下一个替补账号(4)
+        // 验证最终展现顺序：IDE(1) -> App(2) -> 最高接力账号(3) -> 下一个待命接力账号(4)
         assertEquals("acc_ide", sortedList[0].id, "第 1 位应为 IDE 正在登录账号")
         assertEquals("acc_app", sortedList[1].id, "第 2 位应为 App 正在登录账号")
-        assertEquals("acc_relay", sortedList[2].id, "第 3 位应为最高替补账号")
-        assertEquals("acc_idle", sortedList[3].id, "第 4 位应为下一个替补账号")
+        assertEquals("acc_relay", sortedList[2].id, "第 3 位应为最高接力账号")
+        assertEquals("acc_idle", sortedList[3].id, "第 4 位应为下一个待命接力账号")
     }
 }

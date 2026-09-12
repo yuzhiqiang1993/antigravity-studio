@@ -505,7 +505,7 @@ class AccountDelegate(
     }
 
     /**
-     * 获取所有需要高频轮询的活跃账号列表（包含宿主正在登录的主账号与替补账号，替补账号与登录账号保持相同刷新周期）
+     * 获取所有需要高频轮询的活跃账号列表（包含宿主正在登录的主账号与接力账号，接力账号与登录账号保持相同刷新周期）
      */
     fun currentActiveAccounts(): List<AccountInfo> {
         val list = currentHostActiveAccounts().toMutableList()
