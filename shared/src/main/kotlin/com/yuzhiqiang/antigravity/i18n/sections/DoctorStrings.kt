@@ -1,22 +1,17 @@
 package com.yuzhiqiang.antigravity.i18n.sections
 
 interface DoctorStrings {
-    // Doctor Diagnostics
-    val doctorTitle: String
-    val doctorSubtitle: String
     val doctorRunAll: String
     val doctorScanning: String
     val doctorPassed: String
     val doctorFailed: String
     val doctorWarning: String
     val doctorDirect: String
-    val doctorFixSuggestions: String
     val doctorDialogTitle: String
     val doctorDialogSubtitle: String
     val doctorBannerGood: String
     val doctorBannerWarning: String
     val doctorBannerError: String
-    fun doctorBannerIssueCount(count: Int): String
     fun doctorBannerStats(total: Int, passed: Int, issues: Int): String
     fun doctorCheckedAt(time: String): String
     val doctorCategoryProxy: String
@@ -52,7 +47,6 @@ interface DoctorStrings {
     fun doctorCheckProxyUnreachableMsg(port: Int): String
     val doctorCheckProxyUnreachableSugg: String
     val doctorCheckNetworkOkTitle: String
-    fun doctorCheckNetworkOkMsg(latencyMs: Long): String
     val doctorCheckNetworkDirectRouteDesc: String
     val doctorCheckNetworkFallbackRouteDesc: String
     fun doctorCheckNetworkOkWithRouteMsg(latencyMs: Long, mode: String, route: String): String
@@ -108,23 +102,16 @@ interface DoctorStrings {
     val commonCancel: String
     val commonConfirm: String
     val commonDelete: String
-    val commonEdit: String
     val commonClose: String
-    val commonSuccess: String
     val commonError: String
     val commonCopied: String
     val commonGotIt: String
     val commonRefresh: String
-    val commonRetry: String
     val commonSearch: String
     val commonClear: String
-    val commonSelectAll: String
-    val commonUnselectAll: String
     val commonNotSet: String
     val commonUnknown: String
     val commonAndMore: String
-    val commonOptional: String
-    val commonUnsaved: String
     val trayShowMainWindow: String
     val trayQuitApplication: String
 
@@ -132,21 +119,17 @@ interface DoctorStrings {
 
 object DoctorStringsZh : DoctorStrings {
 
-    override val doctorTitle = "系统健康诊断"
-    override val doctorSubtitle = "一键诊断网络连通性、本地配置、应用接入与代理服务健康状态"
     override val doctorRunAll = "重新诊断"
     override val doctorScanning = "诊断中..."
     override val doctorPassed = "正常"
     override val doctorFailed = "异常"
     override val doctorWarning = "警告"
     override val doctorDirect = "直连"
-    override val doctorFixSuggestions = "修复建议"
     override val doctorDialogTitle = "系统健康诊断"
     override val doctorDialogSubtitle = "检测本地代理服务、模型服务商连通性与 Antigravity 应用接入状态"
     override val doctorBannerGood = "系统状态良好，各项配置已就绪"
     override val doctorBannerWarning = "部分配置需要处理"
     override val doctorBannerError = "检测到系统运行异常"
-    override fun doctorBannerIssueCount(count: Int) = " • $count 项待处理"
     override fun doctorBannerStats(total: Int, passed: Int, issues: Int) =
         "共 $total 项检测 • $passed 项正常" + if (issues > 0) " • $issues 项待处理" else ""
 
@@ -183,7 +166,6 @@ object DoctorStringsZh : DoctorStrings {
     override fun doctorCheckProxyUnreachableMsg(port: Int) = "无法连接 127.0.0.1:$port，请检查端口占用或权限。"
     override val doctorCheckProxyUnreachableSugg = "尝试重启代理服务。"
     override val doctorCheckNetworkOkTitle = "连接官方服务"
-    override fun doctorCheckNetworkOkMsg(latencyMs: Long) = "官方 Cloud Code 服务通信正常（${latencyMs}ms）。"
     override val doctorCheckNetworkDirectRouteDesc = "直连"
     override val doctorCheckNetworkFallbackRouteDesc = "回退直连"
     override fun doctorCheckNetworkOkWithRouteMsg(latencyMs: Long, mode: String, route: String) =
@@ -259,23 +241,16 @@ object DoctorStringsZh : DoctorStrings {
     override val commonCancel = "取消"
     override val commonConfirm = "确认"
     override val commonDelete = "删除"
-    override val commonEdit = "编辑"
     override val commonClose = "关闭"
-    override val commonSuccess = "操作成功"
     override val commonError = "操作失败"
     override val commonCopied = "已复制到剪贴板"
     override val commonGotIt = "知道了"
     override val commonRefresh = "刷新"
-    override val commonRetry = "重试"
     override val commonSearch = "搜索..."
     override val commonClear = "清除"
-    override val commonSelectAll = "全选"
-    override val commonUnselectAll = "取消全选"
     override val commonNotSet = "未设置"
     override val commonUnknown = "未知"
     override val commonAndMore = "等"
-    override val commonOptional = "选填"
-    override val commonUnsaved = "未保存"
     override val trayShowMainWindow = "显示主窗口"
     override val trayQuitApplication = "退出应用"
 
@@ -284,21 +259,17 @@ object DoctorStringsZh : DoctorStrings {
 
 object DoctorStringsEn : DoctorStrings {
 
-    override val doctorTitle = "Doctor Health Diagnostics"
-    override val doctorSubtitle = "Full-stack diagnostics for network, configs, host and proxy"
     override val doctorRunAll = "Run All Checks"
     override val doctorScanning = "Diagnosing..."
     override val doctorPassed = "Passed"
     override val doctorFailed = "Failed"
     override val doctorWarning = "Warning"
     override val doctorDirect = "Direct"
-    override val doctorFixSuggestions = "Fix Suggestions"
     override val doctorDialogTitle = "System Health & Diagnostic Suite"
     override val doctorDialogSubtitle = "Check local proxy, upstream connectivity and Antigravity host integration"
     override val doctorBannerGood = "All systems operational and ready"
     override val doctorBannerWarning = "Some configurations need attention"
     override val doctorBannerError = "System issues detected"
-    override fun doctorBannerIssueCount(count: Int) = " • $count issue(s) pending"
     override fun doctorBannerStats(total: Int, passed: Int, issues: Int) =
         "Total $total checks • $passed healthy" + if (issues > 0) " • $issues pending" else ""
 
@@ -339,7 +310,6 @@ object DoctorStringsEn : DoctorStrings {
 
     override val doctorCheckProxyUnreachableSugg = "Try restarting the proxy server."
     override val doctorCheckNetworkOkTitle = "Official service connectivity"
-    override fun doctorCheckNetworkOkMsg(latencyMs: Long) = "Google Cloud Code service is reachable (${latencyMs}ms)."
     override val doctorCheckNetworkDirectRouteDesc = "Direct"
     override val doctorCheckNetworkFallbackRouteDesc = "Direct (fallback)"
     override fun doctorCheckNetworkOkWithRouteMsg(latencyMs: Long, mode: String, route: String) =
@@ -428,23 +398,16 @@ object DoctorStringsEn : DoctorStrings {
     override val commonCancel = "Cancel"
     override val commonConfirm = "Confirm"
     override val commonDelete = "Delete"
-    override val commonEdit = "Edit"
     override val commonClose = "Close"
-    override val commonSuccess = "Success"
     override val commonError = "Error"
     override val commonCopied = "Copied to clipboard"
     override val commonGotIt = "Got it"
     override val commonRefresh = "Refresh"
-    override val commonRetry = "Retry"
     override val commonSearch = "Search..."
     override val commonClear = "Clear"
-    override val commonSelectAll = "Select All"
-    override val commonUnselectAll = "Deselect All"
     override val commonNotSet = "Not Set"
     override val commonUnknown = "Unknown"
     override val commonAndMore = "etc."
-    override val commonOptional = "Optional"
-    override val commonUnsaved = "Unsaved"
     override val trayShowMainWindow = "Show Main Window"
     override val trayQuitApplication = "Quit"
 

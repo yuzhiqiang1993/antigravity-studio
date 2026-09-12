@@ -20,23 +20,10 @@ interface AdvancedStrings {
     val accountsSwitchTargetIde: String
     val accountsSwitchTargetAppCli: String
 
-    // Smart Switch Dialog & Strategy
-    val smartSwitchTitle: String
-    val smartSwitchSubtitle: String
-    val smartSwitchEnableTitle: String
-    val smartSwitchEnableDesc: String
-    val smartSwitchThresholdLabel: String
-    val smartSwitchStrategyLabel: String
     val smartSwitchStrategyHighestQuota: String
     val smartSwitchStrategyRoundRobin: String
-    val smartSwitchCooldownLabel: String
-    fun smartSwitchSeconds(seconds: Int): String
-    val smartSwitchProtectGenerationTitle: String
-    val smartSwitchProtectGenerationDesc: String
-    val smartSwitchInterruptTip: String
     val smartSwitchReasonDisabled: String
     fun smartSwitchReasonCooldown(remainingSec: Long): String
-    val smartSwitchReasonWorkflowLocked: String
     val smartSwitchReasonNoBackupAccounts: String
     val smartSwitchReasonNoEligibleCandidate: String
     val smartSwitchTriggerReason429: String
@@ -120,7 +107,6 @@ interface AdvancedStrings {
     fun accountsExportSuccessNotice(count: Int, filename: String): String
     fun accountsExportFailedNotice(error: String): String
     val accountsExportDialogTitle: String
-    val accountsSmartSwitchTooltip: String
     fun accountsSearchNoMatch(query: String): String
     val accountsDeleteConfirmTitle: String
     fun accountsDeleteConfirmMsg(email: String): String
@@ -145,8 +131,6 @@ interface AdvancedStrings {
     fun noticeSwitchResult(summary: String): String
     fun noticeSwitchFailed(error: String): String
     fun noticeAccountNotFound(idOrEmail: String): String
-    val noticeSmartSwitchEnabled: String
-    val noticeSmartSwitchDisabled: String
     val noticeQuotaAutoRefreshEnabled: String
     val noticeQuotaAutoRefreshDisabled: String
     val noticeAccountRemoved: String
@@ -191,10 +175,8 @@ interface AdvancedStrings {
 
     // Other UI Components & Relative Times
     val settingsAccountAndAppCardTitle: String
-    fun accountsCountSummary(count: Int): String
     val accountsFiveHourLabel: String
     val accountsWeeklyLabel: String
-    fun accountsResetInCountdown(countdown: String): String
     val timeNeverRefreshed: String
     val timeJustNow: String
     fun timeMinutesAgo(min: Long): String
@@ -205,11 +187,6 @@ interface AdvancedStrings {
     fun proxyStarted(port: Int): String
     fun proxyStartFailed(error: String): String
     val proxyStopped: String
-    fun proxyRestarted(port: Int): String
-    fun proxyRestartFailed(error: String): String
-    fun proxyTestSuccess(latencyMs: Long): String
-    fun proxyTestFailed(error: String): String
-
 }
 
 object AdvancedStringsZh : AdvancedStrings {
@@ -232,23 +209,10 @@ object AdvancedStringsZh : AdvancedStrings {
     override val accountsSwitchTargetIde = "Antigravity IDE"
     override val accountsSwitchTargetAppCli = "Antigravity App & CLI"
 
-    // Smart Switch Dialog & Strategy
-    override val smartSwitchTitle = "自动智能切号"
-    override val smartSwitchSubtitle = "当配额耗尽或遇到 429 限流时，自动无缝切换至最佳备用账号"
-    override val smartSwitchEnableTitle = "启用自动智能切号"
-    override val smartSwitchEnableDesc = "遇到 429 限流或配额不足时自动切换账号"
-    override val smartSwitchThresholdLabel = "触发切号的配额阈值"
-    override val smartSwitchStrategyLabel = "备用账号选择策略"
     override val smartSwitchStrategyHighestQuota = "剩余配额最多优先 (推荐)"
     override val smartSwitchStrategyRoundRobin = "循环轮询"
-    override val smartSwitchCooldownLabel = "两次切号最小间隔"
-    override fun smartSwitchSeconds(seconds: Int) = "$seconds 秒"
-    override val smartSwitchProtectGenerationTitle = "生成中防打断保护"
-    override val smartSwitchProtectGenerationDesc = "在模型流式回复或智能体执行期间，暂缓自动切号"
-    override val smartSwitchInterruptTip = "保护说明：模型流式生成或智能体正在执行时，暂缓切号以避免请求中断"
     override val smartSwitchReasonDisabled = "智能切号未启用"
     override fun smartSwitchReasonCooldown(remainingSec: Long) = "处于切号冷却期 (${remainingSec}s 剩余)"
-    override val smartSwitchReasonWorkflowLocked = "当前工作流处于锁定保护状态"
     override val smartSwitchReasonNoBackupAccounts = "无可用备用账号"
     override val smartSwitchReasonNoEligibleCandidate = "未找到满足配额要求的备用账号"
     override val smartSwitchTriggerReason429 = "遭遇 429 配额耗尽"
@@ -336,7 +300,6 @@ object AdvancedStringsZh : AdvancedStrings {
     override fun accountsExportSuccessNotice(count: Int, filename: String) = "已成功导出 $count 个账号凭据至 $filename"
     override fun accountsExportFailedNotice(error: String) = "导出文件失败: $error"
     override val accountsExportDialogTitle = "保存账号凭据"
-    override val accountsSmartSwitchTooltip = "配置配额不足或遇到 429 限流时的自动切号策略"
     override fun accountsSearchNoMatch(query: String) = "未找到与「$query」匹配的账号"
     override val accountsDeleteConfirmTitle = "删除账号"
     override fun accountsDeleteConfirmMsg(email: String) =
@@ -365,8 +328,6 @@ object AdvancedStringsZh : AdvancedStrings {
     override fun noticeSwitchResult(summary: String) = "账号切换结果：$summary"
     override fun noticeSwitchFailed(error: String) = "切换账号失败: $error"
     override fun noticeAccountNotFound(idOrEmail: String) = "未找到账号: $idOrEmail"
-    override val noticeSmartSwitchEnabled = "已启用自动智能切号"
-    override val noticeSmartSwitchDisabled = "已停用自动智能切号"
     override val noticeQuotaAutoRefreshEnabled = "已更新配额自动刷新配置"
     override val noticeQuotaAutoRefreshDisabled = "已停用配额自动刷新"
     override val noticeAccountRemoved = "已移除账号"
@@ -420,10 +381,8 @@ object AdvancedStringsZh : AdvancedStrings {
 
     // Other UI Components & Relative Times
     override val settingsAccountAndAppCardTitle = "账号与应用设置"
-    override fun accountsCountSummary(count: Int) = "$count 个账号"
     override val accountsFiveHourLabel = "5小时"
     override val accountsWeeklyLabel = "周"
-    override fun accountsResetInCountdown(countdown: String) = "$countdown 后重置"
     override val timeNeverRefreshed = "从未刷新"
     override val timeJustNow = "刚刚更新"
     override fun timeMinutesAgo(min: Long) = "上次刷新 $min 分钟前"
@@ -433,11 +392,6 @@ object AdvancedStringsZh : AdvancedStrings {
     override fun proxyStarted(port: Int) = "本地代理已启动 ($port)"
     override fun proxyStartFailed(error: String) = "本地代理启动失败：$error"
     override val proxyStopped = "本地代理已停止"
-    override fun proxyRestarted(port: Int) = "本地代理已重启 ($port)"
-    override fun proxyRestartFailed(error: String) = "本地代理重启失败：$error"
-    override fun proxyTestSuccess(latencyMs: Long) = "代理连接测试成功 (${latencyMs}ms)"
-    override fun proxyTestFailed(error: String) = "代理连接测试失败：$error"
-
 }
 
 object AdvancedStringsEn : AdvancedStrings {
@@ -461,25 +415,10 @@ object AdvancedStringsEn : AdvancedStrings {
     override val accountsSwitchTargetIde = "Antigravity IDE"
     override val accountsSwitchTargetAppCli = "Antigravity App & CLI"
 
-    // Smart Switch Dialog & Strategy
-    override val smartSwitchTitle = "Smart Account Switch"
-    override val smartSwitchSubtitle =
-        "Automatically switch to the best fallback account on quota exhaustion or 429 errors"
-    override val smartSwitchEnableTitle = "Enable Smart Account Switch"
-    override val smartSwitchEnableDesc = "Automatically switch account upon 429 rate limit or insufficient quota"
-    override val smartSwitchThresholdLabel = "Switch Trigger Quota Threshold"
-    override val smartSwitchStrategyLabel = "Fallback Account Strategy"
     override val smartSwitchStrategyHighestQuota = "Highest Quota First (Recommended)"
     override val smartSwitchStrategyRoundRobin = "Round Robin"
-    override val smartSwitchCooldownLabel = "Minimum Switch Cooldown"
-    override fun smartSwitchSeconds(seconds: Int) = "$seconds s"
-    override val smartSwitchProtectGenerationTitle = "Active Generation Protection"
-    override val smartSwitchProtectGenerationDesc = "Pause auto-switch during streaming responses or agent runs"
-    override val smartSwitchInterruptTip =
-        "Protection note: Auto-switch is deferred during generation to avoid stream interruptions."
     override val smartSwitchReasonDisabled = "Smart switch is disabled"
     override fun smartSwitchReasonCooldown(remainingSec: Long) = "In cooldown period (${remainingSec}s remaining)"
-    override val smartSwitchReasonWorkflowLocked = "Active workflow is protected"
     override val smartSwitchReasonNoBackupAccounts = "No backup accounts available"
     override val smartSwitchReasonNoEligibleCandidate = "No candidate account with sufficient quota found"
     override val smartSwitchTriggerReason429 = "Hit 429 Quota Exceeded"
@@ -568,7 +507,6 @@ object AdvancedStringsEn : AdvancedStrings {
     override fun accountsExportSuccessNotice(count: Int, filename: String) = "Exported $count credentials to $filename"
     override fun accountsExportFailedNotice(error: String) = "Failed to export file: $error"
     override val accountsExportDialogTitle = "Save Account Credentials"
-    override val accountsSmartSwitchTooltip = "Configure smart auto-switch for low quota or 429 errors"
     override fun accountsSearchNoMatch(query: String) = "No accounts found matching '$query'"
     override val accountsDeleteConfirmTitle = "Delete Account"
     override fun accountsDeleteConfirmMsg(email: String) =
@@ -597,8 +535,6 @@ object AdvancedStringsEn : AdvancedStrings {
     override fun noticeSwitchResult(summary: String) = "Switch result: $summary"
     override fun noticeSwitchFailed(error: String) = "Account switch failed: $error"
     override fun noticeAccountNotFound(idOrEmail: String) = "Account not found: $idOrEmail"
-    override val noticeSmartSwitchEnabled = "Smart auto-switch enabled"
-    override val noticeSmartSwitchDisabled = "Smart auto-switch disabled"
     override val noticeQuotaAutoRefreshEnabled = "Quota auto-refresh config updated"
     override val noticeQuotaAutoRefreshDisabled = "Quota auto-refresh disabled"
     override val noticeAccountRemoved = "Account removed"
@@ -654,10 +590,8 @@ object AdvancedStringsEn : AdvancedStrings {
 
     // Other UI Components & Relative Times
     override val settingsAccountAndAppCardTitle = "Accounts & Applications"
-    override fun accountsCountSummary(count: Int) = "$count accounts"
     override val accountsFiveHourLabel = "5h"
     override val accountsWeeklyLabel = "Weekly"
-    override fun accountsResetInCountdown(countdown: String) = "$countdown left"
     override val timeNeverRefreshed = "Never synced"
     override val timeJustNow = "Just now"
     override fun timeMinutesAgo(min: Long) = "Synced $min min ago"
@@ -667,8 +601,4 @@ object AdvancedStringsEn : AdvancedStrings {
     override fun proxyStarted(port: Int) = "Local proxy started ($port)"
     override fun proxyStartFailed(error: String) = "Failed to start local proxy: $error"
     override val proxyStopped = "Local proxy stopped"
-    override fun proxyRestarted(port: Int) = "Local proxy restarted ($port)"
-    override fun proxyRestartFailed(error: String) = "Failed to restart local proxy: $error"
-    override fun proxyTestSuccess(latencyMs: Long) = "Proxy connection test succeeded (${latencyMs}ms)"
-    override fun proxyTestFailed(error: String) = "Proxy connection test failed: $error"
 }

@@ -4,37 +4,19 @@ interface SessionStrings {
     val sessionsTitle: String
     val sessionsSubtitle: String
     val sessionsSearchPlaceholder: String
-    val sessionsTabIde: String
-    val sessionsTabApp: String
-    val sessionsTabCli: String
-    val sessionsScopeCurrent: String
-    val sessionsScopeAll: String
-    val sessionsGroupByPath: String
     val sessionsSortRecent: String
     val sessionsSortInteractions: String
     val sessionsSortTitle: String
-    val sessionsCustomFilter: String
-    val sessionsCleanupInactive: String
-    val sessionsCleanupLowInteraction: String
     val sessionsCleanupAbnormal: String
     val sessionsApplyFilter: String
     val sessionsClearFilter: String
-    val sessionsBatchManage: String
     fun sessionsBatchSelectedCount(count: Int): String
     val sessionsBatchSelectAll: String
     val sessionsBatchCancel: String
-    val sessionsBatchDelete: String
-    val sessionsFixConversations: String
-    val sessionsFixConversationsTooltip: String
     val sessionsMoveWorkspace: String
     val sessionsMoveWorkspaceTitle: String
-    val sessionsAiTitle: String
     val sessionsFilterAllWorkspaces: String
-    val sessionsFilterAllSources: String
     val sessionsSourceAll: String
-    val sessionsSourceIde: String
-    val sessionsSourceApp: String
-    val sessionsSourceCli: String
     val sessionsEmptyTitle: String
     val sessionsEmptyDesc: String
     val sessionsNoDetailTitle: String
@@ -43,18 +25,11 @@ interface SessionStrings {
     val sessionsLoadMore: String
     val sessionsLoadingMore: String
     val sessionsRefresh: String
-    val sessionsPin: String
-    val sessionsUnpin: String
     val sessionsRename: String
     val sessionsDelete: String
     val sessionsDeleteConfirmTitle: String
     val sessionsDeleteConfirmDesc: String
     val sessionsRenameDialogTitle: String
-    val sessionsRenameDialogPlaceholder: String
-    val sessionsWorkspace: String
-    val sessionsUpdated: String
-    val sessionsTokens: String
-    val sessionsAutoRefreshTooltip: String
     val sessionsAutoRefreshOff: String
     fun sessionsAutoRefreshSeconds(seconds: Int): String
     val sessionsOpenWorkspace: String
@@ -98,7 +73,6 @@ interface SessionStrings {
     val sessionsMoveWorkspaceCurrentBadge: String
     fun sessionsMoveWorkspaceCount(count: Int): String
     val sessionsGeneralWorkspace: String
-    val sessionsUnboundWorkspace: String
     val sessionsUncategorizedWorkspace: String
 
     // 3. 沉睡与损坏清理规则弹窗
@@ -143,13 +117,10 @@ interface SessionStrings {
 
     // 5. 右键上下文菜单与卡片快捷操作
     val sessionsCopySessionId: String
-    fun sessionsCopySessionIdTooltip(id: String = "", brainPath: String = ""): String
     val sessionsCopySessionIdSuccess: String
     fun sessionsCopyWorkspacePathTooltip(path: String): String
     fun sessionsUpdatedTime(time: String): String
 
-    // 6. 执行时间线与主舞台
-    val sessionsLoadingDetail: String
     fun sessionsUserInstruction(step: Int): String
     fun sessionsAgentResponse(step: Int): String
     fun sessionsToolExecution(step: Int): String
@@ -183,10 +154,8 @@ interface SessionStrings {
     fun sessionsDeleteFailed(error: String): String
     fun sessionsRenameSuccess(title: String): String
     val sessionsRenameFailed: String
-    fun sessionsMoveSuccess(folder: String): String
-    fun sessionsMoveWorkspaceSuccess(folder: String): String = sessionsMoveSuccess(folder)
-    val sessionsMoveFailed: String
-    val sessionsMoveWorkspaceFailed: String get() = sessionsMoveFailed
+    fun sessionsMoveWorkspaceSuccess(folder: String): String
+    val sessionsMoveWorkspaceFailed: String
     fun sessionsBatchMoveSuccess(count: Int, folder: String): String
     fun sessionsBatchMovePartial(success: Int, failed: Int): String
     fun sessionsAiTitleSuccess(title: String): String
@@ -204,37 +173,19 @@ object SessionStringsZh : SessionStrings {
     override val sessionsTitle = "会话管理"
     override val sessionsSubtitle = "跨端浏览、检索与审计 IDE、独立 App 与 CLI 的智能体会话与交互轨迹"
     override val sessionsSearchPlaceholder = "搜索标题、ID 或项目..."
-    override val sessionsTabIde = "Antigravity IDE"
-    override val sessionsTabApp = "Antigravity App"
-    override val sessionsTabCli = "Antigravity CLI"
-    override val sessionsScopeCurrent = "当前项目"
-    override val sessionsScopeAll = "所有会话"
-    override val sessionsGroupByPath = "按路径分组"
     override val sessionsSortRecent = "最近更新"
     override val sessionsSortInteractions = "交互最多"
     override val sessionsSortTitle = "按标题"
-    override val sessionsCustomFilter = "自定义筛选"
-    override val sessionsCleanupInactive = "长时间未用"
-    override val sessionsCleanupLowInteraction = "几乎没聊过"
     override val sessionsCleanupAbnormal = "损坏会话"
     override val sessionsApplyFilter = "应用筛选"
     override val sessionsClearFilter = "清除筛选"
-    override val sessionsBatchManage = "批量管理"
     override fun sessionsBatchSelectedCount(count: Int) = "已选择 $count 项"
     override val sessionsBatchSelectAll = "全选当前结果"
     override val sessionsBatchCancel = "取消"
-    override val sessionsBatchDelete = "批量删除"
-    override val sessionsFixConversations = "修复会话"
-    override val sessionsFixConversationsTooltip = "扫描并重建本地会话索引，修复丢失会话"
     override val sessionsMoveWorkspace = "迁移工作区"
     override val sessionsMoveWorkspaceTitle = "迁移会话至新工作区"
-    override val sessionsAiTitle = "AI 生成标题"
     override val sessionsFilterAllWorkspaces = "所有工作区"
-    override val sessionsFilterAllSources = "全部来源"
     override val sessionsSourceAll = "全部"
-    override val sessionsSourceIde = "IDE 插件"
-    override val sessionsSourceApp = "独立 App"
-    override val sessionsSourceCli = "CLI 终端"
     override val sessionsEmptyTitle = "未发现匹配会话"
     override val sessionsEmptyDesc = "没有找到符合筛选条件的会话记录，可在上方调整过滤条件或在 IDE 中开启新对话"
     override val sessionsNoDetailTitle = "未选择会话"
@@ -243,18 +194,11 @@ object SessionStringsZh : SessionStrings {
     override val sessionsLoadMore = "加载更早历史步骤"
     override val sessionsLoadingMore = "正在拉取历史步骤..."
     override val sessionsRefresh = "刷新会话"
-    override val sessionsPin = "置顶会话"
-    override val sessionsUnpin = "取消置顶"
     override val sessionsRename = "重命名标题"
     override val sessionsDelete = "删除会话"
     override val sessionsDeleteConfirmTitle = "确认删除所选会话？"
     override val sessionsDeleteConfirmDesc = "删除后将移除该会话的所有历史转录与本地数据，此操作不可撤销。"
     override val sessionsRenameDialogTitle = "修改会话标题"
-    override val sessionsRenameDialogPlaceholder = "输入新的会话标题..."
-    override val sessionsWorkspace = "工程工作区"
-    override val sessionsUpdated = "最后修改"
-    override val sessionsTokens = "总 Token"
-    override val sessionsAutoRefreshTooltip = "设置会话管理自动刷新频率"
     override val sessionsAutoRefreshOff = "关闭自动刷新"
     override fun sessionsAutoRefreshSeconds(seconds: Int) = "${seconds}秒"
     override val sessionsOpenWorkspace = "打开所属项目目录"
@@ -298,7 +242,6 @@ object SessionStringsZh : SessionStrings {
     override val sessionsMoveWorkspaceCurrentBadge = "当前工程"
     override fun sessionsMoveWorkspaceCount(count: Int) = "$count 个会话"
     override val sessionsGeneralWorkspace = "通用工程"
-    override val sessionsUnboundWorkspace = "未绑定工作区"
     override val sessionsUncategorizedWorkspace = "未归类工作区"
 
     // 3. 沉睡与损坏清理规则弹窗
@@ -343,13 +286,10 @@ object SessionStringsZh : SessionStrings {
 
     // 5. 右键上下文菜单与卡片快捷操作
     override val sessionsCopySessionId = "复制会话 ID"
-    override fun sessionsCopySessionIdTooltip(id: String, brainPath: String) = "复制会话 ID"
     override val sessionsCopySessionIdSuccess = "已复制会话 ID 与路径到剪贴板"
     override fun sessionsCopyWorkspacePathTooltip(path: String) = "工程绝对路径: $path\n点击复制路径"
     override fun sessionsUpdatedTime(time: String) = "更新于 $time"
 
-    // 6. 执行时间线与主舞台
-    override val sessionsLoadingDetail = "正在解析并加载会话轨迹明细..."
     override fun sessionsUserInstruction(step: Int) = "用户指令 #$step"
     override fun sessionsAgentResponse(step: Int) = "智能体响应 #$step"
     override fun sessionsToolExecution(step: Int) = "工具执行 #$step"
@@ -383,8 +323,8 @@ object SessionStringsZh : SessionStrings {
     override fun sessionsDeleteFailed(error: String) = "删除会话失败: $error"
     override fun sessionsRenameSuccess(title: String) = "会话标题已修改为：$title"
     override val sessionsRenameFailed = "修改标题失败"
-    override fun sessionsMoveSuccess(folder: String) = "已成功迁移至工作区: $folder"
-    override val sessionsMoveFailed = "迁移工作区失败"
+    override fun sessionsMoveWorkspaceSuccess(folder: String) = "已成功迁移至工作区目录：$folder"
+    override val sessionsMoveWorkspaceFailed = "迁移工作区失败"
     override fun sessionsBatchMoveSuccess(count: Int, folder: String) = "已成功将 $count 个会话迁移至工作区: $folder"
     override fun sessionsBatchMovePartial(success: Int, failed: Int) = "迁移完成: 成功 $success 个，失败 $failed 个"
     override fun sessionsAiTitleSuccess(title: String) = "已生成建议标题：$title"
@@ -400,37 +340,19 @@ object SessionStringsEn : SessionStrings {
     override val sessionsTitle = "Session Management"
     override val sessionsSubtitle = "Browse, search, and audit AI agent session trajectories across IDE, Desktop App, and CLI"
     override val sessionsSearchPlaceholder = "Search by title, ID, or project..."
-    override val sessionsTabIde = "Antigravity IDE"
-    override val sessionsTabApp = "Antigravity App"
-    override val sessionsTabCli = "Antigravity CLI"
-    override val sessionsScopeCurrent = "Current Project"
-    override val sessionsScopeAll = "All Conversations"
-    override val sessionsGroupByPath = "Group by Path"
     override val sessionsSortRecent = "Recent"
     override val sessionsSortInteractions = "Most Interactions"
     override val sessionsSortTitle = "By Title"
-    override val sessionsCustomFilter = "Custom Filter"
-    override val sessionsCleanupInactive = "Inactive"
-    override val sessionsCleanupLowInteraction = "Low Interactions"
     override val sessionsCleanupAbnormal = "Abnormal"
     override val sessionsApplyFilter = "Apply Filter"
     override val sessionsClearFilter = "Clear Filter"
-    override val sessionsBatchManage = "Batch Manage"
     override fun sessionsBatchSelectedCount(count: Int) = "Selected $count items"
     override val sessionsBatchSelectAll = "Select All"
     override val sessionsBatchCancel = "Cancel"
-    override val sessionsBatchDelete = "Batch Delete"
-    override val sessionsFixConversations = "Fix Conversations"
-    override val sessionsFixConversationsTooltip = "Scan and rebuild session indices, repair lost conversations"
     override val sessionsMoveWorkspace = "Move Workspace"
     override val sessionsMoveWorkspaceTitle = "Move Session to Another Workspace"
-    override val sessionsAiTitle = "Generate Title with AI"
     override val sessionsFilterAllWorkspaces = "All Workspaces"
-    override val sessionsFilterAllSources = "All Sources"
     override val sessionsSourceAll = "All"
-    override val sessionsSourceIde = "IDE Plugin"
-    override val sessionsSourceApp = "Standalone App"
-    override val sessionsSourceCli = "CLI Terminal"
     override val sessionsEmptyTitle = "No Sessions Found"
     override val sessionsEmptyDesc = "No conversation records matched your filters. Try adjusting filter criteria or start a chat in IDE."
     override val sessionsNoDetailTitle = "No Session Selected"
@@ -439,18 +361,11 @@ object SessionStringsEn : SessionStrings {
     override val sessionsLoadMore = "Load older steps"
     override val sessionsLoadingMore = "Loading older steps..."
     override val sessionsRefresh = "Refresh"
-    override val sessionsPin = "Pin Session"
-    override val sessionsUnpin = "Unpin Session"
     override val sessionsRename = "Rename Title"
     override val sessionsDelete = "Delete Session"
     override val sessionsDeleteConfirmTitle = "Delete Selected Session?"
     override val sessionsDeleteConfirmDesc = "This will permanently delete all session transcripts and local data. This action cannot be undone."
     override val sessionsRenameDialogTitle = "Rename Session Title"
-    override val sessionsRenameDialogPlaceholder = "Enter new session title..."
-    override val sessionsWorkspace = "Workspace"
-    override val sessionsUpdated = "Last Active"
-    override val sessionsTokens = "Total Tokens"
-    override val sessionsAutoRefreshTooltip = "Set session auto-refresh interval"
     override val sessionsAutoRefreshOff = "Auto-refresh Off"
     override fun sessionsAutoRefreshSeconds(seconds: Int) = "${seconds}s"
     override val sessionsOpenWorkspace = "Open Project Directory"
@@ -494,7 +409,6 @@ object SessionStringsEn : SessionStrings {
     override val sessionsMoveWorkspaceCurrentBadge = "Current Project"
     override fun sessionsMoveWorkspaceCount(count: Int) = "$count sessions"
     override val sessionsGeneralWorkspace = "General Workspace"
-    override val sessionsUnboundWorkspace = "Unbound Workspace"
     override val sessionsUncategorizedWorkspace = "Uncategorized Workspace"
 
     // 3. 沉睡与损坏清理规则弹窗
@@ -539,13 +453,10 @@ object SessionStringsEn : SessionStrings {
 
     // 5. 右键上下文菜单与卡片快捷操作
     override val sessionsCopySessionId = "Copy Session ID"
-    override fun sessionsCopySessionIdTooltip(id: String, brainPath: String) = "Copy Session ID"
     override val sessionsCopySessionIdSuccess = "Session ID and path copied to clipboard"
     override fun sessionsCopyWorkspacePathTooltip(path: String) = "Project absolute path: $path\nClick to copy"
     override fun sessionsUpdatedTime(time: String) = "Updated $time"
 
-    // 6. 执行时间线与主舞台
-    override val sessionsLoadingDetail = "Parsing and loading session timeline..."
     override fun sessionsUserInstruction(step: Int) = "User Request #$step"
     override fun sessionsAgentResponse(step: Int) = "Agent Response #$step"
     override fun sessionsToolExecution(step: Int) = "Tool Execution #$step"
@@ -579,8 +490,8 @@ object SessionStringsEn : SessionStrings {
     override fun sessionsDeleteFailed(error: String) = "Failed to delete session: $error"
     override fun sessionsRenameSuccess(title: String) = "Session title updated to: $title"
     override val sessionsRenameFailed = "Failed to update session title"
-    override fun sessionsMoveSuccess(folder: String) = "Successfully moved to workspace: $folder"
-    override val sessionsMoveFailed = "Failed to move workspace"
+    override fun sessionsMoveWorkspaceSuccess(folder: String) = "Successfully moved to workspace: $folder"
+    override val sessionsMoveWorkspaceFailed = "Failed to move workspace"
     override fun sessionsBatchMoveSuccess(count: Int, folder: String) = "Successfully moved $count sessions to workspace: $folder"
     override fun sessionsBatchMovePartial(success: Int, failed: Int) = "Migration finished: $success succeeded, $failed failed"
     override fun sessionsAiTitleSuccess(title: String) = "Generated suggested title: $title"

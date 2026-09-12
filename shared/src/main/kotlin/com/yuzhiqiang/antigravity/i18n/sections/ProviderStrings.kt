@@ -7,10 +7,6 @@ interface ProviderStrings {
     val providerPresetCategoryOfficial: String
     val providerPresetCategoryLocalCustom: String
     val providerSearchPlaceholder: String
-    val providerTagOfficial: String
-    val providerTagAggregator: String
-    val providerTagLocal: String
-    val providerTagCustom: String
     val providerNameLabel: String
     val providerNamePlaceholder: String
     val providerNameDesc: String
@@ -34,7 +30,6 @@ interface ProviderStrings {
     val providerStepPreset: String
     val providerStepConnection: String
     val providerStepModels: String
-    val providerNextStep: String
     val providerPrevStep: String
     val providerSearchModelsPlaceholder: String
     fun providerFilterAll(count: Int): String
@@ -46,7 +41,6 @@ interface ProviderStrings {
     fun providerModelsResponseUnavailable(error: String): String
     fun providerNoModelsFound(query: String): String
     val providerNoModelsEmpty: String
-    fun providerTestLatency(latencyMs: Long): String
     val providerTestFailed: String
     val providerTestFailureDetailsTitle: String
     val providerTestFailureStatusCode: String
@@ -55,7 +49,6 @@ interface ProviderStrings {
     val providerTestFailureCopy: String
     val providerTestFailureCopied: String
     val providerTestFailureClose: String
-    val providerTokenLimitNotSet: String
     fun providerCustomInputTokenTitle(model: String): String
     fun providerCustomOutputTokenTitle(model: String): String
     val providerUnprobedCatalog: String
@@ -65,7 +58,6 @@ interface ProviderStrings {
     fun providerOutputTokenPrefix(label: String): String
     val providerCustomTokenOption: String
     val providerClearTokenOption: String
-    val providerCustomTokenDialogTitle: String
     val providerCustomTokenPlaceholder: String
     val providerCustomTokenHint: String
     fun providerCustomTokenParsed(tokens: String): String
@@ -79,8 +71,8 @@ interface ProviderStrings {
     val providerModelIdPlaceholder: String
     val providerModelNamePlaceholder: String
     val providerModelVendorPlaceholder: String
-    val providerModelAlreadyExists: String
     val providerModelIdRequired: String
+    val providerModelAlreadyExists: String
     val providerAddAndSelect: String
     val providerNoModelsEmptyPrompt: String
 
@@ -93,10 +85,6 @@ object ProviderStringsZh : ProviderStrings {
     override val providerPresetCategoryOfficial = "官方厂商"
     override val providerPresetCategoryLocalCustom = "本地/自定义"
     override val providerSearchPlaceholder = "搜索服务..."
-    override val providerTagOfficial = "官方"
-    override val providerTagAggregator = "聚合平台"
-    override val providerTagLocal = "本地"
-    override val providerTagCustom = "自定义"
     override val providerNameLabel = "服务商名称"
     override val providerNamePlaceholder = "例如 CLIProxyAPI、公司代理、DeepSeek"
     override val providerNameDesc = "自定义显示名称，用于在模型列表中识别服务商"
@@ -120,7 +108,6 @@ object ProviderStringsZh : ProviderStrings {
     override val providerStepPreset = "选择预设"
     override val providerStepConnection = "网络与鉴权"
     override val providerStepModels = "选择可用模型"
-    override val providerNextStep = "下一步"
     override val providerPrevStep = "上一步"
     override val providerSearchModelsPlaceholder = "搜索模型名称或 ID..."
     override fun providerFilterAll(count: Int) = "全部 ($count)"
@@ -132,7 +119,6 @@ object ProviderStringsZh : ProviderStrings {
     override fun providerModelsResponseUnavailable(error: String) = "未能读取模型列表数据：$error"
     override fun providerNoModelsFound(query: String) = "未搜索到匹配「$query」的模型"
     override val providerNoModelsEmpty = "当前筛选下暂无模型"
-    override fun providerTestLatency(latencyMs: Long) = "${latencyMs}ms"
     override val providerTestFailed = "失败"
     override val providerTestFailureDetailsTitle = "模型连通性测试失败"
     override val providerTestFailureStatusCode = "HTTP 状态码"
@@ -141,7 +127,6 @@ object ProviderStringsZh : ProviderStrings {
     override val providerTestFailureCopy = "复制错误信息"
     override val providerTestFailureCopied = "已复制到剪贴板"
     override val providerTestFailureClose = "关闭"
-    override val providerTokenLimitNotSet = "未设置"
     override fun providerCustomInputTokenTitle(model: String) = "自定义模型上下文上限 · $model"
     override fun providerCustomOutputTokenTitle(model: String) = "自定义最大输出 · $model"
     override val providerUnprobedCatalog = "未获取模型列表"
@@ -151,7 +136,6 @@ object ProviderStringsZh : ProviderStrings {
     override fun providerOutputTokenPrefix(label: String) = "最大输出：$label"
     override val providerCustomTokenOption = "自定义数值..."
     override val providerClearTokenOption = "清除 (设为未设置)"
-    override val providerCustomTokenDialogTitle = "自定义 Token 上限"
     override val providerCustomTokenPlaceholder = "例如：128K, 1M, 200000"
     override val providerCustomTokenHint = "支持 128K / 1M / 纯数字 等格式"
     override fun providerCustomTokenParsed(tokens: String) = "解析为: $tokens tokens"
@@ -165,8 +149,8 @@ object ProviderStringsZh : ProviderStrings {
     override val providerModelIdPlaceholder = "模型 ID (如 gpt-4o, claude-3-7-sonnet)"
     override val providerModelNamePlaceholder = "显示名称 (选填)"
     override val providerModelVendorPlaceholder = "厂商名称 (选填，如 OpenAI)"
-    override val providerModelAlreadyExists = "该模型 ID 已在列表中"
     override val providerModelIdRequired = "模型 ID 不能为空"
+    override val providerModelAlreadyExists = "该模型 ID 已在列表中"
     override val providerAddAndSelect = "添加并选中"
     override val providerNoModelsEmptyPrompt = "暂无模型，可点击上方「添加模型」手动录入"
 
@@ -179,10 +163,6 @@ object ProviderStringsEn : ProviderStrings {
     override val providerPresetCategoryOfficial = "Official Vendors"
     override val providerPresetCategoryLocalCustom = "Local / Custom"
     override val providerSearchPlaceholder = "Search providers..."
-    override val providerTagOfficial = "Official"
-    override val providerTagAggregator = "Gateway"
-    override val providerTagLocal = "Local"
-    override val providerTagCustom = "Custom"
     override val providerNameLabel = "Upstream Provider Name"
     override val providerNamePlaceholder = "e.g. CLIProxyAPI, Company Gateway, DeepSeek"
     override val providerNameDesc = "Custom display name used to identify the source in routes and model lists"
@@ -206,7 +186,6 @@ object ProviderStringsEn : ProviderStrings {
     override val providerStepPreset = "Select Preset"
     override val providerStepConnection = "Connection"
     override val providerStepModels = "Select Models"
-    override val providerNextStep = "Next"
     override val providerPrevStep = "Back"
     override val providerSearchModelsPlaceholder = "Search model name or ID..."
     override fun providerFilterAll(count: Int) = "All ($count)"
@@ -218,7 +197,6 @@ object ProviderStringsEn : ProviderStrings {
     override fun providerModelsResponseUnavailable(error: String) = "Unable to read model list data: $error"
     override fun providerNoModelsFound(query: String) = "No models matched \"$query\""
     override val providerNoModelsEmpty = "No models in current filter"
-    override fun providerTestLatency(latencyMs: Long) = "${latencyMs}ms"
     override val providerTestFailed = "Failed"
     override val providerTestFailureDetailsTitle = "Model Test Failed"
     override val providerTestFailureStatusCode = "HTTP Status Code"
@@ -227,7 +205,6 @@ object ProviderStringsEn : ProviderStrings {
     override val providerTestFailureCopy = "Copy Error"
     override val providerTestFailureCopied = "Copied to Clipboard"
     override val providerTestFailureClose = "Close"
-    override val providerTokenLimitNotSet = "Not Set"
     override fun providerCustomInputTokenTitle(model: String) = "Custom Context Window · $model"
     override fun providerCustomOutputTokenTitle(model: String) = "Custom Max Output · $model"
     override val providerUnprobedCatalog = "Unprobed"
@@ -237,7 +214,6 @@ object ProviderStringsEn : ProviderStrings {
     override fun providerOutputTokenPrefix(label: String) = "Max output: $label"
     override val providerCustomTokenOption = "Custom value..."
     override val providerClearTokenOption = "Clear (Set to Not Set)"
-    override val providerCustomTokenDialogTitle = "Custom Token Limit"
     override val providerCustomTokenPlaceholder = "e.g. 128K, 1M, 200000"
     override val providerCustomTokenHint = "Supports 128K / 1M / numeric formats"
     override fun providerCustomTokenParsed(tokens: String) = "Parsed as: $tokens tokens"
@@ -252,8 +228,8 @@ object ProviderStringsEn : ProviderStrings {
     override val providerModelIdPlaceholder = "Model ID (e.g. gpt-4o, claude-3-7-sonnet)"
     override val providerModelNamePlaceholder = "Display name (optional)"
     override val providerModelVendorPlaceholder = "Vendor (optional, e.g. OpenAI)"
-    override val providerModelAlreadyExists = "Model ID already exists in the list"
     override val providerModelIdRequired = "Model ID is required"
+    override val providerModelAlreadyExists = "Model ID already exists in the list"
     override val providerAddAndSelect = "Add & Select"
     override val providerNoModelsEmptyPrompt = "No models available. Click \"Add Model\" above to add one manually."
 
