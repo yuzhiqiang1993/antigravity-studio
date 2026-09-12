@@ -25,7 +25,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.yuzhiqiang.antigravity.domain.model.endToEndTokensPerSecond
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.i18n.strings
@@ -74,7 +73,7 @@ fun ModelLatencyStatsDialog(
         .takeIf { it.isNotEmpty() }?.average()?.toLong()
 
     val tpsLogs = modelLatencyLogs.filter { !it.isPending && it.statusCode in 200..399 }
-        .mapNotNull { it.endToEndTokensPerSecond?.takeIf { tps -> tps.isFinite() && tps > 0.0 } }
+        .mapNotNull { it.tokensPerSecond?.takeIf { tps -> tps.isFinite() && tps > 0.0 } }
     val overallAvgTps = if (tpsLogs.isNotEmpty()) tpsLogs.average() else null
 
     val overallAvgDuration = if (totalCompletedRequests > 0) {
@@ -115,7 +114,7 @@ fun ModelLatencyStatsDialog(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "${s.activityModelLatencyDialogSubtitle}\n${s.activityGenerationUnavailableSummary}",
+                            text = s.activityModelLatencyDialogSubtitle,
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -161,7 +160,7 @@ fun ModelLatencyStatsDialog(
 
                     LatencySummaryCard(
                         label = s.activityModelLatencyOverallAvgTps,
-                        value = (overallAvgTps?.let { formatTps(it) } ?: "--") + " (${tpsLogs.size})",
+                        value = overallAvgTps?.let { formatTps(it) } ?: "--",
                         valueColor = overallAvgTps?.let { MaterialTheme.colorScheme.secondary },
                         isDark = isDark,
                         modifier = Modifier.weight(1f)
@@ -442,7 +441,7 @@ private fun MultiMetricModelCard(
 
                 MetricColumnCard(
                     title = s.activityModelLatencyColAvgTps,
-                    valueText = (stat.averageTps?.let { formatTps(it) } ?: "--") + " (${stat.throughputSampleCount})",
+                    valueText = stat.averageTps?.let { formatTps(it) } ?: "--",
                     valueColor = tpsColor,
                     footnoteText = tpsFootnote,
                     progressRatio = tpsRatio,

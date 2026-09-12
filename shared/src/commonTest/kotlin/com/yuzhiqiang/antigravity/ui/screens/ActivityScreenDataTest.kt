@@ -153,9 +153,9 @@ class ActivityScreenDataTest {
         assertEquals(4000L, stat.minDurationMs)
         assertEquals(6000L, stat.maxDurationMs)
         assertEquals(2, stat.throughputSampleCount)
-        assertEquals(40.0, stat.averageTps)
-        assertEquals(30.0, stat.minTps)
-        assertEquals(50.0, stat.maxTps)
+        assertEquals(400.0, stat.averageTps)
+        assertEquals(300.0, stat.minTps)
+        assertEquals(500.0, stat.maxTps)
         assertEquals(1, stat.totalStallCount)
         assertEquals(2500L, stat.p95MaxChunkGapMs)
         assertEquals(50L, stat.averageQueueWaitMs)
@@ -211,7 +211,7 @@ class ActivityScreenDataTest {
         assertEquals(1, stats.failedCount)
         assertEquals(4000L, stats.averageDuration) // 失败请求不进入完成耗时样本
         assertEquals(1500L, stats.averageFirstTokenMs) // (1000 + 2000) / 2 = 1500
-        assertEquals(32.0, stats.averageTps) // 忽略历史速率：(120 / 3 + 120 / 5) / 2 = 32
+        assertEquals(50.0, stats.averageTps) // (60.0 + 40.0) / 2 = 50.0
         assertNotNull(stats.overallCacheHitRate)
         // 总输入: (800+1000) + 500 + (200+1000) = 3500; 命中: 1000; 1000/3500 * 100 = 28.57%
         val hitRate = stats.overallCacheHitRate ?: 0.0

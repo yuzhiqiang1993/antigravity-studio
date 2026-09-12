@@ -41,7 +41,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuzhiqiang.antigravity.domain.model.endToEndTokensPerSecond
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.i18n.Strings
@@ -71,7 +70,6 @@ internal fun ActivityLogRow(
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 
-    val endToEndTps = log.endToEndTokensPerSecond
     val statusColors = AppStatusColors
     val isSuccess = log.statusCode in 200..399
     val statusColor = when {
@@ -232,7 +230,7 @@ internal fun ActivityLogRow(
                                 val ttftTier = getFirstTokenLatencyTier(log.firstTokenMs)
                                 MetricPill(
                                     icon = Icons.Outlined.Bolt,
-                                    text = formatDuration(log.firstTokenMs),
+                                    text = "${s.activityFirstTokenLabel} ${formatDuration(log.firstTokenMs)}",
                                     color = ttftTier.toColor()
                                 )
                             }
@@ -249,19 +247,14 @@ internal fun ActivityLogRow(
                                 val ttftTier = getFirstTokenLatencyTier(log.firstTokenMs)
                                 MetricPill(
                                     icon = Icons.Outlined.Bolt,
-                                    text = formatDuration(log.firstTokenMs),
+                                    text = "${s.activityFirstTokenLabel} ${formatDuration(log.firstTokenMs)}",
                                     color = ttftTier.toColor()
                                 )
                             }
-                            MetricPill(
-                                icon = Icons.Outlined.Speed,
-                                text = "${s.activityGenerationSpeed}: ${s.activityUnmeasurable}",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (endToEndTps != null && endToEndTps > 0.0) {
+                            if (log.tokensPerSecond != null && log.tokensPerSecond > 0.0) {
                                 MetricPill(
                                     icon = Icons.Outlined.Speed,
-                                    text = "${s.activityAvgTps}: ${formatTps(endToEndTps)}",
+                                    text = "TPS ${formatTps(log.tokensPerSecond)}",
                                     color = MaterialTheme.colorScheme.secondary
                                 )
                             }
@@ -358,15 +351,15 @@ internal fun ActivityLogRow(
                                     )
                                 }
                                 if (log.outputTokens != null && log.outputTokens > 0) {
-                                    val tpsSuffix = if (endToEndTps != null && endToEndTps > 0.0) {
-                                        " (${s.activityAvgTps}: ${formatTps(endToEndTps)})"
+                                    val tpsSuffix = if (log.tokensPerSecond != null && log.tokensPerSecond > 0.0) {
+                                        " (${formatTps(log.tokensPerSecond)})"
                                     } else {
                                         ""
                                     }
                                     Text(
                                         text = "${s.activityTokenOutput} ${formatTokens(log.outputTokens)}$tpsSuffix",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                        color = if (endToEndTps != null && endToEndTps > 0.0) {
+                                        color = if (log.tokensPerSecond != null && log.tokensPerSecond > 0.0) {
                                             MaterialTheme.colorScheme.onSurfaceVariant
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)

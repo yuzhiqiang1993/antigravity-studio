@@ -156,6 +156,9 @@ object ActivityRecorder {
             val resolvedOutputTokens = usage?.outputTokens ?: log.outputTokens
             val speedMetrics = calculateSpeedMetrics(
                 outputTokens = resolvedOutputTokens,
+                firstChunkTokens = null,
+                firstTokenMs = resolvedFirstTokenMs,
+                lastTokenMs = resolvedLastTokenMs,
                 durationMs = durationMs
             )
             log.copy(
@@ -229,6 +232,9 @@ object ActivityRecorder {
         if (isIgnoredProbe(method, path)) return
         val speedMetrics = calculateSpeedMetrics(
             outputTokens = usage?.outputTokens,
+            firstChunkTokens = null,
+            firstTokenMs = firstTokenMs,
+            lastTokenMs = lastTokenMs,
             durationMs = durationMs
         )
         val newLog = ActivityLog(

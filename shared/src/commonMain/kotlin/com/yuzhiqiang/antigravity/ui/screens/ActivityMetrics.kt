@@ -109,14 +109,6 @@ internal fun ActivityMetricsRow(
         )
         ActivityMetricCard(
             icon = Icons.Outlined.Speed,
-            label = s.activityGenerationSpeed,
-            value = s.activityUnmeasurable,
-            hasDrillDown = true,
-            onClick = onShowModelLatencyStats,
-            modifier = Modifier.weight(1f)
-        )
-        ActivityMetricCard(
-            icon = Icons.Outlined.Speed,
             label = s.activityAvgTps,
             value = tpsSplit?.first ?: "--",
             unit = tpsSplit?.second,

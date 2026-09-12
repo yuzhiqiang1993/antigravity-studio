@@ -9,6 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ActivityRecorderTest {
@@ -86,9 +87,9 @@ class ActivityRecorderTest {
         assertEquals(900L, finishedLog.firstByteMs)
         assertEquals(1500L, finishedLog.firstTokenMs)
         assertEquals(3500L, finishedLog.lastTokenMs)
-        assertEquals(3500L, finishedLog.generationDurationMs)
-        assertEquals(200.0 / 3.5, finishedLog.tokensPerSecond)
-        assertEquals(3500.0 / 200.0, finishedLog.timePerOutputTokenMs)
+        assertEquals(2000L, finishedLog.generationDurationMs)
+        assertEquals(199.0 / 2.0, finishedLog.tokensPerSecond)
+        assertEquals(2000.0 / 199.0, finishedLog.timePerOutputTokenMs)
         assertEquals(450L, finishedLog.maxChunkGapMs)
         assertEquals(1, finishedLog.stallCount)
         assertEquals(2_100L, finishedLog.stallDurationMs)
@@ -127,8 +128,8 @@ class ActivityRecorderTest {
     }
 
     @Test
-    fun testSingleTokenUsesWholeRequestDuration() {
-        // 单个 token 的端到端平均耗时等于请求总耗时
+    fun testSingleTokenYieldsNullTps() {
+        // 单个 token 且无流式区间时 TPS 为 null
         val logId = ActivityRecorder.startActivity(
             method = "POST",
             path = "/v1/chat",
@@ -241,8 +242,8 @@ class ActivityRecorderTest {
         )
 
         val logs = ActivityRecorder.logs.value.associateBy { it.id }
-        assertEquals(300.0 / 12.0, logs.getValue(burstId).tokensPerSecond)
-        assertEquals(300.0 / 12.0, logs.getValue(streamId).tokensPerSecond)
+        assertEquals(299.0 / 0.5, logs.getValue(burstId).tokensPerSecond)
+        assertEquals(299.0 / 9.8, logs.getValue(streamId).tokensPerSecond)
     }
 
     @Test

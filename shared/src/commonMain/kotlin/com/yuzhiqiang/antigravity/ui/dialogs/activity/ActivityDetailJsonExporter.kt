@@ -1,6 +1,5 @@
 package com.yuzhiqiang.antigravity.ui.dialogs.activity
 
-import com.yuzhiqiang.antigravity.domain.model.endToEndTokensPerSecond
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -40,11 +39,6 @@ fun ActivityLog.toJsonString(): String {
         log.firstByteMs?.let { put("firstByteMs", it) }
         log.firstTokenMs?.let { put("firstTokenMs", it) }
         log.lastTokenMs?.let { put("lastTokenMs", it) }
-        // 保留旧导出字段兼容性，但明确旧口径不确定，不能作为生成速度使用。
-        put("legacySpeedMetricsScope", "unknown_or_end_to_end_not_generation")
-        put("generationSpeedStatus", "unmeasurable")
-        put("generationSpeedReason", "no_verified_generation_timing_or_cumulative_token_observations")
-        log.endToEndTokensPerSecond?.let { put("endToEndOutputTokensPerSecond", it) }
         log.generationDurationMs?.let { put("generationDurationMs", it) }
         log.tokensPerSecond?.let { put("tokensPerSecond", it) }
         log.timePerOutputTokenMs?.let { put("timePerOutputTokenMs", it) }

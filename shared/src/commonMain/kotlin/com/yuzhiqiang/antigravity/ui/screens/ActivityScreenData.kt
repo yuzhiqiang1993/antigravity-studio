@@ -1,7 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
 import androidx.compose.runtime.*
-import com.yuzhiqiang.antigravity.domain.model.endToEndTokensPerSecond
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.utils.calculateCacheHitRate
@@ -130,7 +129,7 @@ internal fun calculateActivityStatistics(logs: List<ActivityLog>): ActivityStati
         ?.toLong() ?: 0L
     val averageFirstTokenMs = firstTokenSamples(logs).takeIf { it.isNotEmpty() }?.average()?.toLong()
     val averageTps = successfulLogs.mapNotNull {
-        it.endToEndTokensPerSecond?.takeIf { tps ->
+        it.tokensPerSecond?.takeIf { tps ->
             tps.isFinite() && tps > 0.0
         }
     }
@@ -200,7 +199,7 @@ internal fun calculateModelLatencyStats(logs: List<ActivityLog>): List<ModelLate
             val p95Duration = calculatePercentile(durationLogs, 95.0)
 
             val tpsList = successfulLogs.mapNotNull {
-                it.endToEndTokensPerSecond?.takeIf { tps ->
+                it.tokensPerSecond?.takeIf { tps ->
                     tps.isFinite() && tps > 0.0
                 }
             }
