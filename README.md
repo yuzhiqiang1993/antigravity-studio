@@ -147,7 +147,7 @@ Antigravity IDE / App / CLI
 
 ### 3. 从源码构建
 
-开发环境要求：JDK 17 或 JDK 21（推荐 Azul Zulu 或 Eclipse Temurin）。
+开发环境要求：JDK 21（推荐 Eclipse Temurin 或 Azul Zulu）。
 
 ```bash
 # 本地运行

@@ -13,7 +13,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ macos-latest, windows-latest ]
+        os: [ macos-latest, windows-latest, ubuntu-latest ]
 
     steps:
       - name: Checkout repository
@@ -35,9 +35,9 @@ jobs:
 
       - name: Run Quality Gate (Unix)
         if: runner.os != 'Windows'
-        run: ./gradlew :shared:jvmTest :desktopApp:compileKotlin :desktopApp:createDistributable
+        run: ./gradlew :shared:test :desktopApp:compileKotlin :desktopApp:createDistributable -PbuildType=release
 
       - name: Run Quality Gate (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: .\gradlew.bat :shared:jvmTest :desktopApp:compileKotlin :desktopApp:createDistributable
+        run: .\gradlew.bat :shared:test :desktopApp:compileKotlin :desktopApp:createDistributable -PbuildType=release

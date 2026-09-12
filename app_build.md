@@ -42,6 +42,8 @@
 | **`app`** | macOS | 免安装的 `.app` 原生独立应用程序目录 |
 | **`msi`** | Windows | Windows Installer 安装包 |
 | **`exe`** | Windows | Windows 可执行独立安装器 |
+| **`deb`** | Linux | Debian / Ubuntu 常用 deb 安装包 |
+| **`rpm`** | Linux | Fedora / RHEL / openSUSE 常用 rpm 安装包 |
 | **`all`** | 当前系统 | 自动构建当前操作系统支持的全部安装包格式（默认值） |
 
 ### 3. 辅助控制参数

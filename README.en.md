@@ -147,7 +147,7 @@ Download the installer for your operating system from [GitHub Releases](https://
 
 ### 3. Build from Source
 
-Requirements: JDK 17 or JDK 21 (Temurin or Azul Zulu recommended).
+Requirements: JDK 21 (Eclipse Temurin or Azul Zulu recommended).
 
 ```bash
 # Run locally

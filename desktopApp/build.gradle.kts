@@ -7,6 +7,10 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
+kotlin {
+    jvmToolchain(21)
+}
+
 val appVersion = providers.gradleProperty("app.version").get()
 
 dependencies {
@@ -17,18 +21,6 @@ dependencies {
     implementation(libs.kotlinx.datetime)
     implementation(libs.compose.components.uiToolingPreview)
     implementation(libs.koin.core)
-
-    // Ktor Server & Client for Desktop Engine
-    implementation(libs.ktor.server.core)
-    implementation(libs.ktor.server.cio)
-    implementation(libs.ktor.server.cors)
-    implementation(libs.ktor.server.content.negotiation)
-    implementation(libs.ktor.server.sse)
-    implementation(libs.ktor.client.core)
-    implementation(libs.ktor.client.cio)
-    implementation(libs.ktor.client.content.negotiation)
-    implementation(libs.ktor.client.logging)
-    implementation(libs.ktor.serialization.kotlinx.json)
     implementation("org.slf4j:slf4j-nop:2.0.16")
 }
 
@@ -46,7 +38,7 @@ compose.desktop {
 
         nativeDistributions {
             modules("java.sql", "java.naming")
-            targetFormats(TargetFormat.Dmg, TargetFormat.Pkg, TargetFormat.Msi, TargetFormat.Exe)
+            targetFormats(TargetFormat.Dmg, TargetFormat.Pkg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm)
             packageName = "Antigravity Studio"
             packageVersion = appVersion
             description = "All-in-one desktop hub and productivity studio for Antigravity AI tools"
@@ -59,6 +51,10 @@ compose.desktop {
             windows {
                 menuGroup = "Antigravity Studio"
                 iconFile.set(project.file("src/main/resources/icon.ico"))
+            }
+            linux {
+                menuGroup = "Development"
+                iconFile.set(project.file("src/main/resources/drawable/app-icon.png"))
             }
         }
 

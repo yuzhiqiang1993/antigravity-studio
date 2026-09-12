@@ -99,29 +99,8 @@ private fun setupPlatformAppIcon() {
     }
 }
 
-private val isCleanedUp = java.util.concurrent.atomic.AtomicBoolean(false)
-
 private fun cleanupAppResources() {
-    if (!isCleanedUp.compareAndSet(false, true)) return
-    try {
-        com.yuzhiqiang.antigravity.services.events.HostFileWatcher.stop()
-        com.yuzhiqiang.antigravity.services.events.HostProcessWatcher.stop()
-        val proxyServer = org.koin.core.context.GlobalContext.getOrNull()
-            ?.getOrNull<com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer>()
-        if (proxyServer != null) {
-            val stopThread = Thread({
-                kotlinx.coroutines.runBlocking {
-                    kotlinx.coroutines.withTimeoutOrNull(1500L) {
-                        proxyServer.stop()
-                    }
-                }
-            }, "studio-cleanup-proxy")
-            stopThread.start()
-            stopThread.join(1600L)
-        }
-        com.yuzhiqiang.antigravity.network.StudioHttpClientFactory.closeAll()
-    } catch (_: Throwable) {
-    }
+    com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle.shutdown()
 }
 
 fun main() {

@@ -53,16 +53,16 @@ usage() {
     echo ""
     echo -e "${BOLD}可用操作 (Action):${NC}"
     echo -e "  ${GREEN}clean${NC}                   - 清理所有模块构建产物与缓存 (gradlew clean)"
-    echo -e "  ${GREEN}test${NC}                    - 运行全量单元测试 (jvmTest)"
+    echo -e "  ${GREEN}test${NC}                    - 运行全量单元测试 (test)"
     echo -e "  ${GREEN}run${NC}                     - 本地快速启动运行桌面端"
     echo -e "  ${GREEN}dist${NC}                    - 构建免安装独立 App 目录 (createDistributable)"
-    echo -e "  ${GREEN}build | package${NC}         - 构建安装分发包 (DMG, PKG, MSI, EXE 等)"
+    echo -e "  ${GREEN}build | package${NC}         - 构建安装分发包 (DMG, PKG, MSI, EXE, DEB, RPM 等)"
     echo -e "  ${GREEN}assemble${NC}                - 完整发布流水线 (clean + test + package + summary)"
     echo -e "  ${GREEN}help${NC}                    - 显示本帮助信息"
     echo ""
     echo -e "${BOLD}选项说明 (Options):${NC}"
     echo -e "  ${YELLOW}--build-type <type>${NC}     - 指定构建环境类型: debug 或 release (默认: release)"
-    echo -e "  ${YELLOW}--formats <f1,f2,...>${NC}   - 指定打包格式: dmg, pkg, app, msi, exe, all (默认: all)"
+    echo -e "  ${YELLOW}--formats <f1,f2,...>${NC}   - 指定打包格式: dmg, pkg, app, msi, exe, deb, rpm, all (默认: all)"
     echo -e "  ${YELLOW}--skip-test${NC}             - 在执行 assemble 流水线时跳过测试"
     echo -e "  ${YELLOW}--open${NC}                  - 构建成功后自动在文件管理器/访达中打开产物目录"
     echo ""
@@ -184,8 +184,9 @@ action_clean() {
 # 2. 运行测试
 action_test() {
     log_header "运行全量自动化测试"
-    log_info "运行 ./gradlew :shared:jvmTest..."
-    ./gradlew :shared:jvmTest
+    local gradle_args=("-PbuildType=$BUILD_TYPE")
+    log_info "运行 ./gradlew :shared:test ${gradle_args[*]}..."
+    ./gradlew :shared:test "${gradle_args[@]}"
     log_success "所有单元测试通过！"
 }
 
@@ -237,8 +238,14 @@ action_build() {
             exe)
                 tasks+=(":desktopApp:packageExe")
                 ;;
+            deb)
+                tasks+=(":desktopApp:packageDeb")
+                ;;
+            rpm)
+                tasks+=(":desktopApp:packageRpm")
+                ;;
             *)
-                log_error "不支持的打包格式: $fmt (支持: dmg, pkg, app, msi, exe, all)"
+                log_error "不支持的打包格式: $fmt (支持: dmg, pkg, app, msi, exe, deb, rpm, all)"
                 exit 1
                 ;;
         esac
@@ -304,7 +311,7 @@ show_artifacts_summary() {
     printf "${BOLD}%-10s %-10s %-10s %-52s %s${NC}\n" "类型" "架构" "大小" "文件路径" "SHA256 校验 (前8位)"
     echo "------------------------------------------------------------------------------------------------------"
 
-    find "$binaries_dir" -maxdepth 3 \( -name "*.dmg" -o -name "*.pkg" -o -name "*.msi" -o -name "*.exe" -o -name "*.app" \) | sort | while read -r file; do
+    find "$binaries_dir" -maxdepth 3 \( -name "*.dmg" -o -name "*.pkg" -o -name "*.msi" -o -name "*.exe" -o -name "*.deb" -o -name "*.rpm" -o -name "*.app" \) | sort | while read -r file; do
         if [[ -e "$file" ]]; then
             local file_type="${file##*.}"
             local file_size
@@ -321,10 +328,12 @@ show_artifacts_summary() {
 
     echo ""
     log_info "芯片架构提示: 当前构建机为 [${arch}] 架构。"
-    if [[ "$arch" == "arm64" ]]; then
-        log_info "原生支持: Apple Silicon (M1/M2/M3/M4 系列芯片)。"
+    if [[ "$os_type" == "darwin" && "$arch" == "arm64" ]]; then
+        log_info "原生支持: Apple Silicon (M 系列芯片)。"
+    elif [[ "$arch" == "arm64" ]]; then
+        log_info "原生支持: 64 位 ARM 处理器架构。"
     else
-        log_info "原生支持: Intel x86_64 处理器芯片。"
+        log_info "原生支持: x86_64 / Intel / AMD 处理器架构。"
     fi
     log_info "产物根目录: $(pwd)/$binaries_dir"
 
