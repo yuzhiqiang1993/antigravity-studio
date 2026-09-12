@@ -104,8 +104,9 @@ internal object OpenAiChatCompletionsCodec {
 
     fun parseChunk(data: String): Result<List<NeutralStreamChunk>> {
         return try {
-            val root = json.parseToJsonElement(data).jsonObject
-            root["error"]?.jsonObject?.let { error ->
+            val root = json.parseToJsonElement(data) as? JsonObject
+                ?: return Result.failure(IllegalArgumentException("OpenAI stream chunk must be a JSON object"))
+            (root["error"] as? JsonObject)?.let { error ->
                 val statusCode = error["code"]?.jsonPrimitive?.intOrNull
                     ?: error["status"]?.jsonPrimitive?.intOrNull
                     ?: error["status_code"]?.jsonPrimitive?.intOrNull
@@ -126,14 +127,14 @@ internal object OpenAiChatCompletionsCodec {
             root["model"]?.jsonPrimitive?.contentOrNull
                 ?.takeIf(String::isNotBlank)
                 ?.let { chunks += NeutralStreamChunk.ResponseMetadata(it) }
-            val choices = root["choices"]?.jsonArray.orEmpty()
+            val choices = (root["choices"] as? JsonArray).orEmpty()
             if (choices.isEmpty()) {
                 usage?.let { chunks.add(NeutralStreamChunk.Completed(null, it)) }
             }
             choices.forEachIndexed { position, choiceElement ->
-                val choice = choiceElement.jsonObject
+                val choice = choiceElement as? JsonObject ?: return@forEachIndexed
                 val choiceIndex = choice["index"]?.jsonPrimitive?.intOrNull ?: position
-                val delta = choice["delta"]?.jsonObject ?: JsonObject(emptyMap())
+                val delta = choice["delta"] as? JsonObject ?: JsonObject(emptyMap())
                 appendOpenAiTextContent(delta["content"], chunks, choiceIndex)
                 delta["reasoning_content"]?.jsonPrimitive?.contentOrNull?.let {
                     chunks.add(NeutralStreamChunk.ReasoningDelta(it, choiceIndex = choiceIndex))
@@ -141,9 +142,9 @@ internal object OpenAiChatCompletionsCodec {
                 delta["reasoning"]?.jsonPrimitive?.contentOrNull?.let {
                     chunks.add(NeutralStreamChunk.ReasoningDelta(it, choiceIndex = choiceIndex))
                 }
-                delta["tool_calls"]?.jsonArray?.forEachIndexed { toolPosition, toolElement ->
-                    val tool = toolElement.jsonObject
-                    val function = tool["function"]?.jsonObject
+                (delta["tool_calls"] as? JsonArray)?.forEachIndexed { toolPosition, toolElement ->
+                    val tool = toolElement as? JsonObject ?: return@forEachIndexed
+                    val function = tool["function"] as? JsonObject
                     chunks.add(
                         NeutralStreamChunk.ToolCallDelta(
                             index = tool["index"]?.jsonPrimitive?.intOrNull ?: toolPosition,
@@ -169,27 +170,28 @@ internal object OpenAiChatCompletionsCodec {
 
     fun parseNonStreamingResponse(data: String): Result<List<NeutralStreamChunk>> {
         return try {
-            val root = json.parseToJsonElement(data).jsonObject
+            val root = json.parseToJsonElement(data) as? JsonObject
+                ?: return Result.failure(IllegalArgumentException("OpenAI response must be a JSON object"))
             val usage = parseUsage(root)
             val chunks = mutableListOf<NeutralStreamChunk>()
             root["model"]?.jsonPrimitive?.contentOrNull
                 ?.takeIf(String::isNotBlank)
                 ?.let { chunks += NeutralStreamChunk.ResponseMetadata(it) }
-            val choices = root["choices"]?.jsonArray.orEmpty()
+            val choices = (root["choices"] as? JsonArray).orEmpty()
             if (choices.isEmpty()) {
                 usage?.let { chunks.add(NeutralStreamChunk.Completed(null, it)) }
             }
             choices.forEachIndexed { position, choiceElement ->
-                val choice = choiceElement.jsonObject
+                val choice = choiceElement as? JsonObject ?: return@forEachIndexed
                 val choiceIndex = choice["index"]?.jsonPrimitive?.intOrNull ?: position
-                val message = choice["message"]?.jsonObject ?: JsonObject(emptyMap())
+                val message = choice["message"] as? JsonObject ?: JsonObject(emptyMap())
                 appendOpenAiTextContent(message["content"], chunks, choiceIndex)
                 message["reasoning_content"]?.jsonPrimitive?.contentOrNull?.let {
                     chunks.add(NeutralStreamChunk.ReasoningDelta(it, choiceIndex = choiceIndex))
                 }
-                message["tool_calls"]?.jsonArray?.forEachIndexed { toolPosition, toolElement ->
-                    val tool = toolElement.jsonObject
-                    val function = tool["function"]?.jsonObject
+                (message["tool_calls"] as? JsonArray)?.forEachIndexed { toolPosition, toolElement ->
+                    val tool = toolElement as? JsonObject ?: return@forEachIndexed
+                    val function = tool["function"] as? JsonObject
                     chunks.add(
                         NeutralStreamChunk.ToolCallDelta(
                             index = tool["index"]?.jsonPrimitive?.intOrNull ?: toolPosition,
@@ -365,17 +367,17 @@ internal object OpenAiChatCompletionsCodec {
     }
 
     private fun parseUsage(root: JsonObject): NeutralUsage? {
-        val usage = root["usage"]?.jsonObject ?: return null
+        val usage = root["usage"] as? JsonObject ?: return null
         fun long(vararg keys: String): Long? = keys.firstNotNullOfOrNull { key ->
             usage[key]?.jsonPrimitive?.longOrNull
         }
 
         val prompt = long("prompt_tokens", "input_tokens")
         val completion = long("completion_tokens", "output_tokens")
-        val reasoning = usage["completion_tokens_details"]?.jsonObject
+        val reasoning = (usage["completion_tokens_details"] as? JsonObject)
             ?.get("reasoning_tokens")?.jsonPrimitive?.longOrNull
             ?: long("reasoning_tokens", "thinking_tokens")
-        val cached = usage["prompt_tokens_details"]?.jsonObject
+        val cached = (usage["prompt_tokens_details"] as? JsonObject)
             ?.get("cached_tokens")?.jsonPrimitive?.longOrNull
             ?: long("cache_read_input_tokens", "cached_tokens")
         val cacheWrite = long("cache_creation_input_tokens", "cache_write_input_tokens")

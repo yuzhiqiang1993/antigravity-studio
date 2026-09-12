@@ -6,7 +6,7 @@ import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
 import io.ktor.client.statement.HttpResponse
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
@@ -39,9 +39,9 @@ internal object OpenAiAdapterUtils {
         val rawBody = bodyResult.getOrElse { "<" + (it.message ?: "response body unavailable") + ">" }
         val extractedMessage = runCatching {
             val element = json.parseToJsonElement(rawBody)
-            val jsonObject = element.jsonObject
-            val errObj = jsonObject["error"]?.jsonObject
-            errObj?.get("message")?.jsonPrimitive?.content ?: jsonObject["message"]?.jsonPrimitive?.content
+            val jsonObject = element as? JsonObject
+            val errObj = jsonObject?.get("error") as? JsonObject
+            errObj?.get("message")?.jsonPrimitive?.content ?: jsonObject?.get("message")?.jsonPrimitive?.content
         }.getOrNull()
         val displayMessage = extractedMessage ?: rawBody
         val status = bodyResult.exceptionOrNull()

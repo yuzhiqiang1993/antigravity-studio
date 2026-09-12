@@ -57,4 +57,49 @@ class ProviderUsageNormalizationTest {
         assertNull(usage?.reasoningTokens)
         assertEquals(18L, usage?.totalTokens)
     }
+
+    @Test
+    fun openAiChatHandlesNullUsageAndNullErrorInStreamChunk() {
+        val chunks = OpenAiChatCompletionsCodec.parseChunk(
+            """
+            {
+              "id": "chatcmpl-test",
+              "choices": [
+                {
+                  "index": 0,
+                  "delta": {
+                    "content": "hello",
+                    "reasoning_content": "thinking"
+                  },
+                  "finish_reason": null
+                }
+              ],
+              "error": null,
+              "usage": null
+            }
+            """.trimIndent()
+        ).getOrThrow()
+
+        assertEquals(2, chunks.size)
+        val text = chunks[0] as NeutralStreamChunk.TextDelta
+        val reasoning = chunks[1] as NeutralStreamChunk.ReasoningDelta
+        assertEquals("hello", text.text)
+        assertEquals("thinking", reasoning.thinkingText)
+    }
+
+    @Test
+    fun openAiResponsesHandlesNullUsageInResponse() {
+        val chunks = OpenAiResponsesCodec.parseNonStreamingResponse(
+            """
+            {
+              "status": "completed",
+              "output": [],
+              "usage": null
+            }
+            """.trimIndent()
+        ).getOrThrow()
+
+        val completed = chunks.single() as NeutralStreamChunk.Completed
+        assertNull(completed.usage)
+    }
 }

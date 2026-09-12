@@ -586,13 +586,13 @@ object OpenAiResponsesCodec {
     }
 
     private fun parseUsage(root: JsonObject): NeutralUsage? {
-        val usage = root["usage"]?.jsonObject ?: return null
+        val usage = root["usage"] as? JsonObject ?: return null
         fun long(key: String): Long? = usage[key]?.jsonPrimitive?.longOrNull
         val input = long("input_tokens")
         val output = long("output_tokens")
-        val cached = usage["input_tokens_details"]?.jsonObject
+        val cached = (usage["input_tokens_details"] as? JsonObject)
             ?.get("cached_tokens")?.jsonPrimitive?.longOrNull
-        val reasoning = usage["output_tokens_details"]?.jsonObject
+        val reasoning = (usage["output_tokens_details"] as? JsonObject)
             ?.get("reasoning_tokens")?.jsonPrimitive?.longOrNull
         val validCacheBreakdown = input != null && input >= 0L &&
                 (cached == null || cached in 0L..input)
