@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.session.ui.presentation.SessionDelegate
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import kotlin.test.*
@@ -52,11 +53,12 @@ class SessionDelegateTest {
                 showNotice = { _, _ -> }
             )
 
-            // 等待 sessionsFlow 首次发射
-            delay(150)
+            // 等待 sessionsFlow 首次发射并同步
+            delegate.uiState.first { it.sessions.any { s -> s.id == id1 } }
 
             // 选中会话并开启批量选择模式
             delegate.onIntent(SessionIntent.SelectSession(id1))
+            delegate.uiState.first { it.activeSession?.id == id1 && it.activeSessionDetail != null }
             delegate.onIntent(SessionIntent.ToggleBatchMode)
             delegate.onIntent(SessionIntent.ToggleSelectSession(id1))
 
@@ -108,7 +110,7 @@ class SessionDelegateTest {
                 dispatchers = DefaultAppDispatchers(),
                 showNotice = { _, _ -> }
             )
-            delay(150)
+            delegate.uiState.first { it.sessions.size >= 2 }
 
             // 开启分组
             delegate.onIntent(SessionIntent.ToggleGroupByPath)
@@ -167,7 +169,7 @@ class SessionDelegateTest {
                 dispatchers = DefaultAppDispatchers(),
                 showNotice = { _, _ -> }
             )
-            delay(150)
+            delegate.uiState.first { it.sessions.any { s -> s.id == id1 } }
 
             delegate.onIntent(SessionIntent.ToggleGroupByPath)
             val groupKey = delegate.uiState.value.groups.first().groupKey
@@ -186,14 +188,16 @@ class SessionDelegateTest {
             // 验证 1：搜索变更时立即清空选择集
             assertTrue(delegate.uiState.value.selectedSessionIds.isEmpty(), "搜索变更时必须立即清空选择集")
 
-            // 等待 debounce 200ms
-            delay(300)
+            // 等待 debounce 200ms 后搜索与分组自动展开完成
+            val stateAfterSearch = delegate.uiState.first {
+                it.currentFilter.query == "编译器" && it.groups.isNotEmpty() && it.groups.first().isExpanded
+            }
 
             // 验证 2：命中的分组必须强制自动展开
-            val searchGroups = delegate.uiState.value.groups
+            val searchGroups = stateAfterSearch.groups
             assertEquals(1, searchGroups.size)
             assertTrue(searchGroups.first().isExpanded, "搜索命中的分组必须强制自动展开，避免伪空状态")
-            assertEquals(1, delegate.uiState.value.filteredSessions.size)
+            assertEquals(1, stateAfterSearch.filteredSessions.size)
         } finally {
             testScope.cancel()
         }
@@ -232,7 +236,7 @@ class SessionDelegateTest {
             )
 
             // 等待会话数据加载完成
-            delay(150)
+            delegate.uiState.first { it.sessions.any { s -> s.id == id1 } }
 
             val session = delegate.uiState.value.sessions.find { it.id == id1 }
             assertNotNull(session, "会话必须被成功扫描加载")
@@ -304,11 +308,11 @@ class SessionDelegateTest {
                     dispatchers = DefaultAppDispatchers(),
                     showNotice = { _, _ -> }
                 )
-                delay(150)
+                delegate.uiState.first { it.sessions.any { s -> s.id == sessionId } }
 
                 // 1. 选中会话并等待详情加载
                 delegate.onIntent(SessionIntent.SelectSession(sessionId))
-                delay(200)
+                delegate.uiState.first { it.activeSession?.id == sessionId && it.activeSessionDetail != null }
                 assertNotNull(delegate.uiState.value.activeSessionDetail)
                 assertEquals(sessionId, delegate.uiState.value.activeSession?.id)
 
@@ -316,9 +320,9 @@ class SessionDelegateTest {
                 taskFile.writeText("# 初始标题\n追加第一轮反馈")
                 repository.syncSessions(force = true)
 
-                // 3. 触发刷新
+                // 3. 触发刷新并等待完成
                 delegate.onIntent(SessionIntent.Refresh(force = true))
-                delay(300)
+                delegate.uiState.first { it.activeSessionDetail?.summary?.id == sessionId && !it.isScanning }
 
                 // 4. 验证详情重新加载并同步最新元数据
                 val refreshedDetail = delegate.uiState.value.activeSessionDetail
