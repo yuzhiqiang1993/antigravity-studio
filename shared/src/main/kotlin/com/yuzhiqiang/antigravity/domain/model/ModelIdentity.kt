@@ -29,6 +29,12 @@ object ModelIdentity {
     fun catalogKey(variant: ModelRouteVariant): String = normalizeModelId(variant.catalogModelId)
 
 
+    private val CONTEXT_WINDOW_SUFFIX_REGEX = Regex("(?i)\\[\\s*\\d+(?:\\.\\d+)?[kmgt]?\\s*\\]")
+
+    fun stripContextWindowSuffix(modelId: String): String {
+        return modelId.replace(CONTEXT_WINDOW_SUFFIX_REGEX, "").trim()
+    }
+
     fun stripDisplayLevelSuffix(displayName: String): String {
         val pattern = Regex(
             "(?i)\\s*(?:\\(\\s*(?:thinking(?:\\s+(?:adaptive|x-high|x_high|medium|auto|custom|default|high|max|low|off))?|adaptive|x-high|x_high|medium|auto|custom|default|high|max|low|off)\\s*\\)|\\s+(?:thinking|adaptive|x-high|x_high|medium|auto|custom|default|high|max|low|off))$"
@@ -40,7 +46,9 @@ object ModelIdentity {
         normalizeModelId(variant.variantId),
         normalizeModelId(effectiveRuntimeModelId(variant)),
         catalogKey(variant)
-    ).distinct()
+    ).flatMap { id ->
+        listOf(id, stripContextWindowSuffix(id))
+    }.distinct()
 
     fun stripReasoningLevelSuffix(value: String): String {
         val normalized = normalizeModelId(value)

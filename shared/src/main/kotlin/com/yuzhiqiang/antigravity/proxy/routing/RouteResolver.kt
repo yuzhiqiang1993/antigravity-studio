@@ -64,8 +64,10 @@ object RouteResolver {
 
     fun resolve(config: AppConfig, request: NeutralChatRequest): Result<ResolvedRoute> {
         val requestedModelId = ModelIdentity.normalizeModelId(request.originalModelId)
+        val strippedRequestedModelId = ModelIdentity.stripContextWindowSuffix(requestedModelId)
         val exactVariant = config.modelRouteVariants.firstOrNull { variant ->
-            requestedModelId in ModelIdentity.acceptedIds(variant)
+            val accepted = ModelIdentity.acceptedIds(variant)
+            requestedModelId in accepted || strippedRequestedModelId in accepted
         }
         if (exactVariant != null) {
             if (!exactVariant.enabled) {
@@ -96,8 +98,13 @@ object RouteResolver {
 
     fun isPotentialCustomModelId(config: AppConfig, modelId: String): Boolean {
         val normalized = ModelIdentity.normalizeModelId(modelId)
-        return config.modelRouteVariants.any { normalized in ModelIdentity.acceptedIds(it) } ||
+        val stripped = ModelIdentity.stripContextWindowSuffix(normalized)
+        return config.modelRouteVariants.any {
+            val accepted = ModelIdentity.acceptedIds(it)
+            normalized in accepted || stripped in accepted
+        } ||
                 resolveSyntheticTieredVariant(config, normalized) != null ||
+                resolveSyntheticTieredVariant(config, stripped) != null ||
                 (isOfficialImageModelId(normalized) && findActiveCustomImageVariant(config) != null) ||
                 normalized.startsWith("byok-") ||
                 normalized.startsWith("variant-") ||
@@ -215,7 +222,7 @@ object RouteResolver {
         }
         val finalRequest = request.copy(
             originalModelId = requestedModelId,
-            targetUpstreamModelId = binding.providerModelId,
+            targetUpstreamModelId = ModelIdentity.stripContextWindowSuffix(binding.providerModelId),
             temperature = effectiveParameters.temperature,
             maxTokens = effectiveParameters.maxTokens,
             topP = effectiveParameters.topP,
@@ -309,11 +316,15 @@ object RouteResolver {
             val finalMapping = if (
                 mapping?.kind.equals("budget_tokens", ignoreCase = true) && requestedBudget != null
             ) {
-                ReasoningMapping("budget_tokens", JsonPrimitive(requestedBudget))
-                    .takeIf { ReasoningMappingSupport.isSupported(provider.protocol, it, outputLimit) }
-                    ?: return Result.failure(
-                        IllegalArgumentException("推理预算 $requestedBudget 不受 ${provider.protocol.displayName} 支持")
-                    )
+                if (requestedBudget == -1 && provider.protocol == ProviderProtocol.ANTHROPIC_MESSAGES) {
+                    ReasoningMapping("adaptive")
+                } else {
+                    ReasoningMapping("budget_tokens", JsonPrimitive(requestedBudget))
+                        .takeIf { ReasoningMappingSupport.isSupported(provider.protocol, it, outputLimit) }
+                        ?: return Result.failure(
+                            IllegalArgumentException("推理预算 $requestedBudget 不受 ${provider.protocol.displayName} 支持")
+                        )
+                }
             } else {
                 mapping
             }
@@ -325,6 +336,9 @@ object RouteResolver {
             ?.let { return Result.success(it) }
         val budget = requestedBudget ?: reasoning.thinkingBudget
         if (budget != null) {
+            if (budget == -1 && provider.protocol == ProviderProtocol.ANTHROPIC_MESSAGES) {
+                return Result.success(ReasoningMapping("adaptive"))
+            }
             val mapping = ReasoningMapping("budget_tokens", JsonPrimitive(budget))
             if (ReasoningMappingSupport.isSupported(provider.protocol, mapping, outputLimit)) {
                 return Result.success(mapping)

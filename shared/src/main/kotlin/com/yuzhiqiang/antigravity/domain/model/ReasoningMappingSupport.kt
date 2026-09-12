@@ -192,7 +192,7 @@ object ReasoningMappingSupport {
                 "effort" -> mappingValueAsString(mapping) != null
                 "budget_tokens" -> {
                     val budget = mappingValueAsInt(mapping)
-                    budget != null && budget >= 1_024 &&
+                    budget != null && (budget >= 1_024 || budget == -1) &&
                             (outputTokenLimit == null || budget.toLong() < outputTokenLimit)
                 }
 

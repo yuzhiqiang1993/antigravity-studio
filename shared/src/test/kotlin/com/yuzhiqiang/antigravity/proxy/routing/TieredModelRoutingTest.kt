@@ -134,4 +134,88 @@ class TieredModelRoutingTest {
         }
         """.trimIndent()
     ).getOrThrow()
+
+    @Test
+    fun stripContextWindowSuffixCleansUpstreamModelId() {
+        val provider = Provider(
+            id = "provider-anthropic",
+            name = "Anthropic Provider",
+            protocol = ProviderProtocol.ANTHROPIC_MESSAGES,
+            baseUrl = "https://api.anthropic.com"
+        )
+        val binding = ProviderModelBinding(
+            bindingId = "binding-opus",
+            providerConfigId = provider.id,
+            providerModelId = "claude-opus-5[1m]",
+            displayName = "Claude Opus 5"
+        )
+        val variant = ModelRouteVariant(
+            variantId = "claude-opus-5[1m]",
+            bindingId = binding.bindingId,
+            catalogModelId = "byok-claude-opus-5-1m-low",
+            runtimeModelId = "MODEL_PLACEHOLDER_M469",
+            displayName = "claude-opus-5[1m] (Low)"
+        )
+        val config = AppConfig(
+            providers = listOf(provider),
+            providerModelBindings = listOf(binding),
+            modelRouteVariants = listOf(variant)
+        )
+
+        // 无论是请求 catalog ID 还是带 [1m] 还是不带 [1m]，都能匹配成功并清洗 upstream model ID
+        val routeWithSuffix = RouteResolver.resolve(config, request("claude-opus-5[1m]")).getOrThrow()
+        assertEquals("claude-opus-5", routeWithSuffix.request.targetUpstreamModelId)
+
+        val routeClean = RouteResolver.resolve(config, request("claude-opus-5")).getOrThrow()
+        assertEquals("claude-opus-5", routeClean.request.targetUpstreamModelId)
+
+        val routeCatalog = RouteResolver.resolve(config, request("byok-claude-opus-5-1m-low")).getOrThrow()
+        assertEquals("claude-opus-5", routeCatalog.request.targetUpstreamModelId)
+    }
+
+    @Test
+    fun anthropicDynamicThinkingBudgetResolvesToAdaptive() {
+        val provider = Provider(
+            id = "provider-kimi",
+            name = "ModelGate Kimi",
+            protocol = ProviderProtocol.ANTHROPIC_MESSAGES,
+            baseUrl = "https://mg.aid.pub/claude-proxy"
+        )
+        val binding = ProviderModelBinding(
+            bindingId = "binding-kimi",
+            providerConfigId = provider.id,
+            providerModelId = "kimi-k3",
+            displayName = "Kimi K3",
+            capabilities = ModelCapabilities(
+                reasoning = ReasoningCapability(supported = true, thinkingBudget = -1)
+            )
+        )
+        val variant = ModelRouteVariant(
+            variantId = "kimi-k3",
+            bindingId = binding.bindingId,
+            catalogModelId = "byok-kimi-k3-high",
+            runtimeModelId = "MODEL_PLACEHOLDER_M560",
+            displayName = "kimi-k3 (High)",
+            reasoningProfile = ReasoningProfile(level = ReasoningLevel.HIGH)
+        )
+        val config = AppConfig(
+            providers = listOf(provider),
+            providerModelBindings = listOf(binding),
+            modelRouteVariants = listOf(variant)
+        )
+
+        val request = AntigravityRequestParser.parse(
+            """
+            {
+              "model": "kimi-k3",
+              "contents": [{"role": "user", "parts": [{"text": "hi"}]}],
+              "thinkingBudget": -1
+            }
+            """.trimIndent()
+        ).getOrThrow()
+
+        val route = RouteResolver.resolve(config, request).getOrThrow()
+        assertEquals("kimi-k3", route.request.targetUpstreamModelId)
+        assertEquals("adaptive", route.request.reasoningMapping?.kind)
+    }
 }

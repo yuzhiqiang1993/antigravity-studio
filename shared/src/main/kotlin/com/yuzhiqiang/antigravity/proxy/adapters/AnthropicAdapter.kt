@@ -300,10 +300,10 @@ class AnthropicAdapter : ProviderAdapter {
             return Result.failure(IllegalArgumentException("Anthropic 思考预算不是有效整数"))
         }
         val requestedMaxTokens = request.maxTokens ?: 4096
-        val maxTokens = if (budget != null && requestedMaxTokens <= budget) {
+        val maxTokens = if (budget != null && budget > 0 && requestedMaxTokens <= budget) {
             budget + 4096
         } else {
-            maxOf(requestedMaxTokens, (budget ?: 0) + 1)
+            maxOf(requestedMaxTokens, (budget?.takeIf { it > 0 } ?: 0) + 1)
         }
 
         val sanitizedMessages = sanitizeAnthropicMessages(messages)
@@ -322,8 +322,12 @@ class AnthropicAdapter : ProviderAdapter {
                     })
 
                     "budget_tokens" -> put("thinking", buildJsonObject {
-                        put("type", "enabled")
-                        put("budget_tokens", budget ?: 0)
+                        if (budget == -1) {
+                            put("type", "adaptive")
+                        } else {
+                            put("type", "enabled")
+                            put("budget_tokens", budget ?: 0)
+                        }
                     })
 
                     "adaptive" -> put("thinking", buildJsonObject {
