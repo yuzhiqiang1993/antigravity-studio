@@ -17,9 +17,12 @@ sqlite-jdbc = "3.49.1.0"
 androidx-room = "2.7.2"
 androidx-sqlite = "2.5.2"
 ksp = "2.2.20-2.0.4"
+jna = "5.14.0"
 
 [libraries]
 
+jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
+jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
 kermit = { module = "co.touchlab:kermit", version.ref = "kermit" }
 sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }

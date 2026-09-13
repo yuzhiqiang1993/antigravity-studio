@@ -187,34 +187,28 @@ internal object RuntimeAccountProbe {
     }
 
     private fun discoverWindowsCandidates(matcher: ProcessMatcher): Result<List<LanguageServerCandidate>> {
-        val script = "\$ProgressPreference = 'SilentlyContinue'; " +
-                "Get-CimInstance Win32_Process -Filter \"Name like '%language_server%'\" | " +
-                "ForEach-Object { \"\$(\$_.ProcessId) \$(\$_.CommandLine)\" }"
-        val encodedScript = Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_16LE))
-
-        val output = try {
-            executeProcess(
-                listOf(
-                    "powershell.exe",
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-ExecutionPolicy",
-                    "Bypass",
-                    "-EncodedCommand",
-                    encodedScript
-                ),
-                PROCESS_TIMEOUT_MS
-            )
+        val candidates = mutableListOf<LanguageServerCandidate>()
+        val studioPid = runCatching { ProcessHandle.current().pid() }.getOrDefault(0L)
+        val allProcesses = try {
+            ProcessHandle.allProcesses().toList()
         } catch (exception: Exception) {
             return Result.failure(exception)
         }
-        if (output.exitCode != 0) {
-            return Result.failure(IOException("Windows 进程查询失败"))
-        }
 
-        val candidates = mutableListOf<LanguageServerCandidate>()
-        for (line in output.text.lineSequence()) {
-            val parsed = parseProcessLine(line) ?: continue
+        for (handle in allProcesses) {
+            if (handle.pid() == studioPid) continue
+            val info = handle.info()
+            val command = info.command().orElse("")
+            val isCandidate = command.isBlank() || command.contains("language_server", ignoreCase = true)
+            if (!isCandidate) continue
+
+            val commandLine = info.commandLine().orElse("").ifBlank {
+                val arguments = info.arguments().orElse(emptyArray()).joinToString(" ")
+                listOf(command, arguments).filter(String::isNotBlank).joinToString(" ")
+            }
+            if (!commandLine.contains("language_server", ignoreCase = true)) continue
+
+            val parsed = parseProcessLine("${handle.pid()} $commandLine") ?: continue
             if (!matcher.matches(parsed.command, "windows")) continue
 
             val csrfToken = extractFlagValue(parsed.command, "--csrf_token")

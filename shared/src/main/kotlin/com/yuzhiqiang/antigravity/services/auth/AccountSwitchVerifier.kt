@@ -31,7 +31,8 @@ internal class AccountSwitchVerifier(
         var ideObservations = AccountObservations()
         var appObservations = AccountObservations()
         var report: HotSwitchCoordinator.SwitchResultReport? = null
-        val deadline = System.currentTimeMillis() + VERIFY_TIMEOUT_MS
+        val startTime = System.currentTimeMillis()
+        val deadline = startTime + VERIFY_TIMEOUT_MS
 
         do {
             if (request.applyToIde) {
@@ -67,17 +68,25 @@ internal class AccountSwitchVerifier(
                 changes = changes
             )
 
+            val now = System.currentTimeMillis()
+            val isWarmupElapsed = (now - startTime) >= CONFIGURED_GRACE_TIMEOUT_MS
+            val ideConfiguredAndRunning = report.ide.status == HotSwitchCoordinator.TargetStatus.CONFIGURED && ideIsRunning
+            val appConfiguredAndRunning = (report.appCli.status == HotSwitchCoordinator.TargetStatus.CONFIGURED ||
+                    report.appCli.status == HotSwitchCoordinator.TargetStatus.PENDING_RESTART) && appIsRunning
+
             val ideDone = !request.applyToIde ||
                     !request.restartIde ||
                     report.ide.isConfirmed ||
                     report.ide.status == HotSwitchCoordinator.TargetStatus.NOT_AVAILABLE ||
-                    !ideIsRunning
+                    !ideIsRunning ||
+                    (ideConfiguredAndRunning && isWarmupElapsed)
             val appInstalled = AppHostManager.isInstalled(request.appInstallationPath)
             val appDone = !request.applyToAppCli ||
                     !request.restartApp ||
                     !appInstalled ||
                     report.appCli.isConfirmed ||
-                    !appIsRunning
+                    !appIsRunning ||
+                    (appConfiguredAndRunning && isWarmupElapsed)
             if (ideDone && appDone) {
                 break
             }
@@ -173,7 +182,8 @@ internal class AccountSwitchVerifier(
     }
 
     companion object {
-        private const val VERIFY_TIMEOUT_MS = 8_000L
-        private const val VERIFY_INTERVAL_MS = 500L
+        private const val VERIFY_TIMEOUT_MS = 5_000L
+        private const val CONFIGURED_GRACE_TIMEOUT_MS = 1_500L
+        private const val VERIFY_INTERVAL_MS = 300L
     }
 }

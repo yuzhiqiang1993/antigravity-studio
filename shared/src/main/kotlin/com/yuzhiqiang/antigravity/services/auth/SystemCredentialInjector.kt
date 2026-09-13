@@ -1,5 +1,12 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.sun.jna.Library
+import com.sun.jna.Memory
+import com.sun.jna.Native
+import com.sun.jna.Pointer
+import com.sun.jna.Structure
+import com.sun.jna.WString
+import com.sun.jna.ptr.PointerByReference
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.serialization.json.buildJsonObject
@@ -80,7 +87,7 @@ internal object SystemCredentialInjector : SystemCredentialStore {
     private const val CREDENTIAL_TARGET_KEYRING = "gemini:antigravity"
     private const val COMMAND_TIMEOUT_MILLIS = 10_000L
     private const val MAC_ITEM_NOT_FOUND_EXIT_CODE = 44
-    private const val WINDOWS_CREDENTIAL_NOT_FOUND_EXIT_CODE = 3
+    private const val WIN32_NOT_FOUND_CODE = 1168
 
     private val osName = System.getProperty("os.name", "").lowercase()
     private val isMac = osName.contains("mac") || osName.contains("darwin")
@@ -229,48 +236,94 @@ internal object SystemCredentialInjector : SystemCredentialStore {
         }
     }
 
-    private fun captureWindowsCredentialManager(): SystemCredentialSnapshot {
-        val scriptFile = createSecureTempFile("agy-wincred-capture-", ".ps1")
-        return try {
-            writePowerShellScript(scriptFile, buildWinCredCaptureScript())
-            val result = runPowerShell(scriptFile)
-            when (result.exitCode) {
-                0 -> try {
-                    parseWindowsCredentialSnapshot(result.output)
-                } finally {
-                    result.output.fill(0)
-                }
+    @Structure.FieldOrder(
+        "Flags",
+        "Type",
+        "TargetName",
+        "Comment",
+        "LastWritten",
+        "CredentialBlobSize",
+        "CredentialBlob",
+        "Persist",
+        "AttributeCount",
+        "Attributes",
+        "TargetAlias",
+        "UserName"
+    )
+    open class CREDENTIAL : Structure {
+        @JvmField var Flags: Int = 0
+        @JvmField var Type: Int = 1
+        @JvmField var TargetName: WString? = null
+        @JvmField var Comment: WString? = null
+        @JvmField var LastWritten: Long = 0L
+        @JvmField var CredentialBlobSize: Int = 0
+        @JvmField var CredentialBlob: Pointer? = null
+        @JvmField var Persist: Int = 2
+        @JvmField var AttributeCount: Int = 0
+        @JvmField var Attributes: Pointer? = null
+        @JvmField var TargetAlias: WString? = null
+        @JvmField var UserName: WString? = null
 
-                WINDOWS_CREDENTIAL_NOT_FOUND_EXIT_CODE -> SystemCredentialSnapshot.Absent(
-                    SystemCredentialBackend.WINDOWS_CREDENTIAL_MANAGER
-                )
+        constructor() : super()
+        constructor(pointer: Pointer) : super(pointer) { read() }
+    }
 
-                else -> error("Windows Credential Manager 凭据捕获失败: exitCode=${result.exitCode}")
+    private interface Advapi32 : Library {
+        fun CredReadW(targetName: WString, type: Int, flags: Int, credential: PointerByReference): Boolean
+        fun CredWriteW(credential: CREDENTIAL, flags: Int): Boolean
+        fun CredDeleteW(targetName: WString, type: Int, flags: Int): Boolean
+        fun CredFree(buffer: Pointer)
+
+        companion object {
+            val INSTANCE: Advapi32 by lazy {
+                Native.load("advapi32", Advapi32::class.java)
             }
-        } finally {
-            scriptFile.delete()
         }
     }
 
-    private fun parseWindowsCredentialSnapshot(output: ByteArray): SystemCredentialSnapshot.Present {
-        val line = output.toString(Charsets.UTF_8).lineSequence()
-            .map(String::trim)
-            .firstOrNull { it.startsWith("PRESENT|") }
-            ?: error("Windows Credential Manager 捕获结果格式错误")
-        val parts = line.split('|', limit = 5)
-        check(parts.size >= 4) { "Windows Credential Manager 捕获结果字段缺失" }
-        val persist = parts[1].toIntOrNull()
-            ?: error("Windows Credential Manager persist 字段无效")
-        val userName = Base64.getDecoder().decode(parts[2]).toString(Charsets.UTF_8)
-        val secret = Base64.getDecoder().decode(parts[3])
-        val targetName = if (parts.size >= 5 && parts[4].isNotBlank()) parts[4] else CREDENTIAL_TARGET_KEYRING
-        return SystemCredentialSnapshot.Present(
-            backend = SystemCredentialBackend.WINDOWS_CREDENTIAL_MANAGER,
-            secret = secret,
-            userName = userName,
-            persist = persist,
-            targetName = targetName
-        )
+    private fun captureWindowsCredentialManager(): SystemCredentialSnapshot {
+        val targets = listOf(CREDENTIAL_TARGET_KEYRING, CREDENTIAL_SERVICE)
+        var pointer: Pointer? = null
+        var matchedTarget: String? = null
+
+        for (target in targets) {
+            val ptrRef = PointerByReference()
+            if (Advapi32.INSTANCE.CredReadW(WString(target), 1, 0, ptrRef)) {
+                pointer = ptrRef.value
+                matchedTarget = target
+                break
+            } else {
+                val err = Native.getLastError()
+                if (err != WIN32_NOT_FOUND_CODE) {
+                    error("Windows Credential Manager 凭据读取失败: Win32Error=$err")
+                }
+            }
+        }
+
+        if (pointer == null) {
+            return SystemCredentialSnapshot.Absent(SystemCredentialBackend.WINDOWS_CREDENTIAL_MANAGER)
+        }
+
+        try {
+            val cred = CREDENTIAL(pointer)
+            val secret = if (cred.CredentialBlobSize > 0 && cred.CredentialBlob != null) {
+                cred.CredentialBlob!!.getByteArray(0, cred.CredentialBlobSize)
+            } else {
+                ByteArray(0)
+            }
+            val user = cred.UserName?.toString() ?: CREDENTIAL_ACCOUNT
+            val persist = cred.Persist
+            val target = cred.TargetName?.toString() ?: matchedTarget ?: CREDENTIAL_TARGET_KEYRING
+            return SystemCredentialSnapshot.Present(
+                backend = SystemCredentialBackend.WINDOWS_CREDENTIAL_MANAGER,
+                secret = secret,
+                userName = user,
+                persist = persist,
+                targetName = target
+            )
+        } finally {
+            Advapi32.INSTANCE.CredFree(pointer)
+        }
     }
 
     private fun writeWindowsCredential(
@@ -279,64 +332,35 @@ internal object SystemCredentialInjector : SystemCredentialStore {
         persist: Int,
         targetName: String = CREDENTIAL_TARGET_KEYRING
     ) {
-        val secretFile = createSecureTempFile("agy-cred-", ".tmp")
-        val scriptFile = createSecureTempFile("agy-wincred-write-", ".ps1")
+        val cred = CREDENTIAL()
+        cred.Type = 1
+        cred.TargetName = WString(targetName)
+        cred.UserName = WString(userName)
+        cred.Persist = persist
+        cred.CredentialBlobSize = secret.size
+        val memory = Memory(secret.size.toLong().coerceAtLeast(1L))
+        if (secret.isNotEmpty()) {
+            memory.write(0, secret, 0, secret.size)
+        }
+        cred.CredentialBlob = memory
         try {
-            secretFile.writeBytes(secret)
-            writePowerShellScript(
-                scriptFile,
-                buildWinCredWriteScript(secretFile.absolutePath, userName, persist, targetName)
-            )
-            val result = runPowerShell(scriptFile)
-            check(result.exitCode == 0) {
-                "Windows Credential Manager 凭据写入失败: exitCode=${result.exitCode}"
+            val ok = Advapi32.INSTANCE.CredWriteW(cred, 0)
+            if (!ok) {
+                val err = Native.getLastError()
+                error("Windows Credential Manager 凭据写入失败: Win32Error=$err")
             }
         } finally {
-            secretFile.writeBytes(ByteArray(secretFile.length().toInt()))
-            secretFile.delete()
-            scriptFile.delete()
+            memory.clear()
         }
     }
 
     private fun deleteWindowsCredential(targetName: String = CREDENTIAL_TARGET_KEYRING) {
-        val scriptFile = createSecureTempFile("agy-wincred-delete-", ".ps1")
-        try {
-            writePowerShellScript(scriptFile, buildWinCredDeleteScript(targetName))
-            val result = runPowerShell(scriptFile)
-            check(result.exitCode == 0 || result.exitCode == WINDOWS_CREDENTIAL_NOT_FOUND_EXIT_CODE) {
-                "Windows Credential Manager 凭据删除失败: exitCode=${result.exitCode}"
-            }
-        } finally {
-            scriptFile.delete()
-        }
-    }
-
-    private fun writePowerShellScript(file: File, content: String) {
-        val utf8Bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
-        file.writeBytes(utf8Bom + content.toByteArray(Charsets.UTF_8))
-    }
-
-    private fun runPowerShell(scriptFile: File): ProcessExecutionResult {
-        return runProcess(
-            listOf(
-                "powershell.exe",
-                "-NoLogo",
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy", "Bypass",
-                "-File", scriptFile.absolutePath
-            )
-        )
-    }
-
-    private fun createSecureTempFile(prefix: String, suffix: String): File {
-        return File.createTempFile(prefix, suffix).apply {
-            if (!isWindows) {
-                setReadable(false, false)
-                setWritable(false, false)
-                setExecutable(false, false)
-                setReadable(true, true)
-                setWritable(true, true)
+        Advapi32.INSTANCE.CredDeleteW(WString(CREDENTIAL_SERVICE), 1, 0)
+        val ok = Advapi32.INSTANCE.CredDeleteW(WString(targetName), 1, 0)
+        if (!ok) {
+            val err = Native.getLastError()
+            if (err != WIN32_NOT_FOUND_CODE) {
+                error("Windows Credential Manager 凭据删除失败: Win32Error=$err")
             }
         }
     }
@@ -371,103 +395,6 @@ internal object SystemCredentialInjector : SystemCredentialStore {
 
         val base64Payload = Base64.getEncoder().encodeToString(tokenJson.toByteArray(Charsets.UTF_8))
         return "go-keyring-base64:$base64Payload"
-    }
-
-    private fun buildWinCredCaptureScript(): String {
-        return buildString {
-            appendLine("\$ErrorActionPreference = 'Stop'")
-            appendLine("Add-Type -TypeDefinition @\"")
-            appendLine("using System;")
-            appendLine("using System.Runtime.InteropServices;")
-            appendLine("public class WinCredCapture {")
-            appendLine("    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]")
-            appendLine("    public struct CREDENTIAL {")
-            appendLine("        public int Flags; public int Type; public string TargetName; public string Comment;")
-            appendLine("        public long LastWritten; public int CredentialBlobSize; public IntPtr CredentialBlob;")
-            appendLine("        public int Persist; public int AttributeCount; public IntPtr Attributes;")
-            appendLine("        public string TargetAlias; public string UserName;")
-            appendLine("    }")
-            appendLine("    [DllImport(\"advapi32.dll\", CharSet = CharSet.Unicode, SetLastError = true)]")
-            appendLine("    public static extern bool CredRead(string target, int type, int flags, out IntPtr credential);")
-            appendLine("    [DllImport(\"advapi32.dll\")] public static extern void CredFree(IntPtr credential);")
-            appendLine("}")
-            appendLine("\"@")
-            appendLine("\$pointer = [IntPtr]::Zero")
-            appendLine("if (-not [WinCredCapture]::CredRead('$CREDENTIAL_TARGET_KEYRING', 1, 0, [ref]\$pointer)) {")
-            appendLine("    if (-not [WinCredCapture]::CredRead('$CREDENTIAL_SERVICE', 1, 0, [ref]\$pointer)) {")
-            appendLine("        if ([Runtime.InteropServices.Marshal]::GetLastWin32Error() -eq 1168) { exit 3 }")
-            appendLine("        exit 4")
-            appendLine("    }")
-            appendLine("}")
-            appendLine("try {")
-            appendLine("    \$credential = [Runtime.InteropServices.Marshal]::PtrToStructure(\$pointer, [type][WinCredCapture+CREDENTIAL])")
-            appendLine("    if (\$credential.Flags -ne 0 -or \$credential.AttributeCount -ne 0 -or \$credential.Comment -or \$credential.TargetAlias) { exit 5 }")
-            appendLine("    \$blob = New-Object byte[] \$credential.CredentialBlobSize")
-            appendLine("    if (\$blob.Length -gt 0) { [Runtime.InteropServices.Marshal]::Copy(\$credential.CredentialBlob, \$blob, 0, \$blob.Length) }")
-            appendLine("    \$user = [Text.Encoding]::UTF8.GetBytes([string]\$credential.UserName)")
-            appendLine("    \$target = \$credential.TargetName")
-            appendLine("    Write-Output ('PRESENT|' + \$credential.Persist + '|' + [Convert]::ToBase64String(\$user) + '|' + [Convert]::ToBase64String(\$blob) + '|' + \$target)")
-            appendLine("} finally { [WinCredCapture]::CredFree(\$pointer) }")
-        }
-    }
-
-    private fun buildWinCredWriteScript(
-        secretFilePath: String,
-        userName: String,
-        persist: Int,
-        targetName: String = CREDENTIAL_TARGET_KEYRING
-    ): String {
-        val escapedPath = secretFilePath.replace("'", "''")
-        val escapedUser = userName.replace("'", "''")
-        val escapedTarget = targetName.replace("'", "''")
-        return buildString {
-            appendLine("\$ErrorActionPreference = 'Stop'")
-            appendLine("\$blob = [System.IO.File]::ReadAllBytes('$escapedPath')")
-            appendLine("Add-Type -TypeDefinition @\"")
-            appendLine("using System;")
-            appendLine("using System.Runtime.InteropServices;")
-            appendLine("public class WinCredWriter {")
-            appendLine("    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]")
-            appendLine("    public struct CREDENTIAL {")
-            appendLine("        public int Flags; public int Type; public string TargetName; public string Comment;")
-            appendLine("        public long LastWritten; public int CredentialBlobSize; public IntPtr CredentialBlob;")
-            appendLine("        public int Persist; public int AttributeCount; public IntPtr Attributes;")
-            appendLine("        public string TargetAlias; public string UserName;")
-            appendLine("    }")
-            appendLine("    [DllImport(\"advapi32.dll\", CharSet = CharSet.Unicode, SetLastError = true)]")
-            appendLine("    public static extern bool CredWrite(ref CREDENTIAL cred, int flags);")
-            appendLine("}")
-            appendLine("\"@")
-            appendLine("\$credential = New-Object WinCredWriter+CREDENTIAL")
-            appendLine("\$credential.Type = 1")
-            appendLine("\$credential.TargetName = '$escapedTarget'")
-            appendLine("\$credential.UserName = '$escapedUser'")
-            appendLine("\$credential.Persist = $persist")
-            appendLine("\$credential.CredentialBlobSize = \$blob.Length")
-            appendLine("\$credential.CredentialBlob = [Runtime.InteropServices.Marshal]::AllocHGlobal(\$blob.Length)")
-            appendLine("try {")
-            appendLine("    if (\$blob.Length -gt 0) { [Runtime.InteropServices.Marshal]::Copy(\$blob, 0, \$credential.CredentialBlob, \$blob.Length) }")
-            appendLine("    if (-not [WinCredWriter]::CredWrite([ref]\$credential, 0)) { exit 4 }")
-            appendLine("} finally { [Runtime.InteropServices.Marshal]::FreeHGlobal(\$credential.CredentialBlob) }")
-        }
-    }
-
-    private fun buildWinCredDeleteScript(targetName: String = CREDENTIAL_TARGET_KEYRING): String {
-        val escapedTarget = targetName.replace("'", "''")
-        return buildString {
-            appendLine("Add-Type -TypeDefinition @\"")
-            appendLine("using System.Runtime.InteropServices;")
-            appendLine("public class WinCredDelete {")
-            appendLine("    [DllImport(\"advapi32.dll\", CharSet = CharSet.Unicode, SetLastError = true)]")
-            appendLine("    public static extern bool CredDelete(string target, int type, int flags);")
-            appendLine("}")
-            appendLine("\"@")
-            appendLine("[WinCredDelete]::CredDelete('$CREDENTIAL_SERVICE', 1, 0) | Out-Null")
-            appendLine("if (-not [WinCredDelete]::CredDelete('$escapedTarget', 1, 0)) {")
-            appendLine("    if ([Runtime.InteropServices.Marshal]::GetLastWin32Error() -eq 1168) { exit 3 }")
-            appendLine("    exit 4")
-            appendLine("}")
-        }
     }
 
     private fun runProcess(

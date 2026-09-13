@@ -84,10 +84,12 @@ object HostProcessManager {
             return false
         }
 
-        // force == true: 优先尝试快速优雅退出 (最多等待 1s)，未退出则快速强杀
-        val gracefulRequestSent = requestGracefulExit(bundleId, rootPids)
-        if (gracefulRequestSent && waitUntilStopped(ownedPids, 1_000L)) {
-            return areProcessesStopped(matchPatterns + scopedServerPatterns, excludePatterns)
+        // force == true: 在 macOS/Linux 上可尝试极短优雅退出；在 Windows 上，由于 Electron 进程不会响应无 /F 的 taskkill，直接进行强杀，避免白白等待 1 秒
+        if (!isWindows) {
+            val gracefulRequestSent = requestGracefulExit(bundleId, rootPids)
+            if (gracefulRequestSent && waitUntilStopped(ownedPids, 1_000L)) {
+                return areProcessesStopped(matchPatterns + scopedServerPatterns, excludePatterns)
+            }
         }
 
         // 强杀所有归属进程
@@ -129,17 +131,19 @@ object HostProcessManager {
         snapshots: List<ProcessSnapshot>
     ) {
         if (isWindows) {
-            // Windows: 优先通过 /T (Tree Kill) 一并终结根进程及所有子树进程
-            rootPids.forEach { pid ->
-                if (isPidAlive(pid)) {
-                    runCommand("taskkill", "/F", "/T", "/PID", pid.toString())
-                }
+            // Windows: 批量合并 PID 传给 taskkill，一次性查杀进程树，避免循环中启动多次 taskkill.exe 进程
+            val aliveRootPids = rootPids.filter(::isPidAlive)
+            if (aliveRootPids.isNotEmpty()) {
+                val command = mutableListOf("taskkill", "/F", "/T")
+                aliveRootPids.forEach { command.addAll(listOf("/PID", it.toString())) }
+                runCommand(*command.toTypedArray())
             }
             // 确保无遗漏的孤立子进程被清理
-            ownedPids.forEach { pid ->
-                if (isPidAlive(pid)) {
-                    runCommand("taskkill", "/F", "/PID", pid.toString())
-                }
+            val remainingAliveOwned = ownedPids.filter(::isPidAlive)
+            if (remainingAliveOwned.isNotEmpty()) {
+                val command = mutableListOf("taskkill", "/F")
+                remainingAliveOwned.forEach { command.addAll(listOf("/PID", it.toString())) }
+                runCommand(*command.toTypedArray())
             }
         } else {
             val depthByPid = buildProcessDepths(ownedPids, snapshots)

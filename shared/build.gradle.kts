@@ -60,6 +60,10 @@ dependencies {
     // SQLite Database for host detection
     implementation(libs.sqlite.jdbc)
 
+    // JNA for native Windows Credential Manager
+    implementation(libs.jna)
+    implementation(libs.jna.platform)
+
     // Room JVM
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.sqlite.bundled)
