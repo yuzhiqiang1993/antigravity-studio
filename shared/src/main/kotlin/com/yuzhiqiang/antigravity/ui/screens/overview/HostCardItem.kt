@@ -343,31 +343,33 @@ fun HostCardItem(
                             enabled = !data.isLoading,
                             isLoading = false
                         )
-                    } else if (data.onConfigurePath != null && data.statusLabel == s.hostStatusNotInstalled) {
-                        StudioOutlinedButton(
-                            text = s.hostConfigurePath,
-                            onClick = data.onConfigurePath,
-                            enabled = !data.isLoading,
-                            isLoading = false
-                        )
-                    }
-
-                    if (data.onKill != null) {
-                        StudioTonalButton(
-                            text = data.killLabel ?: s.hostKill,
-                            onClick = data.onKill,
-                            enabled = !data.isLoading,
-                            isLoading = false,
-                            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = if (isDark) 0.35f else 0.22f),
-                            contentColor = MaterialTheme.colorScheme.error
-                        )
-                    }
+                   } else if (data.onConfigurePath != null && data.statusLabel == s.hostStatusNotInstalled) {
+                       StudioOutlinedButton(
+                           text = s.hostConfigurePath,
+                           onClick = data.onConfigurePath,
+                           enabled = !data.isLoading,
+                           isLoading = false
+                       )
+                   }
                 }
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (data.onKill != null) {
+                        ActionSquareIcon(
+                            icon = Icons.Outlined.PowerSettingsNew,
+                            contentDescription = data.killLabel ?: s.hostKill,
+                            tooltip = data.killLabel ?: s.hostKill,
+                            onClick = if (!data.isLoading) data.onKill else null,
+                            tint = MaterialTheme.colorScheme.error,
+                            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = if (isDark) 0.35f else 0.22f),
+                            borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.35f),
+                            size = 32.dp
+                        )
+                    }
+
                     ActionSquareIcon(
                         icon = Icons.Outlined.Refresh,
                         contentDescription = s.commonRefresh,
