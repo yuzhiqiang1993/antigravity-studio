@@ -208,8 +208,8 @@ fun AccountsScreen(
                 tourManager = tourManager
             )
 
-            // 账号池接力一体化紧凑看板 (账号数大于2个时默认常驻展示，支持点击配置开启)
-            val shouldShowRelayDashboard = accounts.size > 2 || isRelayEnabled
+            // 账号池接力一体化紧凑看板 (账号数不少于2个时默认常驻展示，支持点击配置开启)
+            val shouldShowRelayDashboard = accounts.size >= 2 || isRelayEnabled
             if (shouldShowRelayDashboard) {
                 AccountPoolDashboard(
                     accounts = accounts,
