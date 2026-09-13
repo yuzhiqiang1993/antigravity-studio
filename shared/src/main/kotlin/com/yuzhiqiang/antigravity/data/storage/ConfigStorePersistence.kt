@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.data.storage
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -32,8 +33,13 @@ internal class ConfigStorePersistence {
             require(schemaVersion == AppConfig.CURRENT_SCHEMA_VERSION) {
                 "不支持的配置 schema_version：${schemaVersion ?: "缺失"}"
             }
+            val sanitizedRaw = if (raw.containsKey("smart_switch_config")) {
+                JsonObject(raw.filterKeys { it != "smart_switch_config" })
+            } else {
+                raw
+            }
             val normalized = ConfigStoreNormalizer.normalize(
-                json.decodeFromJsonElement(AppConfig.serializer(), raw)
+                json.decodeFromJsonElement(AppConfig.serializer(), sanitizedRaw)
             )
             ConfigStoreValidator.validate(normalized)
             Result.success(normalized)

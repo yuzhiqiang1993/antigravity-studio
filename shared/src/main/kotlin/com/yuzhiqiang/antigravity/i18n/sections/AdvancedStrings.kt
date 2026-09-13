@@ -20,16 +20,6 @@ interface AdvancedStrings {
     val accountsSwitchTargetIde: String
     val accountsSwitchTargetAppCli: String
 
-    val smartSwitchStrategyHighestQuota: String
-    val smartSwitchStrategyRoundRobin: String
-    val smartSwitchReasonDisabled: String
-    fun smartSwitchReasonCooldown(remainingSec: Long): String
-    val smartSwitchReasonNoBackupAccounts: String
-    val smartSwitchReasonNoEligibleCandidate: String
-    val smartSwitchTriggerReason429: String
-    val smartSwitchTriggerReasonLowQuota: String
-    fun smartSwitchReasonTaskRunning(trigger: String): String
-    fun smartSwitchReasonSuggestSwitch(trigger: String, email: String): String
     val hotSwitchTaskAlreadyRunning: String
     val hotSwitchIdeNotApplied: String
     val hotSwitchNotAllTargetsApplied: String
@@ -208,18 +198,6 @@ object AdvancedStringsZh : AdvancedStrings {
     override val accountsSwitchConfirm = "确定切换"
     override val accountsSwitchTargetIde = "Antigravity IDE"
     override val accountsSwitchTargetAppCli = "Antigravity App & CLI"
-
-    override val smartSwitchStrategyHighestQuota = "剩余配额最多优先 (推荐)"
-    override val smartSwitchStrategyRoundRobin = "循环轮询"
-    override val smartSwitchReasonDisabled = "智能切号未启用"
-    override fun smartSwitchReasonCooldown(remainingSec: Long) = "处于切号冷却期 (${remainingSec}s 剩余)"
-    override val smartSwitchReasonNoBackupAccounts = "无可用备用账号"
-    override val smartSwitchReasonNoEligibleCandidate = "未找到满足配额要求的备用账号"
-    override val smartSwitchTriggerReason429 = "遭遇 429 配额耗尽"
-    override val smartSwitchTriggerReasonLowQuota = "配额低于阈值"
-    override fun smartSwitchReasonTaskRunning(trigger: String) = "$trigger，但当前已有切号任务正在执行"
-    override fun smartSwitchReasonSuggestSwitch(trigger: String, email: String) =
-        "$trigger，建议切换至 $email；请在账号管理中确认应用重启"
 
     override val hotSwitchTaskAlreadyRunning = "已有账号切换任务正在执行，请稍后再试"
     override val hotSwitchIdeNotApplied = "IDE 账号尚未生效"
@@ -414,18 +392,6 @@ object AdvancedStringsEn : AdvancedStrings {
     override val accountsSwitchConfirm = "Confirm Switch"
     override val accountsSwitchTargetIde = "Antigravity IDE"
     override val accountsSwitchTargetAppCli = "Antigravity App & CLI"
-
-    override val smartSwitchStrategyHighestQuota = "Highest Quota First (Recommended)"
-    override val smartSwitchStrategyRoundRobin = "Round Robin"
-    override val smartSwitchReasonDisabled = "Smart switch is disabled"
-    override fun smartSwitchReasonCooldown(remainingSec: Long) = "In cooldown period (${remainingSec}s remaining)"
-    override val smartSwitchReasonNoBackupAccounts = "No backup accounts available"
-    override val smartSwitchReasonNoEligibleCandidate = "No candidate account with sufficient quota found"
-    override val smartSwitchTriggerReason429 = "Hit 429 Quota Exceeded"
-    override val smartSwitchTriggerReasonLowQuota = "Quota fell below threshold"
-    override fun smartSwitchReasonTaskRunning(trigger: String) = "$trigger, but another switch task is in progress"
-    override fun smartSwitchReasonSuggestSwitch(trigger: String, email: String) =
-        "$trigger. Suggested switch to $email; please restart app to apply."
 
     override val hotSwitchTaskAlreadyRunning = "Another account switch task is already running, please try again later"
     override val hotSwitchIdeNotApplied = "IDE account is not yet active"

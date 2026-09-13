@@ -68,6 +68,19 @@ class ConfigStoreContractTest {
     }
 
     @Test
+    fun configWithLegacySmartSwitchConfigIsDecodedSmoothlyWithoutReset() {
+        val configFile = tempDir.resolve("config.v2.json").toFile()
+        configFile.writeText(
+            """{"schema_version": 2, "proxy_port": 9000, "smart_switch_config": {"enabled": true}}"""
+        )
+
+        val store = ConfigStore(customRootDir = tempDir.toFile())
+
+        assertEquals(9000, store.currentConfig.proxyPort)
+        assertEquals(null, store.loadError.value)
+    }
+
+    @Test
     fun invalidReasoningMappingBacksUpAndResetsWholeConfig() {
         val provider = Provider(
             id = "provider",
