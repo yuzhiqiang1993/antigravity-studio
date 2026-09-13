@@ -367,6 +367,7 @@ class ByokForwardHandler(
             maxChunkGapMs = snapshot.maxChunkGapMs,
             stallCount = snapshot.stallCount,
             stallDurationMs = snapshot.stallDurationMs,
+            meaningfulChunkCount = snapshot.meaningfulEventCount,
             retryCount = attempt - 1,
             responseBody = if (isDebug) sseBuffer?.toString() else null
         )

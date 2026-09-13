@@ -7,7 +7,8 @@ internal data class StreamTimingSnapshot(
     val lastTokenMs: Long?,
     val maxChunkGapMs: Long?,
     val stallCount: Int,
-    val stallDurationMs: Long?
+    val stallDurationMs: Long?,
+    val meaningfulEventCount: Int = 0
 )
 
 /** 统一采集 BYOK 与官方透传流的有效内容间隔和卡顿指标。 */
@@ -49,7 +50,8 @@ internal class StreamTimingTracker(
         lastTokenMs = lastTokenMs,
         maxChunkGapMs = maxChunkGapMs.takeIf { meaningfulEventCount >= 2 },
         stallCount = stallCount,
-        stallDurationMs = stallDurationMs.takeIf { meaningfulEventCount >= 2 }
+        stallDurationMs = stallDurationMs.takeIf { meaningfulEventCount >= 2 },
+        meaningfulEventCount = meaningfulEventCount
     )
 
     /** 仅在对应内容成功写出后公开候选指标，失败写入不能制造已交付首字。 */
@@ -58,7 +60,7 @@ internal class StreamTimingTracker(
     }
 
     fun deliveredSnapshot(): StreamTimingSnapshot = delivered
-        ?: StreamTimingSnapshot(null, null, null, 0, null)
+        ?: StreamTimingSnapshot(null, null, null, 0, null, 0)
 
     private fun elapsed(atMs: Long): Long = maxOf(0L, atMs - requestStartTimeMs)
 }

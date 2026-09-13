@@ -95,6 +95,78 @@ class ActivitySpeedMeasurementTest {
     }
 
     @Test
+    fun testChunkAwareBufferedBurstDetectionAndPlausibilityFallback() {
+        // 1. 线上真实复现场景：Gemini 思考 10 秒后，在 153ms 内通过 2 个 chunk 倾泻 2853 个 Token
+        // 过去因 153ms >= 100ms 算出 18640.5 t/s 伪速率；现结合 chunkCount=2 & deltaTokens>10 识别为缓冲突发，
+        // 权威降级为端到端耗时计算: 2853 / 10.234 ≈ 278.8 t/s
+        val realWorldBurst = calculateSpeedMetrics(
+            outputTokens = 2853L,
+            firstChunkTokens = null,
+            firstTokenMs = 10_065L,
+            lastTokenMs = 10_218L,
+            durationMs = 10_234L,
+            meaningfulChunkCount = 2
+        )
+        assertNotNull(realWorldBurst.tokensPerSecond)
+        assertEquals(10_234L, realWorldBurst.generationDurationMs) // 采用整请求耗时
+        assertTrue(realWorldBurst.tokensPerSecond!! in 278.0..279.0) // 真实有效吞吐
+
+        // 2. 正常多包流式：outputTokens=394, meaningfulChunkCount=40, 流式生成 11845ms
+        val normalMultiChunkStream = calculateSpeedMetrics(
+            outputTokens = 394L,
+            firstChunkTokens = 1L,
+            firstTokenMs = 5_873L,
+            lastTokenMs = 17_718L,
+            durationMs = 17_853L,
+            meaningfulChunkCount = 40
+        )
+        assertNotNull(normalMultiChunkStream.tokensPerSecond)
+        assertEquals(11_845L, normalMultiChunkStream.generationDurationMs)
+        assertTrue(normalMultiChunkStream.tokensPerSecond!! in 33.1..33.2) // (394 - 1) / 11.845 ≈ 33.18 t/s
+
+        // 3. 短回答正常流式：例如输出 "OK"，2 个 token，2 个 chunk，跨度 200ms
+        // outputTokens <= 10 不会误判为突发，依然正常享受流式公式
+        val shortNormalStream = calculateSpeedMetrics(
+            outputTokens = 2L,
+            firstChunkTokens = 1L,
+            firstTokenMs = 1_000L,
+            lastTokenMs = 1_200L,
+            durationMs = 1_300L,
+            meaningfulChunkCount = 2
+        )
+        assertNotNull(shortNormalStream.tokensPerSecond)
+        assertEquals(200L, shortNormalStream.generationDurationMs)
+        assertEquals(5.0, shortNormalStream.tokensPerSecond) // (2 - 1) / 0.2s = 5.0 t/s
+
+        // 4. 极端少分块批量灌包：4 个 chunk 灌入 500 token，流耗时 300ms (< 1500ms)
+        val compressedChunkBurst = calculateSpeedMetrics(
+            outputTokens = 500L,
+            firstChunkTokens = 1L,
+            firstTokenMs = 4_000L,
+            lastTokenMs = 4_300L,
+            durationMs = 4_500L,
+            meaningfulChunkCount = 4
+        )
+        assertNotNull(compressedChunkBurst.tokensPerSecond)
+        assertEquals(4_500L, compressedChunkBurst.generationDurationMs)
+        assertTrue(compressedChunkBurst.tokensPerSecond!! in 111.0..112.0) // 500 / 4.5s ≈ 111.1 t/s
+
+        // 5. 物理自洽安全网：未提供 chunkCount (如旧版本/外部调用)，但计算出的流式 TPS 超出物理极限 (> 2000 t/s)
+        // 自动平滑退化为端到端吞吐，绝不产生上万 t/s
+        val unmeteredPlausibilityFallback = calculateSpeedMetrics(
+            outputTokens = 2853L,
+            firstChunkTokens = null,
+            firstTokenMs = 10_065L,
+            lastTokenMs = 10_218L,
+            durationMs = 10_234L,
+            meaningfulChunkCount = null
+        )
+        assertNotNull(unmeteredPlausibilityFallback.tokensPerSecond)
+        assertEquals(10_234L, unmeteredPlausibilityFallback.generationDurationMs)
+        assertTrue(unmeteredPlausibilityFallback.tokensPerSecond!! in 278.0..279.0)
+    }
+
+    @Test
     fun jsonExportRespectsStrictTpsPresence() {
         val streamLog = ActivityLog(
             id = "stream-1", method = "POST", path = "/generate",

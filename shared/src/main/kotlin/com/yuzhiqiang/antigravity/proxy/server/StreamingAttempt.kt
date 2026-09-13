@@ -22,6 +22,7 @@ internal data class StreamAttemptResult(
     val maxChunkGapMs: Long? = null,
     val stallCount: Int = 0,
     val stallDurationMs: Long? = null,
+    val meaningfulEventCount: Int = 0,
     val committed: Boolean,
     val completed: Boolean,
     // 尚未提交时由调用方决定重试还是写出，保留当前编码器的 usage 与结束原因。
@@ -98,6 +99,7 @@ internal suspend fun streamProviderAttempt(
             maxChunkGapMs = timing.maxChunkGapMs,
             stallCount = timing.stallCount,
             stallDurationMs = timing.stallDurationMs,
+            meaningfulEventCount = timing.meaningfulEventCount,
             committed = committed,
             completed = completed,
             errorFrames = errorFrames

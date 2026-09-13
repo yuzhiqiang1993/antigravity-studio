@@ -144,6 +144,7 @@ object ActivityRecorder {
         routedAccountId: String? = null,
         routedAccountEmail: String? = null,
         isRelayed: Boolean = false,
+        meaningfulChunkCount: Int? = null,
         responseHeaders: Map<String, String>? = null,
         responseBody: String? = null
     ) {
@@ -156,7 +157,8 @@ object ActivityRecorder {
                 firstChunkTokens = null,
                 firstTokenMs = resolvedFirstTokenMs,
                 lastTokenMs = resolvedLastTokenMs,
-                durationMs = durationMs
+                durationMs = durationMs,
+                meaningfulChunkCount = meaningfulChunkCount
             )
             log.copy(
                 statusCode = statusCode,
@@ -218,6 +220,7 @@ object ActivityRecorder {
         routedAccountId: String? = null,
         routedAccountEmail: String? = null,
         isRelayed: Boolean = false,
+        meaningfulChunkCount: Int? = null,
         requestHeaders: Map<String, String>? = null,
         requestBody: String? = null,
         responseHeaders: Map<String, String>? = null,
@@ -229,7 +232,8 @@ object ActivityRecorder {
             firstChunkTokens = null,
             firstTokenMs = firstTokenMs,
             lastTokenMs = lastTokenMs,
-            durationMs = durationMs
+            durationMs = durationMs,
+            meaningfulChunkCount = meaningfulChunkCount
         )
         val newLog = ActivityLog(
             id = UUID.randomUUID().toString(),
