@@ -121,7 +121,8 @@ jobs:
           path: RELEASE_NOTES.md
 
   # --------------------------------------------------------------------------
-  # 2. 矩阵构建各平台安装包、生成 SHA-256 / Ed25519 签名 Sidecar 并上传
+  # 2. 矩阵构建 Windows 安装包、生成 SHA-256 / Ed25519 签名 Sidecar 并上传
+  # 注：macOS DMG 占云端 86% 费用且有 10x 扣费乘数，已转为本地 Apple Silicon 快速构建上传
   # --------------------------------------------------------------------------
   build-and-upload:
     name: Build & Upload (${{ matrix.os_label }})
@@ -131,20 +132,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
-            os_label: macOS-AppleSilicon-arm64
-            platform: macos
-            arch: arm64
-            jdk_arch: aarch64
-            formats: dmg
-
-          - os: macos-14
-            os_label: macOS-Intel-x64
-            platform: macos
-            arch: x64
-            jdk_arch: x64
-            formats: dmg
-
           - os: windows-latest
             os_label: Windows-x64
             platform: windows

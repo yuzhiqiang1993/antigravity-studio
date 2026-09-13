@@ -1,19 +1,12 @@
 name: CI Quality Gate
 
 on:
-  push:
-    branches: [ main ]
-    tags-ignore: [ 'v*' ]
-  pull_request:
-    branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   test-and-lint:
-    name: Test & Compile (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        os: [ macos-latest, windows-latest, ubuntu-latest ]
+    name: Test & Compile (ubuntu-latest)
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
@@ -30,14 +23,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v3
 
       - name: Grant execute permission for gradlew
-        if: runner.os != 'Windows'
         run: chmod +x gradlew
 
-      - name: Run Quality Gate (Unix)
-        if: runner.os != 'Windows'
-        run: ./gradlew :shared:test :desktopApp:compileKotlin :desktopApp:createDistributable -PbuildType=release
-
-      - name: Run Quality Gate (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: .\gradlew.bat :shared:test :desktopApp:compileKotlin :desktopApp:createDistributable -PbuildType=release
+      - name: Run Quality Gate Tests
+        run: ./gradlew :shared:test :desktopApp:compileKotlin -PbuildType=release
