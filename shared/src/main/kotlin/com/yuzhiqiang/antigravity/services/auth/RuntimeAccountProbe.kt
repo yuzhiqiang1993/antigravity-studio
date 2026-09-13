@@ -1,5 +1,12 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.sun.jna.Library
+import com.sun.jna.Memory
+import com.sun.jna.Native
+import com.sun.jna.Pointer
+import com.sun.jna.platform.win32.Kernel32
+import com.sun.jna.platform.win32.WinNT
+import com.sun.jna.ptr.IntByReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -186,6 +193,50 @@ internal object RuntimeAccountProbe {
         return Result.success(candidates)
     }
 
+    private interface NtDll : Library {
+        fun NtQueryInformationProcess(
+            processHandle: WinNT.HANDLE,
+            processInformationClass: Int,
+            processInformation: Pointer?,
+            processInformationLength: Int,
+            returnLength: IntByReference
+        ): Int
+
+        companion object {
+            val INSTANCE: NtDll by lazy {
+                Native.load("ntdll", NtDll::class.java)
+            }
+        }
+    }
+
+    private fun getWindowsProcessCommandLine(pid: Long): String? {
+        val hProcess = Kernel32.INSTANCE.OpenProcess(
+            WinNT.PROCESS_QUERY_LIMITED_INFORMATION or WinNT.PROCESS_VM_READ,
+            false,
+            pid.toInt()
+        ) ?: return null
+        return try {
+            val returnLength = IntByReference()
+            NtDll.INSTANCE.NtQueryInformationProcess(hProcess, 60, null, 0, returnLength)
+            var len = returnLength.value
+            if (len <= 0) len = 4096
+            val buffer = Memory(len.toLong())
+            val status = NtDll.INSTANCE.NtQueryInformationProcess(hProcess, 60, buffer, len, returnLength)
+            if (status == 0) {
+                val length = buffer.getShort(0).toInt()
+                val ptrOffset = if (Native.POINTER_SIZE == 8) 8L else 4L
+                val strPtr = buffer.getPointer(ptrOffset)
+                if (strPtr != null && length > 0) {
+                    String(strPtr.getCharArray(0, length / 2))
+                } else null
+            } else null
+        } catch (_: Throwable) {
+            null
+        } finally {
+            Kernel32.INSTANCE.CloseHandle(hProcess)
+        }
+    }
+
     private fun discoverWindowsCandidates(matcher: ProcessMatcher): Result<List<LanguageServerCandidate>> {
         val candidates = mutableListOf<LanguageServerCandidate>()
         val studioPid = runCatching { ProcessHandle.current().pid() }.getOrDefault(0L)
@@ -202,7 +253,8 @@ internal object RuntimeAccountProbe {
             val isCandidate = command.isBlank() || command.contains("language_server", ignoreCase = true)
             if (!isCandidate) continue
 
-            val commandLine = info.commandLine().orElse("").ifBlank {
+            val nativeCommandLine = getWindowsProcessCommandLine(handle.pid())
+            val commandLine = nativeCommandLine ?: info.commandLine().orElse("").ifBlank {
                 val arguments = info.arguments().orElse(emptyArray()).joinToString(" ")
                 listOf(command, arguments).filter(String::isNotBlank).joinToString(" ")
             }
@@ -224,7 +276,57 @@ internal object RuntimeAccountProbe {
             }
             addCandidates(candidates, parsed.pid, csrfToken, ports)
         }
+
+        if (candidates.isEmpty()) {
+            candidates.addAll(discoverWindowsCandidatesFallback(matcher))
+        }
+
         return Result.success(candidates)
+    }
+
+    private fun discoverWindowsCandidatesFallback(matcher: ProcessMatcher): List<LanguageServerCandidate> {
+        val script = "\$ProgressPreference = 'SilentlyContinue'; " +
+                "Get-CimInstance Win32_Process -Filter \"Name like '%language_server%'\" | " +
+                "ForEach-Object { \"\$(\$_.ProcessId) \$(\$_.CommandLine)\" }"
+        val encodedScript = Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_16LE))
+
+        val output = try {
+            executeProcess(
+                listOf(
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-EncodedCommand",
+                    encodedScript
+                ),
+                PROCESS_TIMEOUT_MS
+            )
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        if (output.exitCode != 0) return emptyList()
+
+        val candidates = mutableListOf<LanguageServerCandidate>()
+        for (line in output.text.lineSequence()) {
+            val parsed = parseProcessLine(line) ?: continue
+            if (!matcher.matches(parsed.command, "windows")) continue
+
+            val csrfToken = extractFlagValue(parsed.command, "--csrf_token")
+                ?.takeIf { it.isNotBlank() }
+                ?: continue
+            val commandPort = extractFlagValue(parsed.command, "--https_server_port")
+                ?.toIntOrNull()
+                ?: 0
+            val ports = if (commandPort in 1..MAX_PORT) {
+                listOf(commandPort)
+            } else {
+                getWindowsListeningPorts(parsed.pid)
+            }
+            addCandidates(candidates, parsed.pid, csrfToken, ports)
+        }
+        return candidates
     }
 
     // ========== 进程解析 ==========
