@@ -298,14 +298,14 @@ object StudioThemeColors {
     /**
      * 根据百分比与明暗模式计算健康的配额颜色 (独立暗色调体系)
      */
-    fun quotaColor(percentage: Int, isDark: Boolean = false): Color {
-        val scheme = if (isDark) darkQuotaColors else lightQuotaColors
-        return when {
-            percentage >= 50 -> scheme.full.main
-            percentage >= 20 -> scheme.warning.main
-            else             -> scheme.critical.main
-        }
-    }
+   fun quotaColor(percentage: Int, isDark: Boolean = false): Color {
+       val scheme = if (isDark) darkQuotaColors else lightQuotaColors
+       return when {
+            percentage >= 70 -> scheme.full.main
+            percentage >= 30 -> scheme.warning.main
+           else             -> scheme.critical.main
+       }
+   }
 }
 
 /**

@@ -228,6 +228,8 @@ object CoreStringsZh : CoreStrings {
         "确定要强制终止 $hostName 及其所有相关子进程吗？未保存的内容可能会丢失。是否继续？"
     override fun hostKillSuccess(hostName: String) = "已终止 $hostName 进程"
     override fun hostKillFailed(hostName: String) = "终止 $hostName 进程失败"
+    override fun hostVersionUpdateAvailable(version: String) = "可更新至 $version"
+    override fun hostVersionUpToDate(version: String) = "已是最新版本 ($version)"
 
     override fun hostPathDialogTitle(hostTitle: String) = "配置 $hostTitle 路径"
     override val hostPathDialogDesc =

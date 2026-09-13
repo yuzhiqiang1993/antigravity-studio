@@ -51,6 +51,9 @@ data class HostCardData(
     val isProxyActive: Boolean,
     val needsUpdate: Boolean = false,
     val version: String? = null,
+    val latestVersion: String? = null,
+    val hasVersionUpdate: Boolean = false,
+    val versionUpdateUrl: String? = null,
     val configuredEndpoint: String? = null,
     val targetEndpoint: String? = null,
     val integrationDetail: String,
@@ -180,6 +183,10 @@ fun HostCardItem(
                         )
 
                         if (!data.version.isNullOrBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                             Text(
                                 text = if (data.version.startsWith("v", ignoreCase = true)) data.version else "v${data.version}",
                                 style = MaterialTheme.typography.labelSmall.copy(
@@ -191,6 +198,44 @@ fun HostCardItem(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+
+                                if (data.hasVersionUpdate && !data.latestVersion.isNullOrBlank()) {
+                                    val targetVerText = if (data.latestVersion.startsWith("v", ignoreCase = true)) data.latestVersion else "v${data.latestVersion}"
+                                    Surface(
+                                        shape = RoundedCornerShape(AppTokens.Radius.pill),
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.55f else 0.75f),
+                                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                                        modifier = Modifier
+                                            .pointerHoverIcon(if (data.versionUpdateUrl != null) PointerIcon.Hand else PointerIcon.Default)
+                                            .clickable(enabled = data.versionUpdateUrl != null) {
+                                                data.versionUpdateUrl?.let { url ->
+                                                    DesktopPlatformService.openBrowser(url)
+                                                }
+                                            }
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(5.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.primary)
+                                            )
+                                            Text(
+                                                text = s.hostVersionUpdateAvailable(targetVerText),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

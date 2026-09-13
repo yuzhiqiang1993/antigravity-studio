@@ -234,6 +234,8 @@ object CoreStringsEn : CoreStrings {
         "Are you sure you want to forcibly terminate $hostName and all related child processes? Any unsaved work may be lost. Continue?"
     override fun hostKillSuccess(hostName: String) = "Terminated $hostName process"
     override fun hostKillFailed(hostName: String) = "Failed to terminate $hostName process"
+    override fun hostVersionUpdateAvailable(version: String) = "Update to $version"
+    override fun hostVersionUpToDate(version: String) = "Up to date ($version)"
 
     override fun hostPathDialogTitle(hostTitle: String) = "Configure $hostTitle Path"
     override val hostPathDialogDesc =

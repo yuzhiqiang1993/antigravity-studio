@@ -53,12 +53,12 @@ class ActivityDelegate(
                 val total = logs.size
                 val failedCount = logs.count { it.statusCode >= 400 }
                 val rate = ((total - failedCount) * 100f / total).toInt()
-                val avgLatency = logs.map { it.durationMs }.average().toLong()
-                ProxySummaryMetrics(
-                    totalRequests = total,
-                    successRateText = "${'$'}rate%",
-                    avgLatencyText = com.yuzhiqiang.antigravity.ui.utils.formatDuration(avgLatency)
-                )
+               val avgLatency = logs.map { it.durationMs }.average().toLong()
+               ProxySummaryMetrics(
+                   totalRequests = total,
+                    successRateText = "$rate%",
+                   avgLatencyText = com.yuzhiqiang.antigravity.ui.utils.formatDuration(avgLatency)
+               )
             }
         }
         .stateIn(

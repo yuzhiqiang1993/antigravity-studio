@@ -84,6 +84,7 @@ import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardData
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardItem
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.screens.models.ActionSquareIcon
 import com.yuzhiqiang.antigravity.ui.utils.formatDuration
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -111,6 +112,7 @@ fun OverviewScreen(
     val appDetailedStatus by viewModel.appDetailedStatus.collectAsState()
     val cliDetailedStatus by viewModel.cliDetailedStatus.collectAsState()
     val config by viewModel.config.collectAsState()
+    val hostVersions by viewModel.hostVersionUpdates.collectAsState()
     val operatingHostKeys by viewModel.operatingHostKeys.collectAsState()
     val proxyMetrics by viewModel.proxySummaryMetrics.collectAsState()
     val scrollState = rememberScrollState()
@@ -165,6 +167,7 @@ fun OverviewScreen(
         val activeAccount by viewModel.activeAccount.collectAsState()
         val isPrivacyMode by viewModel.isPrivacyMode.collectAsState()
         val quotas by viewModel.accountQuotas.collectAsState()
+        val refreshingAccountIds by viewModel.refreshingAccountIds.collectAsState(initial = emptySet())
 
         LaunchedEffect(Unit) {
             viewModel.syncHostAccounts()
@@ -224,6 +227,8 @@ fun OverviewScreen(
                     item = item,
                     quotaSnapshot = activeQuota,
                     isPrivacyMode = isPrivacyMode,
+                    isRefreshingQuota = item.account.id in refreshingAccountIds,
+                    onRefreshQuota = { viewModel.refreshSingleAccountQuota(item.account.id) },
                     onCopyEmail = {
                         viewModel.showNotice(s.accountsCopiedEmail, NoticeKind.SUCCESS)
                     },
@@ -240,6 +245,8 @@ fun OverviewScreen(
                             item = item,
                             quotaSnapshot = activeQuota,
                             isPrivacyMode = isPrivacyMode,
+                            isRefreshingQuota = item.account.id in refreshingAccountIds,
+                            onRefreshQuota = { viewModel.refreshSingleAccountQuota(item.account.id) },
                             onCopyEmail = {
                                 viewModel.showNotice(s.accountsCopiedEmail, NoticeKind.SUCCESS)
                             },
@@ -256,8 +263,11 @@ fun OverviewScreen(
             isIdeActive, isIdeRunning, isIdeInstalled, ideDetailedStatus,
             isAppActive, isAppRunning, isAppInstalled, appDetailedStatus,
             isCliActive, isCliInstalled, cliDetailedStatus,
-            operatingHostKeys, config.customHostPaths, actualPort, s
+            operatingHostKeys, config.customHostPaths, actualPort, hostVersions, s
         ) {
+            val ideVer = hostVersions["ide"]
+            val appVer = hostVersions["app"]
+            val cliVer = hostVersions["cli"]
             listOf(
                 HostCardData(
                     title = "Antigravity IDE",
@@ -281,6 +291,9 @@ fun OverviewScreen(
                     isProxyActive = isIdeActive,
                     needsUpdate = ideDetailedStatus.needsUpdate,
                     version = ideDetailedStatus.version,
+                    latestVersion = ideVer?.latestVersion,
+                    hasVersionUpdate = ideVer?.hasUpdate == true,
+                    versionUpdateUrl = ideVer?.releaseUrl,
                     configuredEndpoint = ideDetailedStatus.configuredEndpoint,
                     targetEndpoint = ideDetailedStatus.targetEndpoint,
                     integrationDetail = when {
@@ -293,7 +306,7 @@ fun OverviewScreen(
                     onAction = if (isIdeInstalled) ({ viewModel.requestRestartOrLaunchIde(isIdeRunning) }) else null,
                     onKill = if (isIdeRunning) ({ viewModel.requestKillIde() }) else null,
                     killLabel = s.hostKill,
-                    onRefresh = { viewModel.refreshHostStatus() },
+                    onRefresh = { viewModel.refreshHostStatus(forceVersionCheck = true) },
                     onConfigurePath = { viewModel.openHostPathDialog("ide", "Antigravity IDE") },
                     customPath = config.customHostPaths["ide"],
                     isLoading = "ide" in operatingHostKeys
@@ -320,6 +333,9 @@ fun OverviewScreen(
                     isProxyActive = isAppActive,
                     needsUpdate = appDetailedStatus.needsUpdate,
                     version = appDetailedStatus.version,
+                    latestVersion = appVer?.latestVersion,
+                    hasVersionUpdate = appVer?.hasUpdate == true,
+                    versionUpdateUrl = appVer?.releaseUrl,
                     configuredEndpoint = appDetailedStatus.configuredEndpoint,
                     targetEndpoint = appDetailedStatus.targetEndpoint,
                     integrationDetail = when {
@@ -332,7 +348,7 @@ fun OverviewScreen(
                     onAction = if (isAppInstalled) ({ viewModel.requestRestartOrLaunchApp(isAppRunning) }) else null,
                     onKill = if (isAppRunning) ({ viewModel.requestKillApp() }) else null,
                     killLabel = s.hostKill,
-                    onRefresh = { viewModel.refreshHostStatus() },
+                    onRefresh = { viewModel.refreshHostStatus(forceVersionCheck = true) },
                     onConfigurePath = { viewModel.openHostPathDialog("app", "Antigravity App") },
                     customPath = config.customHostPaths["app"],
                     isLoading = "app" in operatingHostKeys
@@ -358,6 +374,9 @@ fun OverviewScreen(
                     isProxyActive = isCliActive,
                     needsUpdate = cliDetailedStatus.needsUpdate,
                     version = cliDetailedStatus.version,
+                    latestVersion = cliVer?.latestVersion,
+                    hasVersionUpdate = cliVer?.hasUpdate == true,
+                    versionUpdateUrl = cliVer?.releaseUrl,
                     configuredEndpoint = cliDetailedStatus.configuredEndpoint,
                     targetEndpoint = cliDetailedStatus.targetEndpoint,
                     integrationDetail = when {
@@ -368,7 +387,7 @@ fun OverviewScreen(
                     onToggle = { viewModel.toggleCliHost() },
                     actionLabel = s.hostCopyCliLaunchCommand,
                     onAction = { viewModel.copyCliLaunchCommand() },
-                    onRefresh = { viewModel.refreshHostStatus() },
+                    onRefresh = { viewModel.refreshHostStatus(forceVersionCheck = true) },
                     onConfigurePath = { viewModel.openHostPathDialog("cli", "Antigravity CLI") },
                     customPath = config.customHostPaths["cli"],
                     isLoading = "cli" in operatingHostKeys
@@ -608,6 +627,8 @@ private fun ActiveAccountQuotaCard(
     item: HostActiveAccountDisplay,
     quotaSnapshot: com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot?,
     isPrivacyMode: Boolean,
+    isRefreshingQuota: Boolean = false,
+    onRefreshQuota: (() -> Unit)? = null,
     onCopyEmail: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -689,6 +710,10 @@ private fun ActiveAccountQuotaCard(
                     pulse = true
                 )
 
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                 Surface(
                     shape = RoundedCornerShape(AppTokens.Radius.pill),
                     color = badgeBg.copy(alpha = if (isDark) 0.55f else 0.70f),
@@ -701,6 +726,20 @@ private fun ActiveAccountQuotaCard(
                         color = badgeText,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                     )
+                }
+
+                    if (onRefreshQuota != null) {
+                        ActionSquareIcon(
+                            icon = Icons.Outlined.Refresh,
+                            contentDescription = s.commonRefresh,
+                            tooltip = s.commonRefresh,
+                            onClick = if (!isRefreshingQuota) onRefreshQuota else null,
+                            size = 26.dp,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                        )
+                    }
                 }
             }
 

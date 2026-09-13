@@ -476,7 +476,8 @@ class AppViewModel(
     fun runDoctor() = doctorDelegate.runDoctor()
     fun runDoctorAutoFix(action: DoctorFixAction) = doctorDelegate.runDoctorAutoFix(action)
 
-    fun refreshHostStatus() = hostDelegate.refreshHostStatus(actualProxyPort.value)
+    val hostVersionUpdates = hostDelegate.hostVersionUpdates
+    fun refreshHostStatus(forceVersionCheck: Boolean = false) = hostDelegate.refreshHostStatus(actualProxyPort.value, forceVersionCheck)
 
     fun showNotice(message: String, kind: NoticeKind = NoticeKind.SUCCESS) {
         _notice.value = NoticeState(message = message, kind = kind)

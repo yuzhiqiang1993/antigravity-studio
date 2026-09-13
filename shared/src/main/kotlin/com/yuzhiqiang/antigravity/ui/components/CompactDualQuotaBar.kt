@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
@@ -128,27 +129,31 @@ private fun CompactGroupRow(
 
         Spacer(Modifier.width(8.dp))
 
-        val s = com.yuzhiqiang.antigravity.i18n.strings()
+       val s = com.yuzhiqiang.antigravity.i18n.strings()
 
-        // 5小时限额
-        if (fiveHour != null) {
-            MiniBarCell(
-                label = s.accountsFiveHourLabel,
-                percentage = fiveHour.percentage,
-                modifier = Modifier.weight(1f)
-            )
-        }
+       // 5小时限额
+       if (fiveHour != null) {
+            val tooltipText = fiveHour.naturalLanguageDescription(s)
+           MiniBarCell(
+               label = s.accountsFiveHourLabel,
+               percentage = fiveHour.percentage,
+                tooltip = tooltipText,
+               modifier = Modifier.weight(1f)
+           )
+       }
 
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(12.dp))
 
-        // 周额度
-        if (weekly != null) {
-            MiniBarCell(
-                label = s.accountsWeeklyLabel,
-                percentage = weekly.percentage,
-                modifier = Modifier.weight(1f)
-            )
-        } else {
+       // 周额度
+       if (weekly != null) {
+            val tooltipText = weekly.naturalLanguageDescription(s)
+           MiniBarCell(
+               label = s.accountsWeeklyLabel,
+               percentage = weekly.percentage,
+                tooltip = tooltipText,
+               modifier = Modifier.weight(1f)
+           )
+       } else {
             Spacer(Modifier.weight(1f))
         }
     }
@@ -158,6 +163,7 @@ private fun CompactGroupRow(
 private fun MiniBarCell(
     label: String,
     percentage: Int,
+    tooltip: String? = null,
     modifier: Modifier = Modifier
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -168,10 +174,11 @@ private fun MiniBarCell(
 
     val barColor = com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors.quotaColor(targetPct, isDark)
 
+    StudioTooltip(text = tooltip) {
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
             text = label,
@@ -179,7 +186,9 @@ private fun MiniBarCell(
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Medium
             ),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false
         )
 
         // Progress Bar
@@ -207,9 +216,11 @@ private fun MiniBarCell(
                 fontSize = 12.sp
             ),
             color = barColor,
-            modifier = Modifier.width(38.dp)
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(36.dp)
         )
     }
+    }
 }
-
-

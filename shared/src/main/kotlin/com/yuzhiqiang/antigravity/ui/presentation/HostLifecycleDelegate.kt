@@ -62,8 +62,9 @@ class HostLifecycleDelegate(
 
     private val _operatingHostKeys = MutableStateFlow<Set<String>>(emptySet())
     val operatingHostKeys: StateFlow<Set<String>> = _operatingHostKeys.asStateFlow()
+    val hostVersionUpdates = com.yuzhiqiang.antigravity.host.version.HostVersionChecker.versionUpdates
 
-    fun refreshHostStatus(actualPort: Int) {
+    fun refreshHostStatus(actualPort: Int, forceVersionCheck: Boolean = false) {
         scope.launch(Dispatchers.IO) {
             val hostPaths = configStore.currentConfig.customHostPaths
             val isProxyRunning = proxyServer.isRunning.value
@@ -90,6 +91,13 @@ class HostLifecycleDelegate(
 
             val cliStatus = CliHostManager.inspect(actualPort, isProxyRunning, hostPaths["cli"])
             _cliDetailedStatus.value = cliStatus
+
+            val versions = mapOf(
+                "ide" to ideStatus.version,
+                "app" to appStatus.version,
+                "cli" to cliStatus.version
+            )
+            com.yuzhiqiang.antigravity.host.version.HostVersionChecker.checkAllAsync(scope, versions, force = forceVersionCheck)
         }
     }
 

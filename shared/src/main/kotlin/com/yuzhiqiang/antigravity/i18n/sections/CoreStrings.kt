@@ -211,6 +211,8 @@ interface CoreStrings {
     fun hostKillConfirmMessage(hostName: String): String
     fun hostKillSuccess(hostName: String): String
     fun hostKillFailed(hostName: String): String
+    fun hostVersionUpdateAvailable(version: String): String
+    fun hostVersionUpToDate(version: String): String
 
     // Custom Host Path Dialog
     fun hostPathDialogTitle(hostTitle: String): String
