@@ -111,4 +111,189 @@ class OfficialPassthroughRequestSanitizerTest {
         assertEquals(1, parts.size)
         assertEquals("", parts[0].jsonObject["text"]?.jsonPrimitive?.content)
     }
+
+    @Test
+    fun downgradesUnsignedFunctionCallsAndResponsesToPlainTextAndMergesTurns() {
+        val rawJson = """
+        {
+          "contents": [
+            {
+              "role": "user",
+              "parts": [{"text": "查一下文章"}]
+            },
+            {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "name": "read_url_content",
+                    "args": {"url": "https://example.com"}
+                  }
+                }
+              ]
+            },
+            {
+              "role": "function",
+              "parts": [
+                {
+                  "functionResponse": {
+                    "name": "read_url_content",
+                    "response": {"content": "网页正文内容"}
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "parts": [{"text": "继续分析"}]
+            }
+          ]
+        }
+        """.trimIndent()
+
+        val sanitizedBytes = OfficialPassthroughRequestSupport.sanitizeOfficialRequestBody(rawJson.encodeToByteArray())
+        val sanitizedJson = OfficialPassthroughJson.catalog.parseToJsonElement(sanitizedBytes.decodeToString()).jsonObject
+        val contents = sanitizedJson["contents"]!!.jsonArray
+
+        // 验证：
+        // 1. 原本 role: "function" 被规范化为 "user"；
+        // 2. 该 "user" 与后续紧随的 "user" ("继续分析") 被合并为一个连贯的 "user" 轮次，避免连续同角色；
+        // 3. 最终轮次严格为 user -> model -> user (共 3 条消息)
+        assertEquals(3, contents.size)
+        assertEquals("user", contents[0].jsonObject["role"]?.jsonPrimitive?.content)
+        assertEquals("model", contents[1].jsonObject["role"]?.jsonPrimitive?.content)
+        assertEquals("user", contents[2].jsonObject["role"]?.jsonPrimitive?.content)
+
+        // 验证 model 消息中的 functionCall 已经转换为普通文本
+        val modelParts = contents[1].jsonObject["parts"]!!.jsonArray
+        assertEquals(1, modelParts.size)
+        val modelText = modelParts[0].jsonObject["text"]?.jsonPrimitive?.content.orEmpty()
+        assertTrue(modelText.contains("[工具调用: read_url_content]"))
+        assertTrue(modelText.contains("https://example.com"))
+        assertFalse(modelParts[0].jsonObject.containsKey("functionCall"))
+
+        // 验证第三条 user 消息包含合并后的工具结果与用户提问文本
+        val finalUserParts = contents[2].jsonObject["parts"]!!.jsonArray
+        assertEquals(2, finalUserParts.size)
+        val toolRespText = finalUserParts[0].jsonObject["text"]?.jsonPrimitive?.content.orEmpty()
+        assertTrue(toolRespText.contains("[工具执行结果: read_url_content]"))
+        assertTrue(toolRespText.contains("网页正文内容"))
+        assertFalse(finalUserParts[0].jsonObject.containsKey("functionResponse"))
+
+        val nextUserText = finalUserParts[1].jsonObject["text"]?.jsonPrimitive?.content.orEmpty()
+        assertEquals("继续分析", nextUserText)
+    }
+
+    @Test
+    fun preservesLegitimateSignedFunctionCallsFromOfficialGoogle() {
+        val rawJson = """
+        {
+          "contents": [
+            {
+              "role": "user",
+              "parts": [{"text": "搜索文件"}]
+            },
+            {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "name": "find_by_name",
+                    "args": {"Pattern": "*.kt"}
+                  },
+                  "thoughtSignature": "valid-google-signature-token"
+                }
+              ]
+            }
+          ]
+        }
+        """.trimIndent()
+
+        val sanitizedBytes = OfficialPassthroughRequestSupport.sanitizeOfficialRequestBody(rawJson.encodeToByteArray())
+        val sanitizedJson = OfficialPassthroughJson.catalog.parseToJsonElement(sanitizedBytes.decodeToString()).jsonObject
+        val contents = sanitizedJson["contents"]!!.jsonArray
+
+        // 验证：带有官方签名的合法 functionCall 得到完全保留，未被降级为纯文本
+        assertEquals(2, contents.size)
+        val modelParts = contents[1].jsonObject["parts"]!!.jsonArray
+        assertEquals(1, modelParts.size)
+        assertTrue(modelParts[0].jsonObject.containsKey("functionCall"))
+        assertEquals("find_by_name", modelParts[0].jsonObject["functionCall"]?.jsonObject?.get("name")?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun sanitizesNestedCloudCodeRequestAndPreservesOuterMetadata() {
+        val rawJson = """
+        {
+          "project": "aicode-consumers",
+          "requestId": "agent/test-session-id/12345/req-1",
+          "request": {
+            "contents": [
+              {
+                "role": "user",
+                "parts": [{"text": "查一下文件"}]
+              },
+              {
+                "role": "model",
+                "parts": [
+                  {
+                    "functionCall": {
+                      "id": "call_0_0",
+                      "name": "view_file",
+                      "args": {"path": "SKILL.md"}
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "model",
+                "parts": [
+                  {
+                    "functionResponse": {
+                      "id": "call_0_0",
+                      "name": "view_file",
+                      "response": {"output": "文件实际正文内容"}
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "parts": [{"text": "总结一下"}]
+              }
+            ]
+          }
+        }
+        """.trimIndent()
+
+        val sanitizedBytes = OfficialPassthroughRequestSupport.sanitizeOfficialRequestBody(rawJson.encodeToByteArray())
+        val sanitizedJson = OfficialPassthroughJson.catalog.parseToJsonElement(sanitizedBytes.decodeToString()).jsonObject
+
+        // 验证：外层属性完好保留
+        assertEquals("aicode-consumers", sanitizedJson["project"]?.jsonPrimitive?.content)
+        assertEquals("agent/test-session-id/12345/req-1", sanitizedJson["requestId"]?.jsonPrimitive?.content)
+        assertTrue(sanitizedJson.containsKey("request"))
+
+        val innerRequest = sanitizedJson["request"]!!.jsonObject
+        val contents = innerRequest["contents"]!!.jsonArray
+
+        // 验证：内部 contents 得到严格交替清洗，原本连续的 model(resp) 与 user("总结一下") 合并为合法轮次
+        assertEquals(3, contents.size)
+        assertEquals("user", contents[0].jsonObject["role"]?.jsonPrimitive?.content)
+        assertEquals("model", contents[1].jsonObject["role"]?.jsonPrimitive?.content)
+        assertEquals("user", contents[2].jsonObject["role"]?.jsonPrimitive?.content)
+
+        // 验证 functionCall 降级为文本
+        val modelText = contents[1].jsonObject["parts"]!!.jsonArray[0].jsonObject["text"]?.jsonPrimitive?.content.orEmpty()
+        assertTrue(modelText.contains("[工具调用: view_file]"))
+        assertFalse(contents[1].jsonObject["parts"]!!.jsonArray[0].jsonObject.containsKey("functionCall"))
+
+        // 验证 functionResponse 的 output 内容被成功解构提取并合并进第三条 user 消息
+        val userParts = contents[2].jsonObject["parts"]!!.jsonArray
+        assertEquals(2, userParts.size)
+        val toolRespText = userParts[0].jsonObject["text"]?.jsonPrimitive?.content.orEmpty()
+        assertTrue(toolRespText.contains("[工具执行结果: view_file]"))
+        assertTrue(toolRespText.contains("文件实际正文内容"))
+        assertEquals("总结一下", userParts[1].jsonObject["text"]?.jsonPrimitive?.content)
+    }
 }

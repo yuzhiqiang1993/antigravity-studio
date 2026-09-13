@@ -132,6 +132,9 @@ internal class OfficialPassthroughForwarder(
 
         var tokenRefreshed = false
 
+        var currentRawBody = rawBody
+        var forceSanitized = false
+
         try {
             while (attempt <= maxRetries) {
                 attempt++
@@ -150,8 +153,9 @@ internal class OfficialPassthroughForwarder(
                         OfficialPassthroughRequestSupport.applyRequest(
                             this,
                             call,
-                            rawBody,
-                            overrideAccessToken = overrideToken
+                            currentRawBody,
+                            overrideAccessToken = overrideToken,
+                            forceSanitize = forceSanitized
                         )
                     }.execute { response ->
                         lastStatus = response.status.value
@@ -211,6 +215,19 @@ internal class OfficialPassthroughForwarder(
                                     )
                                 }
                             }
+                        }
+
+                        // 3. 首包前遭遇 400 INVALID_ARGUMENT（跨模型切换脏历史/未签名 tool call）：触发强制全量消毒自愈重试
+                        if (lastStatus == 400 && !forceSanitized) {
+                            forceSanitized = true
+                            currentRawBody = OfficialPassthroughRequestSupport.forceSanitizeOfficialRequestBody(currentRawBody)
+                            AppLog.i("Proxy/Forwarder") { "官方返回 400 INVALID_ARGUMENT，检测到跨模型上下文异常，触发强制深度消毒自愈重试..." }
+                            return@execute OfficialResponseHandlingResult(
+                                status = 400,
+                                retryNeeded = true,
+                                errorMessage = "官方返回 400 INVALID_ARGUMENT，已触发强制上下文消毒重试",
+                                errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                            )
                         }
 
                         responseHandler.handle(

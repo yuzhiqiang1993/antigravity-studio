@@ -159,8 +159,7 @@ internal object OpenAiChatCompletionsCodec {
                     chunks.add(
                         NeutralStreamChunk.ToolCallDelta(
                             index = tool["index"]?.jsonPrimitive?.intOrNull ?: toolPosition,
-                            id = tool["id"]?.jsonPrimitive?.contentOrNull
-                                ?: ("call_" + choiceIndex + "_" + toolPosition),
+                            id = tool["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
                             name = function?.get("name")?.jsonPrimitive?.contentOrNull,
                             argsText = function?.get("arguments")?.jsonPrimitive?.contentOrNull ?: "",
                             choiceIndex = choiceIndex
@@ -203,11 +202,13 @@ internal object OpenAiChatCompletionsCodec {
                 (message["tool_calls"] as? JsonArray)?.forEachIndexed { toolPosition, toolElement ->
                     val tool = toolElement as? JsonObject ?: return@forEachIndexed
                     val function = tool["function"] as? JsonObject
+                    val rawId = tool["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                    val toolIdx = tool["index"]?.jsonPrimitive?.intOrNull ?: toolPosition
+                    val safeId = rawId ?: ("call_${choiceIndex}_${toolIdx}_" + java.util.UUID.randomUUID().toString().replace("-", "").take(8))
                     chunks.add(
                         NeutralStreamChunk.ToolCallDelta(
-                            index = tool["index"]?.jsonPrimitive?.intOrNull ?: toolPosition,
-                            id = tool["id"]?.jsonPrimitive?.contentOrNull
-                                ?: ("call_" + choiceIndex + "_" + toolPosition),
+                            index = toolIdx,
+                            id = safeId,
                             name = function?.get("name")?.jsonPrimitive?.contentOrNull,
                             argsText = function?.get("arguments")?.jsonPrimitive?.contentOrNull ?: "",
                             choiceIndex = choiceIndex

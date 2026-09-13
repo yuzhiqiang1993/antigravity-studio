@@ -29,9 +29,10 @@ internal object OfficialPassthroughRequestSupport {
         builder: HttpRequestBuilder,
         call: ApplicationCall,
         rawBody: ByteArray,
-        overrideAccessToken: String? = null
+        overrideAccessToken: String? = null,
+        forceSanitize: Boolean = false
     ) {
-        val sanitizedBody = sanitizeOfficialRequestBody(rawBody)
+        val sanitizedBody = sanitizeOfficialRequestBody(rawBody, forceSanitize = forceSanitize)
         builder.method = call.request.httpMethod
         builder.header(HttpHeaders.AcceptEncoding, "identity")
         if (sanitizedBody.isNotEmpty() && builder.method != HttpMethod.Head) {
@@ -68,6 +69,10 @@ internal object OfficialPassthroughRequestSupport {
 
     private val THOUGHT_BYTES = "\"thought\"".toByteArray(Charsets.US_ASCII)
     private val STUDIO_WAIT_BYTES = "[Studio]".toByteArray(Charsets.US_ASCII)
+    private val FUNCTION_CALL_BYTES = "\"functionCall\"".toByteArray(Charsets.US_ASCII)
+    private val FUNCTION_CALL_UNDERSCORE_BYTES = "\"function_call\"".toByteArray(Charsets.US_ASCII)
+    private val FUNCTION_RESPONSE_BYTES = "\"functionResponse\"".toByteArray(Charsets.US_ASCII)
+    private val FUNCTION_RESPONSE_UNDERSCORE_BYTES = "\"function_response\"".toByteArray(Charsets.US_ASCII)
 
     internal fun containsAsciiBytes(source: ByteArray, target: ByteArray): Boolean {
         if (source.size < target.size) return false
@@ -88,21 +93,37 @@ internal object OfficialPassthroughRequestSupport {
         return false
     }
 
-    internal fun sanitizeOfficialRequestBody(rawBody: ByteArray): ByteArray {
+    internal fun forceSanitizeOfficialRequestBody(rawBody: ByteArray): ByteArray =
+        sanitizeOfficialRequestBody(rawBody, forceSanitize = true)
+
+    internal fun sanitizeOfficialRequestBody(rawBody: ByteArray, forceSanitize: Boolean = false): ByteArray {
         if (rawBody.isEmpty()) return rawBody
-        if (!containsAsciiBytes(rawBody, THOUGHT_BYTES) && !containsAsciiBytes(rawBody, STUDIO_WAIT_BYTES)) {
+        if (!forceSanitize &&
+            !containsAsciiBytes(rawBody, THOUGHT_BYTES) &&
+            !containsAsciiBytes(rawBody, STUDIO_WAIT_BYTES) &&
+            !containsAsciiBytes(rawBody, FUNCTION_CALL_BYTES) &&
+            !containsAsciiBytes(rawBody, FUNCTION_CALL_UNDERSCORE_BYTES) &&
+            !containsAsciiBytes(rawBody, FUNCTION_RESPONSE_BYTES) &&
+            !containsAsciiBytes(rawBody, FUNCTION_RESPONSE_UNDERSCORE_BYTES)
+        ) {
             return rawBody
         }
         val text = rawBody.decodeToString()
         return try {
             val root = OfficialPassthroughJson.catalog.parseToJsonElement(text) as? JsonObject ?: return rawBody
-            val contents = root["contents"] as? JsonArray ?: return rawBody
+            val requestObj = root["request"] as? JsonObject
+            val targetContainer = requestObj ?: root
+            val contents = targetContainer["contents"] as? JsonArray ?: return rawBody
             var modified = false
-            val newContents = contents.map { msgElement ->
-                val msg = msgElement as? JsonObject ?: return@map msgElement
-                val role = msg["role"]?.jsonPrimitive?.contentOrNull
-                val parts = msg["parts"] as? JsonArray ?: return@map msgElement
-                if (role != "model") return@map msgElement
+
+            data class ProcessedMessage(val role: String, val parts: List<JsonObject>)
+            val processedMessages = mutableListOf<ProcessedMessage>()
+
+            for (msgElement in contents) {
+                val msg = msgElement as? JsonObject ?: continue
+                val rawRole = msg["role"]?.jsonPrimitive?.contentOrNull?.lowercase() ?: "user"
+                val parts = msg["parts"] as? JsonArray ?: continue
+                var effectiveRole = rawRole
 
                 val cleanedParts = mutableListOf<JsonObject>()
                 for (partElement in parts) {
@@ -110,9 +131,9 @@ internal object OfficialPassthroughRequestSupport {
                     val isThought = part["thought"]?.jsonPrimitive?.booleanOrNull == true
                     val hasSignature = !part["thoughtSignature"]?.jsonPrimitive?.contentOrNull.isNullOrBlank() ||
                             !part["thought_signature"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()
-                    val textContent = part["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val textContent = part["text"]?.jsonPrimitive?.contentOrNull
 
-                    if (textContent.contains("[Studio] 正在等待模型响应")) {
+                    if (textContent != null && textContent.contains("[Studio] 正在等待模型响应")) {
                         modified = true
                         continue
                     }
@@ -120,29 +141,107 @@ internal object OfficialPassthroughRequestSupport {
                         modified = true
                         continue
                     }
-                    if (!isThought && hasSignature) {
+                    if (!isThought && hasSignature && part.containsKey("text")) {
                         modified = true
                         cleanedParts.add(JsonObject(part.filterKeys { it != "thoughtSignature" && it != "thought_signature" }))
-                    } else {
-                        cleanedParts.add(part)
+                        continue
                     }
+
+                    // 检查 functionCall / function_call
+                    val fnCall = (part["functionCall"] ?: part["function_call"]) as? JsonObject
+                    if (fnCall != null) {
+                        if (!hasSignature || forceSanitize) {
+                            modified = true
+                            val name = fnCall["name"]?.jsonPrimitive?.contentOrNull ?: "tool"
+                            val args = fnCall["args"] ?: fnCall["arguments"]
+                            val argsStr = args?.toString() ?: "{}"
+                            cleanedParts.add(buildJsonObject {
+                                put("text", "\n\n[工具调用: $name]\n参数: $argsStr\n\n")
+                            })
+                            continue
+                        }
+                    }
+
+                    // 检查 functionResponse / function_response
+                    val fnResp = (part["functionResponse"] ?: part["function_response"]) as? JsonObject
+                    if (fnResp != null) {
+                        modified = true
+                        val name = fnResp["name"]?.jsonPrimitive?.contentOrNull ?: "tool"
+                        val resp = fnResp["response"] ?: fnResp["content"]
+                        val respObj = resp as? JsonObject
+                        val respContent = respObj?.get("output")?.jsonPrimitive?.contentOrNull
+                            ?: respObj?.get("content")?.jsonPrimitive?.contentOrNull
+                            ?: resp?.toString()
+                            ?: "{}"
+                        cleanedParts.add(buildJsonObject {
+                            put("text", "\n\n[工具执行结果: $name]\n$respContent\n\n")
+                        })
+                        effectiveRole = "user"
+                        continue
+                    }
+
+                    // 纯空白或空文本块过滤
+                    if (textContent != null && textContent.isBlank() && parts.size > 1) {
+                        modified = true
+                        continue
+                    }
+
+                    cleanedParts.add(part)
                 }
 
-                if (cleanedParts.size != parts.size || modified) {
-                    val finalParts = if (cleanedParts.isEmpty()) {
-                        buildJsonArray { add(buildJsonObject { put("text", "") }) }
-                    } else {
-                        JsonArray(cleanedParts)
-                    }
-                    JsonObject(msg.toMutableMap().apply { put("parts", finalParts) })
+                if (effectiveRole == "function" || effectiveRole == "tool") {
+                    effectiveRole = "user"
+                    modified = true
+                }
+
+                val finalParts = if (cleanedParts.isEmpty()) {
+                    modified = true
+                    listOf(buildJsonObject { put("text", "") })
                 } else {
-                    msg
+                    cleanedParts
+                }
+                processedMessages.add(ProcessedMessage(effectiveRole, finalParts))
+            }
+
+            // 第二阶段：严格角色交替与同角色合并 (Turn Normalization)
+            val normalizedContents = mutableListOf<JsonObject>()
+            for (msg in processedMessages) {
+                if (normalizedContents.isEmpty()) {
+                    normalizedContents.add(buildJsonObject {
+                        put("role", msg.role)
+                        put("parts", JsonArray(msg.parts))
+                    })
+                } else {
+                    val prev = normalizedContents.last()
+                    val prevRole = prev["role"]?.jsonPrimitive?.contentOrNull ?: "user"
+                    if (prevRole == msg.role) {
+                        modified = true
+                        val prevParts = (prev["parts"] as? JsonArray).orEmpty()
+                        val mergedParts = prevParts + msg.parts
+                        normalizedContents[normalizedContents.lastIndex] = buildJsonObject {
+                            put("role", prevRole)
+                            put("parts", JsonArray(mergedParts))
+                        }
+                    } else {
+                        normalizedContents.add(buildJsonObject {
+                            put("role", msg.role)
+                            put("parts", JsonArray(msg.parts))
+                        })
+                    }
                 }
             }
-            if (modified) {
-                val newRoot = JsonObject(root.toMutableMap().apply {
-                    put("contents", JsonArray(newContents))
+
+            if (modified || normalizedContents.size != contents.size) {
+                val newTargetContainer = JsonObject(targetContainer.toMutableMap().apply {
+                    put("contents", JsonArray(normalizedContents))
                 })
+                val newRoot = if (requestObj != null) {
+                    JsonObject(root.toMutableMap().apply {
+                        put("request", newTargetContainer)
+                    })
+                } else {
+                    newTargetContainer
+                }
                 OfficialPassthroughJson.catalog.encodeToString(JsonObject.serializer(), newRoot).encodeToByteArray()
             } else {
                 rawBody
