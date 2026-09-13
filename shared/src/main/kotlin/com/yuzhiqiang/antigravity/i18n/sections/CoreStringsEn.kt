@@ -102,6 +102,7 @@ object CoreStringsEn : CoreStrings {
     override val hostDisable = "Restore Official"
     override val hostLaunch = "Launch"
     override val hostRestart = "Restart"
+    override val hostKill = "Kill Process"
     override val hostUpdateAction = "Update Config"
     override val hostConfigurePath = "Configure Path"
     override val hostForceReset = "Reset to Official"
@@ -228,6 +229,11 @@ object CoreStringsEn : CoreStrings {
     override fun hostLaunchFailed(hostName: String) = "Failed to launch $hostName"
     override fun hostLaunchProxyNotRunning(hostName: String) =
         "$hostName is configured for proxy mode; please start the local proxy first"
+    override fun hostKillConfirmTitle(hostName: String) = "Confirm Terminate $hostName"
+    override fun hostKillConfirmMessage(hostName: String) =
+        "Are you sure you want to forcibly terminate $hostName and all related child processes? Any unsaved work may be lost. Continue?"
+    override fun hostKillSuccess(hostName: String) = "Terminated $hostName process"
+    override fun hostKillFailed(hostName: String) = "Failed to terminate $hostName process"
 
     override fun hostPathDialogTitle(hostTitle: String) = "Configure $hostTitle Path"
     override val hostPathDialogDesc =

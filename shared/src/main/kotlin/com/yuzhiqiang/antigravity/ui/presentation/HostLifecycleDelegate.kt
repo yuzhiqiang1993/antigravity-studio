@@ -182,10 +182,10 @@ class HostLifecycleDelegate(
         scope.launch(Dispatchers.IO) {
             _operatingHostKeys.value = _operatingHostKeys.value + "ide"
             try {
-                val customInstallation = configStore.currentConfig.customHostPaths["ide"]
-                val isCurrentlyRunning = wasRunning || IdeHostManager.isRunning(customInstallation)
-                val operationSucceeded = IdeHostManager.disable(actualPort)
-                val restartSucceeded = if (isCurrentlyRunning) IdeHostManager.restart(customInstallation) else true
+               val customInstallation = configStore.currentConfig.customHostPaths["ide"]
+               val isCurrentlyRunning = wasRunning || IdeHostManager.isRunning(customInstallation)
+                val operationSucceeded = IdeHostManager.forceReset()
+               val restartSucceeded = if (isCurrentlyRunning) IdeHostManager.restart(customInstallation) else true
                 val newStatus = IdeHostManager.inspect(actualPort, proxyServer.isRunning.value, customInstallation)
                 _ideDetailedStatus.value = newStatus
                 val succeeded = operationSucceeded && restartSucceeded && !newStatus.isProxyActive
@@ -500,6 +500,24 @@ class HostLifecycleDelegate(
         }
     }
 
+    fun killIde(actualPort: Int) {
+        scope.launch(Dispatchers.IO) {
+            _operatingHostKeys.value = _operatingHostKeys.value + "ide"
+            try {
+                val customInstallation = configStore.currentConfig.customHostPaths["ide"]
+                val ok = IdeHostManager.terminate(customInstallation, force = true)
+                if (ok) {
+                    showNotice(s.hostKillSuccess(s.hostIdeTitle), NoticeKind.SUCCESS)
+                } else {
+                    showNotice(s.hostKillFailed(s.hostIdeTitle), NoticeKind.ERROR)
+                }
+                refreshHostStatus(actualPort)
+            } finally {
+                _operatingHostKeys.value = _operatingHostKeys.value - "ide"
+            }
+        }
+    }
+
     fun restartApp(actualPort: Int) {
         if (!canLaunchApp()) return
         scope.launch(Dispatchers.IO) {
@@ -543,6 +561,24 @@ class HostLifecycleDelegate(
                 showNotice(s.hostLaunchFailed(s.hostAppTitle), NoticeKind.ERROR)
             }
             refreshHostStatus(actualPort)
+        }
+    }
+
+    fun killApp(actualPort: Int) {
+        scope.launch(Dispatchers.IO) {
+            _operatingHostKeys.value = _operatingHostKeys.value + "app"
+            try {
+                val customInstallation = configStore.currentConfig.customHostPaths["app"]
+                val ok = AppHostManager.terminate(customInstallation, force = true)
+                if (ok) {
+                    showNotice(s.hostKillSuccess(s.hostAppTitle), NoticeKind.SUCCESS)
+                } else {
+                    showNotice(s.hostKillFailed(s.hostAppTitle), NoticeKind.ERROR)
+                }
+                refreshHostStatus(actualPort)
+            } finally {
+                _operatingHostKeys.value = _operatingHostKeys.value - "app"
+            }
         }
     }
 }

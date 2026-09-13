@@ -291,8 +291,9 @@ fun OverviewScreen(
                     onToggle = { viewModel.toggleIdeHost() },
                     actionLabel = if (isIdeRunning) s.hostRestart else if (isIdeInstalled) s.hostLaunch else null,
                     onAction = if (isIdeInstalled) ({ viewModel.requestRestartOrLaunchIde(isIdeRunning) }) else null,
+                    onKill = if (isIdeRunning) ({ viewModel.requestKillIde() }) else null,
+                    killLabel = s.hostKill,
                     onRefresh = { viewModel.refreshHostStatus() },
-                    onForceReset = { viewModel.forceResetHost("ide") },
                     onConfigurePath = { viewModel.openHostPathDialog("ide", "Antigravity IDE") },
                     customPath = config.customHostPaths["ide"],
                     isLoading = "ide" in operatingHostKeys
@@ -329,8 +330,9 @@ fun OverviewScreen(
                     onToggle = { viewModel.toggleAppHost() },
                     actionLabel = if (isAppRunning) s.hostRestart else if (isAppInstalled) s.hostLaunch else null,
                     onAction = if (isAppInstalled) ({ viewModel.requestRestartOrLaunchApp(isAppRunning) }) else null,
+                    onKill = if (isAppRunning) ({ viewModel.requestKillApp() }) else null,
+                    killLabel = s.hostKill,
                     onRefresh = { viewModel.refreshHostStatus() },
-                    onForceReset = { viewModel.forceResetHost("app") },
                     onConfigurePath = { viewModel.openHostPathDialog("app", "Antigravity App") },
                     customPath = config.customHostPaths["app"],
                     isLoading = "app" in operatingHostKeys
@@ -367,7 +369,6 @@ fun OverviewScreen(
                     actionLabel = s.hostCopyCliLaunchCommand,
                     onAction = { viewModel.copyCliLaunchCommand() },
                     onRefresh = { viewModel.refreshHostStatus() },
-                    onForceReset = { viewModel.forceResetHost("cli") },
                     onConfigurePath = { viewModel.openHostPathDialog("cli", "Antigravity CLI") },
                     customPath = config.customHostPaths["cli"],
                     isLoading = "cli" in operatingHostKeys

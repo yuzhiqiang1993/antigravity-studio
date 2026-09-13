@@ -106,6 +106,7 @@ interface CoreStrings {
     val hostDisable: String
     val hostLaunch: String
     val hostRestart: String
+    val hostKill: String
     val hostUpdateAction: String
     val hostConfigurePath: String
     val hostForceReset: String
@@ -206,6 +207,10 @@ interface CoreStrings {
     fun hostLaunchSuccess(hostName: String): String
     fun hostLaunchFailed(hostName: String): String
     fun hostLaunchProxyNotRunning(hostName: String): String
+    fun hostKillConfirmTitle(hostName: String): String
+    fun hostKillConfirmMessage(hostName: String): String
+    fun hostKillSuccess(hostName: String): String
+    fun hostKillFailed(hostName: String): String
 
     // Custom Host Path Dialog
     fun hostPathDialogTitle(hostTitle: String): String

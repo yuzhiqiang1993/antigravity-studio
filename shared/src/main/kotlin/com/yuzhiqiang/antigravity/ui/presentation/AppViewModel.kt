@@ -591,6 +591,19 @@ class AppViewModel(
 
     fun restartIde() = hostDelegate.restartIde(actualProxyPort.value)
     fun launchIde() = hostDelegate.launchIde(actualProxyPort.value)
+    fun requestKillIde() {
+        showConfirmDialog(
+            ConfirmDialogState(
+                title = s.hostKillConfirmTitle(s.hostIdeTitle),
+                message = s.hostKillConfirmMessage(s.hostIdeTitle),
+                confirmLabel = s.hostKill,
+                cancelLabel = s.commonCancel,
+                isDestructive = true,
+                onConfirm = { hostDelegate.killIde(actualProxyPort.value) }
+            )
+        )
+    }
+    fun killIde() = hostDelegate.killIde(actualProxyPort.value)
 
     fun toggleCliHost() = hostDelegate.requestToggleCliHost(actualProxyPort.value)
     fun copyCliLaunchCommand() = hostDelegate.copyCliLaunchCommand(actualProxyPort.value)
@@ -619,6 +632,19 @@ class AppViewModel(
 
     fun restartApp() = hostDelegate.restartApp(actualProxyPort.value)
     fun launchApp() = hostDelegate.launchApp(actualProxyPort.value)
+    fun requestKillApp() {
+        showConfirmDialog(
+            ConfirmDialogState(
+                title = s.hostKillConfirmTitle(s.hostAppTitle),
+                message = s.hostKillConfirmMessage(s.hostAppTitle),
+                confirmLabel = s.hostKill,
+                cancelLabel = s.commonCancel,
+                isDestructive = true,
+                onConfirm = { hostDelegate.killApp(actualProxyPort.value) }
+            )
+        )
+    }
+    fun killApp() = hostDelegate.killApp(actualProxyPort.value)
 
 
     fun toggleOfficialModel(modelId: String) = providerModelDelegate.toggleOfficialModel(modelId)

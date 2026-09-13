@@ -195,9 +195,7 @@ object IdeHostManager {
         return HostOwnershipStore.enableIde(getSettingsFile(), proxyPort).isSuccess
     }
 
-    fun disable(proxyPort: Int): Boolean {
-        return HostOwnershipStore.disableIde(getSettingsFile(), proxyPort).isSuccess
-    }
+    fun disable(proxyPort: Int = 0): Boolean = forceReset()
 
     fun forceReset(): Boolean {
         return HostOwnershipStore.forceResetIde(getSettingsFile()).isSuccess

@@ -101,6 +101,7 @@ object CoreStringsZh : CoreStrings {
     override val hostDisable = "恢复官方直连"
     override val hostLaunch = "打开"
     override val hostRestart = "重启"
+    override val hostKill = "杀掉进程"
     override val hostUpdateAction = "更新配置"
     override val hostConfigurePath = "配置路径"
     override val hostForceReset = "重置为官方模式"
@@ -222,6 +223,11 @@ object CoreStringsZh : CoreStrings {
     override fun hostLaunchSuccess(hostName: String) = "已打开 $hostName"
     override fun hostLaunchFailed(hostName: String) = "打开 $hostName 失败"
     override fun hostLaunchProxyNotRunning(hostName: String) = "当前 $hostName 已接入代理，请先启动本地代理服务"
+    override fun hostKillConfirmTitle(hostName: String) = "确认终止 $hostName 进程"
+    override fun hostKillConfirmMessage(hostName: String) =
+        "确定要强制终止 $hostName 及其所有相关子进程吗？未保存的内容可能会丢失。是否继续？"
+    override fun hostKillSuccess(hostName: String) = "已终止 $hostName 进程"
+    override fun hostKillFailed(hostName: String) = "终止 $hostName 进程失败"
 
     override fun hostPathDialogTitle(hostTitle: String) = "配置 $hostTitle 路径"
     override val hostPathDialogDesc =

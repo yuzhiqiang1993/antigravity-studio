@@ -58,8 +58,9 @@ data class HostCardData(
     val actionLabel: String? = null,
     val onAction: (() -> Unit)? = null,
     val onRefresh: () -> Unit,
-    val onForceReset: (() -> Unit)? = null,
     val onConfigurePath: (() -> Unit)? = null,
+    val onKill: (() -> Unit)? = null,
+    val killLabel: String? = null,
     val customPath: String? = null,
     val isLoading: Boolean = false
 )
@@ -350,24 +351,23 @@ fun HostCardItem(
                             isLoading = false
                         )
                     }
+
+                    if (data.onKill != null) {
+                        StudioTonalButton(
+                            text = data.killLabel ?: s.hostKill,
+                            onClick = data.onKill,
+                            enabled = !data.isLoading,
+                            isLoading = false,
+                            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = if (isDark) 0.35f else 0.22f),
+                            contentColor = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (data.onForceReset != null) {
-                        ActionSquareIcon(
-                            icon = Icons.Outlined.SettingsBackupRestore,
-                            contentDescription = s.hostForceReset,
-                            onClick = if (!data.isLoading) data.onForceReset else null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                            size = 32.dp
-                        )
-                    }
-
                     ActionSquareIcon(
                         icon = Icons.Outlined.Refresh,
                         contentDescription = s.commonRefresh,
