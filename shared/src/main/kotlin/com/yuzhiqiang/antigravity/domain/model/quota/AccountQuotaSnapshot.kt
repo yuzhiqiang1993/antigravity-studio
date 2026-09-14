@@ -74,6 +74,153 @@ data class AccountQuotaSnapshot(
     }
 
     /**
+     * 查找所有模型族的周配额槽位（如 Gemini 周额度、Claude 周额度）
+     */
+    fun weeklyQuotas(): List<ModelQuotaInfo> {
+        val fromGroups = groups.flatMap { it.buckets }.filter { it.window == QuotaWindow.WEEKLY }
+        if (fromGroups.isNotEmpty()) return fromGroups.distinctBy { it.id }
+        val fromModels = models.filter { it.window == QuotaWindow.WEEKLY }
+        if (fromModels.isNotEmpty()) return fromModels.distinctBy { it.id }
+        return emptyList()
+    }
+
+    /**
+     * 获取用于接力健康度检查与余量仲裁的受控配额列表（包含 5 小时主力模型配额与各模型族周配额）
+     */
+    fun relayCheckQuotas(): List<ModelQuotaInfo> {
+        val result = mutableListOf<ModelQuotaInfo>()
+        result.addAll(primaryQuotas())
+        result.addAll(weeklyQuotas())
+        return result.distinctBy { it.id }
+    }
+
+    /**
+     * 根据模型族 (gemini / claude) 查找对应的周额度槽位
+     */
+    fun weeklyQuotaForFamily(family: String): ModelQuotaInfo? {
+        val targetFamily = family.lowercase()
+        // 1. 优先从 groups 的 buckets 中提取
+        val fromGroups = groups.firstOrNull { it.family.equals(targetFamily, ignoreCase = true) }
+            ?.buckets?.firstOrNull { it.window == QuotaWindow.WEEKLY }
+        if (fromGroups != null) return fromGroups
+
+        // 2. 从 models 中提取
+        return models.firstOrNull {
+            (it.family?.equals(targetFamily, ignoreCase = true) == true || it.id.contains(targetFamily, ignoreCase = true)) &&
+                    it.window == QuotaWindow.WEEKLY
+        }
+    }
+
+    /**
+     * 根据模型族 (gemini / claude) 查找对应的 5 小时额度槽位列表
+     */
+    fun fiveHourQuotasForFamily(family: String, specificModelId: String? = null): List<ModelQuotaInfo> {
+        val targetFamily = family.lowercase()
+        val result = mutableListOf<ModelQuotaInfo>()
+
+        // 1. 若指定了具体模型 ID，优先匹配该模型的 5 小时配额
+        if (!specificModelId.isNullOrBlank()) {
+            models.firstOrNull { it.id.equals(specificModelId, ignoreCase = true) && it.window == QuotaWindow.FIVE_HOUR }?.let {
+                return listOf(it)
+            }
+        }
+
+        // 2. 根据模型族提取主力 5 小时模型
+        if (targetFamily == "gemini") {
+            geminiProQuota()?.let { result.add(it) }
+            geminiFlashQuota()?.let { result.add(it) }
+        } else if (targetFamily == "claude") {
+            claudeQuota()?.let { result.add(it) }
+        }
+
+        // 3. 补充 groups 中属于该族的 5 小时 bucket
+        groups.firstOrNull { it.family.equals(targetFamily, ignoreCase = true) }
+            ?.buckets?.filter { it.window == QuotaWindow.FIVE_HOUR }
+            ?.let { result.addAll(it) }
+
+        // 4. 补充 models 中属于该族的 5 小时模型
+        models.filter {
+            (it.family?.equals(targetFamily, ignoreCase = true) == true || it.id.contains(targetFamily, ignoreCase = true)) &&
+                    it.window == QuotaWindow.FIVE_HOUR
+        }.let { result.addAll(it) }
+
+        return result.distinctBy { it.id }
+    }
+
+    /**
+     * 针对指定模型族（gemini 或 claude）按“先周额度，周额度满足再判断 5 小时额度”的严格优先级检查受限情况。
+     * 若任意槽位低于阈值或已耗尽，返回触发该受限的 ModelQuotaInfo；若全部充裕健康，返回 null。
+     */
+    fun findBelowThresholdQuota(
+        thresholdPercent: Int,
+        targetFamily: String? = null,
+        specificModelId: String? = null
+    ): ModelQuotaInfo? {
+        if (thresholdPercent <= 0) return null
+        val thresholdFraction = thresholdPercent / 100.0
+
+        fun isLow(quota: ModelQuotaInfo): Boolean =
+            quota.isExhausted || quota.percentage <= thresholdPercent || quota.remainingFraction <= thresholdFraction
+
+        val families = if (targetFamily != null) {
+            listOf(targetFamily.lowercase())
+        } else {
+            listOf("gemini", "claude")
+        }
+
+        for (family in families) {
+            // 步骤 1：优先判断周额度 (Weekly Quota)
+            val weekly = weeklyQuotaForFamily(family)
+            if (weekly != null && isLow(weekly)) {
+                return weekly
+            }
+
+            // 步骤 2：周额度满足后，再判断 5 小时额度 (5-Hour Quota)
+            val fiveHours = fiveHourQuotasForFamily(family, if (family == targetFamily) specificModelId else null)
+            val lowFiveHour = fiveHours.firstOrNull { isLow(it) }
+            if (lowFiveHour != null) {
+                return lowFiveHour
+            }
+        }
+
+        // 若未指定具体族，兜底检查其余重点模型
+        if (targetFamily == null) {
+            val lowPrimary = primaryQuotas().firstOrNull { isLow(it) }
+            if (lowPrimary != null) return lowPrimary
+        }
+
+        return null
+    }
+
+    /**
+     * 获取指定模型族下的所有受控配额槽位（周额度置前，5 小时置后），用于余量评估与排序
+     */
+    fun relevantQuotasForFamily(family: String?, specificModelId: String? = null): List<ModelQuotaInfo> {
+        if (family == null) return relayCheckQuotas()
+        val result = mutableListOf<ModelQuotaInfo>()
+        weeklyQuotaForFamily(family)?.let { result.add(it) }
+        result.addAll(fiveHourQuotasForFamily(family, specificModelId))
+        return result.distinctBy { it.id }
+    }
+
+    fun resolveModelFamily(modelId: String?): String? = Companion.resolveModelFamily(modelId)
+
+    companion object {
+        /**
+         * 根据模型 ID 解析其归属模型族 (gemini / claude)
+         */
+        fun resolveModelFamily(modelId: String?): String? {
+            if (modelId.isNullOrBlank()) return null
+            val lower = modelId.lowercase()
+            return when {
+                lower.contains("claude") || lower.contains("anthropic") || lower.contains("gpt") || lower.contains("3p") -> "claude"
+                lower.contains("gemini") -> "gemini"
+                else -> null
+            }
+        }
+    }
+
+    /**
      * 规范化展示用的模型族配额分组（完全对齐 Cockpit 插件的 Gemini/Claude 5h/Weekly 结构，且保证 Gemini 优先置顶）
      */
     fun normalizedDisplayGroups(): List<QuotaGroup> {

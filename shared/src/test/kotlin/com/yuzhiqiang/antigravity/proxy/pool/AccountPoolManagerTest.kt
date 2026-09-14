@@ -9,6 +9,8 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
+import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
+import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -572,5 +574,482 @@ class AccountPoolManagerTest {
         val appServingAgain = poolManager.getOrSelectServingAccount(clientSource = "Antigravity App")
         assertNotNull(appServingAgain)
         assertEquals("acc_c", appServingAgain.id, "App 的后续请求必须持续稳定由接力账号响应")
+    }
+
+    @Test
+    fun testHostAccountRelaysWhenWeeklyQuotaBelowThreshold() = runBlocking {
+        configStore.saveConfig(
+            configStore.currentConfig.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    enablePreemptiveRelay = true,
+                    preemptiveThresholdPercent = 5,
+                    candidateMinPercent = 15
+                )
+            )
+        )
+
+        // 账号 A: 5小时额度 100%，但周额度见底 (3% ≤ 5%)
+        val quotaA = AccountQuotaSnapshot(
+            accountId = accountA.id,
+            email = accountA.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
+                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.03, percentage = 3)
+                    )
+                )
+            )
+        )
+
+        // 账号 B: 5小时 100%，周额度 90%
+        val quotaB = AccountQuotaSnapshot(
+            accountId = accountB.id,
+            email = accountB.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
+                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.90, percentage = 90)
+                    )
+                )
+            )
+        )
+
+        val quotas = mutableMapOf(accountA.id to quotaA, accountB.id to quotaB)
+        poolManager.quotasProvider = { quotas }
+
+        // 1. 验证账号 A 被正确识别为低于临界阈值
+        assertTrue(poolManager.isAccountBelowThreshold(accountA.id), "周额度低于阈值时必须判定为低于阈值")
+
+        // 2. 验证发起请求时自动切换到备用账号 B 接力服务
+        val serving = poolManager.getOrSelectServingAccount(accountA)
+        assertNotNull(serving)
+        assertEquals(accountB.id, serving.id, "当主账号周额度不足时，应自动切换至备用账号 B 接力")
+        assertEquals(accountB.id, poolManager.servingAccountId.value)
+    }
+
+    @Test
+    fun testBackupAccountExcludedWhenWeeklyQuotaBelowCandidateMin() = runBlocking {
+        configStore.saveConfig(
+            configStore.currentConfig.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    enablePreemptiveRelay = true,
+                    preemptiveThresholdPercent = 5,
+                    candidateMinPercent = 15
+                )
+            )
+        )
+
+        // 账号 A: 主账号额度见底
+        val quotaA = AccountQuotaSnapshot(
+            accountId = accountA.id,
+            email = accountA.email,
+            models = listOf(ModelQuotaInfo("gemini-2.5-pro", "Gemini 2.5 Pro", "gemini", remainingFraction = 0.02, percentage = 2))
+        )
+
+        // 备用账号 B: 5小时额度 100%，但周额度只有 5% (< 15% 候选门槛)
+        val quotaB = AccountQuotaSnapshot(
+            accountId = accountB.id,
+            email = accountB.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
+                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.05, percentage = 5)
+                    )
+                )
+            )
+        )
+
+        // 备用账号 C: 5小时 90%，周额度 80% (充裕可用)
+        val quotaC = AccountQuotaSnapshot(
+            accountId = accountC.id,
+            email = accountC.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 0.90, percentage = 90),
+                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.80, percentage = 80)
+                    )
+                )
+            )
+        )
+
+        poolManager.quotasProvider = { mapOf(accountA.id to quotaA, accountB.id to quotaB, accountC.id to quotaC) }
+
+        // 接力应跳过周额度不足的账号 B，优先选择周额度充裕的账号 C
+        val serving = poolManager.getOrSelectServingAccount(accountA)
+        assertNotNull(serving)
+        assertEquals(accountC.id, serving.id, "备用账号周额度低于门槛时应被排除，优先选择 C")
+    }
+
+    @Test
+    fun testBackupAccountRankingPrioritizesWeeklyBottleneck() = runBlocking {
+        configStore.saveConfig(
+            configStore.currentConfig.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    enablePreemptiveRelay = true,
+                    preemptiveThresholdPercent = 5,
+                    candidateMinPercent = 10
+                )
+            )
+        )
+
+        // 账号 B: 5小时 100%，周额度 30% -> 瓶颈短板 30%
+        val quotaB = AccountQuotaSnapshot(
+            accountId = accountB.id,
+            email = accountB.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
+                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.30, percentage = 30)
+                    )
+                )
+            )
+        )
+
+        // 账号 C: 5小时 80%，周额度 80% -> 瓶颈短板 80%
+        val quotaC = AccountQuotaSnapshot(
+            accountId = accountC.id,
+            email = accountC.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 0.80, percentage = 80),
+                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.80, percentage = 80)
+                    )
+                )
+            )
+        )
+
+        poolManager.quotasProvider = { mapOf(accountB.id to quotaB, accountC.id to quotaC) }
+
+        val ranked = poolManager.getRankedBackupCandidates(accountA.id)
+        assertEquals(2, ranked.size)
+        assertEquals(accountC.id, ranked[0].id, "短板额度更高的账号 C 应排在前面")
+        assertEquals(accountB.id, ranked[1].id, "短板额度更低的账号 B 应排在后面")
+    }
+
+    @Test
+    fun testRestoreRequiresWeeklyQuotaRecovery() = runBlocking {
+        val initialQuota = AccountQuotaSnapshot(
+            accountId = accountA.id,
+            email = accountA.email,
+            fetchedAt = 100L,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
+                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.90, percentage = 90)
+                    )
+                )
+            )
+        )
+        val quotas = mutableMapOf(accountA.id to initialQuota, accountB.id to initialQuota.copy(accountId = accountB.id, email = accountB.email))
+        poolManager.quotasProvider = { quotas }
+
+        // 账号 A 遭遇 429 被标记耗尽
+        poolManager.handle429AndSelectNext(accountA.id, accountA.id)
+        assertEquals(accountB.id, poolManager.getOrSelectServingAccount(accountA)?.id)
+
+        // 新快照 1: 5小时额度已重置为 100%，但周额度仍为 0% 耗尽 -> 不应解除耗尽
+        quotas[accountA.id] = initialQuota.copy(
+            fetchedAt = 101L,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
+                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.0, percentage = 0, isExhausted = true)
+                    )
+                )
+            )
+        )
+        assertEquals(accountB.id, poolManager.getOrSelectServingAccount(accountA)?.id, "周额度仍耗尽时不得解除接力")
+
+        // 新快照 2: 周额度也已完全恢复健康 -> 自动解除耗尽，恢复主账号服务
+        quotas[accountA.id] = initialQuota.copy(
+            fetchedAt = 102L,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
+                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.90, percentage = 90)
+                    )
+                )
+            )
+        )
+        assertEquals(accountA.id, poolManager.getOrSelectServingAccount(accountA)?.id, "周额度恢复健康后应自动解除耗尽并恢复主账号")
+    }
+
+    @Test
+    fun testModelPoolRoutingGeminiHealthyClaudeExhausted() = runBlocking {
+        configStore.saveConfig(
+            configStore.currentConfig.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    enablePreemptiveRelay = true,
+                    preemptiveThresholdPercent = 5,
+                    candidateMinPercent = 15
+                )
+            )
+        )
+
+        // 账号 A: Gemini 充裕 (100%)，但 Claude 周额度耗尽 (0%)
+        val quotaA = AccountQuotaSnapshot(
+            accountId = accountA.id,
+            email = accountA.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
+                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100)
+                    )
+                ),
+                QuotaGroup(
+                    family = "claude",
+                    label = "Claude",
+                    displayName = "Claude 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "claude-5h", displayName = "五小时额度", family = "claude", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
+                        ModelQuotaInfo(id = "claude-weekly", displayName = "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 0.0, percentage = 0, isExhausted = true)
+                    )
+                )
+            )
+        )
+
+        // 账号 B: Gemini 与 Claude 均充裕
+        val quotaB = AccountQuotaSnapshot(
+            accountId = accountB.id,
+            email = accountB.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
+                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100)
+                    )
+                ),
+                QuotaGroup(
+                    family = "claude",
+                    label = "Claude",
+                    displayName = "Claude 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "claude-5h", displayName = "五小时额度", family = "claude", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
+                        ModelQuotaInfo(id = "claude-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.8, percentage = 80)
+                    )
+                )
+            )
+        )
+
+        poolManager.quotasProvider = { mapOf(accountA.id to quotaA, accountB.id to quotaB) }
+
+        // 1. 发起 Gemini 请求: A 的 Gemini 额度完全健康，必须走原生主账号 A！
+        val geminiServing = poolManager.getOrSelectServingAccount(accountA, modelId = "gemini-2.5-pro")
+        assertEquals(accountA.id, geminiServing?.id, "Gemini 请求且主账号 Gemini 额度充足时，绝不应误触发接力")
+
+        // 2. 发起 Claude 请求: A 的 Claude 周额度已见底，必须自动切换到接力账号 B！
+        val claudeServing = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
+        assertEquals(accountB.id, claudeServing?.id, "Claude 请求且主账号 Claude 周额度耗尽时，应自动接力到 B")
+    }
+
+    @Test
+    fun testModelPoolRoutingClaudeHealthyGeminiExhausted() = runBlocking {
+        configStore.saveConfig(
+            configStore.currentConfig.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    enablePreemptiveRelay = true,
+                    preemptiveThresholdPercent = 5,
+                    candidateMinPercent = 15
+                )
+            )
+        )
+
+        // 账号 A: Claude 充裕 (100%)，但 Gemini 周额度低于阈值 (2% ≤ 5%)
+        val quotaA = AccountQuotaSnapshot(
+            accountId = accountA.id,
+            email = accountA.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
+                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.02, percentage = 2)
+                    )
+                ),
+                QuotaGroup(
+                    family = "claude",
+                    label = "Claude",
+                    displayName = "Claude 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "claude-5h", displayName = "五小时额度", family = "claude", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
+                        ModelQuotaInfo(id = "claude-weekly", displayName = "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 0.9, percentage = 90)
+                    )
+                )
+            )
+        )
+
+        val quotaB = AccountQuotaSnapshot(
+            accountId = accountB.id,
+            email = accountB.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
+                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.9, percentage = 90)
+                    )
+                )
+            )
+        )
+
+        poolManager.quotasProvider = { mapOf(accountA.id to quotaA, accountB.id to quotaB) }
+
+        // 发起 Claude (含 3P GPT) 请求: Claude 额度充裕，必须走账号 A
+        val claudeServing = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-5-sonnet")
+        assertEquals(accountA.id, claudeServing?.id, "Claude 充裕时应走账号 A 原生服务")
+
+        // 发起 Gemini Flash 请求: Gemini 周额度受限，切到账号 B
+        val geminiServing = poolManager.getOrSelectServingAccount(accountA, modelId = "gemini-2.5-flash")
+        assertEquals(accountB.id, geminiServing?.id, "Gemini 受限时应切到账号 B")
+    }
+
+    @Test
+    fun testPriorityWeeklyOverFiveHourForSameFamily() {
+        // 场景 1: 周额度受限 (3%)，5小时充裕 (100%) -> 优先命中周额度
+        val snapshotWeeklyLow = AccountQuotaSnapshot(
+            accountId = "acc_test",
+            email = "test@example.com",
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100),
+                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.03, percentage = 3)
+                    )
+                )
+            )
+        )
+        val trigger1 = snapshotWeeklyLow.findBelowThresholdQuota(thresholdPercent = 5, targetFamily = "gemini")
+        assertNotNull(trigger1)
+        assertEquals(QuotaWindow.WEEKLY, trigger1.window, "周额度不满足时应优先命中周额度")
+
+        // 场景 2: 周额度充裕 (100%)，5小时受限 (2%) -> 周额度满足后命中 5 小时额度
+        val snapshotFiveHourLow = AccountQuotaSnapshot(
+            accountId = "acc_test",
+            email = "test@example.com",
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "gemini-5h", displayName = "五小时额度", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 0.02, percentage = 2),
+                        ModelQuotaInfo(id = "gemini-weekly", displayName = "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100)
+                    )
+                )
+            )
+        )
+        val trigger2 = snapshotFiveHourLow.findBelowThresholdQuota(thresholdPercent = 5, targetFamily = "gemini")
+        assertNotNull(trigger2)
+        assertEquals(QuotaWindow.FIVE_HOUR, trigger2.window, "周额度满足后才进一步检查并命中 5 小时额度")
+    }
+
+    @Test
+    fun testBackupCandidatesSelectedForSpecificModelPool() = runBlocking {
+        configStore.saveConfig(
+            configStore.currentConfig.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    enablePreemptiveRelay = true,
+                    preemptiveThresholdPercent = 5,
+                    candidateMinPercent = 15
+                )
+            )
+        )
+
+        // 账号 A: 主号 Claude 耗尽
+        val quotaA = AccountQuotaSnapshot(
+            accountId = accountA.id,
+            email = accountA.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "claude",
+                    label = "Claude",
+                    displayName = "Claude",
+                    buckets = listOf(ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 0.0, percentage = 0, isExhausted = true))
+                )
+            )
+        )
+
+        // 备用号 B: Gemini 充裕 100%，但 Claude 周额度仅 5% (< 15% 门槛)
+        val quotaB = AccountQuotaSnapshot(
+            accountId = accountB.id,
+            email = accountB.email,
+            groups = listOf(
+                QuotaGroup(family = "gemini", label = "Gemini", displayName = "Gemini", buckets = listOf(ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 1.0, percentage = 100))),
+                QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 0.05, percentage = 5)))
+            )
+        )
+
+        // 备用号 C: Gemini 仅 10%，但 Claude 周额度 80%、5小时 80% (充裕可用)
+        val quotaC = AccountQuotaSnapshot(
+            accountId = accountC.id,
+            email = accountC.email,
+            groups = listOf(
+                QuotaGroup(family = "gemini", label = "Gemini", displayName = "Gemini", buckets = listOf(ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 0.1, percentage = 10))),
+                QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 0.8, percentage = 80)))
+            )
+        )
+
+        poolManager.quotasProvider = { mapOf(accountA.id to quotaA, accountB.id to quotaB, accountC.id to quotaC) }
+
+        // 为 Claude 请求挑选备用号：应自动排除 Claude 不足的 B，选中 Claude 充裕的 C
+        val serving = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
+        assertNotNull(serving)
+        assertEquals(accountC.id, serving.id, "应精准根据 Claude 额度池选择合格候选号 C")
     }
 }

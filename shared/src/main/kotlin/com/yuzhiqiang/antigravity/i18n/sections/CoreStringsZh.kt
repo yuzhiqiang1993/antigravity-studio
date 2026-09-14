@@ -34,7 +34,7 @@ object CoreStringsZh : CoreStrings {
     override val accountsRelayConfigSaved = "账号接力配置已保存"
     override val accountsRelayAutomaticRestored = "已恢复自动接力；主号受限时仍会自动调用备用账号"
     override fun accountsRelayNotice(from: String, to: String, reason: String) = "$from：$reason，已自动切至 $to 接力。客户端登录状态不变。"
-    override fun accountsRelayReasonThreshold(threshold: Int) = "主力模型额度达到接力阈值（≤$threshold%）"
+    override fun accountsRelayReasonThreshold(threshold: Int) = "模型配额达到接力阈值（≤$threshold%）"
     override val accountsRelayReasonRateLimit = "遇到限流（429）"
     override val accountsRelayReasonAuth = "凭据刷新失败"
     override val accountsRelayTokenRefreshed = "凭据已刷新，正在重试请求"

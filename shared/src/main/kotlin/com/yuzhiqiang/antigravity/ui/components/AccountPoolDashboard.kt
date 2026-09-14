@@ -60,12 +60,12 @@ fun AccountPoolDashboard(
         standbyAccounts.firstOrNull()
     }
 
-    // 辅助提取账号在保状态下的最小余量百分比
+    // 辅助提取账号在保状态下的最小余量百分比 (涵盖 5 小时主力与周额度短板)
     fun getAccountRemainingPercent(acc: AccountInfo): Int? {
         val snapshot = quotas[acc.id] ?: return null
-        val primary = snapshot.primaryQuotas()
-        if (primary.isEmpty()) return null
-        val minFraction = primary.map { it.remainingFraction }.minOrNull() ?: return null
+        val checkQuotas = snapshot.relayCheckQuotas()
+        if (checkQuotas.isEmpty()) return null
+        val minFraction = checkQuotas.map { it.remainingFraction }.minOrNull() ?: return null
         return (minFraction * 100).toInt().coerceIn(0, 100)
     }
 

@@ -35,7 +35,7 @@ object CoreStringsEn : CoreStrings {
     override val accountsRelayConfigSaved = "Account relay settings saved"
     override val accountsRelayAutomaticRestored = "Auto relay restored. Backup accounts will be used if the primary account is restricted."
     override fun accountsRelayNotice(from: String, to: String, reason: String) = "$from: $reason. Switched to $to for relay. Sign-in unchanged."
-    override fun accountsRelayReasonThreshold(threshold: Int) = "primary-model quota reached relay threshold (≤$threshold%)"
+    override fun accountsRelayReasonThreshold(threshold: Int) = "model quota reached relay threshold (≤$threshold%)"
     override val accountsRelayReasonRateLimit = "rate-limited (429)"
     override val accountsRelayReasonAuth = "credential refresh failed"
     override val accountsRelayTokenRefreshed = "Credentials refreshed; retrying request"

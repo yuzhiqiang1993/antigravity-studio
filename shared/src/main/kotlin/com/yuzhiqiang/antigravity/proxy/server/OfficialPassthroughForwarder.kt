@@ -54,7 +54,8 @@ internal class OfficialPassthroughForwarder(
 
         var currentAccount = accountPoolManager?.getOrSelectServingAccount(
             hostAccount = hostAccount,
-            clientSource = clientSource
+            clientSource = clientSource,
+            modelId = modelId
         ) ?: hostAccount
         var isRelayed = currentAccount != null && hostAccount != null && currentAccount.id != hostAccount.id
 
@@ -167,7 +168,8 @@ internal class OfficialPassthroughForwarder(
                             if (failedId != null) {
                                 val nextAccount = accountPoolManager.handle429AndSelectNext(
                                     failedAccountId = failedId,
-                                    hostAccountId = hostAccount?.id
+                                    hostAccountId = hostAccount?.id,
+                                    modelId = modelId
                                 )
                                 if (nextAccount != null) {
                                     currentAccount = nextAccount
@@ -202,7 +204,8 @@ internal class OfficialPassthroughForwarder(
                                 val nextAccount = accountPoolManager.handle429AndSelectNext(
                                     failedAccountId = account.id,
                                     hostAccountId = hostAccount?.id,
-                                    reason = s.accountsRelayReasonAuth
+                                    reason = s.accountsRelayReasonAuth,
+                                    modelId = modelId
                                 )
                                 if (nextAccount != null) {
                                     currentAccount = nextAccount
