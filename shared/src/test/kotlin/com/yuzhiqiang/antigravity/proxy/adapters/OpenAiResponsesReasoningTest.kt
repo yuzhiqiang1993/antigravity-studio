@@ -175,9 +175,12 @@ class OpenAiResponsesReasoningTest {
         val reasoningItem = input[1] as kotlinx.serialization.json.JsonObject
         assertEquals("reasoning", (reasoningItem["type"] as kotlinx.serialization.json.JsonPrimitive).content)
 
+        val summaryParts = reasoningItem["summary"] as kotlinx.serialization.json.JsonArray
+        val firstSummary = summaryParts[0] as kotlinx.serialization.json.JsonObject
+        assertEquals("summary_text", (firstSummary["type"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertEquals("先比较十分位，8大于1，所以9.8更大。", (firstSummary["text"] as kotlinx.serialization.json.JsonPrimitive).content)
+
         val contentParts = reasoningItem["content"] as kotlinx.serialization.json.JsonArray
-        val firstPart = contentParts[0] as kotlinx.serialization.json.JsonObject
-        assertEquals("reasoning_text", (firstPart["type"] as kotlinx.serialization.json.JsonPrimitive).content)
-        assertEquals("先比较十分位，8大于1，所以9.8更大。", (firstPart["text"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertTrue(contentParts.isEmpty(), "OpenAI Responses 规范要求 input 中的 reasoning.content 数组长度必须为 0")
     }
 }

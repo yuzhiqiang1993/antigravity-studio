@@ -313,13 +313,13 @@ object OpenAiResponsesCodec {
                     if (item.text.isNotBlank()) {
                         reasonings += buildJsonObject {
                             put("type", "reasoning")
-                            put("summary", buildJsonArray { })
-                            put("content", buildJsonArray {
+                            put("summary", buildJsonArray {
                                 add(buildJsonObject {
-                                    put("type", "reasoning_text")
+                                    put("type", "summary_text")
                                     put("text", item.text)
                                 })
                             })
+                            put("content", buildJsonArray { })
                         }
                     }
                 }
