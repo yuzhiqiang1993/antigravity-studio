@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.proxy.server
 
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
+import com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.adapters.AdapterFactory
 import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
@@ -190,6 +191,7 @@ class ByokForwardHandler(
         var attempt = 0
         val sseBuffer = if (isDebug) BoundedDebugTextBuffer() else null
         var timingTracker = StreamTimingTracker(timing.startTimeMs)
+        var finalResult: StreamAttemptResult? = null
 
         val maxRetries = maxOf(0, route.provider.maxRetries)
         val baseDelayMs = maxOf(100L, route.provider.retryDelayMs)
@@ -231,7 +233,6 @@ class ByokForwardHandler(
                     throw DownstreamWriteException(error)
                 }
 
-                var finalResult: StreamAttemptResult? = null
                 var emptyResponseRetries = 0
                 while (attempt <= maxRetries) {
                     attempt++
@@ -353,10 +354,11 @@ class ByokForwardHandler(
         }
 
         val snapshot = timingTracker.deliveredSnapshot()
+        val responseDurationMs = finalResult?.durationMs ?: timing.elapsedMs()
         ActivityRecorder.finishActivity(
             id = logId,
             statusCode = status,
-            durationMs = timing.elapsedMs(),
+            durationMs = responseDurationMs,
             providerName = route.provider.name,
             errorMessage = errorMessage,
             errorSource = errorSource?.name,
@@ -368,9 +370,15 @@ class ByokForwardHandler(
             stallCount = snapshot.stallCount,
             stallDurationMs = snapshot.stallDurationMs,
             meaningfulChunkCount = snapshot.meaningfulEventCount,
+            speedUnmeasurableReason = finalResult?.speedUnmeasurableReason
+                ?: SpeedUnmeasurableReason.STATISTICS_PENDING,
+            isStreaming = true,
             retryCount = attempt - 1,
             responseBody = if (isDebug) sseBuffer?.toString() else null
         )
+        finalResult?.takeIf { it.speedUnmeasurableReason == null }?.performanceText?.let { text ->
+            ActivityRecorder.completePerformanceAsync(logId, text, finalResult?.firstChunkText)
+        }
     }
 
 

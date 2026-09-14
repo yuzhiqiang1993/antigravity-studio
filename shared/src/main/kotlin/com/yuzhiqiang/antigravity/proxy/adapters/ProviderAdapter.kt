@@ -175,13 +175,15 @@ interface ProviderAdapter {
             return (isLocal && uri.port == 8317) || uri.rawQuery?.contains("client_version") == true
         }
 
-        data class ObservedSseEvent(val data: String, val observedAtMs: Long)
+        private val eventSequence = java.util.concurrent.atomic.AtomicLong(0L)
+
+        data class ObservedSseEvent(val data: String, val observedAtMs: Long, val eventId: Long = 0L)
 
         /** 字符串入口保留给不需要计时的协议读取方。 */
         suspend fun readSseDataEvent(channel: ByteReadChannel): Result<String?> =
             readObservedSseDataEvent(channel).map { it?.data }
 
-        /** 完整帧读取后、JSON 解析前采一次时间，多行 data 与同帧多个 chunk 共用该时刻。 */
+        /** 完整帧读取后、JSON 解析前采一次时间，多行 data 与同帧多个 chunk 共用该时刻和事件标识。 */
         suspend fun readObservedSseDataEvent(
             channel: ByteReadChannel,
             clockMs: () -> Long = ::monotonicTimeMs
@@ -201,7 +203,7 @@ interface ProviderAdapter {
                     singleLineData = null
                     multiLines = null
                     if (data.isBlank()) continue
-                    return Result.success(ObservedSseEvent(data, clockMs()))
+                    return Result.success(ObservedSseEvent(data, clockMs(), eventSequence.incrementAndGet()))
                 }
 
                 val trimmed = line.trimEnd()
@@ -229,7 +231,7 @@ interface ProviderAdapter {
             }
 
             val data = if (multiLines != null) multiLines.toString() else singleLineData
-            return Result.success(data?.takeIf { it.isNotBlank() }?.let { ObservedSseEvent(it, clockMs()) })
+            return Result.success(data?.takeIf { it.isNotBlank() }?.let { ObservedSseEvent(it, clockMs(), eventSequence.incrementAndGet()) })
         }
 
         const val MAX_RESPONSE_BODY_BYTES = 64 * 1024 * 1024L // 64 MiB

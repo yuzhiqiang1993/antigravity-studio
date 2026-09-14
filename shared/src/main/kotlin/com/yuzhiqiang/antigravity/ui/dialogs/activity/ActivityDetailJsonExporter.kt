@@ -40,6 +40,10 @@ fun ActivityLog.toJsonString(): String {
         log.generationDurationMs?.let { put("generationDurationMs", it) }
         log.tokensPerSecond?.let { put("tokensPerSecond", it) }
         log.timePerOutputTokenMs?.let { put("timePerOutputTokenMs", it) }
+        log.performanceOutputTokens?.let { put("performanceOutputTokens", it) }
+        log.firstChunkPerformanceTokens?.let { put("firstChunkPerformanceTokens", it) }
+        log.speedMetricsVersion?.let { put("speedMetricsVersion", it) }
+        log.speedUnmeasurableReason?.let { put("speedUnmeasurableReason", it) }
         log.maxChunkGapMs?.let { put("maxChunkGapMs", it) }
         if (log.stallCount > 0) put("stallCount", log.stallCount)
         log.stallDurationMs?.let { put("stallDurationMs", it) }

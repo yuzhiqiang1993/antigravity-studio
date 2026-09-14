@@ -1,12 +1,15 @@
 package com.yuzhiqiang.antigravity.proxy.server
 
+import com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
+import com.yuzhiqiang.antigravity.proxy.activity.ActivityStatisticsWorker
 import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
 import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
 import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
 import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
+import com.yuzhiqiang.antigravity.proxy.tokenizer.PerformanceTextBuffer
 import io.ktor.client.call.body
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
@@ -17,14 +20,9 @@ import io.ktor.server.response.respondBytesWriter
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.writeFully
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class OfficialResponseHandlingResult(
     val status: Int,
@@ -195,12 +193,28 @@ internal class OfficialPassthroughResponseHandler(
         val sseBuffer = StringBuilder()
         val debugStreamBody = if (isDebug) BoundedDebugTextBuffer() else null
         var streamErrorCaught: Throwable? = null
+        val responseCompleted = kotlinx.coroutines.CompletableDeferred<Triple<Int, Throwable?, Long>>()
+        var observationJob: kotlinx.coroutines.Job? = null
+        var observationLost = false
+        var responseDurationMs: Long? = null
+        val firstChunkText = PerformanceTextBuffer()
+        val totalContentText = PerformanceTextBuffer()
+        var sawFirstMeaningfulEvent = false
 
         fun recordObservation(observation: OfficialSseObservation, atMs: Long) {
             observation.usage?.let { latestUsage = it }
             observation.responseModelId?.let { latestResponseModelId = it }
             if (observation.hasMeaningfulContent) {
                 timingTracker.recordMeaningfulContent(atMs)
+                if (observation.textParts.isNotEmpty()) {
+                    for (part in observation.textParts) {
+                        totalContentText.append(part)
+                        if (!sawFirstMeaningfulEvent) {
+                            firstChunkText.append(part)
+                        }
+                    }
+                    sawFirstMeaningfulEvent = true
+                }
             }
         }
 
@@ -213,6 +227,21 @@ internal class OfficialPassthroughResponseHandler(
             publishedFirstToken = true
         }
 
+
+        fun finishStatistics(finalStatus: Int, failure: Throwable?) {
+            val completedDurationMs = responseDurationMs ?: timing.elapsedMs()
+            if (logId != null) {
+                ActivityRecorder.finishActivity(
+                    id = logId, statusCode = finalStatus, durationMs = completedDurationMs,
+                    errorMessage = failure?.message,
+                    errorSource = failure?.let { StreamErrorSource.STUDIO_PROXY.name },
+                    speedUnmeasurableReason = if (observationJob == null) SpeedUnmeasurableReason.OBSERVATION_LOST
+                        else SpeedUnmeasurableReason.STATISTICS_PENDING
+                )
+            }
+            responseCompleted.complete(Triple(finalStatus, failure, completedDurationMs))
+        }
+
         try {
             onResponseStarted()
             call.response.headers.append("Cache-Control", "no-cache")
@@ -220,7 +249,7 @@ internal class OfficialPassthroughResponseHandler(
             OfficialPassthroughHttpSupport.copyForwardResponseHeaders(call, response)
             call.respondBytesWriter(contentType = responseContentType, status = response.status) {
                 val observationChannel = Channel<Pair<ByteArray, Long>>(128)
-                val observationJob = CoroutineScope(Dispatchers.Default).launch {
+                observationJob = ActivityStatisticsWorker.observationScope.launch {
                     try {
                         for ((chunkBytes, atMs) in observationChannel) {
                             val chunkText = chunkBytes.decodeToString()
@@ -237,7 +266,40 @@ internal class OfficialPassthroughResponseHandler(
                         publishFirstToken()
                     } catch (t: Throwable) {
                         if (t is kotlinx.coroutines.CancellationException) throw t
+                        observationLost = true
                         AppLog.w("Proxy/Passthrough", throwable = t) { "流式旁路观测解析异常" }
+                    }
+                    val (finalStatus, failure, completedDurationMs) = responseCompleted.await()
+                    if (logId != null) {
+                        val streamTiming = timingTracker.deliveredSnapshot()
+                        val reason = when {
+                            observationLost -> SpeedUnmeasurableReason.OBSERVATION_LOST
+                            totalContentText.exceededLimit -> SpeedUnmeasurableReason.CONTENT_LIMIT_EXCEEDED
+                            !totalContentText.isNotEmpty() -> SpeedUnmeasurableReason.INSUFFICIENT_TOKENS
+                            else -> SpeedUnmeasurableReason.STATISTICS_PENDING
+                        }
+                        // 用量先完整落入日志；分词队列过载只影响性能指标，不丢弃用量。
+                        ActivityRecorder.finishActivity(
+                            id = logId, statusCode = finalStatus, durationMs = completedDurationMs,
+                            errorMessage = failure?.message,
+                            errorSource = failure?.let {
+                                if (streamErrorCaught != null) StreamErrorSource.UPSTREAM_TRANSPORT.name
+                                else StreamErrorSource.STUDIO_PROXY.name
+                            },
+                            firstTokenMs = streamTiming.firstTokenMs, lastTokenMs = streamTiming.lastTokenMs,
+                            maxChunkGapMs = streamTiming.maxChunkGapMs,
+                            stallCount = streamTiming.stallCount, stallDurationMs = streamTiming.stallDurationMs,
+                            meaningfulChunkCount = streamTiming.meaningfulEventCount,
+                            speedUnmeasurableReason = reason, isStreaming = true,
+                            usage = latestUsage, responseModelId = latestResponseModelId,
+                            retryCount = attempt - 1, sessionId = sessionId, hostAccountEmail = hostAccountEmail,
+                            routedAccountId = routedAccountId, routedAccountEmail = routedAccountEmail,
+                            isRelayed = isRelayed, responseHeaders = responseHeaders,
+                            responseBody = debugStreamBody?.toString()
+                        )
+                        if (reason == SpeedUnmeasurableReason.STATISTICS_PENDING) {
+                            ActivityRecorder.completePerformanceAsync(logId, totalContentText, firstChunkText)
+                        }
                     }
                 }
 
@@ -246,6 +308,7 @@ internal class OfficialPassthroughResponseHandler(
                     writeFully(firstBuffer, 0, firstRead)
                     flush()
                     if (observationChannel.trySend(firstBuffer.copyOf(firstRead) to firstReadAt).isFailure) {
+                        observationLost = true
                         AppLog.w("Proxy/Passthrough") { "流式旁路观测队列已满，首帧旁路投递失败" }
                     }
 
@@ -262,6 +325,7 @@ internal class OfficialPassthroughResponseHandler(
                         flush()
                         // 3. 异步旁路投递给后台协程，非阻塞解析 Usage 与 TTFT
                         if (observationChannel.trySend(buffer.copyOf(read) to lastReadAt).isFailure) {
+                            observationLost = true
                             AppLog.w("Proxy/Passthrough") { "流式旁路观测队列满载，丢弃旁路帧以保障客户端传输" }
                         }
                     }
@@ -281,70 +345,13 @@ internal class OfficialPassthroughResponseHandler(
                         flush()
                     }
                 } finally {
+                    responseDurationMs = timing.elapsedMs()
                     observationChannel.close()
-                    withContext(NonCancellable) {
-                        withTimeoutOrNull(2_000L) {
-                            observationJob.join()
-                        } ?: observationJob.cancel()
-                    }
                 }
             }
-            val streamTiming = timingTracker.deliveredSnapshot()
-            if (logId != null) {
-                ActivityRecorder.finishActivity(
-                    id = logId,
-                    statusCode = if (streamErrorCaught != null) 502 else status,
-                    durationMs = timing.elapsedMs(),
-                    firstTokenMs = streamTiming.firstTokenMs,
-                    lastTokenMs = streamTiming.lastTokenMs,
-                    maxChunkGapMs = streamTiming.maxChunkGapMs,
-                    stallCount = streamTiming.stallCount,
-                    stallDurationMs = streamTiming.stallDurationMs,
-                    meaningfulChunkCount = streamTiming.meaningfulEventCount,
-                    usage = latestUsage,
-                    responseModelId = latestResponseModelId,
-                    errorMessage = streamErrorCaught?.message,
-                    errorSource = streamErrorCaught?.let { StreamErrorSource.UPSTREAM_TRANSPORT.name },
-                    retryCount = attempt - 1,
-                    sessionId = sessionId,
-                    hostAccountEmail = hostAccountEmail,
-                    routedAccountId = routedAccountId,
-                    routedAccountEmail = routedAccountEmail,
-                    isRelayed = isRelayed,
-                    responseHeaders = responseHeaders,
-                    responseBody = debugStreamBody?.toString()
-                )
-            }
+            finishStatistics(if (streamErrorCaught != null) 502 else status, streamErrorCaught)
         } catch (error: Exception) {
-            val streamTiming = timingTracker.deliveredSnapshot()
-            if (logId != null) {
-                ActivityRecorder.finishActivity(
-                    id = logId,
-                    statusCode = 502,
-                    durationMs = timing.elapsedMs(),
-                    errorMessage = streamErrorCaught?.message ?: error.message,
-                    errorSource = if (streamErrorCaught != null) {
-                        StreamErrorSource.UPSTREAM_TRANSPORT.name
-                    } else {
-                        StreamErrorSource.STUDIO_PROXY.name
-                    },
-                    usage = latestUsage,
-                    responseModelId = latestResponseModelId,
-                    firstTokenMs = streamTiming.firstTokenMs,
-                    lastTokenMs = streamTiming.lastTokenMs,
-                    maxChunkGapMs = streamTiming.maxChunkGapMs,
-                    stallCount = streamTiming.stallCount,
-                    stallDurationMs = streamTiming.stallDurationMs,
-                    meaningfulChunkCount = streamTiming.meaningfulEventCount,
-                    retryCount = attempt - 1,
-                    sessionId = sessionId,
-                    routedAccountId = routedAccountId,
-                    routedAccountEmail = routedAccountEmail,
-                    isRelayed = isRelayed,
-                    responseHeaders = responseHeaders,
-                    responseBody = debugStreamBody?.toString()
-                )
-            }
+            finishStatistics(502, streamErrorCaught ?: error)
             if (error is kotlinx.coroutines.CancellationException) throw error
         }
 

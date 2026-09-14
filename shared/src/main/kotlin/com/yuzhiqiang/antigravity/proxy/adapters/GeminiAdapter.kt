@@ -131,7 +131,7 @@ class GeminiAdapter : ProviderAdapter {
                                 }
                                 if (effectiveChunk is NeutralStreamChunk.Completed) sawCompletion = true
                                 if (effectiveChunk is NeutralStreamChunk.Error) streamEnded = true
-                                emit(ObservedChunk(effectiveChunk, observedEvent.observedAtMs))
+                                emit(ObservedChunk(effectiveChunk, observedEvent.observedAtMs, observedEvent.eventId))
                                 if (streamEnded) return@forEach
                             }
                         }

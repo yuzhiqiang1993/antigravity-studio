@@ -153,7 +153,7 @@ class OpenAiAdapter : ProviderAdapter {
                             openToolCalls.removeAll(choiceTools)
                         }
                         if (effectiveChunk is NeutralStreamChunk.Error) streamEnded = true
-                        emit(ObservedChunk(effectiveChunk, observedEvent.observedAtMs))
+                        emit(ObservedChunk(effectiveChunk, observedEvent.observedAtMs, observedEvent.eventId))
                         if (streamEnded) break
                     }
                 }

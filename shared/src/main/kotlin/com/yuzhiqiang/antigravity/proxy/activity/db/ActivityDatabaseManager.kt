@@ -112,6 +112,11 @@ object ActivityDatabaseManager {
      */
     suspend fun close() = withContext(Dispatchers.IO) {
         val db = database ?: return@withContext
+        // 先保存已完成的用量，再在退出预算内等待派生统计，避免分词拖住数据库关闭。
+        flush()
+        kotlinx.coroutines.withTimeoutOrNull(500L) {
+            com.yuzhiqiang.antigravity.proxy.activity.ActivityStatisticsWorker.flush()
+        }
         flush()
         writeChannel.close()
         workerJob?.join()
@@ -346,6 +351,10 @@ object ActivityDatabaseManager {
             generationDurationMs = generationDurationMs,
             tokensPerSecond = tokensPerSecond,
             timePerOutputTokenMs = timePerOutputTokenMs,
+            performanceOutputTokens = performanceOutputTokens,
+            firstChunkPerformanceTokens = firstChunkPerformanceTokens,
+            speedMetricsVersion = speedMetricsVersion,
+            speedUnmeasurableReason = speedUnmeasurableReason,
             maxChunkGapMs = maxChunkGapMs,
             stallCount = stallCount,
             stallDurationMs = stallDurationMs,
@@ -425,6 +434,10 @@ object ActivityDatabaseManager {
             generationDurationMs = generationDurationMs,
             tokensPerSecond = tokensPerSecond,
             timePerOutputTokenMs = timePerOutputTokenMs,
+            performanceOutputTokens = performanceOutputTokens,
+            firstChunkPerformanceTokens = firstChunkPerformanceTokens,
+            speedMetricsVersion = speedMetricsVersion,
+            speedUnmeasurableReason = speedUnmeasurableReason,
             maxChunkGapMs = maxChunkGapMs,
             stallCount = stallCount,
             stallDurationMs = stallDurationMs,

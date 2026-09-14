@@ -183,7 +183,7 @@ class AnthropicAdapter : ProviderAdapter {
                                 sawCompletion = true
                             }
                             if (effectiveChunk is NeutralStreamChunk.Error) streamEnded = true
-                            emit(ObservedChunk(effectiveChunk, observedEvent.observedAtMs))
+                            emit(ObservedChunk(effectiveChunk, observedEvent.observedAtMs, observedEvent.eventId))
                             if (streamEnded) break
                         }
                     }

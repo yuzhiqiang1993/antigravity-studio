@@ -281,5 +281,37 @@ class ActivityDatabaseManagerTest {
         val count = ActivityDatabaseManager.getTotalLogCount()
         assertTrue(count >= 0, "并发 enqueue 与 close 后重新初始化应保持完好，总条数大于等于 0")
     }
+
+    @Test
+    fun testPerformanceMetricsPersistenceAndRestoration() = runBlocking {
+        val log = ActivityLog(
+            id = "perf-persistence-test",
+            timestamp = System.currentTimeMillis(),
+            method = "POST",
+            path = "/v1internal:streamGenerateContent",
+            durationMs = 5000L,
+            firstTokenMs = 1000L,
+            lastTokenMs = 4000L,
+            generationDurationMs = 3000L,
+            tokensPerSecond = 50.0,
+            timePerOutputTokenMs = 20.0,
+            performanceOutputTokens = 155L,
+            firstChunkPerformanceTokens = 5L,
+            speedMetricsVersion = 2,
+            speedUnmeasurableReason = null
+        )
+        ActivityDatabaseManager.enqueue(log)
+        ActivityDatabaseManager.flush()
+
+        val logs = ActivityDatabaseManager.getLogsPage(page = 1, pageSize = 10)
+        val restored = logs.firstOrNull { it.id == "perf-persistence-test" }
+        assertNotNull(restored)
+        assertEquals(155L, restored.performanceOutputTokens)
+        assertEquals(5L, restored.firstChunkPerformanceTokens)
+        assertEquals(2, restored.speedMetricsVersion)
+        assertNull(restored.speedUnmeasurableReason)
+        assertEquals(50.0, restored.tokensPerSecond)
+        assertEquals(3000L, restored.generationDurationMs)
+    }
 }
 

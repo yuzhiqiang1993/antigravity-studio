@@ -64,6 +64,9 @@ dependencies {
     implementation(libs.jna)
     implementation(libs.jna.platform)
 
+    // JTokkit for standard o200k_base tokenizer
+    implementation(libs.jtokkit)
+
     // Room JVM
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.sqlite.bundled)

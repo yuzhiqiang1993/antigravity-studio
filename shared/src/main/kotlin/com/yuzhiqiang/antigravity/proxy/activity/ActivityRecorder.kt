@@ -1,5 +1,9 @@
 package com.yuzhiqiang.antigravity.proxy.activity
 
+import com.yuzhiqiang.antigravity.domain.model.SPEED_METRICS_VERSION_NATIVE
+import com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason
+import com.yuzhiqiang.antigravity.proxy.tokenizer.PerformanceTextBuffer
+
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.calculateSpeedMetrics
@@ -145,6 +149,10 @@ object ActivityRecorder {
         routedAccountEmail: String? = null,
         isRelayed: Boolean = false,
         meaningfulChunkCount: Int? = null,
+        performanceOutputTokens: Long? = null,
+        firstChunkPerformanceTokens: Long? = null,
+        speedUnmeasurableReason: String? = null,
+        isStreaming: Boolean = true,
         responseHeaders: Map<String, String>? = null,
         responseBody: String? = null
     ) {
@@ -152,14 +160,23 @@ object ActivityRecorder {
             val resolvedFirstTokenMs = firstTokenMs ?: log.firstTokenMs
             val resolvedLastTokenMs = lastTokenMs ?: log.lastTokenMs
             val resolvedOutputTokens = usage?.outputTokens ?: log.outputTokens
+            val resolvedPerfOutputTokens = performanceOutputTokens ?: log.performanceOutputTokens
+            val resolvedFirstChunkPerfTokens = firstChunkPerformanceTokens ?: log.firstChunkPerformanceTokens
+
+            // 根据 AA 规范，优先采用独立的性能 Token 计数计算 Output Speed
+            val effectiveOutputTokens = resolvedPerfOutputTokens ?: resolvedOutputTokens
+            val effectiveFirstChunkTokens = resolvedFirstChunkPerfTokens
+
             val speedMetrics = calculateSpeedMetrics(
-                outputTokens = resolvedOutputTokens,
-                firstChunkTokens = null,
+                outputTokens = effectiveOutputTokens,
+                firstChunkTokens = effectiveFirstChunkTokens,
                 firstTokenMs = resolvedFirstTokenMs,
                 lastTokenMs = resolvedLastTokenMs,
                 durationMs = durationMs,
+                isStreaming = isStreaming,
                 meaningfulChunkCount = meaningfulChunkCount
             )
+            val finalUnmeasurableReason = speedUnmeasurableReason ?: speedMetrics.unmeasurableReason
             log.copy(
                 statusCode = statusCode,
                 durationMs = durationMs,
@@ -178,8 +195,12 @@ object ActivityRecorder {
                 firstTokenMs = resolvedFirstTokenMs,
                 lastTokenMs = resolvedLastTokenMs,
                 generationDurationMs = speedMetrics.generationDurationMs,
-                tokensPerSecond = speedMetrics.tokensPerSecond,
-                timePerOutputTokenMs = speedMetrics.timePerOutputTokenMs,
+                tokensPerSecond = speedMetrics.tokensPerSecond.takeIf { finalUnmeasurableReason == null },
+                timePerOutputTokenMs = speedMetrics.timePerOutputTokenMs.takeIf { finalUnmeasurableReason == null },
+                performanceOutputTokens = resolvedPerfOutputTokens,
+                firstChunkPerformanceTokens = resolvedFirstChunkPerfTokens,
+                speedMetricsVersion = if (resolvedPerfOutputTokens != null) speedMetrics.speedMetricsVersion else SPEED_METRICS_VERSION_NATIVE,
+                speedUnmeasurableReason = finalUnmeasurableReason,
                 maxChunkGapMs = maxChunkGapMs ?: log.maxChunkGapMs,
                 stallCount = (stallCount ?: log.stallCount).coerceAtLeast(0),
                 stallDurationMs = (stallDurationMs ?: log.stallDurationMs)?.coerceAtLeast(0L),
@@ -195,6 +216,43 @@ object ActivityRecorder {
             )
         }
         finishedLog?.let { ActivityDatabaseManager.enqueue(it) }
+    }
+
+    /** 转发已结束；缓冲区所有权交给后台任务，此后调用方不得继续追加。 */
+    internal fun completePerformanceAsync(
+        id: String,
+        text: PerformanceTextBuffer,
+        firstChunk: PerformanceTextBuffer?
+    ) {
+        if (!ActivityStatisticsWorker.submit {
+            try {
+                val total = text.countTokens()
+                val first = firstChunk?.countTokens()
+                updatePerformance(id, total, first,
+                    if (text.exceededLimit) SpeedUnmeasurableReason.CONTENT_LIMIT_EXCEEDED
+                    else if (total == null) SpeedUnmeasurableReason.INSUFFICIENT_TOKENS else null)
+            } catch (error: Exception) {
+                updatePerformance(id, null, null, SpeedUnmeasurableReason.STATISTICS_FAILED)
+            }
+        }) {
+            updatePerformance(id, null, null, SpeedUnmeasurableReason.STATISTICS_OVERLOADED)
+        }
+    }
+
+    private fun updatePerformance(id: String, total: Long?, first: Long?, reason: String?) {
+        val updated = updateLogById(id) { log ->
+            val speed = calculateSpeedMetrics(total, log.durationMs, log.firstTokenMs, log.lastTokenMs)
+            log.copy(
+                performanceOutputTokens = total,
+                firstChunkPerformanceTokens = first,
+                tokensPerSecond = speed.tokensPerSecond.takeIf { reason == null },
+                timePerOutputTokenMs = speed.timePerOutputTokenMs.takeIf { reason == null },
+                generationDurationMs = speed.generationDurationMs,
+                speedMetricsVersion = speed.speedMetricsVersion,
+                speedUnmeasurableReason = reason ?: speed.unmeasurableReason
+            )
+        }
+        updated?.let(ActivityDatabaseManager::enqueue)
     }
 
     fun record(
@@ -221,20 +279,27 @@ object ActivityRecorder {
         routedAccountEmail: String? = null,
         isRelayed: Boolean = false,
         meaningfulChunkCount: Int? = null,
+        performanceOutputTokens: Long? = null,
+        firstChunkPerformanceTokens: Long? = null,
+        speedUnmeasurableReason: String? = null,
+        isStreaming: Boolean = true,
         requestHeaders: Map<String, String>? = null,
         requestBody: String? = null,
         responseHeaders: Map<String, String>? = null,
         responseBody: String? = null
     ) {
         if (isIgnoredProbe(method, path)) return
+        val effectiveOutputTokens = performanceOutputTokens ?: usage?.outputTokens
         val speedMetrics = calculateSpeedMetrics(
-            outputTokens = usage?.outputTokens,
-            firstChunkTokens = null,
+            outputTokens = effectiveOutputTokens,
+            firstChunkTokens = firstChunkPerformanceTokens,
             firstTokenMs = firstTokenMs,
             lastTokenMs = lastTokenMs,
             durationMs = durationMs,
+            isStreaming = isStreaming,
             meaningfulChunkCount = meaningfulChunkCount
         )
+        val finalUnmeasurableReason = speedUnmeasurableReason ?: speedMetrics.unmeasurableReason
         val newLog = ActivityLog(
             id = UUID.randomUUID().toString(),
             timestamp = timestamp,
@@ -259,8 +324,12 @@ object ActivityRecorder {
             firstTokenMs = firstTokenMs,
             lastTokenMs = lastTokenMs,
             generationDurationMs = speedMetrics.generationDurationMs,
-            tokensPerSecond = speedMetrics.tokensPerSecond,
-            timePerOutputTokenMs = speedMetrics.timePerOutputTokenMs,
+            tokensPerSecond = speedMetrics.tokensPerSecond.takeIf { finalUnmeasurableReason == null },
+            timePerOutputTokenMs = speedMetrics.timePerOutputTokenMs.takeIf { finalUnmeasurableReason == null },
+            performanceOutputTokens = performanceOutputTokens,
+            firstChunkPerformanceTokens = firstChunkPerformanceTokens,
+            speedMetricsVersion = if (performanceOutputTokens != null) speedMetrics.speedMetricsVersion else SPEED_METRICS_VERSION_NATIVE,
+            speedUnmeasurableReason = finalUnmeasurableReason,
             maxChunkGapMs = maxChunkGapMs,
             stallCount = stallCount.coerceAtLeast(0),
             stallDurationMs = stallDurationMs?.coerceAtLeast(0L),

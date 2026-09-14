@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.proxy.server
 
+import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
+import com.yuzhiqiang.antigravity.proxy.activity.ActivityStatisticsWorker
 import com.yuzhiqiang.antigravity.proxy.adapters.OpenAiChatCompletionsCodec
 import com.yuzhiqiang.antigravity.proxy.adapters.OpenAiResponsesCodec
 import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
@@ -42,15 +44,35 @@ import kotlin.test.assertTrue
 class HttpStreamingTimingTest {
     @Test
     fun officialPassthroughDeliversTextAndToolBeforeUpstreamCanFinish() = runBlocking {
-        assertStreamingBeforeRelease(
-            earlyEvents = listOf(
-                """{"candidates":[{"content":{"parts":[{"text":"early-text"}]}}]}""",
-                """{"candidates":[{"content":{"parts":[{"functionCall":{"name":"lookup","args":{"city":"Shanghai"}}}]}}]}"""
-            ),
-            expectedContent = listOf("early-text", "functionCall"),
-            tail = """{"usageMetadata":{"promptTokenCount":7,"candidatesTokenCount":3,"totalTokenCount":10}}""",
-            decode = null
-        )
+        ActivityStatisticsWorker.flush()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        assertTrue(ActivityStatisticsWorker.submit { entered.complete(Unit); release.await() })
+        withTimeout(5_000L) { entered.await() }
+        val logId = ActivityRecorder.startActivity("POST", "/http-statistics-test",
+            providerName = "test", isOfficialPassthrough = true)
+        try {
+            assertStreamingBeforeRelease(
+                earlyEvents = listOf(
+                    """{"candidates":[{"content":{"parts":[{"text":"early-text"}]}}]}""",
+                    """{"candidates":[{"content":{"parts":[{"functionCall":{"name":"lookup","args":{"city":"Shanghai"}}}]}}]}"""
+                ),
+                expectedContent = listOf("early-text", "functionCall"),
+                tail = """{"usageMetadata":{"promptTokenCount":7,"candidatesTokenCount":3,"totalTokenCount":10}}""",
+                decode = null,
+                logId = logId
+            )
+            // 后台统计被闸门暂停时，真实 HTTP 已经读到 EOF 且转发 handler 已返回。
+            assertFalse(ActivityRecorder.logs.value.first { it.id == logId }.isPending)
+            release.complete(Unit)
+            withTimeout(10_000L) { ActivityStatisticsWorker.flush() }
+            val log = ActivityRecorder.logs.value.first { it.id == logId }
+            assertEquals(10L, log.totalTokens)
+            assertTrue(requireNotNull(log.performanceOutputTokens) > 0)
+        } finally {
+            release.complete(Unit)
+            ActivityStatisticsWorker.flush()
+        }
     }
 
     @Test
@@ -170,7 +192,8 @@ class HttpStreamingTimingTest {
         earlyEvents: List<String>,
         expectedContent: List<String>,
         tail: String,
-        decode: ((String) -> List<NeutralStreamChunk>)?
+        decode: ((String) -> List<NeutralStreamChunk>)?,
+        logId: String? = null
     ) {
         val releases = earlyEvents.map { CompletableDeferred<Unit>() }
         val upstreamFinished = CompletableDeferred<Unit>()
@@ -207,7 +230,7 @@ class HttpStreamingTimingTest {
                                         path = "/v1/models/local:streamGenerateContent",
                                         modelId = "local",
                                         timing = RequestTiming(),
-                                        logId = null,
+                                        logId = logId,
                                         isDebug = false,
                                         isStreaming = true,
                                         attempt = 1,

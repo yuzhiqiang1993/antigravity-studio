@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.server
 
+import com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
 import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
@@ -7,6 +8,8 @@ import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
 import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
 import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
+import com.yuzhiqiang.antigravity.proxy.tokenizer.PerformanceTextBuffer
+import com.yuzhiqiang.antigravity.proxy.tokenizer.StandardPerformanceTokenizer
 import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -23,6 +26,10 @@ internal data class StreamAttemptResult(
     val stallCount: Int = 0,
     val stallDurationMs: Long? = null,
     val meaningfulEventCount: Int = 0,
+    val durationMs: Long? = null,
+    val performanceText: PerformanceTextBuffer? = null,
+    val firstChunkText: PerformanceTextBuffer? = null,
+    val speedUnmeasurableReason: String? = null,
     val committed: Boolean,
     val completed: Boolean,
     // 尚未提交时由调用方决定重试还是写出，保留当前编码器的 usage 与结束原因。
@@ -62,6 +69,9 @@ internal suspend fun streamProviderAttempt(
     var lastHeartbeatMs = clockMs()
 
     var publishedFirstToken = false
+    val firstChunkText = PerformanceTextBuffer()
+    val totalContentText = PerformanceTextBuffer()
+    var firstContentEventId: Long? = null
 
     suspend fun emitFrames(frames: List<String>, deliversContent: Boolean = false) {
         if (frames.isEmpty()) return
@@ -82,6 +92,7 @@ internal suspend fun streamProviderAttempt(
         completed: Boolean = false,
         errorFrames: List<String> = emptyList()
     ): StreamAttemptResult {
+        val durationMs = (clockMs() - requestStartTimeMs).coerceAtLeast(0L)
         val timing = timingTracker.deliveredSnapshot()
         if (error != null) {
             AppLog.w("Proxy/Stream") {
@@ -100,6 +111,10 @@ internal suspend fun streamProviderAttempt(
             stallCount = timing.stallCount,
             stallDurationMs = timing.stallDurationMs,
             meaningfulEventCount = timing.meaningfulEventCount,
+            durationMs = durationMs,
+            performanceText = totalContentText,
+            firstChunkText = firstChunkText,
+            speedUnmeasurableReason = if (totalContentText.exceededLimit) SpeedUnmeasurableReason.CONTENT_LIMIT_EXCEEDED else if (!totalContentText.isNotEmpty()) SpeedUnmeasurableReason.INSUFFICIENT_TOKENS else null,
             committed = committed,
             completed = completed,
             errorFrames = errorFrames
@@ -182,6 +197,22 @@ internal suspend fun streamProviderAttempt(
         receivedModelContent = receivedModelContent || meaningfulContent
         if (meaningfulContent) {
             observed.observedAtMs?.let(timingTracker::recordMeaningfulContent)
+            val chunkContentText = when (chunk) {
+                is NeutralStreamChunk.TextDelta -> chunk.text
+                is NeutralStreamChunk.ReasoningDelta -> chunk.thinkingText
+                is NeutralStreamChunk.ToolCallDelta -> StandardPerformanceTokenizer.formatToolCallText(chunk.name, chunk.argsText)
+                else -> ""
+            }
+            if (chunkContentText.isNotEmpty()) {
+                totalContentText.append(chunkContentText)
+                val currentEventId = observed.eventId ?: 1L
+                if (firstContentEventId == null) {
+                    firstContentEventId = currentEventId
+                    firstChunkText.append(chunkContentText)
+                } else if (observed.eventId != null && observed.eventId == firstContentEventId) {
+                    firstChunkText.append(chunkContentText)
+                }
+            }
         }
         val previousToolCount = encoder.emittedToolCallCount
         val frames = encoder.encode(chunk)

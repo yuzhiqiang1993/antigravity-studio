@@ -55,6 +55,18 @@ data class ActivityLogEntity(
     @ColumnInfo(name = "time_per_output_token_ms")
     val timePerOutputTokenMs: Double? = null,
 
+    @ColumnInfo(name = "performance_output_tokens")
+    val performanceOutputTokens: Long? = null,
+
+    @ColumnInfo(name = "first_chunk_performance_tokens")
+    val firstChunkPerformanceTokens: Long? = null,
+
+    @ColumnInfo(name = "speed_metrics_version")
+    val speedMetricsVersion: Int? = null,
+
+    @ColumnInfo(name = "speed_unmeasurable_reason")
+    val speedUnmeasurableReason: String? = null,
+
     // --- 流式卡顿与抖动观测 ---
     @ColumnInfo(name = "max_chunk_gap_ms")
     val maxChunkGapMs: Long? = null,
