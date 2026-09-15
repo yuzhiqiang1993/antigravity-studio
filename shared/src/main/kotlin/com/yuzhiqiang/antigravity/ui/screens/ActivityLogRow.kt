@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
+import com.yuzhiqiang.antigravity.domain.model.generationTokensPerSecond
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -251,20 +254,17 @@ internal fun ActivityLogRow(
                                     color = ttftTier.toColor()
                                 )
                             }
-                            if (log.tokensPerSecond != null && log.tokensPerSecond > 0.0) {
+                            log.generationTokensPerSecond?.let { speed ->
                                 MetricPill(
                                     icon = Icons.Outlined.Speed,
-                                    text = "TPS ${formatTps(log.tokensPerSecond)}",
+                                    text = "TPS ${formatTps(speed)}",
                                     color = MaterialTheme.colorScheme.secondary
                                 )
                             }
                             val durationTier = getDurationLatencyTier(log.durationMs)
-                            Text(
-                                text = formatDuration(log.durationMs),
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.sp
-                                ),
+                            MetricPill(
+                                icon = Icons.Outlined.Timer,
+                                text = "${s.activityDurationLabel} ${formatDuration(log.durationMs)}",
                                 color = durationTier.toColor(defaultColor = MaterialTheme.colorScheme.primary)
                             )
                         }

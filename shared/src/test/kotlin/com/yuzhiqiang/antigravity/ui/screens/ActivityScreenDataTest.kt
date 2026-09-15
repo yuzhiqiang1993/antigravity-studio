@@ -33,6 +33,27 @@ class ActivityScreenDataTest {
     }
 
     @Test
+    fun generationSpeedUsesAverageForSummaryAndKeepsP50Separate() {
+        val identity = ActivityModelIdentity(variantId = "skewed-model")
+        fun log(id: String, tps: Double) = ActivityLog(
+            id = id,
+            method = "POST",
+            path = "/v1/chat",
+            modelIdentity = identity,
+            statusCode = 200,
+            durationMs = 1_000L,
+            tokensPerSecond = tps,
+            speedMetricsVersion = com.yuzhiqiang.antigravity.domain.model.SPEED_METRICS_VERSION_GENERATION
+        )
+        val logs = listOf(log("10", 10.0), log("20", 20.0), log("100", 100.0))
+
+        assertEquals(130.0 / 3.0, calculateActivityStatistics(logs).averageTps)
+        val model = calculateModelLatencyStats(logs).single()
+        assertEquals(130.0 / 3.0, model.averageTps)
+        assertEquals(20.0, model.p50Tps)
+    }
+
+    @Test
     fun testCalculatePercentiles() {
         val longs = listOf(100L, 200L, 300L, 400L, 500L)
         assertEquals(300L, calculatePercentile(longs, 50.0))
@@ -60,6 +81,7 @@ class ActivityScreenDataTest {
                 generationDurationMs = 2500L,
                 outputTokens = 200L,
                 tokensPerSecond = 500.0,
+                speedMetricsVersion = com.yuzhiqiang.antigravity.domain.model.SPEED_METRICS_VERSION_GENERATION,
                 timePerOutputTokenMs = 20.0,
                 maxChunkGapMs = 300L,
                 stallCount = 0,
@@ -77,6 +99,7 @@ class ActivityScreenDataTest {
                 generationDurationMs = 3000L,
                 outputTokens = 180L,
                 tokensPerSecond = 300.0,
+                speedMetricsVersion = com.yuzhiqiang.antigravity.domain.model.SPEED_METRICS_VERSION_GENERATION,
                 timePerOutputTokenMs = 33.3,
                 maxChunkGapMs = 2500L,
                 stallCount = 1,
@@ -129,6 +152,7 @@ class ActivityScreenDataTest {
                 durationMs = 3000L,
                 firstTokenMs = 1000L,
                 tokensPerSecond = 60.0,
+                speedMetricsVersion = com.yuzhiqiang.antigravity.domain.model.SPEED_METRICS_VERSION_GENERATION,
                 inputTokens = 1000L,
                 cacheReadTokens = 800L,
                 cacheWriteTokens = 0L,
@@ -155,6 +179,7 @@ class ActivityScreenDataTest {
                 durationMs = 5000L,
                 firstTokenMs = 2000L,
                 tokensPerSecond = 40.0,
+                speedMetricsVersion = com.yuzhiqiang.antigravity.domain.model.SPEED_METRICS_VERSION_GENERATION,
                 inputTokens = 1000L,
                 cacheReadTokens = 200L,
                 cacheWriteTokens = 0L,

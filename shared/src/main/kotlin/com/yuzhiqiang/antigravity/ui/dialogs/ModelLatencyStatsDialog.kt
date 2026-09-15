@@ -14,7 +14,7 @@ import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import com.yuzhiqiang.antigravity.domain.model.throughputSamples
+import com.yuzhiqiang.antigravity.domain.model.averageGenerationTokensPerSecond
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,8 +74,7 @@ fun ModelLatencyStatsDialog(
         .takeIf { it.isNotEmpty() }?.average()?.toLong()
 
     val successfulLogs = modelLatencyLogs.filter { !it.isPending && it.statusCode in 200..399 }
-    val tpsLogs = throughputSamples(successfulLogs)
-    val overallAvgTps = if (tpsLogs.isNotEmpty()) tpsLogs.average() else null
+    val overallAvgTps = averageGenerationTokensPerSecond(successfulLogs)
 
     val overallAvgDuration = if (totalCompletedRequests > 0) {
         val totalDurationMs = modelLatencyLogs.filter { !it.isPending && it.durationMs > 0 }.sumOf { it.durationMs }

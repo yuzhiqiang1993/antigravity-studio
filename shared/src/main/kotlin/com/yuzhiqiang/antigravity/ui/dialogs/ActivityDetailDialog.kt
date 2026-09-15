@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.dialogs
 
+import com.yuzhiqiang.antigravity.domain.model.generationTokensPerSecond
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -162,15 +164,16 @@ fun ActivityDetailDialog(
                             val ttftColor = getFirstTokenLatencyTier(ttft).toColor(MaterialTheme.colorScheme.secondary)
                             DetailItemRow(s.activityDetailFirstToken, ttftFormatted, highlightColor = ttftColor)
                         }
-                        val tpsText = if (log.tokensPerSecond != null && log.tokensPerSecond > 0.0) {
-                            formatTps(log.tokensPerSecond)
+                        val generationSpeed = log.generationTokensPerSecond
+                        val tpsText = if (generationSpeed != null) {
+                            formatTps(generationSpeed)
                         } else {
                             "--"
                         }
                         DetailItemRow(
                             s.activityDetailTps,
                             tpsText,
-                            highlightColor = if (log.tokensPerSecond != null && log.tokensPerSecond > 0.0) {
+                            highlightColor = if (generationSpeed != null) {
                                 MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant

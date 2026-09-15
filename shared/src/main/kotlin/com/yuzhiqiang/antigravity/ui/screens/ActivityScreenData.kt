@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.ui.screens
 
 import androidx.compose.runtime.*
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.domain.model.averageGenerationTokensPerSecond
 import com.yuzhiqiang.antigravity.domain.model.throughputSamples
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.utils.calculateCacheHitRate
@@ -126,8 +127,7 @@ internal fun calculateActivityStatistics(logs: List<ActivityLog>): ActivityStati
         ?.average()
         ?.toLong() ?: 0L
     val averageFirstTokenMs = firstTokenSamples(logs).takeIf { it.isNotEmpty() }?.average()?.toLong()
-    val effectiveTpsLogs = throughputSamples(successfulLogs)
-    val averageTps = effectiveTpsLogs.takeIf { it.isNotEmpty() }?.average()
+    val averageTps = averageGenerationTokensPerSecond(successfulLogs)
     val cacheUsageSamples = logs.mapNotNull { log ->
         val input = log.inputTokens?.takeIf { it >= 0L } ?: return@mapNotNull null
         val cacheRead = log.cacheReadTokens?.takeIf { it >= 0L } ?: return@mapNotNull null
@@ -191,7 +191,7 @@ internal fun calculateModelLatencyStats(logs: List<ActivityLog>): List<ModelLate
             val p95Duration = calculatePercentile(durationLogs, 95.0)
 
             val tpsList = throughputSamples(successfulLogs)
-            val avgTps = if (tpsList.isNotEmpty()) tpsList.average() else null
+            val avgTps = averageGenerationTokensPerSecond(successfulLogs)
             val minTps = tpsList.minOrNull()
             val maxTps = tpsList.maxOrNull()
             val p50Tps = calculateDoublePercentile(tpsList, 50.0)
