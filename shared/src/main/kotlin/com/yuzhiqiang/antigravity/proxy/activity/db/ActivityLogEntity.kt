@@ -16,7 +16,8 @@ import androidx.room.PrimaryKey
         Index("status_code"),
         Index("duration_ms"),
         Index("first_token_ms"),
-        Index("model_id")
+        Index("model_id"),
+        Index("compression_state")
     ]
 )
 data class ActivityLogEntity(
@@ -140,6 +141,13 @@ data class ActivityLogEntity(
 
     @ColumnInfo(name = "has_payload")
     val hasPayload: Boolean = false,
+
+    // --- 上下文压缩与检查点标识 ---
+    @ColumnInfo(name = "compression_state")
+    val compressionState: String? = null,
+
+    @ColumnInfo(name = "checkpoint_index")
+    val checkpointIndex: Int? = null,
 
     // --- 弹性演进余地槽位 ---
     @ColumnInfo(name = "model_identity_json")

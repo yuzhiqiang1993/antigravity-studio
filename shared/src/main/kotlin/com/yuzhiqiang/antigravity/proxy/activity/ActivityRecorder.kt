@@ -5,6 +5,7 @@ import com.yuzhiqiang.antigravity.proxy.tokenizer.PerformanceTextBuffer
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
+import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 import com.yuzhiqiang.antigravity.domain.model.calculateSpeedMetrics
 import com.yuzhiqiang.antigravity.domain.model.withResponseModelId
 import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
@@ -61,6 +62,8 @@ object ActivityRecorder {
         routedAccountId: String? = null,
         routedAccountEmail: String? = null,
         isRelayed: Boolean = false,
+        compressionState: ContextCompressionState = ContextCompressionState.NONE,
+        checkpointIndex: Int? = null,
         requestHeaders: Map<String, String>? = null,
         requestBody: String? = null
     ): String {
@@ -85,6 +88,8 @@ object ActivityRecorder {
             routedAccountId = routedAccountId,
             routedAccountEmail = routedAccountEmail,
             isRelayed = isRelayed,
+            compressionState = compressionState,
+            checkpointIndex = checkpointIndex,
             requestHeaders = requestHeaders,
             requestBody = sanitizePayload(requestBody)
         )
@@ -281,6 +286,8 @@ object ActivityRecorder {
         routedAccountId: String? = null,
         routedAccountEmail: String? = null,
         isRelayed: Boolean = false,
+        compressionState: ContextCompressionState = ContextCompressionState.NONE,
+        checkpointIndex: Int? = null,
         meaningfulChunkCount: Int? = null,
         performanceOutputTokens: Long? = null,
         firstChunkPerformanceTokens: Long? = null,
@@ -341,6 +348,8 @@ object ActivityRecorder {
             routedAccountId = routedAccountId,
             routedAccountEmail = routedAccountEmail,
             isRelayed = isRelayed,
+            compressionState = compressionState,
+            checkpointIndex = checkpointIndex,
             requestHeaders = requestHeaders,
             requestBody = sanitizePayload(requestBody),
             responseHeaders = responseHeaders,

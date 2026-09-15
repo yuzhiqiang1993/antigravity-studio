@@ -45,8 +45,28 @@ data class ActivityLog(
     @SerialName("routed_account_id") val routedAccountId: String? = null,
     @SerialName("routed_account_email") val routedAccountEmail: String? = null,
     @SerialName("is_relayed") val isRelayed: Boolean = false,
+    @SerialName("compression_state") val compressionState: ContextCompressionState = ContextCompressionState.NONE,
+    @SerialName("checkpoint_index") val checkpointIndex: Int? = null,
     @SerialName("request_headers") val requestHeaders: Map<String, String>? = null,
     @SerialName("request_body") val requestBody: String? = null,
     @SerialName("response_headers") val responseHeaders: Map<String, String>? = null,
     @SerialName("response_body") val responseBody: String? = null
 )
+
+@Serializable
+enum class ContextCompressionState {
+    @SerialName("none") NONE,
+    @SerialName("compressed") COMPRESSED,
+    @SerialName("compression_task") COMPRESSION_TASK,
+    @SerialName("title_generation") TITLE_GENERATION,
+    @SerialName("terminal_classifier") TERMINAL_CLASSIFIER,
+    @SerialName("web_search") WEB_SEARCH;
+
+    companion object {
+        fun fromString(value: String?): ContextCompressionState {
+            if (value.isNullOrBlank()) return NONE
+            return entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: NONE
+        }
+    }
+}
+

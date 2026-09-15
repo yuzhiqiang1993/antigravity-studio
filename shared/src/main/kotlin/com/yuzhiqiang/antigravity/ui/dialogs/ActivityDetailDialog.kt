@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
 import com.yuzhiqiang.antigravity.ui.components.StatusBadge
@@ -180,6 +181,26 @@ fun ActivityDetailDialog(
                             }
                         )
                         DetailItemRow(s.activityDetailTimestamp, formatFullTime(log.timestamp))
+                        val contextDesc = when (log.compressionState) {
+                            ContextCompressionState.COMPRESSION_TASK -> s.activityContextCompressionTaskDesc
+                            ContextCompressionState.COMPRESSED -> {
+                                if (log.checkpointIndex != null) "${s.activityContextCompressedDesc} [#${log.checkpointIndex}]"
+                                else s.activityContextCompressedDesc
+                            }
+                            ContextCompressionState.TITLE_GENERATION -> s.activityContextTitleGenDesc
+                            ContextCompressionState.TERMINAL_CLASSIFIER -> s.activityContextTerminalClassifierDesc
+                            ContextCompressionState.WEB_SEARCH -> s.activityContextWebSearchDesc
+                            ContextCompressionState.NONE -> s.activityContextNormal
+                        }
+                        val contextColor = when (log.compressionState) {
+                            ContextCompressionState.COMPRESSION_TASK -> MaterialTheme.colorScheme.tertiary
+                            ContextCompressionState.COMPRESSED -> MaterialTheme.colorScheme.tertiary
+                            ContextCompressionState.TITLE_GENERATION -> MaterialTheme.colorScheme.secondary
+                            ContextCompressionState.WEB_SEARCH -> MaterialTheme.colorScheme.secondary
+                            ContextCompressionState.TERMINAL_CLASSIFIER -> MaterialTheme.colorScheme.primary
+                            ContextCompressionState.NONE -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        DetailItemRow(s.activityDetailContextStateLabel, contextDesc, highlightColor = contextColor)
                         if (log.retryCount > 0) {
                             DetailItemRow(
                                 s.activityRetryCount,

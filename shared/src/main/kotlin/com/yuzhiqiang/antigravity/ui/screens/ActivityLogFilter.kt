@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 
 internal const val OFFICIAL_ROUTE_KEY = "__official_passthrough__"
 internal const val UNKNOWN_ROUTE_KEY = "__unknown_provider__"
@@ -157,10 +158,11 @@ internal data class ActivityLogFilter(
     val endpoints: Set<String> = emptySet(),
     val routes: Set<String> = emptySet(),
     val statuses: Set<ActivityStatusKind> = emptySet(),
+    val compressionStates: Set<ContextCompressionState> = emptySet(),
     val onlyAiChat: Boolean = false
 ) {
     val activeCount: Int
-        get() = clients.size + endpoints.size + routes.size + statuses.size + (if (onlyAiChat) 1 else 0)
+        get() = clients.size + endpoints.size + routes.size + statuses.size + compressionStates.size + (if (onlyAiChat) 1 else 0)
 
     val isActive: Boolean
         get() = activeCount > 0
@@ -191,6 +193,12 @@ internal fun ActivityLog.clientKind(): ActivityClientKind {
 
 
 internal fun ActivityLog.isAiChatRequest(): Boolean {
+    if (compressionState == ContextCompressionState.TERMINAL_CLASSIFIER ||
+        compressionState == ContextCompressionState.TITLE_GENERATION ||
+        compressionState == ContextCompressionState.WEB_SEARCH
+    ) {
+        return false
+    }
     val clean = cleanEndpointDisplayPath(path).lowercase()
     return clean.contains("streamgeneratecontent") ||
             clean.contains("generatecontent") ||
@@ -218,6 +226,7 @@ internal fun filterActivityLogs(
     return logs.filter { log ->
         // 短路过滤：优先执行轻量布尔判断
         if (filter.onlyAiChat && !log.isAiChatRequest()) return@filter false
+        if (filter.compressionStates.isNotEmpty() && log.compressionState !in filter.compressionStates) return@filter false
         if (filter.clients.isNotEmpty() && log.clientKind() !in filter.clients) return@filter false
         if (filter.endpoints.isNotEmpty() && log.path !in filter.endpoints) return@filter false
         if (filter.routes.isNotEmpty() && log.routeKey() !in filter.routes) return@filter false
@@ -241,6 +250,22 @@ private fun matchesLogQuery(
     if (log.providerName?.lowercase()?.contains(normalizedQuery) == true) return true
     if (log.errorMessage?.lowercase()?.contains(normalizedQuery) == true) return true
     if (log.errorSource?.lowercase()?.contains(normalizedQuery) == true) return true
+
+    if (log.compressionState == ContextCompressionState.COMPRESSION_TASK) {
+        if ("上下文压缩".contains(normalizedQuery) || "checkpoint".contains(normalizedQuery) || "压缩任务".contains(normalizedQuery)) return true
+    }
+    if (log.compressionState == ContextCompressionState.COMPRESSED) {
+        if ("压缩上下文".contains(normalizedQuery) || "已压缩".contains(normalizedQuery) || "checkpoint".contains(normalizedQuery)) return true
+    }
+    if (log.compressionState == ContextCompressionState.TITLE_GENERATION) {
+        if ("会话标题".contains(normalizedQuery) || "title".contains(normalizedQuery)) return true
+    }
+    if (log.compressionState == ContextCompressionState.TERMINAL_CLASSIFIER) {
+        if ("终端交互".contains(normalizedQuery) || "终端输入".contains(normalizedQuery) || "终端".contains(normalizedQuery) || "terminal".contains(normalizedQuery) || "stdin".contains(normalizedQuery) || "interaction".contains(normalizedQuery)) return true
+    }
+    if (log.compressionState == ContextCompressionState.WEB_SEARCH) {
+        if ("联网搜索".contains(normalizedQuery) || "搜索".contains(normalizedQuery) || "search".contains(normalizedQuery)) return true
+    }
 
     val endpointInfo = ActivityEndpointRegistry.resolve(log.path)
     if (endpointInfo.displayName.lowercase().contains(normalizedQuery)) return true

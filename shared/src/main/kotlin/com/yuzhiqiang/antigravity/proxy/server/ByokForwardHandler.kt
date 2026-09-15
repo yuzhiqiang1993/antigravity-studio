@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
+import com.yuzhiqiang.antigravity.proxy.activity.ContextCompressionDetector
 import com.yuzhiqiang.antigravity.proxy.adapters.AdapterFactory
 import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
 import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
@@ -57,7 +58,8 @@ class ByokForwardHandler(
             identityResolution = identity.identityResolution
         )
 
-        val sessionId = extractSessionId(call, rawBody)
+        val compressionDetection = ContextCompressionDetector.detect(rawBody, path)
+        val sessionId = extractSessionId(call, rawBody) ?: compressionDetection.extractedSessionId
 
         val logId = ActivityRecorder.startActivity(
             method = "POST",
@@ -68,6 +70,8 @@ class ByokForwardHandler(
             isOfficialPassthrough = false,
             timestamp = timing.wallTimeMs,
             sessionId = sessionId,
+            compressionState = compressionDetection.state,
+            checkpointIndex = compressionDetection.checkpointIndex,
             requestHeaders = reqHeaders,
             requestBody = if (isDebug) rawBody else null
         )

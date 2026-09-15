@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.proxy.activity
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
+import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -312,6 +313,39 @@ class ActivityDatabaseManagerTest {
         assertNull(restored.speedUnmeasurableReason)
         assertEquals(50.0, restored.tokensPerSecond)
         assertEquals(3000L, restored.generationDurationMs)
+    }
+
+    @Test
+    fun testCompressionStatePersistenceAndRestoration() = runBlocking {
+        val cpTaskLog = ActivityLog(
+            id = "cp-task-test",
+            timestamp = System.currentTimeMillis(),
+            method = "POST",
+            path = "/v1internal:streamGenerateContent",
+            compressionState = ContextCompressionState.COMPRESSION_TASK
+        )
+        val compressedContextLog = ActivityLog(
+            id = "compressed-ctx-test",
+            timestamp = System.currentTimeMillis() + 10L,
+            method = "POST",
+            path = "/v1internal:streamGenerateContent",
+            compressionState = ContextCompressionState.COMPRESSED,
+            checkpointIndex = 3
+        )
+        ActivityDatabaseManager.enqueue(cpTaskLog)
+        ActivityDatabaseManager.enqueue(compressedContextLog)
+        ActivityDatabaseManager.flush()
+
+        val logs = ActivityDatabaseManager.getLogsPage(page = 1, pageSize = 10)
+        val restoredTask = logs.firstOrNull { it.id == "cp-task-test" }
+        assertNotNull(restoredTask)
+        assertEquals(ContextCompressionState.COMPRESSION_TASK, restoredTask.compressionState)
+        assertNull(restoredTask.checkpointIndex)
+
+        val restoredCompressed = logs.firstOrNull { it.id == "compressed-ctx-test" }
+        assertNotNull(restoredCompressed)
+        assertEquals(ContextCompressionState.COMPRESSED, restoredCompressed.compressionState)
+        assertEquals(3, restoredCompressed.checkpointIndex)
     }
 }
 

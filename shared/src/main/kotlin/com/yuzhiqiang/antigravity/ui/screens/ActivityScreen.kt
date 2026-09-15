@@ -271,7 +271,8 @@ fun ActivityScreen(
                                 s = s,
                                 searchQuery = searchQuery,
                                 onClick = { selectedLog = log },
-                                isPrivacyMode = isPrivacyMode
+                                isPrivacyMode = isPrivacyMode,
+                                onCopyNotice = { viewModel.showNotice(it) }
                             )
                         }
                     }

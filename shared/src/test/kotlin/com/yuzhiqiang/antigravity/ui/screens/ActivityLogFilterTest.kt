@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.ui.screens
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
+import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -133,6 +134,72 @@ class ActivityLogFilterTest {
 
         assertEquals(listOf("cli-modelgate"), byError.map { it.id })
         assertEquals(listOf("ide-official"), byLocalizedRoute.map { it.id })
+    }
+
+    @Test
+    fun filtersCompressionStates() {
+        val mixedLogs = listOf(
+            log(id = "normal", path = "/v1internal:streamGenerateContent", client = "IDE", provider = null, status = 200),
+            log(id = "cp-task", path = "/v1internal:streamGenerateContent", client = "IDE", provider = null, status = 200)
+                .copy(compressionState = ContextCompressionState.COMPRESSION_TASK),
+            log(id = "compressed", path = "/v1internal:streamGenerateContent", client = "IDE", provider = null, status = 200)
+                .copy(compressionState = ContextCompressionState.COMPRESSED, checkpointIndex = 1),
+            log(id = "title-gen", path = "/v1internal:streamGenerateContent", client = "IDE", provider = null, status = 200)
+                .copy(compressionState = ContextCompressionState.TITLE_GENERATION),
+            log(id = "terminal-classifier", path = "/v1internal:streamGenerateContent", client = "CLI", provider = null, status = 200)
+                .copy(compressionState = ContextCompressionState.TERMINAL_CLASSIFIER),
+            log(id = "web-search", path = "/v1internal:streamGenerateContent", client = "CLI", provider = null, status = 200)
+                .copy(compressionState = ContextCompressionState.WEB_SEARCH)
+        )
+
+        val onlyTasks = filterActivityLogs(
+            logs = mixedLogs,
+            query = "",
+            filter = ActivityLogFilter(compressionStates = setOf(ContextCompressionState.COMPRESSION_TASK))
+        )
+        assertEquals(listOf("cp-task"), onlyTasks.map { it.id })
+
+        val onlyTerminal = filterActivityLogs(
+            logs = mixedLogs,
+            query = "",
+            filter = ActivityLogFilter(compressionStates = setOf(ContextCompressionState.TERMINAL_CLASSIFIER))
+        )
+        assertEquals(listOf("terminal-classifier"), onlyTerminal.map { it.id })
+
+        val onlyWebSearch = filterActivityLogs(
+            logs = mixedLogs,
+            query = "",
+            filter = ActivityLogFilter(compressionStates = setOf(ContextCompressionState.WEB_SEARCH))
+        )
+        assertEquals(listOf("web-search"), onlyWebSearch.map { it.id })
+
+        val onlyCompressed = filterActivityLogs(
+            logs = mixedLogs,
+            query = "",
+            filter = ActivityLogFilter(compressionStates = setOf(ContextCompressionState.COMPRESSED))
+        )
+        assertEquals(listOf("compressed"), onlyCompressed.map { it.id })
+
+        val byQuery = filterActivityLogs(
+            logs = mixedLogs,
+            query = "checkpoint",
+            filter = ActivityLogFilter()
+        )
+        assertEquals(listOf("cp-task", "compressed"), byQuery.map { it.id })
+
+        val byTerminalQuery = filterActivityLogs(
+            logs = mixedLogs,
+            query = "终端交互",
+            filter = ActivityLogFilter()
+        )
+        assertEquals(listOf("terminal-classifier"), byTerminalQuery.map { it.id })
+
+        val byWebSearchQuery = filterActivityLogs(
+            logs = mixedLogs,
+            query = "联网搜索",
+            filter = ActivityLogFilter()
+        )
+        assertEquals(listOf("web-search"), byWebSearchQuery.map { it.id })
     }
 
     private fun log(

@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.ModelObservation
 import com.yuzhiqiang.antigravity.domain.model.resolveActivityIdentity
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
+import com.yuzhiqiang.antigravity.proxy.activity.ContextCompressionDetector
 import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
 import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
 import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
@@ -39,7 +40,8 @@ internal class OfficialPassthroughForwarder(
         val requestHeaders = if (isDebug) extractRequestHeaders(call) else null
         val requestBody = OfficialPassthroughRequestSupport.debugBody(rawBody, isDebug)
         val shouldRecord = isAiChatOrCompletion(path, modelId) || configStore.currentConfig.collectNonChatLogs
-        val sessionId = extractSessionId(call, rawBody)
+        val compressionDetection = ContextCompressionDetector.detect(rawBody, path)
+        val sessionId = extractSessionId(call, rawBody) ?: compressionDetection.extractedSessionId
 
         val incomingAuth = call.request.headers[HttpHeaders.Authorization]
         val incomingToken = incomingAuth?.removePrefix("Bearer ")?.removePrefix("bearer ")?.trim()
@@ -67,7 +69,7 @@ internal class OfficialPassthroughForwarder(
         val hostEmail = hostAccount?.email ?: fallbackEmail
 
         AppLog.i("Proxy/Forwarder") {
-            "🌐 官方转发 [$path] | 客户端=$clientSource | 原主账号=${hostEmail ?: "未知"} | 实际响应账号=${effectiveAccountEmail ?: "未知"}${if (isRelayed) " (⚡️接力生效)" else " (主账号原生)"}"
+            "🌐 官方转发 [$path] | 客户端=$clientSource | 原主账号=${hostEmail ?: "未知"} | 实际响应账号=${effectiveAccountEmail ?: "未知"}${if (isRelayed) " (⚡️接力生效)" else " (主账号原生)"} | 压缩状态=${compressionDetection.state}"
         }
 
         val logId = if (shouldRecord) {
@@ -86,6 +88,8 @@ internal class OfficialPassthroughForwarder(
                 routedAccountId = effectiveAccountId,
                 routedAccountEmail = effectiveAccountEmail,
                 isRelayed = isRelayed,
+                compressionState = compressionDetection.state,
+                checkpointIndex = compressionDetection.checkpointIndex,
                 requestHeaders = requestHeaders,
                 requestBody = requestBody
             )
@@ -375,6 +379,7 @@ internal fun extractSessionId(call: ApplicationCall, rawBodySnippet: CharSequenc
     }
     if (!rawBodySnippet.isNullOrEmpty()) {
         val snippet = if (rawBodySnippet.length > MAX_SESSION_SNIPPET_CHARS) rawBodySnippet.subSequence(0, MAX_SESSION_SNIPPET_CHARS) else rawBodySnippet
+        ContextCompressionDetector.extractSessionId(snippet)?.let { return it }
         SESSION_ID_JSON_REGEX.find(snippet)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }?.let {
             return it.trim()
         }

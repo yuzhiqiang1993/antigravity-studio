@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.proxy.activity.db
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
+import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.BufferOverflow
@@ -378,6 +379,8 @@ object ActivityDatabaseManager {
             errorMessage = errorMessage,
             errorSource = errorSource,
             hasPayload = hasPayload,
+            compressionState = compressionState.name,
+            checkpointIndex = checkpointIndex,
             modelIdentityJson = modelIdentityJson,
             extraMetadataJson = null
         )
@@ -446,7 +449,9 @@ object ActivityDatabaseManager {
             hostAccountEmail = hostAccountEmail,
             routedAccountId = routedAccountId,
             routedAccountEmail = routedAccountEmail,
-            isRelayed = isRelayed
+            isRelayed = isRelayed,
+            compressionState = ContextCompressionState.fromString(compressionState),
+            checkpointIndex = checkpointIndex
         )
     }
 }

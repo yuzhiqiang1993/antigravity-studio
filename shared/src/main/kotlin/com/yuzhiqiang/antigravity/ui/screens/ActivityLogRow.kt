@@ -2,6 +2,8 @@ package com.yuzhiqiang.antigravity.ui.screens
 
 import com.yuzhiqiang.antigravity.domain.model.generationTokensPerSecond
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Timer
@@ -33,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -40,18 +44,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
 import com.yuzhiqiang.antigravity.ui.components.HighlightedText
 import com.yuzhiqiang.antigravity.ui.components.StatusBadge
+import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.isDark
+import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 import com.yuzhiqiang.antigravity.ui.utils.calculateCacheHitRate
 import com.yuzhiqiang.antigravity.ui.utils.formatDuration
 import com.yuzhiqiang.antigravity.ui.utils.formatHitRate
@@ -68,7 +78,8 @@ internal fun ActivityLogRow(
     s: Strings,
     searchQuery: String,
     onClick: () -> Unit,
-    isPrivacyMode: Boolean = false
+    isPrivacyMode: Boolean = false,
+    onCopyNotice: ((String) -> Unit)? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
@@ -188,31 +199,58 @@ internal fun ActivityLogRow(
                             maxLines = 1
                         )
 
-                        val endpointDisplayName = remember(log.path, s) {
-                            s.activityEndpointDisplayName(log.path).ifBlank { log.path.ifBlank { "/" } }
+                        val isCompressionTask = log.compressionState == ContextCompressionState.COMPRESSION_TASK
+                        val isTitleGen = log.compressionState == ContextCompressionState.TITLE_GENERATION
+                        val isTerminalClassifier = log.compressionState == ContextCompressionState.TERMINAL_CLASSIFIER
+                        val isWebSearch = log.compressionState == ContextCompressionState.WEB_SEARCH
+
+                        val endpointDisplayName = remember(log.path, log.compressionState, s) {
+                            when (log.compressionState) {
+                                ContextCompressionState.COMPRESSION_TASK -> s.activityEndpointCompressionTask
+                                ContextCompressionState.TITLE_GENERATION -> s.activityEndpointTitleGen
+                                ContextCompressionState.TERMINAL_CLASSIFIER -> s.activityEndpointTerminalClassifier
+                                ContextCompressionState.WEB_SEARCH -> s.activityEndpointWebSearch
+                                else -> s.activityEndpointDisplayName(log.path).ifBlank { log.path.ifBlank { "/" } }
+                            }
+                        }
+
+                        val endpointBadgeContainerColor = when {
+                            isCompressionTask -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.9f)
+                            isTitleGen -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+                            isWebSearch -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f)
+                            isTerminalClassifier -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
+                            isAiChat -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+                            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                        }
+                        val endpointBadgeContentColor = when {
+                            isCompressionTask -> MaterialTheme.colorScheme.onTertiaryContainer
+                            isTitleGen -> MaterialTheme.colorScheme.onSecondaryContainer
+                            isWebSearch -> MaterialTheme.colorScheme.onSecondaryContainer
+                            isTerminalClassifier -> MaterialTheme.colorScheme.onSurfaceVariant
+                            isAiChat -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        val endpointBadgeBorderColor = when {
+                            isCompressionTask -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)
+                            isTitleGen -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
+                            isWebSearch -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
+                            isTerminalClassifier -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                            isAiChat -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                         }
 
                         Surface(
                             shape = RoundedCornerShape(4.dp),
-                            color = if (isAiChat) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-                            },
-                            border = BorderStroke(
-                                0.5.dp,
-                                if (isAiChat) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant.copy(
-                                    alpha = 0.4f
-                                )
-                            )
+                            color = endpointBadgeContainerColor,
+                            border = BorderStroke(0.5.dp, endpointBadgeBorderColor)
                         ) {
                             Text(
                                 text = endpointDisplayName,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 10.5.sp,
-                                    fontWeight = if (isAiChat) FontWeight.Bold else FontWeight.Medium
+                                    fontWeight = if (isAiChat || isCompressionTask || isTitleGen || isTerminalClassifier || isWebSearch) FontWeight.Bold else FontWeight.Medium
                                 ),
-                                color = if (isAiChat) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = endpointBadgeContentColor,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
@@ -312,7 +350,11 @@ internal fun ActivityLogRow(
                         }
                         val sid = log.sessionId
                         if (!sid.isNullOrBlank()) {
-                            SessionBadge(sessionId = sid)
+                            SessionBadge(
+                                sessionId = sid,
+                                s = s,
+                                onCopyNotice = onCopyNotice
+                            )
                         }
                         if (subtitleText.isNotEmpty()) {
                             HighlightedText(
@@ -560,34 +602,71 @@ private fun AccountBadge(
 @Composable
 private fun SessionBadge(
     sessionId: String,
+    s: Strings,
+    onCopyNotice: ((String) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
-    val shortId = if (sessionId.length > 8) sessionId.take(8) else sessionId
-    Surface(
-        shape = RoundedCornerShape(AppTokens.Radius.pill),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+    val isDark = MaterialTheme.isDark
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+
+    val targetBg = when {
+        isHovered -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.55f)
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val animatedBg by animateColorAsState(targetBg, tween(120), label = "SessionIdBadgeBg")
+
+    val targetBorder = when {
+        isHovered -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.55f else 0.40f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.40f)
+    }
+    val animatedBorder by animateColorAsState(targetBorder, tween(120), label = "SessionIdBadgeBorder")
+
+    val targetColor = when {
+        isHovered -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val animatedColor by animateColorAsState(targetColor, tween(120), label = "SessionIdBadgeColor")
+
+    StudioTooltip(text = s.sessionsCopySessionId) {
+        Surface(
+            shape = RoundedCornerShape(AppTokens.Radius.xs),
+            color = animatedBg,
+            border = BorderStroke(0.6.dp, animatedBorder),
+            modifier = modifier
+                .hoverable(interactionSource)
+                .pointerHoverIcon(PointerIcon.Hand)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple(),
+                    onClick = {
+                        copyToClipboard(sessionId)
+                        onCopyNotice?.invoke(s.sessionsCopySessionIdSuccess)
+                    }
+                )
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Forum,
-                contentDescription = null,
-                modifier = Modifier.size(10.dp),
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = shortId,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Medium
-                ),
-                color = MaterialTheme.colorScheme.primary
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = "ID: ${sessionId.take(8)}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = animatedColor,
+                    maxLines = 1
+                )
+                Icon(
+                    imageVector = Icons.Outlined.ContentCopy,
+                    contentDescription = null,
+                    modifier = Modifier.size(10.dp),
+                    tint = animatedColor.copy(alpha = if (isHovered) 1f else 0.65f)
+                )
+            }
         }
     }
 }
