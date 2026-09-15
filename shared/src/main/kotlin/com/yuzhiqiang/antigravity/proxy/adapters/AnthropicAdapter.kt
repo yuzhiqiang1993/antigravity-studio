@@ -173,7 +173,8 @@ class AnthropicAdapter : ProviderAdapter {
                         }
                         val eventResult = parsed.getOrThrow()
                         latestUsage = eventResult.usage
-                        for (chunk in eventResult.chunks) {
+                        val chunks = eventResult.chunks
+                        for ((chunkIndex, chunk) in chunks.withIndex()) {
                             val effectiveChunk = if (chunk is NeutralStreamChunk.Error) {
                                 chunk.copy(responseStarted = true)
                             } else {
@@ -183,7 +184,12 @@ class AnthropicAdapter : ProviderAdapter {
                                 sawCompletion = true
                             }
                             if (effectiveChunk is NeutralStreamChunk.Error) streamEnded = true
-                            emit(ObservedChunk(effectiveChunk, observedEvent.observedAtMs, observedEvent.eventId))
+                            emit(ObservedChunk(
+                                effectiveChunk,
+                                observedEvent.observedAtMs,
+                                observedEvent.eventId,
+                                isLastInEvent = chunkIndex == chunks.lastIndex || streamEnded
+                            ))
                             if (streamEnded) break
                         }
                     }

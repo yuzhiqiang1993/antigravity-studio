@@ -4,5 +4,6 @@ package com.yuzhiqiang.antigravity.proxy.model
 data class ObservedChunk(
     val chunk: NeutralStreamChunk,
     val observedAtMs: Long? = null,
-    val eventId: Long? = null
+    val eventId: Long? = null,
+    val isLastInEvent: Boolean = true
 )

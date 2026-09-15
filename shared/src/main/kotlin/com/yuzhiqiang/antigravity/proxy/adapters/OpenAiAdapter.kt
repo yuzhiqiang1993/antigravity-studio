@@ -127,7 +127,8 @@ class OpenAiAdapter : ProviderAdapter {
                         ))
                         return@execute
                     }
-                    for (chunk in parsed.getOrThrow()) {
+                    val chunks = parsed.getOrThrow()
+                    for ((chunkIndex, chunk) in chunks.withIndex()) {
                         if (chunk is NeutralStreamChunk.ToolCallDelta) {
                             val key = chunk.choiceIndex to chunk.index
                             if (key in closedToolCalls) {
@@ -153,7 +154,12 @@ class OpenAiAdapter : ProviderAdapter {
                             openToolCalls.removeAll(choiceTools)
                         }
                         if (effectiveChunk is NeutralStreamChunk.Error) streamEnded = true
-                        emit(ObservedChunk(effectiveChunk, observedEvent.observedAtMs, observedEvent.eventId))
+                        emit(ObservedChunk(
+                            effectiveChunk,
+                            observedEvent.observedAtMs,
+                            observedEvent.eventId,
+                            isLastInEvent = chunkIndex == chunks.lastIndex || streamEnded
+                        ))
                         if (streamEnded) break
                     }
                 }
@@ -314,7 +320,8 @@ class OpenAiAdapter : ProviderAdapter {
                             ))
                             return@execute
                         }
-                        parsed.getOrThrow().forEach { chunk ->
+                        val chunks = parsed.getOrThrow()
+                        chunks.forEachIndexed { chunkIndex, chunk ->
                             val effectiveChunk = if (chunk is NeutralStreamChunk.Error) {
                                 chunk.copy(responseStarted = true)
                             } else {
@@ -323,7 +330,12 @@ class OpenAiAdapter : ProviderAdapter {
                             if (effectiveChunk is NeutralStreamChunk.Completed || effectiveChunk is NeutralStreamChunk.Error) {
                                 completed = true
                             }
-                            emit(ObservedChunk(effectiveChunk, observedEvent.observedAtMs))
+                            emit(ObservedChunk(
+                                effectiveChunk,
+                                observedEvent.observedAtMs,
+                                observedEvent.eventId,
+                                isLastInEvent = chunkIndex == chunks.lastIndex || completed
+                            ))
                         }
                     }
                     if (!completed) {

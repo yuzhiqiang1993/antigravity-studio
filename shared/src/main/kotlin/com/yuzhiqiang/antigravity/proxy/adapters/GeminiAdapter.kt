@@ -123,7 +123,8 @@ class GeminiAdapter : ProviderAdapter {
                                 ))
                                 return@execute
                             }
-                            parsed.getOrThrow().forEach { chunk ->
+                            val chunks = parsed.getOrThrow()
+                            chunks.forEachIndexed { chunkIndex, chunk ->
                                 val effectiveChunk = if (chunk is NeutralStreamChunk.Error) {
                                     chunk.copy(responseStarted = true)
                                 } else {
@@ -131,8 +132,13 @@ class GeminiAdapter : ProviderAdapter {
                                 }
                                 if (effectiveChunk is NeutralStreamChunk.Completed) sawCompletion = true
                                 if (effectiveChunk is NeutralStreamChunk.Error) streamEnded = true
-                                emit(ObservedChunk(effectiveChunk, observedEvent.observedAtMs, observedEvent.eventId))
-                                if (streamEnded) return@forEach
+                                emit(ObservedChunk(
+                                    effectiveChunk,
+                                    observedEvent.observedAtMs,
+                                    observedEvent.eventId,
+                                    isLastInEvent = chunkIndex == chunks.lastIndex || streamEnded
+                                ))
+                                if (streamEnded) return@forEachIndexed
                             }
                         }
                         if (!sawCompletion && !streamEnded) {

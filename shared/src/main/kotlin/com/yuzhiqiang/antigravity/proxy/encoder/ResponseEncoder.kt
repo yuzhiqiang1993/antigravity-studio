@@ -12,6 +12,7 @@ import kotlinx.serialization.json.put
 
 /** 将中立流事件编码为 Gemini/Cloud Code 响应。 */
 object ResponseEncoder {
+    internal data class EncodedToolContent(val name: String, val arguments: JsonObject, val rawArgumentChars: Int)
     private val json = Json { ignoreUnknownKeys = true }
 
     class ResponseValidationException(val error: NeutralStreamChunk.Error) : IllegalArgumentException(error.message)
@@ -185,9 +186,9 @@ object ResponseEncoder {
     private fun adapterError(message: String): NeutralStreamChunk.Error =
         NeutralStreamChunk.Error(message, 502, source = StreamErrorSource.STUDIO_ADAPTER)
 
-    private fun toolArguments(call: PendingToolCall): Result<JsonObject> =
+    private fun toolArguments(call: PendingToolCall, rawArguments: String = call.arguments.toString()): Result<JsonObject> =
         if (call.name.isNullOrBlank()) Result.failure(IllegalArgumentException("Tool call name must not be blank"))
-        else parseArguments(call.arguments.toString())
+        else parseArguments(rawArguments)
 
     private fun toolDeltaConflicts(call: PendingToolCall, chunk: NeutralStreamChunk.ToolCallDelta): Boolean =
         chunk.argsText.isNotEmpty() || (!chunk.id.isNullOrBlank() && chunk.id != call.id) ||
@@ -338,6 +339,9 @@ object ResponseEncoder {
         private val emittedToolCalls = mutableSetOf<Pair<Int, Int>>()
         var emittedToolCallCount: Int = 0
             private set
+        // 与本次工具帧对应，复用解析后的参数；统计序列化留给后台。
+        internal var encodedToolContent: List<EncodedToolContent> = emptyList()
+            private set
         private val finishReasons = linkedMapOf<Int, String?>()
         private var streamFinished = false
         private var lastUsage: NeutralUsage? = null
@@ -348,6 +352,7 @@ object ResponseEncoder {
         val failureMessage: String? get() = failureError?.message
 
         fun encode(chunk: NeutralStreamChunk): List<String> {
+            encodedToolContent = emptyList()
             if (streamFinished) return emptyList()
             hasDeliverableContent = hasDeliverableContent || isDeliverableContent(chunk)
             return when (chunk) {
@@ -470,23 +475,28 @@ object ResponseEncoder {
                         (toolIndex == null || key.second == toolIndex)
             }.toSortedMap(compareBy<Pair<Int, Int>> { it.first }.thenBy { it.second })
             val frames = mutableListOf<String>()
+            val toolContent = mutableListOf<EncodedToolContent>()
             // 同批参数全部合法才释放，避免编码失败时把未写出的工具误记为已发送。
             for ((key, pending) in calls) {
-                val arguments = toolArguments(pending)
+                val rawArguments = pending.arguments.toString()
+                val arguments = toolArguments(pending, rawArguments)
                 if (arguments.isFailure) {
                     return encode(adapterError(arguments.exceptionOrNull()?.message ?: "Invalid tool arguments"))
                 }
                 frames.add(sse(wrapIfNeeded(toolCallPayload(
                     key.first, pending.id, pending.name, arguments.getOrThrow()
                 ))))
+                toolContent.add(EncodedToolContent(pending.name.orEmpty(), arguments.getOrThrow(), rawArguments.length))
             }
             emittedToolCalls.addAll(calls.keys)
             emittedToolCallCount += calls.size
+            encodedToolContent = toolContent
             return frames
         }
 
         /** 结束上游流，刷新所有工具调用、候选 Finish、最终 usage 与 DONE。 */
         fun finish(): List<String> {
+            encodedToolContent = emptyList()
             if (streamFinished || failureStatusCode != null) return emptyList()
             val frames = mutableListOf<String>()
             val candidateIndexes = linkedSetOf<Int>().apply {

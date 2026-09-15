@@ -9,7 +9,6 @@ import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
 import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
 import com.yuzhiqiang.antigravity.proxy.tokenizer.PerformanceTextBuffer
-import com.yuzhiqiang.antigravity.proxy.tokenizer.StandardPerformanceTokenizer
 import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -71,20 +70,66 @@ internal suspend fun streamProviderAttempt(
     var publishedFirstToken = false
     val firstChunkText = PerformanceTextBuffer()
     val totalContentText = PerformanceTextBuffer()
-    var firstContentEventId: Long? = null
+    var firstContentDelivered = false
+    var hasUnsupportedContent = false
+    var bufferedToolObservedAtMs: Long? = null
+    val eventFrames = mutableListOf<String>()
+    val eventTextParts = mutableListOf<String>()
+    val eventTools = mutableListOf<ResponseEncoder.EncodedToolContent>()
+    var eventHasOtherContent = false
+    var eventObservedAtMs: Long? = null
 
-    suspend fun emitFrames(frames: List<String>, deliversContent: Boolean = false) {
+    suspend fun emitFrames(
+        frames: List<String>,
+        textParts: List<String> = emptyList(),
+        tools: List<ResponseEncoder.EncodedToolContent> = emptyList(),
+        hasOtherContent: Boolean = false,
+        observedAtMs: Long? = null
+    ) {
         if (frames.isEmpty()) return
+        val deliversContent = textParts.isNotEmpty() || tools.isNotEmpty() || hasOtherContent
+        if (deliversContent) observedAtMs?.let(timingTracker::recordMeaningfulContent)
         onFrames(frames)
         committed = true
-        if (deliversContent) timingTracker.recordDelivery()
-        // 实时日志只发布已提交 attempt 的原始观测，未提交重试不能污染活动记录。
+        if (deliversContent) {
+            timingTracker.recordDelivery(clockMs(), deliversBufferedContent = tools.isNotEmpty())
+            for (part in textParts) {
+                totalContentText.append(part)
+                if (!firstContentDelivered) firstChunkText.append(part)
+            }
+            for (tool in tools) {
+                val name = tool.name.trim() + ":"
+                totalContentText.append(name)
+                totalContentText.appendJson(tool.arguments, tool.rawArgumentChars)
+                if (!firstContentDelivered) {
+                    firstChunkText.append(name)
+                    firstChunkText.appendJson(tool.arguments, tool.rawArgumentChars)
+                }
+            }
+            firstContentDelivered = true
+        }
+        // 实时日志只发布已交付内容，未提交重试不能污染活动记录。
         if (!publishedFirstToken) {
             timingTracker.deliveredSnapshot().firstTokenMs?.let {
                 onFirstToken(it)
                 publishedFirstToken = true
             }
         }
+    }
+
+    suspend fun flushEvent() {
+        emitFrames(
+            eventFrames.toList(),
+            eventTextParts.toList(),
+            eventTools.toList(),
+            eventHasOtherContent,
+            eventObservedAtMs
+        )
+        eventFrames.clear()
+        eventTextParts.clear()
+        eventTools.clear()
+        eventHasOtherContent = false
+        eventObservedAtMs = null
     }
 
     fun result(
@@ -114,7 +159,12 @@ internal suspend fun streamProviderAttempt(
             durationMs = durationMs,
             performanceText = totalContentText,
             firstChunkText = firstChunkText,
-            speedUnmeasurableReason = if (totalContentText.exceededLimit) SpeedUnmeasurableReason.CONTENT_LIMIT_EXCEEDED else if (!totalContentText.isNotEmpty()) SpeedUnmeasurableReason.INSUFFICIENT_TOKENS else null,
+            speedUnmeasurableReason = when {
+                hasUnsupportedContent -> SpeedUnmeasurableReason.UNSUPPORTED_CONTENT
+                totalContentText.exceededLimit -> SpeedUnmeasurableReason.CONTENT_LIMIT_EXCEEDED
+                !totalContentText.isNotEmpty() -> SpeedUnmeasurableReason.INSUFFICIENT_TOKENS
+                else -> null
+            },
             committed = committed,
             completed = completed,
             errorFrames = errorFrames
@@ -122,6 +172,7 @@ internal suspend fun streamProviderAttempt(
     }
 
     suspend fun fail(rawError: NeutralStreamChunk.Error): StreamAttemptResult {
+        if (eventFrames.isNotEmpty()) flushEvent()
         val error = mapError(rawError)
         val frames = encoder.encode(error)
         if (committed) emitFrames(frames)
@@ -129,11 +180,15 @@ internal suspend fun streamProviderAttempt(
     }
 
     suspend fun finish(): StreamAttemptResult {
-        val previousToolCount = encoder.emittedToolCallCount
+        if (eventFrames.isNotEmpty()) flushEvent()
         val frames = encoder.finish()
         val failure = encoder.failureError
         if (failure == null || committed) {
-            emitFrames(frames, failure == null && encoder.emittedToolCallCount > previousToolCount)
+            emitFrames(
+                frames,
+                tools = encoder.encodedToolContent,
+                observedAtMs = bufferedToolObservedAtMs
+            )
         }
         if (failure != null) return result(error = mapError(failure), errorFrames = frames)
         return result(completed = true)
@@ -196,32 +251,30 @@ internal suspend fun streamProviderAttempt(
         val meaningfulContent = isMeaningfulContentChunk(chunk)
         receivedModelContent = receivedModelContent || meaningfulContent
         if (meaningfulContent) {
-            observed.observedAtMs?.let(timingTracker::recordMeaningfulContent)
-            val chunkContentText = when (chunk) {
-                is NeutralStreamChunk.TextDelta -> chunk.text
-                is NeutralStreamChunk.ReasoningDelta -> chunk.thinkingText
-                is NeutralStreamChunk.ToolCallDelta -> StandardPerformanceTokenizer.formatToolCallText(chunk.name, chunk.argsText)
-                else -> ""
+            if (chunk is NeutralStreamChunk.InlineDataDelta) hasUnsupportedContent = true
+            when (chunk) {
+                is NeutralStreamChunk.TextDelta -> eventTextParts += chunk.text
+                is NeutralStreamChunk.ReasoningDelta -> eventTextParts += chunk.thinkingText
+                is NeutralStreamChunk.InlineDataDelta -> eventHasOtherContent = true
+                is NeutralStreamChunk.ToolCallDelta -> bufferedToolObservedAtMs = observed.observedAtMs
+                else -> Unit
             }
-            if (chunkContentText.isNotEmpty()) {
-                totalContentText.append(chunkContentText)
-                val currentEventId = observed.eventId ?: 1L
-                if (firstContentEventId == null) {
-                    firstContentEventId = currentEventId
-                    firstChunkText.append(chunkContentText)
-                } else if (observed.eventId != null && observed.eventId == firstContentEventId) {
-                    firstChunkText.append(chunkContentText)
-                }
+            if (chunk !is NeutralStreamChunk.ToolCallDelta) {
+                eventObservedAtMs = eventObservedAtMs ?: observed.observedAtMs
             }
         }
-        val previousToolCount = encoder.emittedToolCallCount
         val frames = encoder.encode(chunk)
         val failure = encoder.failureError
         if (failure != null) {
             if (committed) emitFrames(frames)
             return result(error = mapError(failure), errorFrames = frames)
         }
-        emitFrames(frames, meaningfulContent || encoder.emittedToolCallCount > previousToolCount)
+        if (frames.isNotEmpty()) eventFrames += frames
+        if (encoder.encodedToolContent.isNotEmpty()) {
+            eventTools += encoder.encodedToolContent
+            eventObservedAtMs = eventObservedAtMs ?: observed.observedAtMs ?: bufferedToolObservedAtMs
+        }
+        if (observed.isLastInEvent) flushEvent()
         if (frames.isEmpty() && chunk is NeutralStreamChunk.ToolCallDelta) {
             if (chunkReceivedAt - lastHeartbeatMs >= 1_000L) {
                 lastHeartbeatMs = chunkReceivedAt

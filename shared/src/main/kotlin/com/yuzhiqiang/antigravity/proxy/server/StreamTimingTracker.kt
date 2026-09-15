@@ -55,8 +55,14 @@ internal class StreamTimingTracker(
     )
 
     /** 仅在对应内容成功写出后公开候选指标，失败写入不能制造已交付首字。 */
-    fun recordDelivery() {
-        delivered = snapshot()
+    fun recordDelivery(atMs: Long, deliversBufferedContent: Boolean = false) {
+        val observed = snapshot()
+        if (observed.meaningfulEventCount == 0 ||
+            !deliversBufferedContent && observed.meaningfulEventCount == (delivered?.meaningfulEventCount ?: 0)) return
+        delivered = observed.copy(
+            firstTokenMs = delivered?.firstTokenMs ?: elapsed(atMs),
+            lastTokenMs = elapsed(atMs)
+        )
     }
 
     fun deliveredSnapshot(): StreamTimingSnapshot = delivered
