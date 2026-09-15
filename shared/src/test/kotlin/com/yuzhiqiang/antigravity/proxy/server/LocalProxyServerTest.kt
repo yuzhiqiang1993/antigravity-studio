@@ -89,4 +89,21 @@ class LocalProxyServerTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun fastSniffModelIdExtractsModelFromHeadAndTail() {
+        // 1. 头部命中
+        val headJson = """{"model": "models/gemini-2.5-pro", "contents": [{"parts": [{"text": "hello"}]}]}"""
+        assertEquals("gemini-2.5-pro", LocalProxyServer.fastSniffModelId(headJson))
+
+        // 2. 长报文尾部命中（当 contents 和超长上下文排在前面，model 被推到尾部）
+        val largePadding = "x".repeat(8192)
+        val tailJson = """{"contents": [{"parts": [{"text": "$largePadding"}]}], "model": "gemini-2.5-flash"}"""
+        // 验证快速嗅探尾部探测能力
+        assertEquals("gemini-2.5-flash", LocalProxyServer.fastSniffModelId(tailJson))
+
+        // 3. alternative key 字段支持
+        val planModelJson = """{"planModel": "models/gemini-3.7-thinking", "padding": "$largePadding"}"""
+        assertEquals("gemini-3.7-thinking", LocalProxyServer.fastSniffModelId(planModelJson))
+    }
 }

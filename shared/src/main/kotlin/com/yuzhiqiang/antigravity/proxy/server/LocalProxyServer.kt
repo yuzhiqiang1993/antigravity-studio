@@ -84,6 +84,8 @@ class LocalProxyServer(
                 serverEngine = server
                 _isRunning.value = true
                 _actualPort.value = candidatePort
+                // 启动成功后异步预热底层官方网关 HTTP/2 连接池，消除首包冷启动 TLS 延迟
+                com.yuzhiqiang.antigravity.network.StudioHttpClientFactory.prewarmGatewayConnection()
                 return Result.success(candidatePort)
             } catch (error: Exception) {
                 lastError = error
@@ -288,11 +290,21 @@ class LocalProxyServer(
             return
         }
         val pathModelId = extractPathModelId(path)
-        val sniffScope = if (rawBytes.size > 4096) rawBytes.decodeToString(0, 4096) else rawBytes.decodeToString()
-        val sniffedModelId = fastSniffModelId(sniffScope)
+        val sniffedModelId = if (rawBytes.size > 4096) {
+            val head = rawBytes.decodeToString(0, 4096)
+            val headId = fastSniffModelId(head)
+            if (headId != null) {
+                headId
+            } else {
+                val tail = rawBytes.decodeToString(rawBytes.size - 4096, rawBytes.size)
+                fastSniffModelId(tail)
+            }
+        } else {
+            fastSniffModelId(rawBytes.decodeToString())
+        }
         val initialModelId = sniffedModelId ?: pathModelId
 
-        // Fast-path: 若能明确嗅探出不是自定义模型（官方模型），直接快速透传，彻底跳过全量字符串解码与 JSON 解析
+        // Fast-path 1: 双向快速嗅探命中官方模型，直接秒级透传，彻底跳过全量字符串解码与 JSON 解析
         if (!isOfficialCatalogFetchPath(path) && !initialModelId.isNullOrBlank() && !RouteResolver.isPotentialCustomModelId(config, initialModelId)) {
             officialForwarder.forwardOfficial(
                 call = call,
@@ -308,6 +320,20 @@ class LocalProxyServer(
 
         if (isOfficialCatalogFetchPath(path)) {
             officialCatalogHandler.forwardOfficialCatalog(call, path, rawBody, timing)
+            return
+        }
+
+        // Fast-path 2: 即使双向截断未命中，在整包字符串上使用轻量正则检索模型 ID
+        // 若判定为官方模型，直接转发，彻底避免 AntigravityRequestParser.parseObject 构建整棵 AST 树的巨大 CPU/GC 瓶颈
+        val fastParsedModelId = initialModelId ?: FAST_MODEL_REGEX.find(rawBody)?.groupValues?.get(1)?.trim()?.removePrefix("models/")
+        if (!fastParsedModelId.isNullOrBlank() && !RouteResolver.isPotentialCustomModelId(config, fastParsedModelId)) {
+            officialForwarder.forwardOfficial(
+                call = call,
+                path = path,
+                rawBody = rawBytes,
+                modelId = fastParsedModelId,
+                timing = timing
+            )
             return
         }
 
@@ -556,20 +582,32 @@ class LocalProxyServer(
                 throw PayloadTooLargeException("Request body exceeds 32 MiB limit (Content-Length: $contentLength)")
             }
             val channel = call.receiveChannel()
-            val initialCapacity = contentLength?.takeIf { it in 1L..MAX_REQUEST_BODY_BYTES }?.toInt() ?: 16384
-            val output = java.io.ByteArrayOutputStream(initialCapacity)
-            val buffer = ByteArray(8192)
-            var totalBytes = 0L
-            while (!channel.isClosedForRead) {
-                val read = channel.readAvailable(buffer, 0, buffer.size)
-                if (read <= 0) break
-                totalBytes += read
-                if (totalBytes > MAX_REQUEST_BODY_BYTES) {
-                    throw PayloadTooLargeException("Request body exceeds 32 MiB limit")
+            if (contentLength != null && contentLength in 0L..MAX_REQUEST_BODY_BYTES) {
+                val total = contentLength.toInt()
+                val target = ByteArray(total)
+                var offset = 0
+                while (offset < total && !channel.isClosedForRead) {
+                    val read = channel.readAvailable(target, offset, total - offset)
+                    if (read <= 0) break
+                    offset += read
                 }
-                output.write(buffer, 0, read)
+                if (offset == total) target else target.copyOf(offset)
+            } else {
+                val initialCapacity = 16384
+                val output = java.io.ByteArrayOutputStream(initialCapacity)
+                val buffer = ByteArray(8192)
+                var totalBytes = 0L
+                while (!channel.isClosedForRead) {
+                    val read = channel.readAvailable(buffer, 0, buffer.size)
+                    if (read <= 0) break
+                    totalBytes += read
+                    if (totalBytes > MAX_REQUEST_BODY_BYTES) {
+                        throw PayloadTooLargeException("Request body exceeds 32 MiB limit")
+                    }
+                    output.write(buffer, 0, read)
+                }
+                output.toByteArray()
             }
-            output.toByteArray()
         }
     }
 
@@ -685,8 +723,17 @@ class LocalProxyServer(
 
         internal fun fastSniffModelId(rawBody: String): String? {
             if (rawBody.isEmpty()) return null
-            val searchScope = if (rawBody.length > 4096) rawBody.subSequence(0, 4096) else rawBody
-            return FAST_MODEL_REGEX.find(searchScope)?.groupValues?.get(1)?.trim()?.removePrefix("models/")
+            val headScope = if (rawBody.length > 4096) rawBody.subSequence(0, 4096) else rawBody
+            val headMatch = FAST_MODEL_REGEX.find(headScope)?.groupValues?.get(1)?.trim()?.removePrefix("models/")
+            if (headMatch != null) return headMatch
+
+            // 头部未命中且长度超过 4096 时，快速嗅探尾部 4096 字符（覆盖 contents/prompt 在前的大报文）
+            if (rawBody.length > 4096) {
+                val tailScope = rawBody.subSequence(rawBody.length - 4096, rawBody.length)
+                val tailMatch = FAST_MODEL_REGEX.find(tailScope)?.groupValues?.get(1)?.trim()?.removePrefix("models/")
+                if (tailMatch != null) return tailMatch
+            }
+            return null
         }
 
         internal fun isAllowedHost(hostHeader: String?): Boolean {

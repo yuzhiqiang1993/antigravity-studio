@@ -32,7 +32,15 @@ internal object OfficialPassthroughRequestSupport {
         overrideAccessToken: String? = null,
         forceSanitize: Boolean = false
     ) {
-        val sanitizedBody = sanitizeOfficialRequestBody(rawBody, forceSanitize = forceSanitize)
+        // 性能极致优化：首发请求对齐直连官方，跳过昂贵的全量 JSON AST 解析与序列化；
+        // 仅在遭遇 400 触发自愈重试（forceSanitize = true）或包含 Studio 等待占位符时执行清洗。
+        val sanitizedBody = if (forceSanitize) {
+            sanitizeOfficialRequestBody(rawBody, forceSanitize = true)
+        } else if (containsAsciiBytes(rawBody, STUDIO_WAIT_BYTES)) {
+            sanitizeOfficialRequestBody(rawBody, forceSanitize = false)
+        } else {
+            rawBody
+        }
         builder.method = call.request.httpMethod
         builder.header(HttpHeaders.AcceptEncoding, "identity")
         if (sanitizedBody.isNotEmpty() && builder.method != HttpMethod.Head) {

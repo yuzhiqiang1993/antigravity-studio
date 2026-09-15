@@ -59,7 +59,7 @@ class ByokForwardHandler(
         )
 
         val compressionDetection = ContextCompressionDetector.detect(rawBody, path)
-        val sessionId = extractSessionId(call, rawBody) ?: compressionDetection.extractedSessionId
+        val sessionId = extractSessionId(call, null as CharSequence?) ?: compressionDetection.extractedSessionId
 
         val logId = ActivityRecorder.startActivity(
             method = "POST",

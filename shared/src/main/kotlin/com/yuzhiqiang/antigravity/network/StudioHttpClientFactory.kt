@@ -6,6 +6,8 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
+import io.ktor.client.request.prepareRequest
+import kotlinx.coroutines.launch
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import java.util.concurrent.TimeUnit
@@ -85,6 +87,7 @@ object StudioHttpClientFactory {
                     dispatcher(sharedDispatcher)
                     connectionPool(sharedConnectionPool)
                     proxySelector(PlatformNetworkConfig.createSmartProxySelector())
+                    protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
                     retryOnConnectionFailure(true)
                     connectTimeout(15, TimeUnit.SECONDS)
                     readTimeout(900, TimeUnit.SECONDS)
@@ -105,6 +108,20 @@ object StudioHttpClientFactory {
                     isLenient = true
                     encodeDefaults = true
                 })
+            }
+        }
+    }
+
+    /**
+     * 官方网关连接快速预热。在后台协程中轻量发起 TLS 握手，使底层 OkHttp 连接池中
+     * 提前保活优质的 HTTP/2 活跃长连接，消除首个会话请求冷启动的 DNS/TLS 握手延迟。
+     */
+    fun prewarmGatewayConnection() {
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            runCatching {
+                gatewayClient.prepareRequest("https://daily-cloudcode-pa.googleapis.com") {
+                    method = io.ktor.http.HttpMethod.Head
+                }.execute { /* 仅完成 TLS 协商即返回，长连接自动留存于 sharedConnectionPool 中复用 */ }
             }
         }
     }
