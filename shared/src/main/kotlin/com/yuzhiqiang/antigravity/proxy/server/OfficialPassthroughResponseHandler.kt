@@ -106,12 +106,6 @@ internal class OfficialPassthroughResponseHandler(
             null
         }
 
-        val nonStreamingJson = responseBodyString?.let { text ->
-            runCatching { OfficialPassthroughJson.catalog.parseToJsonElement(text) }.getOrNull()
-        }
-        val nonStreamingUsage = nonStreamingJson?.let(OfficialPassthroughUsage::parseGeminiUsage)
-        val nonStreamingResponseModelId = nonStreamingJson?.let(OfficialPassthroughUsage::parseResponseModelId)
-
         var deliveryError: Throwable? = null
         try {
             onResponseStarted()
@@ -123,23 +117,40 @@ internal class OfficialPassthroughResponseHandler(
             throw error
         } finally {
             if (logId != null) {
+                val durationMs = timing.elapsedMs()
+                val failure = deliveryError
                 ActivityRecorder.finishActivity(
                     id = logId,
-                    statusCode = if (deliveryError == null) status else 502,
-                    durationMs = timing.elapsedMs(),
-                    errorMessage = deliveryError?.message,
-                    errorSource = deliveryError?.let { StreamErrorSource.STUDIO_PROXY.name },
-                    usage = nonStreamingUsage,
-                    responseModelId = nonStreamingResponseModelId,
-                    retryCount = attempt - 1,
-                    sessionId = sessionId,
-                    hostAccountEmail = hostAccountEmail,
-                    routedAccountId = routedAccountId,
-                    routedAccountEmail = routedAccountEmail,
-                    isRelayed = isRelayed,
-                    responseHeaders = responseHeaders,
-                    responseBody = if (isDebug) (responseBodyString ?: bodyBytes.decodeToString()) else null
+                    statusCode = if (failure == null) status else 502,
+                    durationMs = durationMs,
+                    errorMessage = failure?.message,
+                    errorSource = failure?.let { StreamErrorSource.STUDIO_PROXY.name },
+                    isStreaming = false,
+                    speedUnmeasurableReason = SpeedUnmeasurableReason.NON_STREAMING
                 )
+                ActivityStatisticsWorker.observationScope.launch {
+                    val json = responseBodyString?.let { text ->
+                        runCatching { OfficialPassthroughJson.catalog.parseToJsonElement(text) }.getOrNull()
+                    }
+                    ActivityRecorder.finishActivity(
+                        id = logId,
+                        statusCode = if (failure == null) status else 502,
+                        durationMs = durationMs,
+                        errorMessage = failure?.message,
+                        errorSource = failure?.let { StreamErrorSource.STUDIO_PROXY.name },
+                        usage = json?.let(OfficialPassthroughUsage::parseGeminiUsage),
+                        responseModelId = json?.let(OfficialPassthroughUsage::parseResponseModelId),
+                        isStreaming = false,
+                        retryCount = attempt - 1,
+                        sessionId = sessionId,
+                        hostAccountEmail = hostAccountEmail,
+                        routedAccountId = routedAccountId,
+                        routedAccountEmail = routedAccountEmail,
+                        isRelayed = isRelayed,
+                        responseHeaders = responseHeaders,
+                        responseBody = if (isDebug) (responseBodyString ?: bodyBytes.decodeToString()) else null
+                    )
+                }
             }
         }
         return OfficialResponseHandlingResult(status = status, responseStarted = true)
@@ -168,10 +179,8 @@ internal class OfficialPassthroughResponseHandler(
         val firstBuffer = ByteArray(8192)
         var firstRead = -1
         var firstReadError: Throwable? = null
-        var firstReadAt = timing.startTimeMs
         try {
             firstRead = source.readAvailable(firstBuffer)
-            firstReadAt = timing.nowMs()
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
             firstReadError = error
@@ -186,41 +195,41 @@ internal class OfficialPassthroughResponseHandler(
             )
         }
 
-        var lastReadAt = firstReadAt
         val timingTracker = StreamTimingTracker(timing.startTimeMs)
         var latestUsage: NeutralUsage? = null
         var latestResponseModelId: String? = null
-        val sseBuffer = StringBuilder()
         val debugStreamBody = if (isDebug) BoundedDebugTextBuffer() else null
         var streamErrorCaught: Throwable? = null
         val responseCompleted = kotlinx.coroutines.CompletableDeferred<Triple<Int, Throwable?, Long>>()
         var observationJob: kotlinx.coroutines.Job? = null
-        var observationLost = false
+        val observationLost = java.util.concurrent.atomic.AtomicBoolean(false)
         var responseDurationMs: Long? = null
         val firstChunkText = PerformanceTextBuffer()
         val totalContentText = PerformanceTextBuffer()
-        var sawFirstMeaningfulEvent = false
+        var firstContentDeliveryId: Long? = null
+        var hasUnsupportedContent = false
 
-        fun recordObservation(observation: OfficialSseObservation, atMs: Long) {
+        fun recordObservation(observation: OfficialSseObservation, atMs: Long, deliveryId: Long) {
+            hasUnsupportedContent = hasUnsupportedContent || observation.hasUnsupportedContent
             observation.usage?.let { latestUsage = it }
             observation.responseModelId?.let { latestResponseModelId = it }
             if (observation.hasMeaningfulContent) {
                 timingTracker.recordMeaningfulContent(atMs)
+                timingTracker.recordDelivery(atMs)
+                if (firstContentDeliveryId == null) firstContentDeliveryId = deliveryId
                 if (observation.textParts.isNotEmpty()) {
                     for (part in observation.textParts) {
                         totalContentText.append(part)
-                        if (!sawFirstMeaningfulEvent) {
+                        if (firstContentDeliveryId == deliveryId) {
                             firstChunkText.append(part)
                         }
                     }
-                    sawFirstMeaningfulEvent = true
                 }
             }
         }
 
         var publishedFirstToken = false
         fun publishFirstToken() {
-            timingTracker.recordDelivery()
             if (publishedFirstToken || logId == null) return
             val firstTokenMs = timingTracker.deliveredSnapshot().firstTokenMs ?: return
             ActivityRecorder.updateFirstToken(logId, firstTokenMs)
@@ -248,32 +257,30 @@ internal class OfficialPassthroughResponseHandler(
             call.response.headers.append("X-Accel-Buffering", "no")
             OfficialPassthroughHttpSupport.copyForwardResponseHeaders(call, response)
             call.respondBytesWriter(contentType = responseContentType, status = response.status) {
-                val observationChannel = Channel<Pair<ByteArray, Long>>(128)
+                val observationChannel = Channel<Triple<ByteArray, Long, Long>>(128)
+                var deliveryId = 0L
                 observationJob = ActivityStatisticsWorker.observationScope.launch {
+                    val observer = OfficialSseByteObserver(onRawEvent = { debugStreamBody?.append(it) })
                     try {
-                        for ((chunkBytes, atMs) in observationChannel) {
-                            val chunkText = chunkBytes.decodeToString()
-                            debugStreamBody?.append(chunkText)
-                            sseBuffer.append(chunkText)
-                            OfficialPassthroughUsage.extractObservationFromSseBuffer(sseBuffer) {
-                                recordObservation(it, atMs)
-                            }
+                        for ((chunkBytes, atMs, id) in observationChannel) {
+                            observer.accept(chunkBytes, atMs, id, ::recordObservation)
                             publishFirstToken()
                         }
-                        OfficialPassthroughUsage.extractObservationFromSseBuffer(sseBuffer, isFinal = true) {
-                            recordObservation(it, lastReadAt)
-                        }
+                        // 有缺口的未完成帧不能与 EOF 拼接，更不能成为“首字”。
+                        if (!observationLost.get()) observer.finish(::recordObservation)
                         publishFirstToken()
                     } catch (t: Throwable) {
                         if (t is kotlinx.coroutines.CancellationException) throw t
-                        observationLost = true
+                        observationLost.set(true)
+                        observationChannel.cancel()
                         AppLog.w("Proxy/Passthrough", throwable = t) { "流式旁路观测解析异常" }
                     }
                     val (finalStatus, failure, completedDurationMs) = responseCompleted.await()
                     if (logId != null) {
                         val streamTiming = timingTracker.deliveredSnapshot()
                         val reason = when {
-                            observationLost -> SpeedUnmeasurableReason.OBSERVATION_LOST
+                            observationLost.get() -> SpeedUnmeasurableReason.OBSERVATION_LOST
+                            hasUnsupportedContent -> SpeedUnmeasurableReason.UNSUPPORTED_CONTENT
                             totalContentText.exceededLimit -> SpeedUnmeasurableReason.CONTENT_LIMIT_EXCEEDED
                             !totalContentText.isNotEmpty() -> SpeedUnmeasurableReason.INSUFFICIENT_TOKENS
                             else -> SpeedUnmeasurableReason.STATISTICS_PENDING
@@ -291,26 +298,25 @@ internal class OfficialPassthroughResponseHandler(
                             stallCount = streamTiming.stallCount, stallDurationMs = streamTiming.stallDurationMs,
                             meaningfulChunkCount = streamTiming.meaningfulEventCount,
                             speedUnmeasurableReason = reason, isStreaming = true,
-                            usage = latestUsage, responseModelId = latestResponseModelId,
+                            usage = latestUsage.takeUnless { observationLost.get() }, responseModelId = latestResponseModelId,
                             retryCount = attempt - 1, sessionId = sessionId, hostAccountEmail = hostAccountEmail,
                             routedAccountId = routedAccountId, routedAccountEmail = routedAccountEmail,
                             isRelayed = isRelayed, responseHeaders = responseHeaders,
                             responseBody = debugStreamBody?.toString()
                         )
                         if (reason == SpeedUnmeasurableReason.STATISTICS_PENDING) {
-                            ActivityRecorder.completePerformanceAsync(logId, totalContentText, firstChunkText)
+                            ActivityRecorder.completePerformanceAsync(logId, totalContentText, firstChunkText, streamTiming.meaningfulEventCount)
                         }
                     }
                 }
 
                 try {
-                    // 1. 优先立即写出首包并 flush，实现首字零延迟交付
+                    // 1. 首包先写出并 flush，不等待统计解析。
                     writeFully(firstBuffer, 0, firstRead)
                     flush()
-                    if (observationChannel.trySend(firstBuffer.copyOf(firstRead) to firstReadAt).isFailure) {
-                        observationLost = true
-                        AppLog.w("Proxy/Passthrough") { "流式旁路观测队列已满，首帧旁路投递失败" }
-                    }
+                    val firstDeliveredAt = timing.nowMs()
+                    if (observationChannel.trySend(Triple(firstBuffer.copyOf(firstRead), firstDeliveredAt, deliveryId++)).isFailure)
+                        observationLost.set(true)
 
                     val buffer = ByteArray(8192)
                     while (!source.isClosedForRead) {
@@ -319,15 +325,15 @@ internal class OfficialPassthroughResponseHandler(
                             if (read < 0) break
                             continue
                         }
-                        lastReadAt = timing.nowMs()
                         // 2. 先发后审：立即写出给客户端，消除主传输管道上的 JSON 阻塞
                         writeFully(buffer, 0, read)
                         flush()
+                        val deliveredAt = timing.nowMs()
                         // 3. 异步旁路投递给后台协程，非阻塞解析 Usage 与 TTFT
-                        if (observationChannel.trySend(buffer.copyOf(read) to lastReadAt).isFailure) {
-                            observationLost = true
-                            AppLog.w("Proxy/Passthrough") { "流式旁路观测队列满载，丢弃旁路帧以保障客户端传输" }
-                        }
+                        // 第一次丢帧后停止投递，后台只解析连续前缀，不再复制或逐帧写警告。
+                        if (!observationLost.get() &&
+                            observationChannel.trySend(Triple(buffer.copyOf(read), deliveredAt, deliveryId++)).isFailure)
+                            observationLost.set(true)
                     }
                 } catch (streamError: Throwable) {
                     if (streamError is kotlinx.coroutines.CancellationException) throw streamError

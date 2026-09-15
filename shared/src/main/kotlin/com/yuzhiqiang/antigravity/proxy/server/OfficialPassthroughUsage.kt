@@ -22,7 +22,8 @@ internal data class OfficialSseObservation(
     val usage: NeutralUsage? = null,
     val responseModelId: String? = null,
     val hasMeaningfulContent: Boolean = false,
-    val textParts: List<String> = emptyList()
+    val textParts: List<String> = emptyList(),
+    val hasUnsupportedContent: Boolean = false
 )
 
 internal object OfficialPassthroughUsage {
@@ -142,21 +143,26 @@ internal object OfficialPassthroughUsage {
                 }
                 sb.toString()
             }
+        } else if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            trimmed
         } else {
-            trimmed.takeIf { it.startsWith("{") || it.startsWith("[") }.orEmpty()
+            // 标准 SSE 允许 event/id/comment 出现在 data 之前，不能静默跳过正文。
+            trimmed.lineSequence().map { it.trimEnd('\r') }
+                .filter { it.startsWith("data:") }
+                .joinToString("\n") { it.removePrefix("data:").trimStart() }
         }
         if (data.isEmpty() || data == "[DONE]") return OfficialSseObservation()
 
-        val jsonElement = runCatching {
-            OfficialPassthroughJson.catalog.parseToJsonElement(data)
-        }.getOrNull() ?: return OfficialSseObservation()
-        val textParts = runCatching { extractTextParts(jsonElement) }.getOrDefault(emptyList())
-        val hasMeaningful = textParts.isNotEmpty() || runCatching { containsMeaningfulContent(jsonElement) }.getOrDefault(false)
+        // 非法业务帧意味着正文观测有缺口，调用方必须使速率失效。
+        val jsonElement = OfficialPassthroughJson.catalog.parseToJsonElement(data)
+        val textParts = extractTextParts(jsonElement)
+        val hasMeaningful = textParts.isNotEmpty() || containsMeaningfulContent(jsonElement)
         return OfficialSseObservation(
-            usage = if (data.contains("usageMetadata", ignoreCase = true)) runCatching { parseGeminiUsage(jsonElement) }.getOrNull() else null,
-            responseModelId = if (data.contains("modelVersion", ignoreCase = true)) runCatching { parseResponseModelId(jsonElement) }.getOrNull() else null,
+            usage = if (data.contains("usageMetadata", ignoreCase = true)) parseGeminiUsage(jsonElement) else null,
+            responseModelId = if (data.contains("modelVersion", ignoreCase = true)) parseResponseModelId(jsonElement) else null,
             hasMeaningfulContent = hasMeaningful,
-            textParts = textParts
+            textParts = textParts,
+            hasUnsupportedContent = containsUncountedContent(jsonElement)
         )
     }
 
@@ -209,6 +215,29 @@ internal object OfficialPassthroughUsage {
         return roots.any { root ->
             val payload = (root["response"] as? JsonObject) ?: root
             containsMeaningfulCandidate(payload)
+        }
+    }
+
+    private fun containsUncountedContent(element: JsonElement): Boolean {
+        val roots = when (element) {
+            is JsonObject -> listOf(element)
+            is JsonArray -> element.filterIsInstance<JsonObject>()
+            else -> emptyList()
+        }
+        return roots.any { root ->
+            val payload = (root["response"] as? JsonObject) ?: root
+            val candidates = payload["candidates"] as? JsonArray ?: return@any false
+            candidates.any candidate@{ candidate ->
+                val content = (candidate as? JsonObject)?.get("content") as? JsonObject ?: return@candidate false
+                val parts = content["parts"] as? JsonArray ?: return@candidate false
+                parts.any part@{ value ->
+                    val part = value as? JsonObject ?: return@part false
+                    val inline = (part["inlineData"] ?: part["inline_data"]) as? JsonObject
+                    val code = part["executableCode"] as? JsonObject
+                    ((inline?.get("data") as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true) ||
+                        ((code?.get("code") as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true)
+                }
+            }
         }
     }
 

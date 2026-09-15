@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.proxy.server
 
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityStatisticsWorker
+import com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason
 import com.yuzhiqiang.antigravity.proxy.adapters.OpenAiChatCompletionsCodec
 import com.yuzhiqiang.antigravity.proxy.adapters.OpenAiResponsesCodec
 import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
@@ -29,10 +30,12 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -42,6 +45,56 @@ import kotlin.test.assertTrue
  * 不构造 ConfigStore（会更新全局身份注册表），也不使用读取全局网络配置的共享客户端。
  */
 class HttpStreamingTimingTest {
+    @Test
+    fun invalidObservationDoesNotBreakHttpOrLoseKnownPrefixFirstToken() = runBlocking {
+        ActivityStatisticsWorker.flush()
+        val id = ActivityRecorder.startActivity("POST", "/malformed-observation", providerName = "test", isOfficialPassthrough = true)
+        assertStreamingBeforeRelease(
+            listOf("""{"candidates":[{"content":{"parts":[{"text":"valid-prefix"}]}}]}""", "{invalid-json"),
+            listOf("valid-prefix", "invalid-json"),
+            """{"usageMetadata":{"promptTokenCount":7,"candidatesTokenCount":3,"totalTokenCount":10}}""",
+            decode = null, logId = id)
+        withTimeout(10_000L) { ActivityStatisticsWorker.flush() }
+        val log = ActivityRecorder.logs.value.first { it.id == id }
+        assertEquals(SpeedUnmeasurableReason.OBSERVATION_LOST, log.speedUnmeasurableReason)
+        assertTrue(requireNotNull(log.firstTokenMs) in 0..log.durationMs)
+        assertNull(log.tokensPerSecond)
+        assertNull(log.totalTokens)
+    }
+
+    @Test
+    fun lostObservationBeforeContentCannotInventFirstTokenOrFinalUsage() = runBlocking {
+        ActivityStatisticsWorker.flush()
+        val entered = CompletableDeferred<Unit>()
+        val release = java.util.concurrent.CountDownLatch(1)
+        // 仅在测试中阻塞旁路 dispatcher，确定性填满队列；HTTP dispatcher 不受影响。
+        val blocker = ActivityStatisticsWorker.observationScope.launch {
+            entered.complete(Unit)
+            check(release.await(30, java.util.concurrent.TimeUnit.SECONDS))
+        }
+        withTimeout(5_000L) { entered.await() }
+        val id = ActivityRecorder.startActivity("POST", "/observation-gap", providerName = "test", isOfficialPassthrough = true)
+        try {
+            val prefixes = (0..135).map { """{"modelVersion":"prefix-$it"}""" }
+            assertStreamingBeforeRelease(prefixes, (0..135).map { "prefix-$it" },
+                """{"candidates":[{"content":{"parts":[{"text":"must-not-be-first"}]}}],"usageMetadata":{"totalTokenCount":99}}""",
+                decode = null, logId = id)
+            assertFalse(ActivityRecorder.logs.value.first { it.id == id }.isPending)
+            release.countDown()
+            withTimeout(10_000L) { blocker.join(); ActivityStatisticsWorker.flush() }
+            val log = ActivityRecorder.logs.value.first { it.id == id }
+            assertEquals(SpeedUnmeasurableReason.OBSERVATION_LOST, log.speedUnmeasurableReason)
+            assertNull(log.firstTokenMs)
+            assertNull(log.tokensPerSecond)
+            assertNull(log.generationDurationMs)
+            assertNull(log.totalTokens)
+        } finally {
+            release.countDown()
+            blocker.join()
+            ActivityStatisticsWorker.flush()
+        }
+    }
+
     @Test
     fun officialPassthroughDeliversTextAndToolBeforeUpstreamCanFinish() = runBlocking {
         ActivityStatisticsWorker.flush()
@@ -113,13 +166,16 @@ class HttpStreamingTimingTest {
     @Test
     fun officialNonStreamingReportsStartedOnlyAtDeliveryAndPropagatesDeliveryFailure() = runBlocking {
         for (failDelivery in listOf(false, true)) {
+            val logId = ActivityRecorder.startActivity("POST", "/non-streaming-statistics",
+                providerName = "test", isOfficialPassthrough = true)
+            val body = """{"ok":true,"usageMetadata":{"promptTokenCount":7,"candidatesTokenCount":3,"totalTokenCount":10}}"""
             val completed = CompletableDeferred<Result<OfficialResponseHandlingResult>>()
             val client = HttpClient(ClientCIO)
             var port = 0
             val server = embeddedServer(ServerCIO, host = "127.0.0.1", port = 0) {
                 routing {
                     get("/upstream") {
-                        call.respondText("{\"ok\":true}", ContentType.Application.Json)
+                        call.respondText(body, ContentType.Application.Json)
                     }
                     get("/studio") {
                         var nowMs = 10L
@@ -132,7 +188,7 @@ class HttpStreamingTimingTest {
                                     path = "/v1/models/local:generateContent",
                                     modelId = "local",
                                     timing = timing,
-                                    logId = null,
+                                    logId = logId,
                                     isDebug = false,
                                     isStreaming = false,
                                     attempt = 1,
@@ -176,11 +232,21 @@ class HttpStreamingTimingTest {
                             assertEquals("模拟交付失败", completed.await().exceptionOrNull()?.message)
                         } else {
                             assertEquals(HttpStatusCode.OK, response.status)
-                            assertEquals("{\"ok\":true}", response.bodyAsText())
+                            assertEquals(body, response.bodyAsText())
                             completed.await().getOrThrow()
                         }
                     }
                 }
+                withTimeout(10_000L) { ActivityStatisticsWorker.flush() }
+                val log = ActivityRecorder.logs.value.first { it.id == logId }
+                assertEquals(if (failDelivery) 502 else 200, log.statusCode)
+                assertEquals(80L, log.durationMs)
+                assertEquals(10L, log.totalTokens)
+                assertEquals(7L, log.inputTokens)
+                assertEquals(3L, log.outputTokens)
+                assertNull(log.firstTokenMs)
+                assertNull(log.tokensPerSecond)
+                assertEquals(SpeedUnmeasurableReason.NON_STREAMING, log.speedUnmeasurableReason)
             } finally {
                 server.stop(0, 1_000)
                 client.close()
@@ -307,7 +373,7 @@ class HttpStreamingTimingTest {
                         }
                         assertTrue(received.contains("usageMetadata"))
                         assertTrue(received.contains("[DONE]"))
-                        assertEquals(1, Regex("functionCall").findAll(received).count())
+                        assertEquals(expectedContent.count { it == "functionCall" }, Regex("functionCall").findAll(received).count())
                     }
                     upstreamFinished.await()
                     forwardingFinished.await()
