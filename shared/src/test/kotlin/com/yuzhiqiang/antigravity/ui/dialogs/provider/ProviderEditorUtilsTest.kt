@@ -28,4 +28,15 @@ class ProviderEditorUtilsTest {
         assertEquals("512K", formatTokenDisplay(524_288L))
         assertEquals("1M", formatTokenDisplay(1_048_576L))
     }
+
+    @Test
+    fun normalizeBaseUrlAutomaticallyPrependsScheme() {
+        assertEquals("https://api.openai.com/v1", normalizeBaseUrl("api.openai.com/v1"))
+        assertEquals("https://api.deepseek.com", normalizeBaseUrl("api.deepseek.com"))
+        assertEquals("http://localhost:8000/v1", normalizeBaseUrl("localhost:8000/v1"))
+        assertEquals("http://127.0.0.1:11434/v1", normalizeBaseUrl("127.0.0.1:11434/v1"))
+        assertEquals("http://192.168.1.100:8000/v1", normalizeBaseUrl("http://192.168.1.100:8000/v1"))
+        assertEquals("https://api.example.com", normalizeBaseUrl("https://api.example.com"))
+        assertEquals("", normalizeBaseUrl("   "))
+    }
 }

@@ -59,8 +59,24 @@ fun parseCustomTokenInput(text: String): Long? {
     }
 }
 
+fun normalizeBaseUrl(url: String): String {
+    val trimmed = url.trim()
+    if (trimmed.isBlank()) return ""
+    if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+        return trimmed
+    }
+    val hostCandidate = trimmed.substringBefore('/').substringBefore(':').lowercase()
+    val scheme = if (hostCandidate == "localhost" || hostCandidate == "127.0.0.1" || hostCandidate == "::1") {
+        "http://"
+    } else {
+        "https://"
+    }
+    return "$scheme$trimmed"
+}
+
 fun suggestedEndpoints(baseUrl: String, protocol: ProviderProtocol): Pair<String, String> {
-    val base = baseUrl.trim().trimEnd('/')
+    val normalized = normalizeBaseUrl(baseUrl)
+    val base = normalized.trimEnd('/')
     if (base.isBlank()) return "" to ""
 
     return if (protocol == ProviderProtocol.GEMINI_GENERATE_CONTENT) {

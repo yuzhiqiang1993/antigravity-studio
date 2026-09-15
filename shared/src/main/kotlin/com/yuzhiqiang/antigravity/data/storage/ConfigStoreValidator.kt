@@ -54,13 +54,14 @@ internal object ConfigStoreValidator {
             require(provider.retryDelayMs >= 0L) {
                 "Provider ${provider.id} 的重试间隔不能为负数"
             }
-            validateEndpoint(provider.baseUrl.takeIf { it.isNotBlank() }, "Provider ${provider.id} Base URL")
-            validateEndpoint(provider.modelsEndpoint, "Provider ${provider.id} models endpoint")
-            validateEndpoint(provider.generateEndpoint, "Provider ${provider.id} generate endpoint")
-            validateHeaders(provider.headers.orEmpty(), "Provider ${provider.id} headers")
-            validateHeaders(provider.headerOverrides.orEmpty(), "Provider ${provider.id} header overrides")
-            validateParameters(provider.defaultParameters, "Provider ${provider.id} default parameters")
-            validateParameters(provider.parameterOverrides, "Provider ${provider.id} parameter overrides")
+            val providerLabel = provider.name.takeIf { it.isNotBlank() }?.let { "服务商「$it」" } ?: "Provider ${provider.id}"
+            validateEndpoint(provider.baseUrl.takeIf { it.isNotBlank() }, "$providerLabel Base URL")
+            validateEndpoint(provider.modelsEndpoint, "$providerLabel models endpoint")
+            validateEndpoint(provider.generateEndpoint, "$providerLabel generate endpoint")
+            validateHeaders(provider.headers.orEmpty(), "$providerLabel headers")
+            validateHeaders(provider.headerOverrides.orEmpty(), "$providerLabel header overrides")
+            validateParameters(provider.defaultParameters, "$providerLabel default parameters")
+            validateParameters(provider.parameterOverrides, "$providerLabel parameter overrides")
             provider.id
         }
         require(providerIds.size == providerIds.toSet().size) { "Provider ID 不能重复" }
@@ -190,21 +191,29 @@ internal object ConfigStoreValidator {
     private fun validateEndpoint(endpoint: String?, label: String) {
         endpoint?.trim()?.takeIf { it.isNotEmpty() }?.let { value ->
             val uri = runCatching { URI(value.replace("{model}", "model")) }.getOrNull()
-            require(uri?.let { parsed ->
-                parsed.scheme in setOf("http", "https") &&
-                        !parsed.host.isNullOrBlank() &&
-                        parsed.userInfo == null &&
-                        parsed.fragment == null &&
-                        (parsed.scheme.equals("https", ignoreCase = true) || isLoopbackHost(parsed.host))
-            } == true) {
-                "$label 必须是无内嵌凭据/片段的绝对 HTTPS 地址（回环地址可使用 HTTP）"
+            val host = uri?.let(::extractHost)
+            require(
+                uri != null &&
+                        uri.scheme?.lowercase() in setOf("http", "https") &&
+                        !host.isNullOrBlank() &&
+                        uri.rawUserInfo == null &&
+                        uri.fragment == null
+            ) {
+                "$label 必须是以 http:// 或 https:// 开头的有效地址"
             }
         }
     }
 
-    private fun isLoopbackHost(host: String): Boolean {
-        val normalized = host.trim().removePrefix("[").removeSuffix("]").lowercase()
-        return normalized == "localhost" || normalized == "127.0.0.1" || normalized == "::1"
+    private fun extractHost(uri: URI): String? {
+        uri.host?.takeIf { it.isNotBlank() }?.let { return it }
+        val authority = uri.rawAuthority ?: return null
+        val hostPort = authority.substringAfter('@')
+        val host = if (hostPort.startsWith('[')) {
+            hostPort.substringBefore(']').removePrefix("[")
+        } else {
+            hostPort.substringBefore(':')
+        }
+        return host.trim().takeIf { it.isNotEmpty() }
     }
 
     private fun isValidCustomRuntimeModelId(value: String): Boolean {

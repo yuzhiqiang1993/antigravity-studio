@@ -102,7 +102,16 @@ fun ProviderEditorDialog(
 
     var reasoningModelId by remember { mutableStateOf<String?>(null) }
 
+    fun ensureNormalizedBaseUrl() {
+        val normalized = normalizeBaseUrl(baseUrl)
+        if (normalized != baseUrl) {
+            baseUrl = normalized
+            updateSuggestedEndpoints()
+        }
+    }
+
     fun currentProvider(): Provider {
+        ensureNormalizedBaseUrl()
         val (sugModels, sugGen) = suggestedEndpoints(baseUrl, protocol)
         return Provider(
             id = providerId,
@@ -117,6 +126,7 @@ fun ProviderEditorDialog(
     }
 
     fun skipFetchAndConfigureManually() {
+        ensureNormalizedBaseUrl()
         fetchedModelConfigs = ProviderModelConfigMapper.createManualCatalogConfigs(initialModels)
         selectedModelIds = initialModels.map { it.providerModelId }.toSet()
         fetchError = null
@@ -125,6 +135,7 @@ fun ProviderEditorDialog(
     }
 
     fun fetchModelsFromRemote() {
+        ensureNormalizedBaseUrl()
         scope.launch {
             isFetching = true
             fetchError = null
@@ -157,6 +168,7 @@ fun ProviderEditorDialog(
     }
 
     fun requestModelCatalogDebug() {
+        ensureNormalizedBaseUrl()
         scope.launch {
             isDebugFetching = true
             try {
@@ -186,6 +198,7 @@ fun ProviderEditorDialog(
     }
 
     fun handleSave() {
+        ensureNormalizedBaseUrl()
         val hasIncomplete = fetchedModelConfigs.any {
             it.id in selectedModelIds && (it.inputTokenLimit == null || it.inputTokenLimit <= 0L || it.outputTokenLimit == null || it.outputTokenLimit <= 0L)
         }

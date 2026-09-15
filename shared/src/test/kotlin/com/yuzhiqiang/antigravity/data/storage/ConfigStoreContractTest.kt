@@ -214,6 +214,65 @@ class ConfigStoreContractTest {
         assertEquals(null, store.loadError.value)
     }
 
+    @Test
+    fun providersWithVariousHttpEndpointsAreAccepted() {
+        val store = ConfigStore(customRootDir = tempDir.toFile())
+        val testBaseUrls = listOf(
+            "http://192.168.1.100:8000/v1",
+            "http://10.0.0.5:8000/v1",
+            "http://local_ai_gateway:8080/v1",
+            "http://api.myserver.com:8080/v1",
+            "https://my_service:443/v1"
+        )
+        testBaseUrls.forEachIndexed { index, url ->
+            val provider = Provider(
+                id = "provider_$index",
+                name = "Provider $index",
+                protocol = ProviderProtocol.OPENAI_CHAT_COMPLETIONS,
+                baseUrl = url
+            )
+            val binding = ProviderModelBinding(
+                bindingId = "binding_$index",
+                providerConfigId = provider.id,
+                providerModelId = "model_$index",
+                displayName = "Model $index"
+            )
+            val variant = ModelRouteVariant(
+                variantId = "variant_$index",
+                catalogModelId = "model_$index",
+                runtimeModelId = "MODEL_PLACEHOLDER_M40${index}",
+                bindingId = binding.bindingId,
+                displayName = "Variant $index"
+            )
+            store.saveConfig(
+                AppConfig(
+                    providers = listOf(provider),
+                    providerModelBindings = listOf(binding),
+                    modelRouteVariants = listOf(variant)
+                )
+            )
+            assertEquals(url, store.currentConfig.providers.first().baseUrl)
+        }
+    }
+
+    @Test
+    fun providerWithInvalidSchemeIsRejected() {
+        val store = ConfigStore(customRootDir = tempDir.toFile())
+        val provider = Provider(
+            id = "provider_bad",
+            name = "Bad Provider",
+            protocol = ProviderProtocol.OPENAI_CHAT_COMPLETIONS,
+            baseUrl = "ftp://example.com/v1"
+        )
+        assertFailsWith<IllegalArgumentException> {
+            store.saveConfig(
+                AppConfig(
+                    providers = listOf(provider)
+                )
+            )
+        }
+    }
+
     private fun readSchemaVersion(path: Path): Int {
         return Json.parseToJsonElement(path.toFile().readText())
             .jsonObject

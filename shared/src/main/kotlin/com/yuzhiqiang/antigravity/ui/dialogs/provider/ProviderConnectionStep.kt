@@ -208,7 +208,15 @@ fun ProviderConnectionStep(
                     value = baseUrl,
                     onValueChange = onBaseUrlChange,
                     placeholder = s.providerBaseUrlPlaceholder,
-                    enabled = !isFetching
+                    enabled = !isFetching,
+                    modifier = Modifier.onFocusChanged { focusState ->
+                        if (!focusState.isFocused && baseUrl.isNotBlank()) {
+                            val normalized = normalizeBaseUrl(baseUrl)
+                            if (normalized != baseUrl) {
+                                onBaseUrlChange(normalized)
+                            }
+                        }
+                    }
                 )
                 Text(
                     text = s.providerBaseUrlDesc,
