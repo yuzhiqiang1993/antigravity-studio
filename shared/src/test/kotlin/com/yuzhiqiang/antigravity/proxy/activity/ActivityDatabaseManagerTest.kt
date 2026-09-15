@@ -132,6 +132,7 @@ class ActivityDatabaseManagerTest {
                 unattributedTokens = 10L,
                 totalTokens = 1960L,
                 requestHeaders = mapOf("Authorization" to "Bearer token"),
+                toolCallName = "grep_search",
                 requestBody = "{\"prompt\":\"solve math\"}"
             )
 
@@ -154,6 +155,7 @@ class ActivityDatabaseManagerTest {
             assertEquals(90L, restored.stallDurationMs, "stallDurationMs 应正确持久化与还原")
             assertEquals("host@test.com", restored.hostAccountEmail, "hostAccountEmail 应正确持久化与还原")
             assertEquals("target-account-id", restored.routedAccountId, "routedAccountId 应正确持久化与还原")
+            assertEquals("grep_search", restored.toolCallName, "toolCallName 应正确持久化与还原")
 
             // 验证复杂 ModelIdentity 的完整还原（非单一字符串降级）
             assertNotNull(restored.modelIdentity, "ModelIdentity 应完整反序列化")

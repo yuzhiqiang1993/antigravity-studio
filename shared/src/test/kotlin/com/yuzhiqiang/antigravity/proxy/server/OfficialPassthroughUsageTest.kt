@@ -221,4 +221,22 @@ class OfficialPassthroughUsageTest {
         assertEquals(null, tracker.snapshot().firstTokenMs)
     }
 
+    @Test
+    fun extractsToolCallNameFromGeminiFunctionCallPayload() {
+        val sse = "data: {\"response\": {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"functionCall\": {\"name\": \"run_command\", \"args\": {\"CommandLine\": \"ls\"}}}]}}]}}\n\n"
+        val buffer = StringBuilder(sse)
+        val observation = OfficialPassthroughUsage.extractObservationFromSseBuffer(buffer)
+        assertEquals("run_command", observation.toolCallName)
+        assertTrue(observation.hasMeaningfulContent)
+    }
+
+    @Test
+    fun plainTextHasNullToolCallName() {
+        val sse = "data: {\"response\": {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"text\": \"Hello, how can I help you?\"}]}}]}}\n\n"
+        val buffer = StringBuilder(sse)
+        val observation = OfficialPassthroughUsage.extractObservationFromSseBuffer(buffer)
+        assertEquals(null, observation.toolCallName)
+        assertTrue(observation.hasMeaningfulContent)
+    }
+
 }

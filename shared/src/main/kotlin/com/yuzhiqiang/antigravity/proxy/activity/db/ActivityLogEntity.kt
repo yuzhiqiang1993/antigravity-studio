@@ -149,6 +149,9 @@ data class ActivityLogEntity(
     @ColumnInfo(name = "checkpoint_index")
     val checkpointIndex: Int? = null,
 
+    @ColumnInfo(name = "tool_call_name")
+    val toolCallName: String? = null,
+
     // --- 弹性演进余地槽位 ---
     @ColumnInfo(name = "model_identity_json")
     val modelIdentityJson: String? = null,

@@ -378,6 +378,7 @@ class ByokForwardHandler(
                 ?: SpeedUnmeasurableReason.STATISTICS_PENDING,
             isStreaming = true,
             retryCount = attempt - 1,
+            toolCallName = finalResult?.toolCallName,
             responseBody = if (isDebug) sseBuffer?.toString() else null
         )
         finalResult?.takeIf { it.speedUnmeasurableReason == null }?.performanceText?.let { text ->

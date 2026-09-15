@@ -63,9 +63,18 @@ interface ActivityStrings {
     val activityEndpointTitleGen: String
     val activityEndpointTerminalClassifier: String
     val activityEndpointWebSearch: String
+    val activityEndpointPendingResponse: String
+    val activityEndpointChatResponse: String
+    val activityEndpointCodeSearch: String
+    val activityEndpointFileRead: String
+    val activityEndpointCodeEdit: String
+    val activityEndpointCommandExec: String
+    val activityEndpointWebSearchTool: String
+    fun activityEndpointCustomTool(name: String): String
     val activityContextCompressedBadge: String
     fun activityContextCompressedWithIndexBadge(index: Int): String
     val activityDetailContextStateLabel: String
+    val activityDetailToolCall: String
     val activityContextNormal: String
     val activityContextCompressionTaskDesc: String
     val activityContextCompressedDesc: String
@@ -75,6 +84,7 @@ interface ActivityStrings {
     fun activityFilterMatches(shown: Int, total: Int): String
     fun activityFilterSelectedDimension(label: String, count: Int): String
     val activityTokenInput: String
+    val activityTokenThinking: String
     val activityTokenOutput: String
     val activityTokenCache: String
     val activityTokenTotal: String
@@ -229,9 +239,18 @@ object ActivityStringsZh : ActivityStrings {
     override val activityEndpointTitleGen = "会话标题生成"
     override val activityEndpointTerminalClassifier = "终端交互检测"
     override val activityEndpointWebSearch = "联网搜索"
+    override val activityEndpointPendingResponse = "正在响应"
+    override val activityEndpointChatResponse = "会话回复"
+    override val activityEndpointCodeSearch = "代码检索"
+    override val activityEndpointFileRead = "文件阅读"
+    override val activityEndpointCodeEdit = "代码编辑"
+    override val activityEndpointCommandExec = "命令执行"
+    override val activityEndpointWebSearchTool = "联网检索"
+    override fun activityEndpointCustomTool(name: String) = "工具: $name"
     override val activityContextCompressedBadge = "压缩上下文"
     override fun activityContextCompressedWithIndexBadge(index: Int) = "压缩上下文 #$index"
     override val activityDetailContextStateLabel = "上下文状态"
+    override val activityDetailToolCall = "智能体操作"
     override val activityContextNormal = "完整上下文"
     override val activityContextCompressionTaskDesc = "上下文压缩任务 (Checkpointer 摘要)"
     override val activityContextCompressedDesc = "运行于已压缩上下文 (含 Checkpoint 摘要)"
@@ -242,6 +261,7 @@ object ActivityStringsZh : ActivityStrings {
     override fun activityFilterMatches(shown: Int, total: Int) = "匹配 $shown / $total 条"
     override fun activityFilterSelectedDimension(label: String, count: Int) = "$label $count"
     override val activityTokenInput = "输入"
+    override val activityTokenThinking = "思考"
     override val activityTokenOutput = "输出"
     override val activityTokenCache = "缓存"
     override val activityTokenTotal = "总计"
@@ -399,9 +419,18 @@ object ActivityStringsEn : ActivityStrings {
     override val activityEndpointTitleGen = "Title Generation"
     override val activityEndpointTerminalClassifier = "Terminal Interaction Check"
     override val activityEndpointWebSearch = "Web Search"
+    override val activityEndpointPendingResponse = "Responding"
+    override val activityEndpointChatResponse = "Chat Response"
+    override val activityEndpointCodeSearch = "Code Search"
+    override val activityEndpointFileRead = "File Read"
+    override val activityEndpointCodeEdit = "Code Edit"
+    override val activityEndpointCommandExec = "Command Execution"
+    override val activityEndpointWebSearchTool = "Web Search"
+    override fun activityEndpointCustomTool(name: String) = "Tool: $name"
     override val activityContextCompressedBadge = "Compressed Context"
     override fun activityContextCompressedWithIndexBadge(index: Int) = "Compressed Context #$index"
     override val activityDetailContextStateLabel = "Context State"
+    override val activityDetailToolCall = "Agent Action"
     override val activityContextNormal = "Full Context"
     override val activityContextCompressionTaskDesc = "Compression Task (Checkpointer Summary)"
     override val activityContextCompressedDesc = "Running on Compressed Context (with Checkpoint Summary)"
@@ -412,6 +441,7 @@ object ActivityStringsEn : ActivityStrings {
     override fun activityFilterMatches(shown: Int, total: Int) = "$shown of $total matching"
     override fun activityFilterSelectedDimension(label: String, count: Int) = "$label: $count"
     override val activityTokenInput = "Input"
+    override val activityTokenThinking = "Thinking"
     override val activityTokenOutput = "Output"
     override val activityTokenCache = "Cache"
     override val activityTokenTotal = "Total"

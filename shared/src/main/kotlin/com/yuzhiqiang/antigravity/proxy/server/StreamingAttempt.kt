@@ -29,6 +29,7 @@ internal data class StreamAttemptResult(
     val performanceText: PerformanceTextBuffer? = null,
     val firstChunkText: PerformanceTextBuffer? = null,
     val speedUnmeasurableReason: String? = null,
+    val toolCallName: String? = null,
     val committed: Boolean,
     val completed: Boolean,
     // 尚未提交时由调用方决定重试还是写出，保留当前编码器的 usage 与结束原因。
@@ -58,6 +59,7 @@ internal suspend fun streamProviderAttempt(
 ): StreamAttemptResult {
     var latestUsage: NeutralUsage? = null
     var responseModelId: String? = null
+    var capturedToolCallName: String? = null
     var committed = false
     var sawCompleted = false
     var sawCandidateFinish = false
@@ -98,6 +100,9 @@ internal suspend fun streamProviderAttempt(
                 if (!firstContentDelivered) firstChunkText.append(part)
             }
             for (tool in tools) {
+                if (capturedToolCallName == null && tool.name.isNotBlank()) {
+                    capturedToolCallName = tool.name.trim()
+                }
                 val name = tool.name.trim() + ":"
                 totalContentText.append(name)
                 totalContentText.appendJson(tool.arguments, tool.rawArgumentChars)
@@ -165,6 +170,7 @@ internal suspend fun streamProviderAttempt(
                 !totalContentText.isNotEmpty() -> SpeedUnmeasurableReason.INSUFFICIENT_TOKENS
                 else -> null
             },
+            toolCallName = capturedToolCallName,
             committed = committed,
             completed = completed,
             errorFrames = errorFrames

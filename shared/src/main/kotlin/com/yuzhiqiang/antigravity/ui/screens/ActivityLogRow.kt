@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
+import com.yuzhiqiang.antigravity.domain.model.AgentActionClassifier
+import com.yuzhiqiang.antigravity.domain.model.AgentActionType
 import com.yuzhiqiang.antigravity.domain.model.generationTokensPerSecond
 
 import androidx.compose.animation.animateColorAsState
@@ -204,13 +206,30 @@ internal fun ActivityLogRow(
                         val isTerminalClassifier = log.compressionState == ContextCompressionState.TERMINAL_CLASSIFIER
                         val isWebSearch = log.compressionState == ContextCompressionState.WEB_SEARCH
 
-                        val endpointDisplayName = remember(log.path, log.compressionState, s) {
+                        val actionType = remember(log.toolCallName) { AgentActionClassifier.classify(log.toolCallName) }
+
+                        val endpointDisplayName = remember(log.path, log.compressionState, log.toolCallName, actionType, isAiChat, log.isPending, s) {
                             when (log.compressionState) {
                                 ContextCompressionState.COMPRESSION_TASK -> s.activityEndpointCompressionTask
                                 ContextCompressionState.TITLE_GENERATION -> s.activityEndpointTitleGen
                                 ContextCompressionState.TERMINAL_CLASSIFIER -> s.activityEndpointTerminalClassifier
                                 ContextCompressionState.WEB_SEARCH -> s.activityEndpointWebSearch
-                                else -> s.activityEndpointDisplayName(log.path).ifBlank { log.path.ifBlank { "/" } }
+                                else -> when (actionType) {
+                                    AgentActionType.CODE_SEARCH -> s.activityEndpointCodeSearch
+                                    AgentActionType.FILE_READ -> s.activityEndpointFileRead
+                                    AgentActionType.CODE_EDIT -> s.activityEndpointCodeEdit
+                                    AgentActionType.COMMAND_EXEC -> s.activityEndpointCommandExec
+                                    AgentActionType.WEB_SEARCH -> s.activityEndpointWebSearchTool
+                                    AgentActionType.CUSTOM_TOOL -> s.activityEndpointCustomTool(log.toolCallName.orEmpty())
+                                    AgentActionType.CHAT_RESPONSE -> {
+                                        if (isAiChat) {
+                                            if (log.isPending) s.activityEndpointPendingResponse
+                                            else s.activityEndpointChatResponse
+                                        } else {
+                                            s.activityEndpointDisplayName(log.path).ifBlank { log.path.ifBlank { "/" } }
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -219,6 +238,11 @@ internal fun ActivityLogRow(
                             isTitleGen -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
                             isWebSearch -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f)
                             isTerminalClassifier -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
+                            actionType == AgentActionType.COMMAND_EXEC -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+                            actionType == AgentActionType.CODE_EDIT -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
+                            actionType == AgentActionType.CODE_SEARCH -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+                            actionType == AgentActionType.FILE_READ -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
+                            actionType == AgentActionType.CUSTOM_TOOL -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f)
                             isAiChat -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
                             else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
                         }
@@ -227,6 +251,11 @@ internal fun ActivityLogRow(
                             isTitleGen -> MaterialTheme.colorScheme.onSecondaryContainer
                             isWebSearch -> MaterialTheme.colorScheme.onSecondaryContainer
                             isTerminalClassifier -> MaterialTheme.colorScheme.onSurfaceVariant
+                            actionType == AgentActionType.COMMAND_EXEC -> MaterialTheme.colorScheme.onSecondaryContainer
+                            actionType == AgentActionType.CODE_EDIT -> MaterialTheme.colorScheme.onTertiaryContainer
+                            actionType == AgentActionType.CODE_SEARCH -> MaterialTheme.colorScheme.primary
+                            actionType == AgentActionType.FILE_READ -> MaterialTheme.colorScheme.onSurfaceVariant
+                            actionType == AgentActionType.CUSTOM_TOOL -> MaterialTheme.colorScheme.onSecondaryContainer
                             isAiChat -> MaterialTheme.colorScheme.primary
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
@@ -235,6 +264,11 @@ internal fun ActivityLogRow(
                             isTitleGen -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
                             isWebSearch -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
                             isTerminalClassifier -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                            actionType == AgentActionType.COMMAND_EXEC -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
+                            actionType == AgentActionType.CODE_EDIT -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)
+                            actionType == AgentActionType.CODE_SEARCH -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                            actionType == AgentActionType.FILE_READ -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            actionType == AgentActionType.CUSTOM_TOOL -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
                             isAiChat -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
                             else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                         }
@@ -383,6 +417,18 @@ internal fun ActivityLogRow(
                                 if (log.inputTokens != null && log.inputTokens > 0) {
                                     Text(
                                         text = "${s.activityTokenInput} ${formatTokens(log.inputTokens)}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                                    )
+                                    Text(
+                                        text = "·",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                    )
+                                }
+                                if (log.reasoningTokens != null && log.reasoningTokens > 0) {
+                                    Text(
+                                        text = "${s.activityTokenThinking} ${formatTokens(log.reasoningTokens)}",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                                     )

@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.dialogs
 
+import com.yuzhiqiang.antigravity.domain.model.AgentActionClassifier
+import com.yuzhiqiang.antigravity.domain.model.AgentActionType
 import com.yuzhiqiang.antigravity.domain.model.generationTokensPerSecond
 
 import androidx.compose.foundation.background
@@ -201,6 +203,19 @@ fun ActivityDetailDialog(
                             ContextCompressionState.NONE -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
                         DetailItemRow(s.activityDetailContextStateLabel, contextDesc, highlightColor = contextColor)
+                        log.toolCallName?.let { toolName ->
+                            val actionType = AgentActionClassifier.classify(toolName)
+                            val actionDesc = when (actionType) {
+                                AgentActionType.CODE_SEARCH -> "${s.activityEndpointCodeSearch} ($toolName)"
+                                AgentActionType.FILE_READ -> "${s.activityEndpointFileRead} ($toolName)"
+                                AgentActionType.CODE_EDIT -> "${s.activityEndpointCodeEdit} ($toolName)"
+                                AgentActionType.COMMAND_EXEC -> "${s.activityEndpointCommandExec} ($toolName)"
+                                AgentActionType.WEB_SEARCH -> "${s.activityEndpointWebSearchTool} ($toolName)"
+                                AgentActionType.CUSTOM_TOOL -> s.activityEndpointCustomTool(toolName)
+                                AgentActionType.CHAT_RESPONSE -> s.activityEndpointChatResponse
+                            }
+                            DetailItemRow(s.activityDetailToolCall, actionDesc, highlightColor = MaterialTheme.colorScheme.secondary)
+                        }
                         if (log.retryCount > 0) {
                             DetailItemRow(
                                 s.activityRetryCount,

@@ -381,6 +381,7 @@ object ActivityDatabaseManager {
             hasPayload = hasPayload,
             compressionState = compressionState.name,
             checkpointIndex = checkpointIndex,
+            toolCallName = toolCallName,
             modelIdentityJson = modelIdentityJson,
             extraMetadataJson = null
         )
@@ -451,7 +452,8 @@ object ActivityDatabaseManager {
             routedAccountEmail = routedAccountEmail,
             isRelayed = isRelayed,
             compressionState = ContextCompressionState.fromString(compressionState),
-            checkpointIndex = checkpointIndex
+            checkpointIndex = checkpointIndex,
+            toolCallName = toolCallName
         )
     }
 }

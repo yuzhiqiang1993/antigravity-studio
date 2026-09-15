@@ -23,7 +23,8 @@ internal data class OfficialSseObservation(
     val responseModelId: String? = null,
     val hasMeaningfulContent: Boolean = false,
     val textParts: List<String> = emptyList(),
-    val hasUnsupportedContent: Boolean = false
+    val hasUnsupportedContent: Boolean = false,
+    val toolCallName: String? = null
 )
 
 internal object OfficialPassthroughUsage {
@@ -81,6 +82,8 @@ internal object OfficialPassthroughUsage {
         var foundUsage: NeutralUsage? = null
         var responseModelId: String? = null
         var hasMeaningfulContent = false
+        var hasUnsupportedContent = false
+        var capturedToolCallName: String? = null
         while (true) {
             val boundary = findEventBoundary(buffer)
             if (boundary != null) {
@@ -91,7 +94,9 @@ internal object OfficialPassthroughUsage {
                 onEvent(observation)
                 observation.usage?.let { foundUsage = it }
                 observation.responseModelId?.let { responseModelId = it }
+                observation.toolCallName?.let { if (capturedToolCallName == null) capturedToolCallName = it }
                 hasMeaningfulContent = hasMeaningfulContent || observation.hasMeaningfulContent
+                hasUnsupportedContent = hasUnsupportedContent || observation.hasUnsupportedContent
             } else if (isFinal && buffer.isNotEmpty()) {
                 val rawEvent = buffer.toString()
                 buffer.clear()
@@ -99,7 +104,9 @@ internal object OfficialPassthroughUsage {
                 onEvent(observation)
                 observation.usage?.let { foundUsage = it }
                 observation.responseModelId?.let { responseModelId = it }
+                observation.toolCallName?.let { if (capturedToolCallName == null) capturedToolCallName = it }
                 hasMeaningfulContent = hasMeaningfulContent || observation.hasMeaningfulContent
+                hasUnsupportedContent = hasUnsupportedContent || observation.hasUnsupportedContent
                 break
             } else {
                 break
@@ -108,7 +115,9 @@ internal object OfficialPassthroughUsage {
         return OfficialSseObservation(
             usage = foundUsage,
             responseModelId = responseModelId,
-            hasMeaningfulContent = hasMeaningfulContent
+            hasMeaningfulContent = hasMeaningfulContent,
+            hasUnsupportedContent = hasUnsupportedContent,
+            toolCallName = capturedToolCallName
         )
     }
 
@@ -156,14 +165,46 @@ internal object OfficialPassthroughUsage {
         // 非法业务帧意味着正文观测有缺口，调用方必须使速率失效。
         val jsonElement = OfficialPassthroughJson.catalog.parseToJsonElement(data)
         val textParts = extractTextParts(jsonElement)
+        val toolCallName = if (data.contains("functionCall", ignoreCase = true) || data.contains("function_call", ignoreCase = true)) {
+            extractToolCallName(jsonElement)
+        } else {
+            null
+        }
         val hasMeaningful = textParts.isNotEmpty() || containsMeaningfulContent(jsonElement)
         return OfficialSseObservation(
             usage = if (data.contains("usageMetadata", ignoreCase = true)) parseGeminiUsage(jsonElement) else null,
             responseModelId = if (data.contains("modelVersion", ignoreCase = true)) parseResponseModelId(jsonElement) else null,
             hasMeaningfulContent = hasMeaningful,
             textParts = textParts,
-            hasUnsupportedContent = containsUncountedContent(jsonElement)
+            hasUnsupportedContent = containsUncountedContent(jsonElement),
+            toolCallName = toolCallName
         )
+    }
+
+    internal fun extractToolCallName(jsonElement: JsonElement): String? {
+        val roots = when (jsonElement) {
+            is JsonObject -> listOf(jsonElement)
+            is JsonArray -> jsonElement.filterIsInstance<JsonObject>()
+            else -> emptyList()
+        }
+        for (root in roots) {
+            val payload = (root["response"] as? JsonObject) ?: root
+            val candidates = payload["candidates"] as? JsonArray ?: continue
+            for (candidate in candidates.filterIsInstance<JsonObject>()) {
+                val content = candidate["content"] as? JsonObject ?: continue
+                val parts = content["parts"] as? JsonArray ?: continue
+                for (part in parts.filterIsInstance<JsonObject>()) {
+                    val fnCall = (part["functionCall"] as? JsonObject) ?: (part["function_call"] as? JsonObject)
+                    if (fnCall != null) {
+                        val name = (fnCall["name"] as? JsonPrimitive)?.contentOrNull?.trim()
+                        if (!name.isNullOrBlank()) {
+                            return name
+                        }
+                    }
+                }
+            }
+        }
+        return null
     }
 
     internal fun extractTextParts(jsonElement: JsonElement): List<String> {

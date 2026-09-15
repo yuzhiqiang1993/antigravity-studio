@@ -47,6 +47,7 @@ data class ActivityLog(
     @SerialName("is_relayed") val isRelayed: Boolean = false,
     @SerialName("compression_state") val compressionState: ContextCompressionState = ContextCompressionState.NONE,
     @SerialName("checkpoint_index") val checkpointIndex: Int? = null,
+    @SerialName("tool_call_name") val toolCallName: String? = null,
     @SerialName("request_headers") val requestHeaders: Map<String, String>? = null,
     @SerialName("request_body") val requestBody: String? = null,
     @SerialName("response_headers") val responseHeaders: Map<String, String>? = null,

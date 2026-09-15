@@ -140,6 +140,7 @@ internal class OfficialPassthroughResponseHandler(
                         errorSource = failure?.let { StreamErrorSource.STUDIO_PROXY.name },
                         usage = json?.let(OfficialPassthroughUsage::parseGeminiUsage),
                         responseModelId = json?.let(OfficialPassthroughUsage::parseResponseModelId),
+                        toolCallName = json?.let(OfficialPassthroughUsage::extractToolCallName),
                         isStreaming = false,
                         retryCount = attempt - 1,
                         sessionId = sessionId,
@@ -198,6 +199,7 @@ internal class OfficialPassthroughResponseHandler(
         val timingTracker = StreamTimingTracker(timing.startTimeMs)
         var latestUsage: NeutralUsage? = null
         var latestResponseModelId: String? = null
+        var capturedToolCallName: String? = null
         val debugStreamBody = if (isDebug) BoundedDebugTextBuffer() else null
         var streamErrorCaught: Throwable? = null
         val responseCompleted = kotlinx.coroutines.CompletableDeferred<Triple<Int, Throwable?, Long>>()
@@ -213,6 +215,14 @@ internal class OfficialPassthroughResponseHandler(
             hasUnsupportedContent = hasUnsupportedContent || observation.hasUnsupportedContent
             observation.usage?.let { latestUsage = it }
             observation.responseModelId?.let { latestResponseModelId = it }
+            observation.toolCallName?.let {
+                if (capturedToolCallName == null) {
+                    capturedToolCallName = it
+                    if (logId != null) {
+                        ActivityRecorder.updateToolCallName(logId, it)
+                    }
+                }
+            }
             if (observation.hasMeaningfulContent) {
                 timingTracker.recordMeaningfulContent(atMs)
                 timingTracker.recordDelivery(atMs)
@@ -245,7 +255,8 @@ internal class OfficialPassthroughResponseHandler(
                     errorMessage = failure?.message,
                     errorSource = failure?.let { StreamErrorSource.STUDIO_PROXY.name },
                     speedUnmeasurableReason = if (observationJob == null) SpeedUnmeasurableReason.OBSERVATION_LOST
-                        else SpeedUnmeasurableReason.STATISTICS_PENDING
+                        else SpeedUnmeasurableReason.STATISTICS_PENDING,
+                    toolCallName = capturedToolCallName
                 )
             }
             responseCompleted.complete(Triple(finalStatus, failure, completedDurationMs))

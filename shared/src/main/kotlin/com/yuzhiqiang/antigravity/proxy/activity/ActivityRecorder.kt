@@ -64,6 +64,7 @@ object ActivityRecorder {
         isRelayed: Boolean = false,
         compressionState: ContextCompressionState = ContextCompressionState.NONE,
         checkpointIndex: Int? = null,
+        toolCallName: String? = null,
         requestHeaders: Map<String, String>? = null,
         requestBody: String? = null
     ): String {
@@ -90,6 +91,7 @@ object ActivityRecorder {
             isRelayed = isRelayed,
             compressionState = compressionState,
             checkpointIndex = checkpointIndex,
+            toolCallName = toolCallName,
             requestHeaders = requestHeaders,
             requestBody = sanitizePayload(requestBody)
         )
@@ -110,6 +112,15 @@ object ActivityRecorder {
      */
     fun updateFirstToken(id: String, firstTokenMs: Long) {
         updateLogById(id) { it.copy(firstTokenMs = firstTokenMs) }
+    }
+
+    /**
+     * 流式传输中途检测到工具调用时，原位更新工具名称
+     */
+    fun updateToolCallName(id: String, toolCallName: String) {
+        updateLogById(id) { current ->
+            if (current.toolCallName == null) current.copy(toolCallName = toolCallName) else current
+        }
     }
 
     /**
@@ -157,6 +168,7 @@ object ActivityRecorder {
         firstChunkPerformanceTokens: Long? = null,
         speedUnmeasurableReason: String? = null,
         isStreaming: Boolean = true,
+        toolCallName: String? = null,
         responseHeaders: Map<String, String>? = null,
         responseBody: String? = null
     ) {
@@ -214,6 +226,7 @@ object ActivityRecorder {
                 routedAccountId = routedAccountId ?: log.routedAccountId,
                 routedAccountEmail = routedAccountEmail ?: log.routedAccountEmail,
                 isRelayed = isRelayed || log.isRelayed,
+                toolCallName = toolCallName ?: log.toolCallName,
                 responseHeaders = responseHeaders ?: log.responseHeaders,
                 responseBody = sanitizePayload(responseBody) ?: log.responseBody,
                 isPending = false
@@ -293,6 +306,7 @@ object ActivityRecorder {
         firstChunkPerformanceTokens: Long? = null,
         speedUnmeasurableReason: String? = null,
         isStreaming: Boolean = true,
+        toolCallName: String? = null,
         requestHeaders: Map<String, String>? = null,
         requestBody: String? = null,
         responseHeaders: Map<String, String>? = null,
@@ -350,6 +364,7 @@ object ActivityRecorder {
             isRelayed = isRelayed,
             compressionState = compressionState,
             checkpointIndex = checkpointIndex,
+            toolCallName = toolCallName,
             requestHeaders = requestHeaders,
             requestBody = sanitizePayload(requestBody),
             responseHeaders = responseHeaders,

@@ -1,6 +1,8 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.domain.model.AgentActionClassifier
+import com.yuzhiqiang.antigravity.domain.model.AgentActionType
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 
 internal const val OFFICIAL_ROUTE_KEY = "__official_passthrough__"
@@ -265,6 +267,27 @@ private fun matchesLogQuery(
     }
     if (log.compressionState == ContextCompressionState.WEB_SEARCH) {
         if ("联网搜索".contains(normalizedQuery) || "搜索".contains(normalizedQuery) || "search".contains(normalizedQuery)) return true
+    }
+
+    log.toolCallName?.let { toolName ->
+        if (toolName.lowercase().contains(normalizedQuery)) return true
+        val actionType = AgentActionClassifier.classify(toolName)
+        when (actionType) {
+            AgentActionType.CODE_SEARCH -> if ("代码检索".contains(normalizedQuery) || "代码搜索".contains(normalizedQuery) || "search".contains(normalizedQuery) || "grep".contains(normalizedQuery)) return true
+            AgentActionType.FILE_READ -> if ("文件阅读".contains(normalizedQuery) || "查看文件".contains(normalizedQuery) || "view".contains(normalizedQuery) || "read".contains(normalizedQuery)) return true
+            AgentActionType.CODE_EDIT -> if ("代码编辑".contains(normalizedQuery) || "修改代码".contains(normalizedQuery) || "edit".contains(normalizedQuery) || "write".contains(normalizedQuery)) return true
+            AgentActionType.COMMAND_EXEC -> if ("命令执行".contains(normalizedQuery) || "终端命令".contains(normalizedQuery) || "command".contains(normalizedQuery) || "run".contains(normalizedQuery)) return true
+            AgentActionType.WEB_SEARCH -> if ("联网检索".contains(normalizedQuery) || "web".contains(normalizedQuery)) return true
+            AgentActionType.CUSTOM_TOOL -> if ("工具".contains(normalizedQuery) || "tool".contains(normalizedQuery)) return true
+            AgentActionType.CHAT_RESPONSE -> {}
+        }
+    }
+    if (log.toolCallName == null && log.isAiChatRequest()) {
+        if (log.isPending) {
+            if ("正在响应".contains(normalizedQuery) || "响应中".contains(normalizedQuery) || "responding".contains(normalizedQuery)) return true
+        } else {
+            if ("会话回复".contains(normalizedQuery) || "对话回复".contains(normalizedQuery) || "chat".contains(normalizedQuery) || "response".contains(normalizedQuery)) return true
+        }
     }
 
     val endpointInfo = ActivityEndpointRegistry.resolve(log.path)
