@@ -12,6 +12,25 @@ import kotlin.test.*
 
 class ActivityStatisticsWorkerTest {
     @Test
+    fun backgroundCountingDoesNotInventMissingFirstBatchObservation() = runBlocking {
+        ActivityStatisticsWorker.flush()
+        val id = ActivityRecorder.startActivity("POST", "/missing-first-batch",
+            providerName = "test", isOfficialPassthrough = false)
+        ActivityRecorder.finishActivity(id, 200, 1_000L,
+            usage = NeutralUsage(outputTokens = 99), firstTokenMs = 200L, lastTokenMs = 800L,
+            speedUnmeasurableReason = SpeedUnmeasurableReason.STATISTICS_PENDING)
+        ActivityRecorder.completePerformanceAsync(id,
+            PerformanceTextBuffer().apply { append("Hello, world!") }, null)
+        withTimeout(10_000L) { ActivityStatisticsWorker.flush() }
+        val log = ActivityRecorder.logs.value.first { it.id == id }
+        assertEquals(99L, log.outputTokens)
+        assertNotNull(log.performanceOutputTokens)
+        assertNull(log.tokensPerSecond)
+        assertNull(log.timePerOutputTokenMs)
+        assertEquals(SpeedUnmeasurableReason.MISSING_OBSERVATION, log.speedUnmeasurableReason)
+    }
+
+    @Test
     fun backgroundCountingDoesNotBlockCompletionAndPreservesUsage() = runBlocking {
         ActivityStatisticsWorker.flush()
         val entered = CompletableDeferred<Unit>()
@@ -23,9 +42,11 @@ class ActivityStatisticsWorkerTest {
                 providerName = "test", isOfficialPassthrough = false)
             ActivityRecorder.finishActivity(id, 200, 1_000L,
                 usage = NeutralUsage(outputTokens = 99),
+                firstTokenMs = 200L, lastTokenMs = 800L,
                 speedUnmeasurableReason = SpeedUnmeasurableReason.STATISTICS_PENDING)
             val buffer = PerformanceTextBuffer().apply { append("Hello, world!") }
-            ActivityRecorder.completePerformanceAsync(id, buffer, null)
+            val firstBatch = PerformanceTextBuffer().apply { append("Hello") }
+            ActivityRecorder.completePerformanceAsync(id, buffer, firstBatch)
             val initial = ActivityRecorder.logs.value.first { it.id == id }
             assertFalse(initial.isPending)
             assertNull(initial.tokensPerSecond)
@@ -34,7 +55,11 @@ class ActivityStatisticsWorkerTest {
             withTimeout(10_000L) { ActivityStatisticsWorker.flush() }
             val final = ActivityRecorder.logs.value.first { it.id == id }
             assertEquals(buffer.countTokens(), final.performanceOutputTokens)
-            assertEquals(final.performanceOutputTokens?.toDouble(), final.tokensPerSecond)
+            val remainingTokens = requireNotNull(buffer.countTokens()) - requireNotNull(firstBatch.countTokens())
+            assertEquals(remainingTokens * 1000.0 / 600.0, final.tokensPerSecond)
+            assertEquals(600.0 / remainingTokens, final.timePerOutputTokenMs)
+            assertEquals(200L, final.firstTokenMs)
+            assertEquals(800L, final.lastTokenMs)
             assertEquals(99L, final.outputTokens)
             assertEquals(1_000L, final.durationMs)
             assertNull(final.speedUnmeasurableReason)

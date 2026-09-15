@@ -377,7 +377,7 @@ class ByokForwardHandler(
             responseBody = if (isDebug) sseBuffer?.toString() else null
         )
         finalResult?.takeIf { it.speedUnmeasurableReason == null }?.performanceText?.let { text ->
-            ActivityRecorder.completePerformanceAsync(logId, text, finalResult?.firstChunkText)
+            ActivityRecorder.completePerformanceAsync(logId, text, finalResult?.firstChunkText, snapshot.meaningfulEventCount)
         }
     }
 

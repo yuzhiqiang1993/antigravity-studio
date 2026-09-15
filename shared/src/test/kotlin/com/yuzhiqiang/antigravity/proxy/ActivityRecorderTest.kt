@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.proxy
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
+import com.yuzhiqiang.antigravity.domain.model.SPEED_METRICS_VERSION_GENERATION
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
 import com.yuzhiqiang.antigravity.ui.dialogs.activity.toJsonString
@@ -21,6 +22,7 @@ class ActivityRecorderTest {
             id = requireNotNull(id), statusCode = 200, durationMs = 1000L,
             usage = NeutralUsage(outputTokens = 100),
             performanceOutputTokens = 20L,
+            firstChunkPerformanceTokens = 5L, firstTokenMs = 200L, lastTokenMs = 800L,
             speedUnmeasurableReason = "observation_lost"
         )
         val log = ActivityRecorder.logs.value.first()
@@ -31,21 +33,38 @@ class ActivityRecorderTest {
     }
 
     @Test
-    fun nativeAndStandardCountsHaveDifferentVersions() {
+    fun nonStreamingResponseDoesNotProduceGenerationSpeed() {
+        ActivityRecorder.record(method = "POST", path = "/generate", statusCode = 200,
+            durationMs = 1000L, usage = NeutralUsage(outputTokens = 100),
+            performanceOutputTokens = 50L, firstChunkPerformanceTokens = 10L,
+            firstTokenMs = 200L, lastTokenMs = 800L, isStreaming = false,
+            providerName = "test", isOfficialPassthrough = false)
+        val log = ActivityRecorder.logs.value.single()
+        assertEquals(100L, log.outputTokens)
+        assertNull(log.tokensPerSecond)
+        assertNull(log.timePerOutputTokenMs)
+        assertEquals(com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason.NON_STREAMING,
+            log.speedUnmeasurableReason)
+    }
+
+    @Test
+    fun onlyStandardGenerationCountsContributeToSpeed() {
         ActivityRecorder.record(method = "POST", path = "/generate", statusCode = 200,
             durationMs = 1000L, usage = NeutralUsage(outputTokens = 100),
             providerName = "test", isOfficialPassthrough = false)
         val native = ActivityRecorder.logs.value.first()
         ActivityRecorder.record(method = "POST", path = "/generate", statusCode = 200,
             durationMs = 1000L, usage = NeutralUsage(outputTokens = 100), performanceOutputTokens = 50L,
+            firstChunkPerformanceTokens = 10L, firstTokenMs = 200L, lastTokenMs = 1000L,
             providerName = "test", isOfficialPassthrough = false)
         val standard = ActivityRecorder.logs.value.first()
-        assertEquals(4, native.speedMetricsVersion)
-        assertEquals(3, standard.speedMetricsVersion)
+        assertEquals(SPEED_METRICS_VERSION_GENERATION, standard.speedMetricsVersion)
+        assertNull(native.tokensPerSecond)
+        assertNull(native.timePerOutputTokenMs)
         assertEquals(listOf(50.0), com.yuzhiqiang.antigravity.domain.model.throughputSamples(listOf(native, standard)))
-        assertEquals(listOf(100.0), com.yuzhiqiang.antigravity.domain.model.throughputSamples(listOf(native)))
+        assertTrue(com.yuzhiqiang.antigravity.domain.model.throughputSamples(listOf(native)).isEmpty())
         val incomplete = standard.copy(speedUnmeasurableReason = "observation_lost")
-        assertEquals(listOf(100.0), com.yuzhiqiang.antigravity.domain.model.throughputSamples(listOf(native, incomplete)))
+        assertTrue(com.yuzhiqiang.antigravity.domain.model.throughputSamples(listOf(native, incomplete)).isEmpty())
         ActivityRecorder.record(method = "POST", path = "/generate", statusCode = 200,
             durationMs = 1000L, usage = NeutralUsage(outputTokens = 100),
             speedUnmeasurableReason = "content_limit_exceeded",
@@ -100,6 +119,8 @@ class ActivityRecorderTest {
             statusCode = 200,
             durationMs = 3500L,
             lastTokenMs = 3500L,
+            performanceOutputTokens = 200L,
+            firstChunkPerformanceTokens = 20L,
             maxChunkGapMs = 450L,
             stallCount = 1,
             stallDurationMs = 2_100L,
@@ -125,8 +146,8 @@ class ActivityRecorderTest {
         assertEquals(1500L, finishedLog.firstTokenMs)
         assertEquals(3500L, finishedLog.lastTokenMs)
         assertEquals(2000L, finishedLog.generationDurationMs)
-        assertEquals(200.0 / 3.5, finishedLog.tokensPerSecond)
-        assertEquals(3500.0 / 200.0, finishedLog.timePerOutputTokenMs)
+        assertEquals(90.0, finishedLog.tokensPerSecond)
+        assertEquals(2000.0 / 180.0, finishedLog.timePerOutputTokenMs)
         assertEquals(450L, finishedLog.maxChunkGapMs)
         assertEquals(1, finishedLog.stallCount)
         assertEquals(2_100L, finishedLog.stallDurationMs)
@@ -165,8 +186,7 @@ class ActivityRecorderTest {
     }
 
     @Test
-    fun testSingleTokenYieldsThroughput() {
-        // 单个 token 且总耗时 500ms 时，vLLM 吞吐率为 1 / 0.5 = 2.0 t/s
+    fun testSingleTokenYieldsNoGenerationSpeed() {
         val logId = ActivityRecorder.startActivity(
             method = "POST",
             path = "/v1/chat",
@@ -180,14 +200,16 @@ class ActivityRecorderTest {
             statusCode = 200,
             durationMs = 500L,
             usage = NeutralUsage(outputTokens = 1),
+            performanceOutputTokens = 1L,
+            firstChunkPerformanceTokens = 1L,
             firstTokenMs = 500L,
             lastTokenMs = 500L
         )
 
         val log = ActivityRecorder.logs.value.single()
-        assertEquals(2.0, log.tokensPerSecond)
-        assertEquals(0L, log.generationDurationMs)
-        assertNull(log.speedUnmeasurableReason)
+        assertNull(log.tokensPerSecond)
+        assertNull(log.timePerOutputTokenMs)
+        assertNotNull(log.speedUnmeasurableReason)
     }
 
     @Test
@@ -201,21 +223,22 @@ class ActivityRecorderTest {
         )
 
         // 模拟 19s 长思考后突发返回 405 tokens（首字 19000ms，尾字 19000ms，总耗时 19001ms）
-        // 按照 vLLM 标准，以请求端到端总时长计算真实吞吐率：405 / 19.001 ≈ 21.31 t/s，绝不产生虚假暴涨
+        // 单批突发没有可观测生成速率。
         ActivityRecorder.finishActivity(
             id = logId,
             statusCode = 200,
             durationMs = 19001L,
             usage = NeutralUsage(outputTokens = 405),
+            performanceOutputTokens = 405L,
+            firstChunkPerformanceTokens = 405L,
             firstTokenMs = 19000L,
             lastTokenMs = 19000L
         )
 
         val log = ActivityRecorder.logs.value.single()
-        assertNotNull(log.tokensPerSecond)
-        assertEquals(405.0 / 19.001, log.tokensPerSecond)
-        assertEquals(0L, log.generationDurationMs)
-        assertNull(log.speedUnmeasurableReason)
+        assertNull(log.tokensPerSecond)
+        assertNull(log.timePerOutputTokenMs)
+        assertNotNull(log.speedUnmeasurableReason)
     }
 
     @Test
@@ -229,26 +252,26 @@ class ActivityRecorderTest {
         )
 
         // 首字与尾字在 9299ms 到达（单包突发 145 tokens），随后 365ms 断开（总耗时 9664ms）。
-        // 按照 vLLM 标准，以端到端请求耗时计算真实吞吐率：145 / 9.664 ≈ 15.004 t/s，彻底杜绝暴涨！
+        // 连接关闭等待不能补出生成跨度。
         ActivityRecorder.finishActivity(
             id = logId,
             statusCode = 200,
             durationMs = 9664L,
             usage = NeutralUsage(outputTokens = 145),
+            performanceOutputTokens = 145L,
+            firstChunkPerformanceTokens = 10L,
             firstTokenMs = 9299L,
             lastTokenMs = 9299L
         )
 
         val log = ActivityRecorder.logs.value.single()
-        assertNotNull(log.tokensPerSecond)
-        assertEquals(145.0 / 9.664, log.tokensPerSecond)
-        assertEquals(0L, log.generationDurationMs)
-        assertNull(log.speedUnmeasurableReason)
+        assertNull(log.tokensPerSecond)
+        assertNull(log.timePerOutputTokenMs)
+        assertNotNull(log.speedUnmeasurableReason)
     }
 
     @Test
-    fun testThroughputFollowsTotalDurationRegardlessOfTokenTiming() {
-        // 同样 300 tokens / 12s，一个首字来得很晚、一个几乎全程流式，吞吐率完全一致 (300 / 12 = 25.0)
+    fun testGenerationSpeedFollowsDeliverySpanInsteadOfTotalDuration() {
         val burstId = ActivityRecorder.startActivity(
             method = "POST",
             path = "/v1internal:streamGenerateContent",
@@ -261,6 +284,8 @@ class ActivityRecorderTest {
             statusCode = 200,
             durationMs = 12000L,
             usage = NeutralUsage(outputTokens = 300),
+            performanceOutputTokens = 300L,
+            firstChunkPerformanceTokens = 50L,
             firstTokenMs = 11000L,
             lastTokenMs = 11500L
         )
@@ -277,18 +302,19 @@ class ActivityRecorderTest {
             statusCode = 200,
             durationMs = 12000L,
             usage = NeutralUsage(outputTokens = 300),
+            performanceOutputTokens = 300L,
+            firstChunkPerformanceTokens = 50L,
             firstTokenMs = 2000L,
             lastTokenMs = 11800L
         )
 
         val logs = ActivityRecorder.logs.value.associateBy { it.id }
-        assertEquals(25.0, logs.getValue(burstId).tokensPerSecond)
-        assertEquals(25.0, logs.getValue(streamId).tokensPerSecond)
+        assertEquals(500.0, logs.getValue(burstId).tokensPerSecond)
+        assertEquals(250_000.0 / 9800.0, logs.getValue(streamId).tokensPerSecond)
     }
 
     @Test
-    fun testMissingLastTokenPreservesOverallThroughput() {
-        // lastTokenMs 缺失时，解码跨度为 null，但 vLLM 整体输出吞吐率依然根据总时长准确计算 (90 / 8.0 = 11.25)
+    fun testMissingLastTokenDoesNotUseTotalDurationFallback() {
         val logId = ActivityRecorder.startActivity(
             method = "POST",
             path = "/v1internal:streamGenerateContent",
@@ -301,14 +327,16 @@ class ActivityRecorderTest {
             statusCode = 200,
             durationMs = 8000L,
             usage = NeutralUsage(outputTokens = 90),
+            performanceOutputTokens = 90L,
+            firstChunkPerformanceTokens = 10L,
             firstTokenMs = 5000L,
             lastTokenMs = null
         )
 
         val log = ActivityRecorder.logs.value.single()
-        assertEquals(11.25, log.tokensPerSecond)
+        assertNull(log.tokensPerSecond)
         assertNull(log.generationDurationMs)
-        assertNull(log.speedUnmeasurableReason)
+        assertNotNull(log.speedUnmeasurableReason)
     }
 
     @Test

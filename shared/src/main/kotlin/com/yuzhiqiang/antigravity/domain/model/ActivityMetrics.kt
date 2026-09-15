@@ -4,14 +4,15 @@ package com.yuzhiqiang.antigravity.domain.model
  * 速率指标口径版本：
  * 1 (或 null): 早期旧版启发式口径（包含 100ms 阈值、2000 TPS 上限、整请求耗时兜底、固定减 1 等）
  * 2: Artificial Analysis 权威标准口径（使用 (Total Tokens - First Chunk Tokens) / (t_final - t_first)，在短时工具调用下易除零爆炸）
- * 3: vLLM 官方标准口径（基于 Per-Request Metrics 规范，整体输出吞吐率 = Total Output Tokens / Duration，
- *    零魔法值门禁，首末内容差仅作为参考 generationDurationMs，天然杜绝微小时间差除零爆炸，支持 P50 聚合）
+ * 3/4: 历史端到端吞吐量，分别使用标准/原生 Token。
+ * 5: 标准分词生成速率，扣除首批交付 Token，使用首尾有效内容的交付时间差。
  */
 const val SPEED_METRICS_VERSION_LEGACY = 1
 const val SPEED_METRICS_VERSION_AA = 2
 const val SPEED_METRICS_VERSION_VLLM = 3
 // 同一吞吐公式，但使用供应商原生 Token；不得与标准分词计数混合聚合。
 const val SPEED_METRICS_VERSION_NATIVE = 4
+const val SPEED_METRICS_VERSION_GENERATION = 5
 
 object SpeedUnmeasurableReason {
     const val STATISTICS_PENDING = "statistics_pending"
@@ -23,19 +24,27 @@ object SpeedUnmeasurableReason {
     const val ZERO_DURATION = "zero_duration"
     const val SINGLE_CHUNK = "single_chunk"
     const val ZERO_TIME_SPAN = "zero_time_span"
+    const val NON_STREAMING = "non_streaming"
+    const val MISSING_OBSERVATION = "missing_observation"
+    const val UNSUPPORTED_CONTENT = "unsupported_content"
+    const val BUFFERED_BURST = "buffered_burst"
 }
+
+const val MIN_PLAUSIBLE_STREAM_DURATION_MS = 150L
+const val MAX_PLAUSIBLE_STREAM_TPS = 1_200.0
+const val MIN_PLAUSIBLE_CHUNK_COUNT = 3
 
 data class SpeedMetrics(
     val generationDurationMs: Long?,
     val tokensPerSecond: Double?,
     val timePerOutputTokenMs: Double?,
-    val speedMetricsVersion: Int? = SPEED_METRICS_VERSION_VLLM,
+    val speedMetricsVersion: Int? = SPEED_METRICS_VERSION_GENERATION,
     val unmeasurableReason: String? = null
 )
 
 /**
- * 严格按照 vLLM 官方 Per-Request Metrics 规范计算 Overall Output Token Throughput（整体输出吞吐率）：
- * tokens_per_second = Total Output Tokens / (Duration in seconds)
+ * 基于交付观测的生成速率，排除首字等待及首批 Token，不使用整请求耗时兜底。
+ * 供应商缓冲的响应无法还原服务端真实解码速度；单批交付不可测量。
  */
 fun calculateSpeedMetrics(
     outputTokens: Long?,
@@ -46,40 +55,61 @@ fun calculateSpeedMetrics(
     firstChunkTokens: Long? = null,
     meaningfulChunkCount: Int? = null
 ): SpeedMetrics {
+    fun unavailable(reason: String) = SpeedMetrics(null, null, null, unmeasurableReason = reason)
+    if (!isStreaming) return unavailable(SpeedUnmeasurableReason.NON_STREAMING)
     if (outputTokens == null || outputTokens <= 0L) {
-        return SpeedMetrics(null, null, null, SPEED_METRICS_VERSION_VLLM, SpeedUnmeasurableReason.INSUFFICIENT_TOKENS)
+        return unavailable(SpeedUnmeasurableReason.INSUFFICIENT_TOKENS)
     }
     if (durationMs == null || durationMs <= 0L) {
-        return SpeedMetrics(null, null, null, SPEED_METRICS_VERSION_VLLM, SpeedUnmeasurableReason.ZERO_DURATION)
+        return unavailable(SpeedUnmeasurableReason.ZERO_DURATION)
+    }
+    if (firstTokenMs == null || lastTokenMs == null || firstChunkTokens == null ||
+        firstTokenMs < 0L || lastTokenMs < firstTokenMs || lastTokenMs > durationMs || firstChunkTokens < 0L) {
+        return unavailable(SpeedUnmeasurableReason.MISSING_OBSERVATION)
+    }
+    if (meaningfulChunkCount == 1 || firstChunkTokens >= outputTokens) {
+        return unavailable(SpeedUnmeasurableReason.SINGLE_CHUNK)
+    }
+    val streamDurationMs = lastTokenMs - firstTokenMs
+    if (streamDurationMs == 0L) return unavailable(SpeedUnmeasurableReason.ZERO_TIME_SPAN)
+    // 可信度过滤：跨度过短时，读包与调度抖动足以显著放大客户端观测速率。
+    if (streamDurationMs < MIN_PLAUSIBLE_STREAM_DURATION_MS) {
+        return unavailable(SpeedUnmeasurableReason.BUFFERED_BURST)
+    }
+    // 可信度过滤：有效交付事件过少且承载较多 Token 时，无法区分真实生成与上游集中倾泻。
+    if (meaningfulChunkCount != null && meaningfulChunkCount < MIN_PLAUSIBLE_CHUNK_COUNT && (outputTokens - firstChunkTokens) > 10L) {
+        return unavailable(SpeedUnmeasurableReason.BUFFERED_BURST)
     }
 
-    val streamDurationMs = if (isStreaming && firstTokenMs != null && lastTokenMs != null && lastTokenMs >= firstTokenMs) {
-        lastTokenMs - firstTokenMs
-    } else {
-        null
-    }
+    val generatedTokens = outputTokens - firstChunkTokens
+    if (generatedTokens <= 0L) return unavailable(SpeedUnmeasurableReason.SINGLE_CHUNK)
 
-    val tps = outputTokens.toDouble() / (durationMs.toDouble() / 1000.0)
-    if (!tps.isFinite() || tps <= 0.0) {
-        return SpeedMetrics(streamDurationMs, null, null, SPEED_METRICS_VERSION_VLLM, SpeedUnmeasurableReason.ZERO_DURATION)
+    val streamTps = generatedTokens.toDouble() * 1000.0 / streamDurationMs
+    // 异常尖峰过滤：这是当前经验上限，不代表模型或硬件不可突破的物理极限。
+    if (!streamTps.isFinite() || streamTps <= 0.0 || streamTps > MAX_PLAUSIBLE_STREAM_TPS) {
+        return unavailable(SpeedUnmeasurableReason.BUFFERED_BURST)
     }
 
     return SpeedMetrics(
         generationDurationMs = streamDurationMs,
-        tokensPerSecond = tps,
-        timePerOutputTokenMs = durationMs.toDouble() / outputTokens.toDouble(),
-        speedMetricsVersion = SPEED_METRICS_VERSION_VLLM
+        tokensPerSecond = streamTps,
+        timePerOutputTokenMs = streamDurationMs.toDouble() / generatedTokens
     )
 }
 
-/** 优先标准分词，其次原生计数；历史记录按同一版本单独回退。 */
+/** 不把历史端到端吞吐量混入生成速率。 */
+val ActivityLog.generationTokensPerSecond: Double?
+    get() = tokensPerSecond?.takeIf {
+        speedMetricsVersion == SPEED_METRICS_VERSION_GENERATION && speedUnmeasurableReason == null &&
+            it.isFinite() && it > 0.0
+    }
+
 fun throughputSamples(logs: List<ActivityLog>): List<Double> {
-    val groups = logs.filter {
-        !it.isPending && it.statusCode in 200..399 && it.speedUnmeasurableReason == null &&
-            it.tokensPerSecond?.let { speed -> speed.isFinite() && speed > 0.0 } == true
-    }.groupBy { it.speedMetricsVersion ?: SPEED_METRICS_VERSION_LEGACY }
-    return listOf(SPEED_METRICS_VERSION_VLLM, SPEED_METRICS_VERSION_NATIVE,
-        SPEED_METRICS_VERSION_AA, SPEED_METRICS_VERSION_LEGACY)
-        .firstNotNullOfOrNull { version -> groups[version]?.mapNotNull { it.tokensPerSecond } }
-        .orEmpty()
+    return logs.filter {
+        !it.isPending && it.statusCode in 200..399
+    }.mapNotNull { it.generationTokensPerSecond }
 }
+
+/** 汇总卡片和模型统计统一使用同一批可比样本的算术平均值；P50 仅作为单独的分布指标展示。 */
+fun averageGenerationTokensPerSecond(logs: List<ActivityLog>): Double? =
+    throughputSamples(logs).takeIf { it.isNotEmpty() }?.average()
