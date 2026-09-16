@@ -273,6 +273,9 @@ class ByokForwardHandler(
                                 onFirstToken = { elapsedMs ->
                                     ActivityRecorder.updateFirstToken(logId, elapsedMs)
                                 },
+                                onToolCall = { toolName ->
+                                    ActivityRecorder.updateToolCallName(logId, toolName)
+                                },
                                 onHeartbeat = ::writeHeartbeat
                             )
                         } finally {

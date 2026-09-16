@@ -55,6 +55,7 @@ internal suspend fun streamProviderAttempt(
     mapError: (NeutralStreamChunk.Error) -> NeutralStreamChunk.Error = { it },
     onFrames: suspend (List<String>) -> Unit,
     onFirstToken: suspend (Long) -> Unit = {},
+    onToolCall: suspend (String) -> Unit = {},
     onHeartbeat: suspend () -> Unit = {}
 ): StreamAttemptResult {
     var latestUsage: NeutralUsage? = null
@@ -101,7 +102,9 @@ internal suspend fun streamProviderAttempt(
             }
             for (tool in tools) {
                 if (capturedToolCallName == null && tool.name.isNotBlank()) {
-                    capturedToolCallName = tool.name.trim()
+                    val name = tool.name.trim()
+                    capturedToolCallName = name
+                    onToolCall(name)
                 }
                 val name = tool.name.trim() + ":"
                 totalContentText.append(name)
@@ -262,7 +265,14 @@ internal suspend fun streamProviderAttempt(
                 is NeutralStreamChunk.TextDelta -> eventTextParts += chunk.text
                 is NeutralStreamChunk.ReasoningDelta -> eventTextParts += chunk.thinkingText
                 is NeutralStreamChunk.InlineDataDelta -> eventHasOtherContent = true
-                is NeutralStreamChunk.ToolCallDelta -> bufferedToolObservedAtMs = observed.observedAtMs
+                is NeutralStreamChunk.ToolCallDelta -> {
+                    bufferedToolObservedAtMs = observed.observedAtMs
+                    if (capturedToolCallName == null && !chunk.name.isNullOrBlank()) {
+                        val name = chunk.name.trim()
+                        capturedToolCallName = name
+                        onToolCall(name)
+                    }
+                }
                 else -> Unit
             }
             if (chunk !is NeutralStreamChunk.ToolCallDelta) {

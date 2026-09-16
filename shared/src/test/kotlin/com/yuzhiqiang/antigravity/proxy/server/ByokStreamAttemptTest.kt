@@ -706,4 +706,31 @@ class ByokStreamAttemptTest {
         assertEquals(1000L, tracker.deliveredSnapshot().lastTokenMs)
         assertEquals(1, tracker.deliveredSnapshot().meaningfulEventCount)
     }
+
+    @Test
+    fun streamingAttemptNotifiesOnToolCallInFlight() = runBlocking {
+        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
+        val frames = mutableListOf<String>()
+        val notifiedToolCalls = mutableListOf<String>()
+
+        channel.send(ObservedChunk(NeutralStreamChunk.TextDelta("Let me check files..."), 1100L))
+        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(index = 0, id = "call_1", name = "grep_search", argsText = "{\"query\":"), 1200L))
+        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(index = 0, id = "call_1", name = "grep_search", argsText = "\"error\"}", isComplete = true), 1250L))
+        channel.send(ObservedChunk(NeutralStreamChunk.Completed(finishReason = "tool_calls"), 1300L))
+        channel.close()
+
+        val result = streamProviderAttempt(
+            channel = channel,
+            encoder = ResponseEncoder.newStreamEncoder(),
+            requestStartTimeMs = 1000L,
+            idleTimeoutMs = 60_000L,
+            onFrames = { frames += it },
+            onToolCall = { notifiedToolCalls += it }
+        )
+
+        assertTrue(result.isSuccessful)
+        assertEquals("grep_search", result.toolCallName)
+        assertEquals(listOf("grep_search"), notifiedToolCalls)
+    }
 }
+
