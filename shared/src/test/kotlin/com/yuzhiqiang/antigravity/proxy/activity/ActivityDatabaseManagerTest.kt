@@ -4,6 +4,10 @@ import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
+import com.yuzhiqiang.antigravity.proxy.activity.db.MIGRATION_4_5
+import com.yuzhiqiang.antigravity.proxy.activity.db.MIGRATION_5_6
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import java.io.File
@@ -349,5 +353,109 @@ class ActivityDatabaseManagerTest {
         assertEquals(ContextCompressionState.COMPRESSED, restoredCompressed.compressionState)
         assertEquals(3, restoredCompressed.checkpointIndex)
     }
+
+    @Test
+    fun testRoomMigrationV4ToV6() {
+        val driver = BundledSQLiteDriver()
+        val dbFile = File(tempDir, "migration_v4_v6_test.db")
+        val connection = driver.open(dbFile.absolutePath)
+
+        // 1. 构建 v4 版本的 activity_logs 结构
+        connection.execSQL("""
+            CREATE TABLE activity_logs (
+                id TEXT PRIMARY KEY NOT NULL,
+                timestamp INTEGER NOT NULL,
+                method TEXT NOT NULL,
+                path TEXT NOT NULL,
+                status_code INTEGER NOT NULL,
+                duration_ms INTEGER NOT NULL,
+                first_token_ms INTEGER,
+                last_token_ms INTEGER,
+                generation_duration_ms INTEGER,
+                tokens_per_second REAL,
+                time_per_output_token_ms REAL,
+                performance_output_tokens INTEGER,
+                first_chunk_performance_tokens INTEGER,
+                speed_metrics_version INTEGER,
+                speed_unmeasurable_reason TEXT,
+                max_chunk_gap_ms INTEGER,
+                stall_count INTEGER NOT NULL,
+                stall_duration_ms INTEGER,
+                input_tokens INTEGER,
+                output_tokens INTEGER,
+                cache_read_tokens INTEGER,
+                cache_write_tokens INTEGER,
+                reasoning_tokens INTEGER,
+                unattributed_tokens INTEGER,
+                total_tokens INTEGER,
+                model_id TEXT,
+                provider_name TEXT,
+                client_source TEXT,
+                is_official_passthrough INTEGER NOT NULL,
+                retry_count INTEGER NOT NULL,
+                session_id TEXT,
+                host_account_email TEXT,
+                routed_account_id TEXT,
+                routed_account_email TEXT,
+                is_relayed INTEGER NOT NULL,
+                error_message TEXT,
+                error_source TEXT,
+                has_payload INTEGER NOT NULL,
+                model_identity_json TEXT,
+                extra_metadata_json TEXT
+            )
+        """.trimIndent())
+
+        // 插入一条 v4 记录
+        connection.execSQL("""
+            INSERT INTO activity_logs (
+                id, timestamp, method, path, status_code, duration_ms,
+                stall_count, is_official_passthrough, retry_count, is_relayed, has_payload
+            ) VALUES (
+                'v4-log-sample', 1000, 'POST', '/v1internal:streamGenerateContent', 200, 500,
+                0, 1, 0, 0, 0
+            )
+        """.trimIndent())
+
+        // 2. 依次执行 Migration 4->5 与 5->6
+        MIGRATION_4_5.migrate(connection)
+        MIGRATION_5_6.migrate(connection)
+
+        // 3. 验证 v4 既有记录在新字段上为 NULL，且表结构能正常读取
+        val queryStmt = connection.prepare("SELECT compression_state, checkpoint_index, tool_call_name FROM activity_logs WHERE id = 'v4-log-sample'")
+        assertTrue(queryStmt.step(), "应能成功查出升级后的老记录")
+        assertTrue(queryStmt.isNull(0), "compression_state 默认应为 NULL")
+        assertTrue(queryStmt.isNull(1), "checkpoint_index 默认应为 NULL")
+        assertTrue(queryStmt.isNull(2), "tool_call_name 默认应为 NULL")
+        queryStmt.close()
+
+        // 4. 验证 MIGRATION_4_5 创建的索引存在
+        val indexStmt = connection.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='index_activity_logs_compression_state'")
+        assertTrue(indexStmt.step(), "迁移后必须包含 compression_state 索引")
+        indexStmt.close()
+
+        // 5. 验证新结构支持直接写入包含 v5/v6 新列的数据
+        connection.execSQL("""
+            INSERT INTO activity_logs (
+                id, timestamp, method, path, status_code, duration_ms,
+                stall_count, is_official_passthrough, retry_count, is_relayed, has_payload,
+                compression_state, checkpoint_index, tool_call_name
+            ) VALUES (
+                'v6-log-sample', 2000, 'POST', '/v1internal:streamGenerateContent', 200, 300,
+                0, 1, 0, 0, 0,
+                'COMPRESSION_TASK', 1, 'grep_search'
+            )
+        """.trimIndent())
+
+        val v6QueryStmt = connection.prepare("SELECT compression_state, checkpoint_index, tool_call_name FROM activity_logs WHERE id = 'v6-log-sample'")
+        assertTrue(v6QueryStmt.step(), "应能成功查出新插入的 v6 记录")
+        assertEquals("COMPRESSION_TASK", v6QueryStmt.getText(0))
+        assertEquals(1, v6QueryStmt.getInt(1))
+        assertEquals("grep_search", v6QueryStmt.getText(2))
+        v6QueryStmt.close()
+
+        connection.close()
+    }
 }
+
 
