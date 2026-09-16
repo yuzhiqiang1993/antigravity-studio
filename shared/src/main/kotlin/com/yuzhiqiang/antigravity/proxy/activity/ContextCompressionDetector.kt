@@ -16,6 +16,11 @@ object ContextCompressionDetector {
     private val SESSION_ID_JSON_REGEX = Regex("""["'](?:conversationId|sessionId|session_id)["']\s*:\s*["']([0-9a-fA-F\-]{36}|[^"']+)["']""")
     private val CONVERSATION_PROMPT_REGEX = Regex("""Conversation ID:\s*([0-9a-fA-F\-]{36})""")
 
+    private val AGENT_REQUEST_REGEX = Regex("""["']requestId["']\s*:\s*["']agent/""")
+    private val CHECKPOINT_REQUEST_REGEX = Regex("""["'](?:requestId|requestType)["']\s*:\s*["']checkpoint[/"']""")
+    private val CHAT_PREFIX_REGEX = Regex("""["']requestId["']\s*:\s*["']chat/""")
+    private val SEARCH_PREFIX_REGEX = Regex("""["'](?:requestId|requestType)["']\s*:\s*["']search[/"']""")
+
     private const val MAX_SCAN_CHARS = 16384
 
     fun detect(rawBody: ByteArray, path: String? = null): CompressionDetectionResult {
@@ -41,8 +46,7 @@ object ContextCompressionDetector {
         val extractedSessionId = extractSessionId(snippet)
 
         // 核心铁律：只要是 agent/... 主交互请求，100% 为主会话对话，绝不被任何正文讨论或 prompt 误判
-        val isAgentRequest = snippet.contains("\"requestId\":\"agent/") ||
-                snippet.contains("\"requestId\": \"agent/")
+        val isAgentRequest = AGENT_REQUEST_REGEX.containsMatchIn(snippet)
 
         if (isAgentRequest) {
             return CompressionDetectionResult(
@@ -76,10 +80,7 @@ object ContextCompressionDetector {
         }
 
         // 4. 宿主底层触发的 Checkpoint 上下文压缩任务
-        val isCheckpointRequest = snippet.contains("\"requestType\":\"checkpoint\"") ||
-                snippet.contains("\"requestType\": \"checkpoint\"") ||
-                snippet.contains("\"requestId\":\"checkpoint/") ||
-                snippet.contains("\"requestId\": \"checkpoint/")
+        val isCheckpointRequest = CHECKPOINT_REQUEST_REGEX.containsMatchIn(snippet)
 
         if (isCheckpointRequest) {
             return CompressionDetectionResult(
@@ -95,7 +96,7 @@ object ContextCompressionDetector {
     }
 
     private fun isTerminalClassifier(snippet: String): Boolean {
-        val isChatPrefix = snippet.contains("\"requestId\":\"chat/") || snippet.contains("\"requestId\": \"chat/")
+        val isChatPrefix = CHAT_PREFIX_REGEX.containsMatchIn(snippet)
         if (!isChatPrefix) return false
 
         val sysIndex = snippet.indexOf("systemInstruction")
@@ -109,9 +110,7 @@ object ContextCompressionDetector {
     }
 
     private fun isTitleGenerator(snippet: String): Boolean {
-        val isCheckpoint = snippet.contains("\"requestId\":\"checkpoint/") ||
-                snippet.contains("\"requestId\": \"checkpoint/") ||
-                snippet.contains("\"requestType\":\"checkpoint\"")
+        val isCheckpoint = CHECKPOINT_REQUEST_REGEX.containsMatchIn(snippet)
         if (!isCheckpoint) return false
 
         val sysIndex = snippet.indexOf("systemInstruction")
@@ -132,7 +131,10 @@ object ContextCompressionDetector {
                 return true
             }
         }
-        return snippet.contains("You are a search engine bot", ignoreCase = true)
+        val hasSearchOrAuxPrefix = SEARCH_PREFIX_REGEX.containsMatchIn(snippet) ||
+                CHAT_PREFIX_REGEX.containsMatchIn(snippet) ||
+                CHECKPOINT_REQUEST_REGEX.containsMatchIn(snippet)
+        return hasSearchOrAuxPrefix && snippet.contains("search engine bot", ignoreCase = true)
     }
 
     fun extractSessionId(snippet: CharSequence?): String? {

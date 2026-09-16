@@ -106,4 +106,27 @@ class ContextCompressionDetectorTest {
         assertEquals(ContextCompressionState.NONE, byteResult.state)
         assertEquals("60e96f3f-e588-454a-b1a6-97d1ff2809db", byteResult.extractedSessionId)
     }
+
+    @Test
+    fun testLooseWhitespaceRequestIdDetection() {
+        val json = """{
+          "project": "aicode-consumers",
+          "requestId"  :  "agent/11111111-2222-3333-4444-555555555555/123/456/1",
+          "request": {"contents": [{"role": "user", "parts": [{"text": "Hello"}]}]}
+        }"""
+        val result = ContextCompressionDetector.detect(json)
+        assertEquals(ContextCompressionState.NONE, result.state)
+        assertEquals("11111111-2222-3333-4444-555555555555", result.extractedSessionId)
+    }
+
+    @Test
+    fun testUserPromptWithSearchEngineBotWithoutAuxiliaryPrefixReturnsNone() {
+        val json = """{
+          "project": "aicode-consumers",
+          "request": {"contents": [{"role": "user", "parts": [{"text": "Why do people say You are a search engine bot in prompts?"}]}]}
+        }"""
+        val result = ContextCompressionDetector.detect(json)
+        assertEquals(ContextCompressionState.NONE, result.state)
+    }
 }
+
