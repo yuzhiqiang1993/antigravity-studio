@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
@@ -50,6 +51,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
@@ -80,6 +82,7 @@ internal fun ActivityLogRow(
     s: Strings,
     searchQuery: String,
     onClick: () -> Unit,
+    isDebugMode: Boolean = false,
     isPrivacyMode: Boolean = false,
     onCopyNotice: ((String) -> Unit)? = null
 ) {
@@ -139,9 +142,19 @@ internal fun ActivityLogRow(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val modelLabel = log.modelIdentity?.detailedDisplayName ?: log.modelIdentity?.displayName ?: log.modelIdentity?.primaryModelId
+                val subtitleText = when {
+                    modelLabel != null && !log.isOfficialPassthrough ->
+                        "${log.providerName ?: s.activityUnknownProvider} / $modelLabel"
+
+                    modelLabel != null -> modelLabel
+                    log.isOfficialPassthrough -> s.activityPassthrough
+                    else -> log.providerName.orEmpty()
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -187,19 +200,6 @@ internal fun ActivityLogRow(
                         val endpointInfo = remember(log.path) { ActivityEndpointRegistry.resolve(log.path) }
                         val isAiChat =
                             endpointInfo.category == ActivityEndpointCategory.AI_CHAT || endpointInfo.category == ActivityEndpointCategory.CODE_ASSIST
-
-                        HighlightedText(
-                            text = log.path,
-                            query = searchQuery,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = if (isAiChat) FontWeight.Bold else FontWeight.SemiBold,
-                                fontSize = 13.5.sp
-                            ),
-                            color = if (isAiChat) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(
-                                alpha = 0.9f
-                            ),
-                            maxLines = 1
-                        )
 
                         val isCompressionTask = log.compressionState == ContextCompressionState.COMPRESSION_TASK
                         val isTitleGen = log.compressionState == ContextCompressionState.TITLE_GENERATION
@@ -288,6 +288,39 @@ internal fun ActivityLogRow(
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
+
+                        val shouldShowPath = isDebugMode || (searchQuery.isNotBlank() && log.path.contains(searchQuery, ignoreCase = true))
+                        if (shouldShowPath) {
+                            HighlightedText(
+                                text = log.path,
+                                query = searchQuery,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                        }
+
+                        if (subtitleText.isNotEmpty()) {
+                            Text(
+                                text = "·",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                            )
+                            HighlightedText(
+                                text = subtitleText,
+                                query = searchQuery,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
                     }
 
                     Row(
@@ -354,16 +387,6 @@ internal fun ActivityLogRow(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val modelLabel = log.modelIdentity?.detailedDisplayName ?: log.modelIdentity?.displayName ?: log.modelIdentity?.primaryModelId
-                    val subtitleText = when {
-                        modelLabel != null && !log.isOfficialPassthrough ->
-                            "${log.providerName ?: s.activityUnknownProvider} / $modelLabel"
-
-                        modelLabel != null -> modelLabel
-                        log.isOfficialPassthrough -> s.activityPassthrough
-                        else -> log.providerName.orEmpty()
-                    }
-
                     Row(
                         modifier = Modifier.weight(1f, fill = false),
                         verticalAlignment = Alignment.CenterVertically,
@@ -388,14 +411,6 @@ internal fun ActivityLogRow(
                                 sessionId = sid,
                                 s = s,
                                 onCopyNotice = onCopyNotice
-                            )
-                        }
-                        if (subtitleText.isNotEmpty()) {
-                            HighlightedText(
-                                text = subtitleText,
-                                query = searchQuery,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -605,6 +620,7 @@ private fun AccountBadge(
     modifier: Modifier = Modifier
 ) {
     val displayEmail = if (isPrivacyMode) AppLog.maskEmail(email) else email
+    val fullText = if (isRelayed) "$relayLabel: $displayEmail" else displayEmail
     val containerColor = if (isRelayed) {
         MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
     } else {
@@ -616,7 +632,8 @@ private fun AccountBadge(
         MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    Surface(
+    StudioTooltip(text = fullText) {
+        Surface(
         shape = RoundedCornerShape(AppTokens.Radius.pill),
         color = containerColor,
         border = if (isRelayed) BorderStroke(0.5.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)) else null,
@@ -634,14 +651,18 @@ private fun AccountBadge(
                 tint = contentColor
             )
             Text(
-                text = if (isRelayed) "$relayLabel: $displayEmail" else displayEmail,
+                text = fullText,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 10.5.sp,
                     fontWeight = if (isRelayed) FontWeight.Bold else FontWeight.Medium
                 ),
-                color = contentColor
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 140.dp)
             )
         }
+    }
     }
 }
 

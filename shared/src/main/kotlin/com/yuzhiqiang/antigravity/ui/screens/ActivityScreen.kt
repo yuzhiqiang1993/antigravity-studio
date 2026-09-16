@@ -51,6 +51,7 @@ fun ActivityScreen(
     var selectedLog by remember { mutableStateOf<ActivityLog?>(null) }
     var showModelLatencyStats by remember { mutableStateOf(false) }
     var showFilterDialog by remember { mutableStateOf(false) }
+    var showClearConfirmDialog by remember { mutableStateOf(false) }
     val normalizedQuery = searchQuery.trim()
 
     fun resetActivityFilters() {
@@ -190,10 +191,7 @@ fun ActivityScreen(
                         }
 
                         OutlinedButton(
-                            onClick = {
-                                viewModel.clearActivityLogs()
-                                resetActivityFilters()
-                            },
+                            onClick = { showClearConfirmDialog = true },
                             modifier = Modifier.height(com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens.Sizes.topButtonHeight),
                             shape = RoundedCornerShape(com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens.CornerRadius.sm),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
@@ -259,7 +257,7 @@ fun ActivityScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(
                             items = displayedLogs,
@@ -271,6 +269,7 @@ fun ActivityScreen(
                                 s = s,
                                 searchQuery = searchQuery,
                                 onClick = { selectedLog = log },
+                                isDebugMode = config.isDebugMode,
                                 isPrivacyMode = isPrivacyMode,
                                 onCopyNotice = { viewModel.showNotice(it) }
                             )
@@ -312,6 +311,21 @@ fun ActivityScreen(
             config = config,
             officialModels = officialModels,
             onDismiss = { showModelLatencyStats = false }
+        )
+    }
+
+    if (showClearConfirmDialog) {
+        com.yuzhiqiang.antigravity.ui.dialogs.ConfirmDialog(
+            title = s.activityClearConfirmTitle,
+            message = s.activityClearConfirmMessage,
+            confirmLabel = s.activityClear,
+            isDestructive = true,
+            onConfirm = {
+                viewModel.clearActivityLogs()
+                resetActivityFilters()
+                showClearConfirmDialog = false
+            },
+            onDismiss = { showClearConfirmDialog = false }
         )
     }
 

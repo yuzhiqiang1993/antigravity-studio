@@ -2,6 +2,8 @@ package com.yuzhiqiang.antigravity.ui.screens
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
+import com.yuzhiqiang.antigravity.i18n.sections.ActivityStringsZh
+import com.yuzhiqiang.antigravity.i18n.sections.ActivityStringsEn
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -247,5 +249,13 @@ class ActivityScreenDataTest {
         assertNull(stats.averageFirstTokenMs)
         assertNull(stats.averageTps)
         assertNull(stats.overallCacheHitRate)
+    }
+
+    @Test
+    fun testActivityClearConfirmStrings() {
+        assertEquals("清空调用日志", ActivityStringsZh.activityClearConfirmTitle)
+        assertEquals("确定要清空全部调用日志吗？此操作不可恢复。", ActivityStringsZh.activityClearConfirmMessage)
+        assertEquals("Clear Activity Logs", ActivityStringsEn.activityClearConfirmTitle)
+        assertEquals("Are you sure you want to clear all activity logs? This action cannot be undone.", ActivityStringsEn.activityClearConfirmMessage)
     }
 }

@@ -4,6 +4,8 @@ interface ActivityStrings {
     // Activity Screen & Detail Dialog
     val activityTitle: String
     val activityClear: String
+    val activityClearConfirmTitle: String
+    val activityClearConfirmMessage: String
     val activityEmpty: String
     val activityEmptyDesc: String
     val activityNoMatchingLogs: String
@@ -153,6 +155,8 @@ object ActivityStringsZh : ActivityStrings {
     // Activity Screen & Detail Dialog
     override val activityTitle = "调用日志"
     override val activityClear = "清空日志"
+    override val activityClearConfirmTitle = "清空调用日志"
+    override val activityClearConfirmMessage = "确定要清空全部调用日志吗？此操作不可恢复。"
     override val activityEmpty = "暂无请求日志"
     override val activityEmptyDesc = "当 Antigravity 发起模型代理调用时，此处将实时展示调用明细"
     override val activityNoMatchingLogs = "未找到匹配日志"
@@ -330,6 +334,8 @@ object ActivityStringsEn : ActivityStrings {
     // Activity Screen & Detail Dialog
     override val activityTitle = "Activity Logs"
     override val activityClear = "Clear Logs"
+    override val activityClearConfirmTitle = "Clear Activity Logs"
+    override val activityClearConfirmMessage = "Are you sure you want to clear all activity logs? This action cannot be undone."
     override val activityEmpty = "No activity recorded"
     override val activityEmptyDesc =
         "When Antigravity routes requests through the proxy, detailed logs will appear here in real-time"
