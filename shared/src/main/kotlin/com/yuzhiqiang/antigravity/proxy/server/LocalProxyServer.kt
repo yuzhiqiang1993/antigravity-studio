@@ -582,7 +582,7 @@ class LocalProxyServer(
                 throw PayloadTooLargeException("Request body exceeds 32 MiB limit (Content-Length: $contentLength)")
             }
             val channel = call.receiveChannel()
-            if (contentLength != null && contentLength in 0L..MAX_REQUEST_BODY_BYTES) {
+            if (contentLength != null && contentLength in 0L..MAX_PREALLOCATE_BYTES) {
                 val total = contentLength.toInt()
                 val target = ByteArray(total)
                 var offset = 0
@@ -593,7 +593,7 @@ class LocalProxyServer(
                 }
                 if (offset == total) target else target.copyOf(offset)
             } else {
-                val initialCapacity = 16384
+                val initialCapacity = 65536
                 val output = java.io.ByteArrayOutputStream(initialCapacity)
                 val buffer = ByteArray(8192)
                 var totalBytes = 0L
@@ -719,6 +719,7 @@ class LocalProxyServer(
 
     companion object {
         const val MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024L // 32 MiB
+        const val MAX_PREALLOCATE_BYTES = 1024 * 1024L // 1 MiB 预分配安全阈值
         private val FAST_MODEL_REGEX = Regex("""["'](?:model|requestedModel|requested_model|planModel|plan_model|modelId|model_id)["']\s*:\s*["']([^"']+)["']""")
 
         internal fun fastSniffModelId(rawBody: String): String? {
