@@ -28,15 +28,31 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DataObject
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.DesktopMac
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Http
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
+import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -165,38 +181,6 @@ internal fun ActivityLogRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(5.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f)
-                        ) {
-                            Text(
-                                text = log.method.uppercase(),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-
-                        if (log.retryCount > 0) {
-                            Surface(
-                                shape = RoundedCornerShape(5.dp),
-                                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
-                            ) {
-                                Text(
-                                    text = s.activityRetryBadge(log.retryCount),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-
                         val endpointInfo = remember(log.path) { ActivityEndpointRegistry.resolve(log.path) }
                         val isAiChat =
                             endpointInfo.category == ActivityEndpointCategory.AI_CHAT || endpointInfo.category == ActivityEndpointCategory.CODE_ASSIST
@@ -233,18 +217,43 @@ internal fun ActivityLogRow(
                             }
                         }
 
+                        val endpointIcon = remember(log.compressionState, actionType, isAiChat, log.isPending) {
+                            when (log.compressionState) {
+                                ContextCompressionState.COMPRESSION_TASK -> Icons.Outlined.Compress
+                                ContextCompressionState.TITLE_GENERATION -> Icons.Outlined.AutoFixHigh
+                                ContextCompressionState.TERMINAL_CLASSIFIER -> Icons.Outlined.DataObject
+                                ContextCompressionState.WEB_SEARCH -> Icons.Outlined.Language
+                                else -> when (actionType) {
+                                    AgentActionType.CODE_SEARCH -> Icons.Outlined.Search
+                                    AgentActionType.FILE_READ -> Icons.Outlined.Description
+                                    AgentActionType.CODE_EDIT -> Icons.Outlined.Edit
+                                    AgentActionType.COMMAND_EXEC -> Icons.Outlined.Terminal
+                                    AgentActionType.WEB_SEARCH -> Icons.Outlined.Language
+                                    AgentActionType.CUSTOM_TOOL -> Icons.Outlined.Extension
+                                    AgentActionType.CHAT_RESPONSE -> {
+                                        if (isAiChat) {
+                                            if (log.isPending) Icons.Outlined.AutoAwesome
+                                            else Icons.Outlined.Forum
+                                        } else {
+                                            Icons.Outlined.Http
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         val endpointBadgeContainerColor = when {
-                            isCompressionTask -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.9f)
-                            isTitleGen -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
-                            isWebSearch -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f)
-                            isTerminalClassifier -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
-                            actionType == AgentActionType.COMMAND_EXEC -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
-                            actionType == AgentActionType.CODE_EDIT -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
-                            actionType == AgentActionType.CODE_SEARCH -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
-                            actionType == AgentActionType.FILE_READ -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
-                            actionType == AgentActionType.CUSTOM_TOOL -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f)
-                            isAiChat -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
-                            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                            isCompressionTask -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
+                            isTitleGen -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                            isWebSearch -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.60f)
+                            isTerminalClassifier -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                            actionType == AgentActionType.COMMAND_EXEC -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.70f)
+                            actionType == AgentActionType.CODE_EDIT -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.70f)
+                            actionType == AgentActionType.CODE_SEARCH -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                            actionType == AgentActionType.FILE_READ -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                            actionType == AgentActionType.CUSTOM_TOOL -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                            isAiChat -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.60f)
+                            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.60f)
                         }
                         val endpointBadgeContentColor = when {
                             isCompressionTask -> MaterialTheme.colorScheme.onTertiaryContainer
@@ -260,33 +269,55 @@ internal fun ActivityLogRow(
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
                         val endpointBadgeBorderColor = when {
-                            isCompressionTask -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)
-                            isTitleGen -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
-                            isWebSearch -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
-                            isTerminalClassifier -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                            actionType == AgentActionType.COMMAND_EXEC -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
-                            actionType == AgentActionType.CODE_EDIT -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)
+                            isCompressionTask -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
+                            isTitleGen -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f)
+                            isWebSearch -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f)
+                            isTerminalClassifier -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f)
+                            actionType == AgentActionType.COMMAND_EXEC -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f)
+                            actionType == AgentActionType.CODE_EDIT -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
                             actionType == AgentActionType.CODE_SEARCH -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
                             actionType == AgentActionType.FILE_READ -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                            actionType == AgentActionType.CUSTOM_TOOL -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
+                            actionType == AgentActionType.CUSTOM_TOOL -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f)
                             isAiChat -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
                         }
 
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = endpointBadgeContainerColor,
-                            border = BorderStroke(0.5.dp, endpointBadgeBorderColor)
-                        ) {
-                            Text(
-                                text = endpointDisplayName,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.5.sp,
-                                    fontWeight = if (isAiChat || isCompressionTask || isTitleGen || isTerminalClassifier || isWebSearch) FontWeight.Bold else FontWeight.Medium
-                                ),
-                                color = endpointBadgeContentColor,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
+                        ActionTypeBadge(
+                            displayName = endpointDisplayName,
+                            icon = endpointIcon,
+                            containerColor = endpointBadgeContainerColor,
+                            contentColor = endpointBadgeContentColor,
+                            borderColor = endpointBadgeBorderColor,
+                            isBold = isAiChat || isCompressionTask || isTitleGen || isTerminalClassifier || isWebSearch
+                        )
+
+                        if (log.retryCount > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
+                                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.70f),
+                                border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.40f))
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(11.dp),
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                    Text(
+                                        text = s.activityRetryBadge(log.retryCount),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                }
+                            }
                         }
 
                         val shouldShowPath = isDebugMode || (searchQuery.isNotBlank() && log.path.contains(searchQuery, ignoreCase = true))
@@ -305,19 +336,14 @@ internal fun ActivityLogRow(
                         }
 
                         if (subtitleText.isNotEmpty()) {
-                            Text(
-                                text = "·",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-                            )
                             HighlightedText(
                                 text = subtitleText,
                                 query = searchQuery,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1
                             )
                         }
@@ -327,11 +353,35 @@ internal fun ActivityLogRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = time,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                        )
+                        val (mainTime, millisPart) = remember(time) {
+                            val dotIndex = time.indexOf('.')
+                            if (dotIndex != -1) {
+                                time.substring(0, dotIndex) to time.substring(dotIndex)
+                            } else {
+                                time to ""
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = mainTime,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.5.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                            )
+                            if (millisPart.isNotEmpty()) {
+                                Text(
+                                    text = millisPart,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f)
+                                )
+                            }
+                        }
 
                         if (log.isPending) {
                             if (log.firstTokenMs != null) {
@@ -450,7 +500,7 @@ internal fun ActivityLogRow(
                                     Text(
                                         text = "·",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                     )
                                 }
                                 if (log.outputTokens != null && log.outputTokens > 0) {
@@ -462,7 +512,7 @@ internal fun ActivityLogRow(
                                     Text(
                                         text = "·",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                     )
                                 }
                                 if (log.cacheReadTokens != null && log.cacheReadTokens >= 0L) {
@@ -483,7 +533,7 @@ internal fun ActivityLogRow(
                                     Text(
                                         text = "·",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                     )
                                 }
                                 val total = log.totalTokens ?: listOfNotNull(
@@ -499,9 +549,9 @@ internal fun ActivityLogRow(
                                         text = "${s.activityTokenTotal} ${formatTokens(total)}",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontWeight = FontWeight.Bold
                                         ),
-                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
                             }
@@ -527,6 +577,47 @@ internal fun ActivityLogRow(
 }
 
 @Composable
+private fun ActionTypeBadge(
+    displayName: String,
+    icon: ImageVector,
+    containerColor: Color,
+    contentColor: Color,
+    borderColor: Color,
+    isBold: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
+        color = containerColor,
+        border = BorderStroke(0.6.dp, borderColor),
+        modifier = modifier
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = contentColor
+            )
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    fontWeight = if (isBold) FontWeight.SemiBold else FontWeight.Medium,
+                    letterSpacing = 0.15.sp
+                ),
+                color = contentColor,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
 private fun MetricPill(
     icon: ImageVector,
     text: String,
@@ -534,19 +625,20 @@ private fun MetricPill(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(4.dp),
-        color = color.copy(alpha = 0.12f),
+        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+        color = color.copy(alpha = 0.10f),
+        border = BorderStroke(0.5.dp, color.copy(alpha = 0.22f)),
         modifier = modifier
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.5.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(11.dp),
+                modifier = Modifier.size(11.5.dp),
                 tint = color
             )
             Text(
@@ -583,24 +675,38 @@ private fun ClientSourceBadge(
     val isApp = "App" in clientSource
     val isCli = "CLI" in clientSource || "agy" in clientSource.lowercase()
 
+    val icon = when {
+        isApp -> Icons.Outlined.DesktopMac
+        isIde || isPlugin -> Icons.Outlined.Code
+        isCli -> Icons.Outlined.Terminal
+        else -> Icons.Outlined.Apps
+    }
+
     val (bg, textColor) = when {
-        isPlugin -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f) to MaterialTheme.colorScheme.onTertiaryContainer
-        isIde -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f) to MaterialTheme.colorScheme.onPrimaryContainer
-        isApp -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f) to MaterialTheme.colorScheme.onSecondaryContainer
-        isCli -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f) to MaterialTheme.colorScheme.onSurfaceVariant
-        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f) to MaterialTheme.colorScheme.onSurfaceVariant
+        isPlugin -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f) to MaterialTheme.colorScheme.onTertiaryContainer
+        isIde -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) to MaterialTheme.colorScheme.onPrimaryContainer
+        isApp -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f) to MaterialTheme.colorScheme.onSecondaryContainer
+        isCli -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f) to MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.60f) to MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Surface(
         color = bg,
         shape = RoundedCornerShape(AppTokens.Radius.pill),
+        border = BorderStroke(0.5.dp, textColor.copy(alpha = 0.15f)),
         modifier = modifier
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.5.dp)
         ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(11.dp),
+                tint = textColor
+            )
             Text(
                 text = clientSource,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
