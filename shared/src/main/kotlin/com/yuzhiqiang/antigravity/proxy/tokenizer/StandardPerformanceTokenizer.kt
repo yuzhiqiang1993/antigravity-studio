@@ -2,9 +2,10 @@ package com.yuzhiqiang.antigravity.proxy.tokenizer
 
 import com.knuddels.jtokkit.Encodings
 import com.knuddels.jtokkit.api.Encoding
-import com.knuddels.jtokkit.api.EncodingRegistry
 import com.knuddels.jtokkit.api.EncodingType
 import com.yuzhiqiang.antigravity.logging.AppLog
+
+import java.lang.ref.SoftReference
 
 /**
  * 遵循 Artificial Analysis 规范的标准性能指标分词器。
@@ -16,12 +17,19 @@ import com.yuzhiqiang.antigravity.logging.AppLog
 object StandardPerformanceTokenizer {
     internal const val MAX_ENCODE_CHARS = 5_000_000
 
-    private val encodingRegistry: EncodingRegistry by lazy {
-        Encodings.newDefaultEncodingRegistry()
-    }
+    @Volatile
+    internal var o200kEncodingRef: SoftReference<Encoding>? = null
 
-    private val o200kEncoding: Encoding by lazy {
-        encodingRegistry.getEncoding(EncodingType.O200K_BASE)
+    private fun getEncoding(): Encoding {
+        val cached = o200kEncodingRef?.get()
+        if (cached != null) return cached
+        return synchronized(this) {
+            o200kEncodingRef?.get() ?: run {
+                val fresh = Encodings.newDefaultEncodingRegistry().getEncoding(EncodingType.O200K_BASE)
+                o200kEncodingRef = SoftReference(fresh)
+                fresh
+            }
+        }
     }
 
     /**
@@ -37,7 +45,7 @@ object StandardPerformanceTokenizer {
             } else {
                 text.toString()
             }
-            o200kEncoding.countTokens(safeText).toLong()
+            getEncoding().countTokens(safeText).toLong()
         } catch (t: Throwable) {
             AppLog.w("Tokenizer", throwable = t) { "StandardPerformanceTokenizer 分词异常" }
             0L
