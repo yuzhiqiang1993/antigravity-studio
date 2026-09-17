@@ -30,8 +30,8 @@ dependencies {
 val studioJvmArgs = listOf(
     // 放开堆下限与收敛上限
     "-Xms32m",
-    "-Xmx384m",
-    "-XX:SoftMaxHeapSize=256m",
+    "-Xmx512m",
+    "-XX:SoftMaxHeapSize=320m",
 
     // 积极归还空闲物理内存给 macOS
     "-XX:+UseG1GC",
@@ -96,4 +96,12 @@ compose.desktop {
 tasks.withType<JavaExec>().configureEach {
     systemProperty("app.debug", "true")
     jvmArgs(studioJvmArgs)
+}
+
+// 确保 Compose Hot Reload (hotReloadMain) 也使用优化 JVM 参数，
+// 避免 Hot Reload 插件默认的 768m 堆上限覆盖精心调校的内存策略
+tasks.matching { it.name == "hotReloadMain" }.configureEach {
+    if (this is JavaExec) {
+        jvmArgs(studioJvmArgs)
+    }
 }
