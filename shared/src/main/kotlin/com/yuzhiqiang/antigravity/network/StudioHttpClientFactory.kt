@@ -23,13 +23,13 @@ import java.util.concurrent.TimeUnit
 object StudioHttpClientFactory {
 
     private val sharedConnectionPool by lazy {
-        ConnectionPool(8, 2, TimeUnit.MINUTES)
+        ConnectionPool(4, 1, TimeUnit.MINUTES)
     }
 
     private val sharedDispatcher by lazy {
         Dispatcher().apply {
-            maxRequests = 256
-            maxRequestsPerHost = 64
+            maxRequests = 32
+            maxRequestsPerHost = 16
         }
     }
 

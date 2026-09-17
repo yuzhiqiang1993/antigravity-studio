@@ -17,11 +17,11 @@ import kotlinx.coroutines.flow.update
 import java.util.UUID
 
 object ActivityRecorder {
-    private const val MAX_LOGS = 100
+    private const val MAX_LOGS = 50
     private val _logs = MutableStateFlow<List<ActivityLog>>(emptyList())
     val logs: StateFlow<List<ActivityLog>> = _logs.asStateFlow()
 
-    private const val MAX_PAYLOAD_CHARS = 40_000 // 约 40KB 字符限制，避免大 Payload 导致老年代内存暴涨
+    private const val MAX_PAYLOAD_CHARS = 16_000 // 约 16KB 字符限制，历史完整数据由 Room DB 持久层保留
     private const val IGNORED_LOG_ID = "__ignored_probe__"
 
     private inline fun updateLogById(id: String, crossinline transform: (ActivityLog) -> ActivityLog): ActivityLog? {
