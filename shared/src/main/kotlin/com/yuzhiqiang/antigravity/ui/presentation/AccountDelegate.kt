@@ -113,7 +113,7 @@ class AccountDelegate(
                         )
                         accountStore.upsertAccount(newAccount)
                         if (rt.isNotBlank()) {
-                            refreshSingleAccountQuota(newAccount.id)
+                            refreshSingleAccountQuota(newAccount.id, isManual = false)
                         }
                     } else {
                         val needsUpdate = (existing.profile.name != ideProfile.name && ideProfile.name != null) ||
@@ -132,7 +132,7 @@ class AccountDelegate(
                             )
                             accountStore.upsertAccount(updated)
                             if (rt.isNotBlank()) {
-                                refreshSingleAccountQuota(updated.id)
+                                refreshSingleAccountQuota(updated.id, isManual = false)
                             }
                         }
                     }
@@ -167,7 +167,7 @@ class AccountDelegate(
                         )
                         accountStore.upsertAccount(newAccount)
                         if (rt.isNotBlank()) {
-                            refreshSingleAccountQuota(newAccount.id)
+                            refreshSingleAccountQuota(newAccount.id, isManual = false)
                         }
                     } else {
                         val needsUpdate = (existing.tokens.refreshToken.isBlank() && rt.isNotBlank()) ||
@@ -184,7 +184,7 @@ class AccountDelegate(
                             )
                             accountStore.upsertAccount(updated)
                             if (rt.isNotBlank()) {
-                                refreshSingleAccountQuota(updated.id)
+                                refreshSingleAccountQuota(updated.id, isManual = false)
                             }
                         }
                     }
@@ -517,36 +517,40 @@ class AccountDelegate(
         return list.distinctBy { it.id }
     }
 
-    fun refreshAllQuotas() {
+    fun refreshAllQuotas(isManual: Boolean = false) {
         scope.launch(Dispatchers.IO) {
             val result = quotaPoller.refreshAllNow(accountStore.currentAccounts(), currentActiveAccounts())
-            result.fold(
-                onSuccess = { showNotice(s.noticeQuotasUpdatedAll, NoticeKind.SUCCESS) },
-                onFailure = {
-                    showNotice(
-                        s.noticeQuotasUpdateFailedAll(it.message ?: s.commonUnknown),
-                        NoticeKind.ERROR
-                    )
-                }
-            )
+            if (isManual) {
+                result.fold(
+                    onSuccess = { showNotice(s.noticeQuotasUpdatedAll, NoticeKind.SUCCESS) },
+                    onFailure = {
+                        showNotice(
+                            s.noticeQuotasUpdateFailedAll(it.message ?: s.commonUnknown),
+                            NoticeKind.ERROR
+                        )
+                    }
+                )
+            }
         }
     }
 
-    fun refreshSingleAccountQuota(accountId: String) {
+    fun refreshSingleAccountQuota(accountId: String, isManual: Boolean = false) {
         val account = accountStore.currentAccounts().firstOrNull { it.id == accountId } ?: return
         val activeIds = currentActiveAccounts().map { it.id }.toSet()
         val isActive = account.id in activeIds
         scope.launch(Dispatchers.IO) {
             val result = quotaPoller.refreshSingle(account, isActive)
-            result.fold(
-                onSuccess = { showNotice(s.noticeQuotaRefreshedSingle, NoticeKind.SUCCESS) },
-                onFailure = {
-                    showNotice(
-                        s.noticeQuotaRefreshFailedSingle(it.message ?: s.commonError),
-                        NoticeKind.ERROR
-                    )
-                }
-            )
+            if (isManual) {
+                result.fold(
+                    onSuccess = { showNotice(s.noticeQuotaRefreshedSingle, NoticeKind.SUCCESS) },
+                    onFailure = {
+                        showNotice(
+                            s.noticeQuotaRefreshFailedSingle(it.message ?: s.commonError),
+                            NoticeKind.ERROR
+                        )
+                    }
+                )
+            }
         }
     }
 

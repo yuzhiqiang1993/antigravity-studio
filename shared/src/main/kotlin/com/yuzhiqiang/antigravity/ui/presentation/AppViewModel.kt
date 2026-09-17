@@ -846,9 +846,10 @@ class AppViewModel(
         onFinished: ((successCount: Int, failedCount: Int) -> Unit)? = null
     ) = accountDelegate.importAccountsBatch(rawText, onFinished)
 
-    fun refreshAllQuotas() = accountDelegate.refreshAllQuotas()
+    fun refreshAllQuotas(isManual: Boolean = true) = accountDelegate.refreshAllQuotas(isManual = isManual)
 
-    fun refreshSingleAccountQuota(accountId: String) = accountDelegate.refreshSingleAccountQuota(accountId)
+    fun refreshSingleAccountQuota(accountId: String, isManual: Boolean = true) =
+        accountDelegate.refreshSingleAccountQuota(accountId, isManual = isManual)
 
     fun updateAccountProxyConfig(accountId: String, proxyConfig: com.yuzhiqiang.antigravity.domain.model.account.AccountProxyConfig?) =
         accountDelegate.updateAccountProxyConfig(accountId, proxyConfig)
