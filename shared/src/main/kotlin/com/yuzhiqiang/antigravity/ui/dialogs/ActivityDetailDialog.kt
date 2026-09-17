@@ -54,7 +54,8 @@ fun ActivityDetailDialog(
     onCopyNotice: (String) -> Unit,
     onOpenNetworkSettings: (() -> Unit)? = null,
     isDebugMode: Boolean = false,
-    isPrivacyMode: Boolean = false
+    isPrivacyMode: Boolean = false,
+    embedded: Boolean = false
 ) {
     val s = strings()
     val statusTone = when {
@@ -67,9 +68,9 @@ fun ActivityDetailDialog(
     val hasDebugData =
         isDebugMode || log.requestHeaders != null || log.requestBody != null || log.responseHeaders != null || log.responseBody != null
 
-    Dialog(onDismissRequest = onDismiss) {
+    val content: @Composable () -> Unit = {
         Surface(
-            modifier = Modifier
+            modifier = if (embedded) Modifier.fillMaxSize() else Modifier
                 .width(760.dp)
                 .heightIn(min = 420.dp, max = 760.dp),
             shape = RoundedCornerShape(AppTokens.Radius.large),
@@ -144,10 +145,10 @@ fun ActivityDetailDialog(
                         .padding(AppTokens.Spacing.card),
                     verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.md)
                 ) {
-                    // 1. 核心链路卡片
-                    DetailSectionCard(title = s.activityDetailRouteSection) {
-                        DetailItemRow(s.activityDetailMethod, log.method.uppercase())
-                        DetailItemRow(s.activityDetailPath, log.path, isMonospace = true)
+                    DetailSectionCard(title = s.activityTimingTitle) {
+                        if (log.timingBreakdown() != null) {
+                            ActivityTimingBreakdown(log)
+                        }
                         val durationFormatted = when {
                             log.isPending -> s.activityProcessing
                             log.durationMs >= 1000L -> "${formatDuration(log.durationMs)} (${log.durationMs} ms)"
@@ -199,6 +200,12 @@ fun ActivityDetailDialog(
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             }
                         )
+                    }
+
+                    // 核心链路与请求元数据
+                    DetailSectionCard(title = s.activityDetailRouteSection) {
+                        DetailItemRow(s.activityDetailMethod, log.method.uppercase())
+                        DetailItemRow(s.activityDetailPath, log.path, isMonospace = true)
                         DetailItemRow(s.activityDetailTimestamp, formatFullTime(log.timestamp))
                         val contextDesc = when (log.compressionState) {
                             ContextCompressionState.COMPRESSION_TASK -> s.activityContextCompressionTaskDesc
@@ -582,5 +589,10 @@ fun ActivityDetailDialog(
                 }
             }
         }
+    }
+    if (embedded) {
+        content()
+    } else {
+        Dialog(onDismissRequest = onDismiss) { content() }
     }
 }

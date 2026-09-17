@@ -106,7 +106,7 @@ val ActivityLog.generationTokensPerSecond: Double?
 
 /**
  * 端到端输出吞吐率（outputTokens / durationMs * 1000.0）。
- * 仅用于列表与详情中的次级辅助展示，不混入大盘纯生成速率统计。
+ * 用于列表、详情和汇总卡片的独立 E2E 指标，不混入纯生成速率统计。
  */
 val ActivityLog.throughputTokensPerSecond: Double?
     get() {
@@ -125,3 +125,11 @@ fun throughputSamples(logs: List<ActivityLog>): List<Double> {
 /** 汇总卡片和模型统计统一使用同一批可比样本的算术平均值；P50 仅作为单独的分布指标展示。 */
 fun averageGenerationTokensPerSecond(logs: List<ActivityLog>): Double? =
     throughputSamples(logs).takeIf { it.isNotEmpty() }?.average()
+
+/** 端到端吞吐样本（仅统计已完成的成功请求且具备 throughputTokensPerSecond）。 */
+fun e2eThroughputSamples(logs: List<ActivityLog>): List<Double> = logs.filter {
+    !it.isPending && it.statusCode in 200..399
+}.mapNotNull { it.throughputTokensPerSecond }
+
+fun averageThroughputTokensPerSecond(logs: List<ActivityLog>): Double? =
+    e2eThroughputSamples(logs).takeIf { it.isNotEmpty() }?.average()

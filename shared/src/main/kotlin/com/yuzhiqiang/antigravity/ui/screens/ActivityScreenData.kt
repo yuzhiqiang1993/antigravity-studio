@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.ui.screens
 import androidx.compose.runtime.*
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.averageGenerationTokensPerSecond
+import com.yuzhiqiang.antigravity.domain.model.averageThroughputTokensPerSecond
 import com.yuzhiqiang.antigravity.domain.model.throughputSamples
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.utils.calculateCacheHitRate
@@ -72,6 +73,7 @@ internal data class ActivityStatistics(
     val averageDuration: Long,
     val averageFirstTokenMs: Long?,
     val averageTps: Double? = null,
+    val averageE2eTps: Double? = null,
     val overallCacheHitRate: Double?
 )
 
@@ -128,6 +130,7 @@ internal fun calculateActivityStatistics(logs: List<ActivityLog>): ActivityStati
         ?.toLong() ?: 0L
     val averageFirstTokenMs = firstTokenSamples(logs).takeIf { it.isNotEmpty() }?.average()?.toLong()
     val averageTps = averageGenerationTokensPerSecond(successfulLogs)
+    val averageE2eTps = averageThroughputTokensPerSecond(successfulLogs)
     val cacheUsageSamples = logs.mapNotNull { log ->
         val input = log.inputTokens?.takeIf { it >= 0L } ?: return@mapNotNull null
         val cacheRead = log.cacheReadTokens?.takeIf { it >= 0L } ?: return@mapNotNull null
@@ -145,6 +148,7 @@ internal fun calculateActivityStatistics(logs: List<ActivityLog>): ActivityStati
         averageDuration = averageDuration,
         averageFirstTokenMs = averageFirstTokenMs,
         averageTps = averageTps,
+        averageE2eTps = averageE2eTps,
         overallCacheHitRate = overallCacheHitRate
     )
 }

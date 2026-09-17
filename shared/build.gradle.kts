@@ -73,6 +73,7 @@ dependencies {
 
     testImplementation(libs.kotlin.test)
     testImplementation(libs.kotlin.testJunit)
+    testRuntimeOnly(compose.desktop.currentOs)
     testImplementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.kotlinx.datetime)
     testImplementation(libs.kotlinx.serialization.json)

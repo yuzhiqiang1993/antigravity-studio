@@ -12,6 +12,24 @@ import kotlin.test.assertNull
 class ActivityScreenDataTest {
 
     @Test
+    fun e2eSummaryKeepsGenerationSamplesSeparateAndExcludesUnfinishedOrFailedRequests() {
+        val single = ActivityLog(id = "single", method = "POST", path = "/generate",
+            durationMs = 2_000L, outputTokens = 100L)
+        val logs = listOf(single, single.copy(id = "failed", statusCode = 500),
+            single.copy(id = "pending", isPending = true),
+            single.copy(id = "zero", durationMs = 0L))
+        val stats = calculateActivityStatistics(logs)
+        assertNull(stats.averageTps)
+        assertEquals(50.0, stats.averageE2eTps)
+        val measured = single.copy(id = "measured", tokensPerSecond = 80.0,
+            speedMetricsVersion = com.yuzhiqiang.antigravity.domain.model.SPEED_METRICS_VERSION_GENERATION)
+        val mixed = calculateActivityStatistics(logs + measured)
+        assertEquals(80.0, mixed.averageTps)
+        assertEquals(50.0, mixed.averageE2eTps)
+        assertNull(calculateActivityStatistics(emptyList()).averageE2eTps)
+    }
+
+    @Test
     fun firstTokenSamplesExcludeFailedPendingAndMissingButKeepZero() {
         val success = ActivityLog(
             id = "success", method = "POST", path = "/generate",

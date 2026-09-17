@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -58,6 +59,7 @@ internal fun ActivityMetricsRow(
     failedCount: Int,
     averageFirstTokenMs: Long?,
     averageTps: Double?,
+    isE2eTps: Boolean,
     averageDuration: Long,
     overallCacheHitRate: Double?,
     filter: ActivityLogFilter,
@@ -115,7 +117,8 @@ internal fun ActivityMetricsRow(
         ActivityMetricCard(
             icon = Icons.Outlined.Speed,
             label = s.activityAvgTps,
-            tooltip = s.activityAvgTpsTooltip,
+            tooltip = if (isE2eTps) s.activityAvgE2eTpsTooltip else s.activityAvgTpsTooltip,
+            badge = if (isE2eTps) s.activityE2eBadge else null,
             value = tpsSplit?.first ?: "--",
             unit = tpsSplit?.second,
             customValueColor = if (averageTps != null && averageTps > 0.0) MaterialTheme.colorScheme.primary else null,
@@ -157,6 +160,7 @@ private fun ActivityMetricCard(
     customValueColor: Color? = null,
     hasDrillDown: Boolean = false,
     tooltip: String? = null,
+    badge: String? = null,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -288,6 +292,20 @@ private fun ActivityMetricCard(
                             color = valueColor.copy(alpha = 0.72f),
                             modifier = Modifier.padding(bottom = 1.5.dp)
                         )
+                    }
+                    if (badge != null) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.padding(start = 4.dp)
+                        ) {
+                            Text(
+                                text = badge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                            )
+                        }
                     }
                 }
             }

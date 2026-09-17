@@ -23,6 +23,13 @@ interface ActivityStrings {
     val activityAvgTtftTooltip: String
     val activityAvgTps: String
     val activityAvgTpsTooltip: String
+    val activityAvgE2eTpsTooltip: String
+    val activityE2eBadge: String
+    val activityTimingTitle: String
+    val activityTimingWait: String
+    val activityTimingDelivery: String
+    val activityTimingFinish: String
+    val activityTimingExplanation: String
     val activityAvgDuration: String
     val activityAvgDurationTooltip: String
     val activityCacheHitRate: String
@@ -185,6 +192,13 @@ object ActivityStringsZh : ActivityStrings {
     override val activityAvgTtftTooltip = "从发出请求到收到首个 token 的平均等待耗时 (TTFT)，点击查看各模型测速"
     override val activityAvgTps = "输出速率"
     override val activityAvgTpsTooltip = "已完成流式请求的平均吐字速度 (TPS)，点击查看各模型测速"
+    override val activityAvgE2eTpsTooltip = "当前筛选没有可测 TPS，展示成功且已完成请求的 E2E TPS 算术均值（每次输出 Token ÷ 总耗时）。点击查看模型统计，其中 TPS 仍只统计可测生成速率。"
+    override val activityE2eBadge = "E2E"
+    override val activityTimingTitle = "耗时分布"
+    override val activityTimingWait = "首批内容前"
+    override val activityTimingDelivery = "内容交付"
+    override val activityTimingFinish = "收尾"
+    override val activityTimingExplanation = "按代理实际交付时间划分，内容可能包含思考、正文和工具调用；目前无法单独区分排队、预填充与思考耗时。"
     override val activityAvgDuration = "会话耗时"
     override val activityAvgDurationTooltip = "从发出请求到全部内容接收完毕的平均耗时，点击查看各模型测速"
     override val activityCacheHitRate = "缓存命中率"
@@ -391,6 +405,13 @@ object ActivityStringsEn : ActivityStrings {
     override val activityAvgTtftTooltip = "Average time to first token (TTFT); click to view breakdown by model"
     override val activityAvgTps = "Output Speed"
     override val activityAvgTpsTooltip = "Average generation speed (TPS) of completed streaming requests; click to view breakdown by model"
+    override val activityAvgE2eTpsTooltip = "No measurable TPS in this filter. Showing the arithmetic mean of E2E TPS for successful completed requests (output tokens / total duration per request). Model statistics retain generation TPS only."
+    override val activityE2eBadge = "E2E"
+    override val activityTimingTitle = "Latency breakdown"
+    override val activityTimingWait = "Before first content"
+    override val activityTimingDelivery = "Content delivery"
+    override val activityTimingFinish = "Completion"
+    override val activityTimingExplanation = "Based on content delivery at the proxy, including reasoning, answers and tool calls. Queueing, prefill and reasoning times cannot currently be separated."
     override val activityAvgDuration = "Duration"
     override val activityAvgDurationTooltip = "Average total response time; click to view breakdown by model"
     override val activityCacheHitRate = "Cache Hit Rate"
