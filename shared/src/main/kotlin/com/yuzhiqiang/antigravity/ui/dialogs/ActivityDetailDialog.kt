@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.ui.dialogs
 import com.yuzhiqiang.antigravity.domain.model.AgentActionClassifier
 import com.yuzhiqiang.antigravity.domain.model.AgentActionType
 import com.yuzhiqiang.antigravity.domain.model.generationTokensPerSecond
+import com.yuzhiqiang.antigravity.domain.model.throughputTokensPerSecond
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -168,18 +169,34 @@ fun ActivityDetailDialog(
                             DetailItemRow(s.activityDetailFirstToken, ttftFormatted, highlightColor = ttftColor)
                         }
                         val generationSpeed = log.generationTokensPerSecond
-                        val tpsText = if (generationSpeed != null) {
-                            formatTps(generationSpeed)
-                        } else {
-                            "--"
+                        val tpsText = when {
+                            log.isPending -> s.activityProcessing
+                            generationSpeed != null -> formatTps(generationSpeed)
+                            log.speedUnmeasurableReason != null -> "-- (${s.activitySpeedUnmeasurableReason(log.speedUnmeasurableReason)})"
+                            else -> "--"
                         }
                         DetailItemRow(
                             s.activityDetailTps,
                             tpsText,
-                            highlightColor = if (generationSpeed != null) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                            highlightColor = when {
+                                log.isPending -> MaterialTheme.colorScheme.primary
+                                generationSpeed != null -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                        val throughput = log.throughputTokensPerSecond
+                        val throughputText = when {
+                            log.isPending -> s.activityProcessing
+                            throughput != null -> formatTps(throughput)
+                            else -> "--"
+                        }
+                        DetailItemRow(
+                            s.activityDetailThroughput,
+                            throughputText,
+                            highlightColor = when {
+                                log.isPending -> MaterialTheme.colorScheme.secondary
+                                throughput != null -> MaterialTheme.colorScheme.secondary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
                             }
                         )
                         DetailItemRow(s.activityDetailTimestamp, formatFullTime(log.timestamp))

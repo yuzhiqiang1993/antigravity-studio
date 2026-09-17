@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.ui.screens
 import com.yuzhiqiang.antigravity.domain.model.AgentActionClassifier
 import com.yuzhiqiang.antigravity.domain.model.AgentActionType
 import com.yuzhiqiang.antigravity.domain.model.generationTokensPerSecond
+import com.yuzhiqiang.antigravity.domain.model.throughputTokensPerSecond
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -53,6 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
+import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -409,12 +411,23 @@ internal fun ActivityLogRow(
                                     color = ttftTier.toColor()
                                 )
                             }
-                            log.generationTokensPerSecond?.let { speed ->
+                            val generationSpeed = log.generationTokensPerSecond
+                            if (generationSpeed != null) {
                                 MetricPill(
                                     icon = Icons.Outlined.Speed,
-                                    text = "TPS ${formatTps(speed)}",
-                                    color = MaterialTheme.colorScheme.secondary
+                                    text = "TPS ${formatTps(generationSpeed)}",
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    tooltip = s.activityTpsTooltip
                                 )
+                            } else {
+                                log.throughputTokensPerSecond?.let { throughput ->
+                                    MetricPill(
+                                        icon = Icons.Outlined.Speed,
+                                        text = "${s.activityThroughputLabel} ${formatTps(throughput)}",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tooltip = s.activityE2eTpsTooltip
+                                    )
+                                }
                             }
                             val durationTier = getDurationLatencyTier(log.durationMs)
                             MetricPill(
@@ -622,34 +635,45 @@ private fun MetricPill(
     icon: ImageVector,
     text: String,
     color: Color,
+    tooltip: String? = null,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-        color = color.copy(alpha = 0.10f),
-        border = BorderStroke(0.5.dp, color.copy(alpha = 0.22f)),
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+    val pillContent = @Composable {
+        Surface(
+            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+            color = color.copy(alpha = 0.10f),
+            border = BorderStroke(0.5.dp, color.copy(alpha = 0.22f)),
+            modifier = modifier
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(11.5.dp),
-                tint = color
-            )
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = color
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(11.5.dp),
+                    tint = color
+                )
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = color
+                )
+            }
         }
+    }
+
+    if (!tooltip.isNullOrBlank()) {
+        StudioTooltip(text = tooltip) {
+            pillContent()
+        }
+    } else {
+        pillContent()
     }
 }
 

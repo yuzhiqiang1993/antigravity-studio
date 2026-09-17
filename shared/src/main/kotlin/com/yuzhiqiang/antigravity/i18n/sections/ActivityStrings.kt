@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.i18n.sections
 
+import com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason
+
 interface ActivityStrings {
     // Activity Screen & Detail Dialog
     val activityTitle: String
@@ -14,11 +16,17 @@ interface ActivityStrings {
     val activityRouted: String
     val activitySearchPlaceholder: String
     val activityTotal: String
+    val activityTotalTooltip: String
     val activityFailedTotal: String
+    val activityFailedTotalTooltip: String
     val activityAvgTtft: String
+    val activityAvgTtftTooltip: String
     val activityAvgTps: String
+    val activityAvgTpsTooltip: String
     val activityAvgDuration: String
+    val activityAvgDurationTooltip: String
     val activityCacheHitRate: String
+    val activityCacheHitRateTooltip: String
     val activityModelLatencyDialogTitle: String
     val activityModelLatencyDialogSubtitle: String
     val activityModelLatencyActiveModels: String
@@ -35,6 +43,9 @@ interface ActivityStrings {
     fun activityModelLatencyCompletedCalls(completed: Int, total: Int): String
     val activityFirstTokenLabel: String
     val activityDurationLabel: String
+    val activityThroughputLabel: String
+    val activityTpsTooltip: String
+    val activityE2eTpsTooltip: String
     val activityPending: String
     val activityProcessing: String
     val activityTagFilterTitle: String
@@ -100,6 +111,8 @@ interface ActivityStrings {
     val activityDetailDuration: String
     val activityDetailFirstToken: String
     val activityDetailTps: String
+    val activityDetailThroughput: String
+    fun activitySpeedUnmeasurableReason(reason: String): String
     val activityDetailTimestamp: String
     val activityDetailClientSource: String
     val activityDetailRouteMode: String
@@ -165,13 +178,19 @@ object ActivityStringsZh : ActivityStrings {
     override val activityRouted = "三方路由"
     override val activitySearchPlaceholder = "搜索接口、模型、服务商或错误..."
     override val activityTotal = "总请求量"
+    override val activityTotalTooltip = "当前条件下的总请求数，点击查看全部"
     override val activityFailedTotal = "异常请求"
+    override val activityFailedTotalTooltip = "调用失败或返回异常状态码的请求数，点击仅看失败"
     override val activityAvgTtft = "首字耗时"
-    override val activityAvgTps = "平均生成速率"
+    override val activityAvgTtftTooltip = "从发出请求到收到首个 token 的平均等待耗时 (TTFT)，点击查看各模型测速"
+    override val activityAvgTps = "输出速率"
+    override val activityAvgTpsTooltip = "已完成流式请求的平均吐字速度 (TPS)，点击查看各模型测速"
     override val activityAvgDuration = "会话耗时"
+    override val activityAvgDurationTooltip = "从发出请求到全部内容接收完毕的平均耗时，点击查看各模型测速"
     override val activityCacheHitRate = "缓存命中率"
+    override val activityCacheHitRateTooltip = "Prompt 输入中命中上下文缓存的 Token 占比"
     override val activityModelLatencyDialogTitle = "模型速度与耗时统计"
-    override val activityModelLatencyDialogSubtitle = "首字为请求到首次有效内容写出的耗时，包含排队、重试、思考文本及工具调用；非流式不计入。旧记录可能使用不同口径。"
+    override val activityModelLatencyDialogSubtitle = "首字是从发起请求到收到首批内容的耗时（含排队与思考过程）；非流式请求不计入。"
     override val activityModelLatencyActiveModels = "模型数量"
     override val activityModelLatencyOverallAvg = "首字均值"
     override val activityModelLatencyOverallAvgDuration = "总耗时均值"
@@ -186,6 +205,9 @@ object ActivityStringsZh : ActivityStrings {
     override fun activityModelLatencyCompletedCalls(completed: Int, total: Int) = "$completed / $total 次完成"
     override val activityFirstTokenLabel = "首字"
     override val activityDurationLabel = "总耗时"
+    override val activityThroughputLabel = "E2E TPS"
+    override val activityTpsTooltip = "生成速率 (TPS)：模型纯吐字速度，已剔除首字与等待时间"
+    override val activityE2eTpsTooltip = "端到端速率 (E2E TPS)：整次请求的总体速率（输出 Token / 总耗时）"
     override val activityPending = "请求中"
     override val activityProcessing = "处理中..."
     override val activityTagFilterTitle = "日志筛选"
@@ -279,6 +301,23 @@ object ActivityStringsZh : ActivityStrings {
     override val activityDetailDuration = "总响应耗时"
     override val activityDetailFirstToken = "首字响应耗时 (TTFT)"
     override val activityDetailTps = "生成速率 (TPS)"
+    override val activityDetailThroughput = "端到端吞吐"
+    override fun activitySpeedUnmeasurableReason(reason: String) = when (reason) {
+        SpeedUnmeasurableReason.SINGLE_CHUNK -> "单包交付"
+        SpeedUnmeasurableReason.BUFFERED_BURST -> "突发缓冲"
+        SpeedUnmeasurableReason.NON_STREAMING -> "非流式传输"
+        SpeedUnmeasurableReason.ZERO_TIME_SPAN -> "零时间跨度"
+        SpeedUnmeasurableReason.ZERO_DURATION -> "耗时为零"
+        SpeedUnmeasurableReason.MISSING_OBSERVATION -> "观测缺失"
+        SpeedUnmeasurableReason.INSUFFICIENT_TOKENS -> "Token 不足"
+        SpeedUnmeasurableReason.OBSERVATION_LOST -> "观测丢失"
+        SpeedUnmeasurableReason.STATISTICS_PENDING -> "统计处理中"
+        SpeedUnmeasurableReason.STATISTICS_OVERLOADED -> "统计过载"
+        SpeedUnmeasurableReason.STATISTICS_FAILED -> "统计失败"
+        SpeedUnmeasurableReason.CONTENT_LIMIT_EXCEEDED -> "内容超限"
+        SpeedUnmeasurableReason.UNSUPPORTED_CONTENT -> "非文本内容"
+        else -> reason
+    }
     override val activityDetailTimestamp = "请求发起时间"
     override val activityDetailClientSource = "请求客户端"
     override val activityDetailRouteMode = "路由模式"
@@ -345,14 +384,20 @@ object ActivityStringsEn : ActivityStrings {
     override val activityRouted = "Custom Route"
     override val activitySearchPlaceholder = "Search endpoint, model, provider, or error"
     override val activityTotal = "Total requests"
+    override val activityTotalTooltip = "Total requests matching current filter; click to view all"
     override val activityFailedTotal = "Failed requests"
+    override val activityFailedTotalTooltip = "Requests that failed or returned error status; click to filter failed"
     override val activityAvgTtft = "TTFT"
-    override val activityAvgTps = "Avg Generation TPS"
+    override val activityAvgTtftTooltip = "Average time to first token (TTFT); click to view breakdown by model"
+    override val activityAvgTps = "Output Speed"
+    override val activityAvgTpsTooltip = "Average generation speed (TPS) of completed streaming requests; click to view breakdown by model"
     override val activityAvgDuration = "Duration"
+    override val activityAvgDurationTooltip = "Average total response time; click to view breakdown by model"
     override val activityCacheHitRate = "Cache Hit Rate"
+    override val activityCacheHitRateTooltip = "Percentage of prompt tokens served from context cache"
     override val activityModelLatencyDialogTitle = "Model Speed & Latency"
     override val activityModelLatencyDialogSubtitle =
-        "TTFT measures request arrival to first content written, including queueing, retries, reasoning text and tool calls. Non-streaming requests are excluded. Older records may use a different definition."
+        "TTFT measures request arrival to first content written (including queueing and reasoning). Non-streaming requests are excluded."
     override val activityModelLatencyActiveModels = "Models"
     override val activityModelLatencyOverallAvg = "Avg TTFT"
     override val activityModelLatencyOverallAvgDuration = "Avg Duration"
@@ -368,6 +413,9 @@ object ActivityStringsEn : ActivityStrings {
     override fun activityModelLatencyCompletedCalls(completed: Int, total: Int) = "$completed / $total completed"
     override val activityFirstTokenLabel = "TTFT"
     override val activityDurationLabel = "Total"
+    override val activityThroughputLabel = "E2E TPS"
+    override val activityTpsTooltip = "Generation Speed (TPS): Net token generation speed, excluding wait and TTFT"
+    override val activityE2eTpsTooltip = "End-to-End Speed (E2E TPS): Overall throughput across entire request (Output Tokens / Duration)"
     override val activityPending = "Processing"
     override val activityProcessing = "In progress..."
     override val activityTagFilterTitle = "Log Filter"
@@ -461,6 +509,23 @@ object ActivityStringsEn : ActivityStrings {
     override val activityDetailDuration = "Total Response Latency"
     override val activityDetailFirstToken = "Time to First Token (TTFT)"
     override val activityDetailTps = "Generation Speed (TPS)"
+    override val activityDetailThroughput = "End-to-End Throughput"
+    override fun activitySpeedUnmeasurableReason(reason: String) = when (reason) {
+        SpeedUnmeasurableReason.SINGLE_CHUNK -> "Single Chunk"
+        SpeedUnmeasurableReason.BUFFERED_BURST -> "Buffered Burst"
+        SpeedUnmeasurableReason.NON_STREAMING -> "Non-Streaming"
+        SpeedUnmeasurableReason.ZERO_TIME_SPAN -> "Zero Time Span"
+        SpeedUnmeasurableReason.ZERO_DURATION -> "Zero Duration"
+        SpeedUnmeasurableReason.MISSING_OBSERVATION -> "Missing Observation"
+        SpeedUnmeasurableReason.INSUFFICIENT_TOKENS -> "Insufficient Tokens"
+        SpeedUnmeasurableReason.OBSERVATION_LOST -> "Observation Lost"
+        SpeedUnmeasurableReason.STATISTICS_PENDING -> "Statistics Pending"
+        SpeedUnmeasurableReason.STATISTICS_OVERLOADED -> "Statistics Overloaded"
+        SpeedUnmeasurableReason.STATISTICS_FAILED -> "Statistics Failed"
+        SpeedUnmeasurableReason.CONTENT_LIMIT_EXCEEDED -> "Content Limit Exceeded"
+        SpeedUnmeasurableReason.UNSUPPORTED_CONTENT -> "Unsupported Content"
+        else -> reason
+    }
     override val activityDetailTimestamp = "Request Start Time"
     override val activityDetailClientSource = "Client Source"
     override val activityDetailRouteMode = "Route Mode"

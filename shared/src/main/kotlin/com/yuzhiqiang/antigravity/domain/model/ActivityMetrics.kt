@@ -104,6 +104,18 @@ val ActivityLog.generationTokensPerSecond: Double?
             it.isFinite() && it > 0.0
     }
 
+/**
+ * 端到端输出吞吐率（outputTokens / durationMs * 1000.0）。
+ * 仅用于列表与详情中的次级辅助展示，不混入大盘纯生成速率统计。
+ */
+val ActivityLog.throughputTokensPerSecond: Double?
+    get() {
+        val tokens = outputTokens ?: return null
+        if (tokens <= 0L || durationMs <= 0L) return null
+        val tps = tokens.toDouble() * 1000.0 / durationMs
+        return if (tps.isFinite() && tps > 0.0) tps else null
+    }
+
 fun throughputSamples(logs: List<ActivityLog>): List<Double> {
     return logs.filter {
         !it.isPending && it.statusCode in 200..399

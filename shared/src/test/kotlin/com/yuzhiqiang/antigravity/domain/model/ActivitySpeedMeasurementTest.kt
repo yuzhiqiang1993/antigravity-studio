@@ -136,12 +136,12 @@ class ActivitySpeedMeasurementTest {
         assertNull(spike24ms.tokensPerSecond)
         assertEquals(SpeedUnmeasurableReason.BUFFERED_BURST, spike24ms.unmeasurableReason)
 
-        // 3. 少于 3 个 chunk 且倾泻大量 Token（如 2 个 chunk 吐了 100 Token），属于集中尾包冲刷，被拦截
+        // 3. 少于 3 个 chunk 且倾泻大量 Token（如 2 个 chunk 吐了 95 Token），属于集中尾包冲刷，被拦截为 BUFFERED_BURST
         val burst2Chunks = calculateSpeedMetrics(
             outputTokens = 100L,
             firstChunkTokens = 5L,
             firstTokenMs = 1_000L,
-            lastTokenMs = 1_300L, // 300ms
+            lastTokenMs = 1_300L, // 300ms 跨度
             durationMs = 2_000L,
             meaningfulChunkCount = 2
         )
@@ -220,5 +220,39 @@ class ActivitySpeedMeasurementTest {
         assertFalse("tokensPerSecond" in burstJson)
         assertFalse("generationDurationMs" in burstJson)
         assertEquals(SpeedUnmeasurableReason.ZERO_TIME_SPAN, burstJson.getValue("speedUnmeasurableReason").jsonPrimitive.content)
+    }
+
+    @Test
+    fun throughputTokensPerSecondCalculationAndIsolation() {
+        val logWithThroughput = ActivityLog(
+            id = "t1", method = "POST", path = "/generate",
+            durationMs = 2_000L, outputTokens = 100L,
+            statusCode = 200
+        )
+        assertEquals(50.0, logWithThroughput.throughputTokensPerSecond)
+
+        // 边界条件：durationMs <= 0 或 outputTokens 为空/<= 0 时返回 null
+        assertNull(logWithThroughput.copy(durationMs = 0L).throughputTokensPerSecond)
+        assertNull(logWithThroughput.copy(durationMs = -10L).throughputTokensPerSecond)
+        assertNull(logWithThroughput.copy(outputTokens = null).throughputTokensPerSecond)
+        assertNull(logWithThroughput.copy(outputTokens = 0L).throughputTokensPerSecond)
+        assertNull(logWithThroughput.copy(outputTokens = -5L).throughputTokensPerSecond)
+
+        // 大盘纯洁性：端到端吞吐不混入 generationTokensPerSecond 和 averageGenerationTokensPerSecond
+        assertNull(logWithThroughput.generationTokensPerSecond)
+        val logs = listOf(logWithThroughput)
+        assertTrue(throughputSamples(logs).isEmpty())
+        assertNull(averageGenerationTokensPerSecond(logs))
+    }
+
+    @Test
+    fun unmeasurableReasonsAreMappedToDescriptiveStrings() {
+        val zh = com.yuzhiqiang.antigravity.i18n.sections.ActivityStringsZh
+        val en = com.yuzhiqiang.antigravity.i18n.sections.ActivityStringsEn
+
+        assertEquals("单包交付", zh.activitySpeedUnmeasurableReason(SpeedUnmeasurableReason.SINGLE_CHUNK))
+        assertEquals("突发缓冲", zh.activitySpeedUnmeasurableReason(SpeedUnmeasurableReason.BUFFERED_BURST))
+        assertEquals("Single Chunk", en.activitySpeedUnmeasurableReason(SpeedUnmeasurableReason.SINGLE_CHUNK))
+        assertEquals("Buffered Burst", en.activitySpeedUnmeasurableReason(SpeedUnmeasurableReason.BUFFERED_BURST))
     }
 }

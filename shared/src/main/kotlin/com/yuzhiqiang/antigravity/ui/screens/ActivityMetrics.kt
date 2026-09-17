@@ -6,6 +6,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.i18n.Strings
+import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import com.yuzhiqiang.antigravity.ui.utils.getCacheHitRateColor
 import com.yuzhiqiang.antigravity.ui.utils.getDurationLatencyTier
 import com.yuzhiqiang.antigravity.ui.utils.getFirstTokenLatencyTier
@@ -79,6 +81,7 @@ internal fun ActivityMetricsRow(
         ActivityMetricCard(
             icon = Icons.Outlined.Layers,
             label = s.activityTotal,
+            tooltip = s.activityTotalTooltip,
             value = totalCount.toString(),
             unit = null,
             selected = filter.statuses.isEmpty(),
@@ -88,6 +91,7 @@ internal fun ActivityMetricsRow(
         ActivityMetricCard(
             icon = Icons.Outlined.ErrorOutline,
             label = s.activityFailedTotal,
+            tooltip = s.activityFailedTotalTooltip,
             value = failedCount.toString(),
             unit = null,
             isWarning = failedCount > 0,
@@ -100,6 +104,7 @@ internal fun ActivityMetricsRow(
         ActivityMetricCard(
             icon = Icons.Outlined.Bolt,
             label = s.activityAvgTtft,
+            tooltip = s.activityAvgTtftTooltip,
             value = ttftSplit?.first ?: "--",
             unit = ttftSplit?.second,
             customValueColor = avgTtftTier?.toColor(),
@@ -110,6 +115,7 @@ internal fun ActivityMetricsRow(
         ActivityMetricCard(
             icon = Icons.Outlined.Speed,
             label = s.activityAvgTps,
+            tooltip = s.activityAvgTpsTooltip,
             value = tpsSplit?.first ?: "--",
             unit = tpsSplit?.second,
             customValueColor = if (averageTps != null && averageTps > 0.0) MaterialTheme.colorScheme.primary else null,
@@ -120,6 +126,7 @@ internal fun ActivityMetricsRow(
         ActivityMetricCard(
             icon = Icons.Outlined.Timer,
             label = s.activityAvgDuration,
+            tooltip = s.activityAvgDurationTooltip,
             value = durationSplit?.first ?: "--",
             unit = durationSplit?.second,
             customValueColor = if (averageDuration > 0) avgDurationTier?.toColor() else null,
@@ -130,6 +137,7 @@ internal fun ActivityMetricsRow(
         ActivityMetricCard(
             icon = Icons.Outlined.Storage,
             label = s.activityCacheHitRate,
+            tooltip = s.activityCacheHitRateTooltip,
             value = hitRateSplit?.first ?: "--",
             unit = hitRateSplit?.second,
             customValueColor = getCacheHitRateColor(overallCacheHitRate),
@@ -148,6 +156,7 @@ private fun ActivityMetricCard(
     selected: Boolean = false,
     customValueColor: Color? = null,
     hasDrillDown: Boolean = false,
+    tooltip: String? = null,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -190,97 +199,108 @@ private fun ActivityMetricCard(
         else -> MaterialTheme.colorScheme.onSurface
     }
 
-    val cardModifier = modifier
-        .then(
-            if (isClickable) {
-                Modifier
-                    .pointerHoverIcon(PointerIcon.Hand)
-                    .hoverable(interactionSource = interactionSource)
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        onClick = onClick
-                    )
-            } else {
-                Modifier
-            }
-        )
+    val cardInteractionModifier = if (isClickable) {
+        Modifier
+            .pointerHoverIcon(PointerIcon.Hand)
+            .hoverable(interactionSource = interactionSource)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+    } else {
+        Modifier
+    }
 
-    OutlinedCard(
-        modifier = cardModifier,
-        shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = containerColor),
-        border = BorderStroke(borderWidth, borderColor)
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+    val cardUi: @Composable () -> Unit = {
+        OutlinedCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(cardInteractionModifier),
+            shape = RoundedCornerShape(10.dp),
+            colors = CardDefaults.outlinedCardColors(containerColor = containerColor),
+            border = BorderStroke(borderWidth, borderColor)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Column(
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f, fill = false)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(13.dp),
-                        tint = labelColor.copy(alpha = 0.85f)
-                    )
-                    Spacer(Modifier.width(4.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(13.dp),
+                            tint = labelColor.copy(alpha = 0.85f)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = labelColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    if (hasDrillDown) {
+                        Icon(
+                            imageVector = Icons.Outlined.ArrowOutward,
+                            contentDescription = null,
+                            modifier = Modifier.size(10.5.dp),
+                            tint = labelColor.copy(alpha = if (isHovered) 0.85f else 0.32f)
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        text = value,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            letterSpacing = (-0.3).sp
                         ),
-                        color = labelColor,
+                        color = valueColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                }
-
-                if (hasDrillDown) {
-                    Icon(
-                        imageVector = Icons.Outlined.ArrowOutward,
-                        contentDescription = null,
-                        modifier = Modifier.size(10.5.dp),
-                        tint = labelColor.copy(alpha = if (isHovered) 0.85f else 0.32f)
-                    )
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        letterSpacing = (-0.3).sp
-                    ),
-                    color = valueColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (!unit.isNullOrBlank()) {
-                    Text(
-                        text = unit,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium
-                        ),
-                        color = valueColor.copy(alpha = 0.72f),
-                        modifier = Modifier.padding(bottom = 1.dp)
-                    )
+                    if (unit != null) {
+                        Text(
+                            text = unit,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = valueColor.copy(alpha = 0.72f),
+                            modifier = Modifier.padding(bottom = 1.5.dp)
+                        )
+                    }
                 }
             }
+        }
+    }
+
+    Box(modifier = modifier) {
+        if (!tooltip.isNullOrBlank()) {
+            StudioTooltip(text = tooltip, modifier = Modifier.fillMaxWidth()) {
+                cardUi()
+            }
+        } else {
+            cardUi()
         }
     }
 }
