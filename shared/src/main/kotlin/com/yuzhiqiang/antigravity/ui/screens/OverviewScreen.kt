@@ -707,7 +707,7 @@ private fun ActiveAccountQuotaCard(
                 StatusBadge(
                     text = item.sourceLabel,
                     tone = badgeTone,
-                    pulse = true
+                    pulse = false
                 )
 
                 Row(
