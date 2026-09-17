@@ -255,4 +255,89 @@ class ActivitySpeedMeasurementTest {
         assertEquals("Single Chunk", en.activitySpeedUnmeasurableReason(SpeedUnmeasurableReason.SINGLE_CHUNK))
         assertEquals("Buffered Burst", en.activitySpeedUnmeasurableReason(SpeedUnmeasurableReason.BUFFERED_BURST))
     }
+
+    @Test
+    fun substantialGenerationStreamAndFirstTokenRedundancy() {
+        // 1. 正常长文本流式回复：具备可信 TPS 且生成持续时间 >= 150ms
+        val normalStream = ActivityLog(
+            id = "normal-1", method = "POST", path = "/generate",
+            durationMs = 5_000L, firstTokenMs = 1_000L, lastTokenMs = 4_500L,
+            generationDurationMs = 3_500L, tokensPerSecond = 40.0,
+            speedMetricsVersion = SPEED_METRICS_VERSION_GENERATION
+        )
+        assertTrue(normalStream.hasSubstantialGenerationStream)
+        assertFalse(normalStream.isFirstTokenRedundant)
+
+        // 2. 短响应、工具/命令调用：不可信或持续吐字交付时间极短，首字与总耗时极其接近
+        val toolCall = ActivityLog(
+            id = "tool-1", method = "POST", path = "/generate",
+            durationMs = 400L, firstTokenMs = 380L, lastTokenMs = 390L,
+            toolCallName = "run_command",
+            speedMetricsVersion = SPEED_METRICS_VERSION_GENERATION,
+            speedUnmeasurableReason = SpeedUnmeasurableReason.SINGLE_CHUNK
+        )
+        assertFalse(toolCall.hasSubstantialGenerationStream)
+        assertTrue(toolCall.isFirstTokenRedundant)
+
+        // 2b. 长耗时流式工具/命令调用：即使分词速率与持续跨度达标，工具调用亦必须隐藏 TPS 与冗余首字
+        val streamedToolCall = ActivityLog(
+            id = "tool-streamed-1", method = "POST", path = "/generate",
+            durationMs = 3_000L, firstTokenMs = 500L, lastTokenMs = 2_800L,
+            generationDurationMs = 2_300L, tokensPerSecond = 45.0,
+            toolCallName = "run_command",
+            speedMetricsVersion = SPEED_METRICS_VERSION_GENERATION
+        )
+        assertFalse(streamedToolCall.hasSubstantialGenerationStream)
+        assertTrue(streamedToolCall.isFirstTokenRedundant)
+
+        // 3. 突发缓冲/单批交付：首字耗时与总耗时极近
+        val burstLog = ActivityLog(
+            id = "burst-1", method = "POST", path = "/generate",
+            durationMs = 2_050L, firstTokenMs = 2_000L, lastTokenMs = 2_010L,
+            generationDurationMs = 10L,
+            speedMetricsVersion = SPEED_METRICS_VERSION_GENERATION,
+            speedUnmeasurableReason = SpeedUnmeasurableReason.BUFFERED_BURST
+        )
+        assertFalse(burstLog.hasSubstantialGenerationStream)
+        assertTrue(burstLog.isFirstTokenRedundant)
+
+        // 4. 非流式响应：无流式生成
+        val nonStreamingLog = ActivityLog(
+            id = "non-stream-1", method = "POST", path = "/generate",
+            durationMs = 1_200L, firstTokenMs = 1_200L, lastTokenMs = 1_200L,
+            speedMetricsVersion = SPEED_METRICS_VERSION_GENERATION,
+            speedUnmeasurableReason = SpeedUnmeasurableReason.NON_STREAMING
+        )
+        assertFalse(nonStreamingLog.hasSubstantialGenerationStream)
+        assertTrue(nonStreamingLog.isFirstTokenRedundant)
+
+        // 5. 首字与总耗时差值 <= 150ms（极其接近）但无明确 unmeasurableReason
+        val fastCloseLog = ActivityLog(
+            id = "close-1", method = "POST", path = "/generate",
+            durationMs = 800L, firstTokenMs = 700L
+        )
+        assertFalse(fastCloseLog.hasSubstantialGenerationStream)
+        assertTrue(fastCloseLog.isFirstTokenRedundant)
+
+        // 6. 首字等待较长且后续流式交付也有较长跨度，但因缺少分词指标未计算出 TPS
+        val slowUnmeasuredLog = ActivityLog(
+            id = "slow-1", method = "POST", path = "/generate",
+            durationMs = 10_000L, firstTokenMs = 2_000L, lastTokenMs = 9_000L,
+            speedMetricsVersion = SPEED_METRICS_VERSION_GENERATION,
+            speedUnmeasurableReason = "custom_reason"
+        )
+        assertFalse(slowUnmeasuredLog.hasSubstantialGenerationStream)
+        assertFalse(slowUnmeasuredLog.isFirstTokenRedundant)
+
+        // 7. 边界情况测试：缺少首字、非法时间、首字大于总耗时
+        assertTrue(normalStream.copy(firstTokenMs = null).isFirstTokenRedundant)
+        assertFalse(normalStream.copy(firstTokenMs = null).hasSubstantialGenerationStream)
+        assertTrue(normalStream.copy(firstTokenMs = -10L).isFirstTokenRedundant)
+        assertFalse(normalStream.copy(firstTokenMs = -10L).hasSubstantialGenerationStream)
+        assertFalse(normalStream.copy(firstTokenMs = null, generationDurationMs = null, lastTokenMs = 4_500L).hasSubstantialGenerationStream)
+        assertTrue(fastCloseLog.copy(durationMs = 0L).isFirstTokenRedundant)
+        assertFalse(fastCloseLog.copy(durationMs = 0L).hasSubstantialGenerationStream)
+        assertTrue(fastCloseLog.copy(durationMs = 500L, firstTokenMs = 600L).isFirstTokenRedundant)
+        assertFalse(fastCloseLog.copy(durationMs = 500L, firstTokenMs = 600L).hasSubstantialGenerationStream)
+    }
 }

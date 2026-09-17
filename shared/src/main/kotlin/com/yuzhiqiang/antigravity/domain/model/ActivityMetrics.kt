@@ -133,3 +133,41 @@ fun e2eThroughputSamples(logs: List<ActivityLog>): List<Double> = logs.filter {
 
 fun averageThroughputTokensPerSecond(logs: List<ActivityLog>): Double? =
     e2eThroughputSamples(logs).takeIf { it.isNotEmpty() }?.average()
+
+/**
+ * 判断已完成日志是否具备可信的流式生成速率且存在实质的流式生成交付跨度。
+ * 排除工具/命令调用，仅对具备有效首字且流式交付时间跨度达标的文本生成返回 true。
+ */
+val ActivityLog.hasSubstantialGenerationStream: Boolean
+    get() {
+        if (!toolCallName.isNullOrBlank()) return false
+        val speed = generationTokensPerSecond ?: return false
+        val ttft = firstTokenMs?.takeIf { it >= 0L } ?: return false
+        val streamDuration = generationDurationMs
+            ?: lastTokenMs?.takeIf { it >= ttft }?.let { it - ttft }
+            ?: (durationMs - ttft)
+        return streamDuration >= MIN_PLAUSIBLE_STREAM_DURATION_MS
+    }
+
+/**
+ * 判断已完成日志的首字耗时相对于总耗时是否冗余（例如持续吐字交付时间极短、无有效流式交付、或首字耗时与总耗时极其接近）。
+ */
+val ActivityLog.isFirstTokenRedundant: Boolean
+    get() {
+        val ttft = firstTokenMs?.takeIf { it >= 0L } ?: return true
+        if (!toolCallName.isNullOrBlank()) return true
+        if (hasSubstantialGenerationStream) return false
+        val deliveryMs = generationDurationMs
+            ?: lastTokenMs?.takeIf { it >= ttft }?.let { it - ttft }
+            ?: maxOf(0L, durationMs - ttft)
+        val closeToTotal = (durationMs - ttft) <= MIN_PLAUSIBLE_STREAM_DURATION_MS
+        val isExtremelyShortDelivery = deliveryMs < MIN_PLAUSIBLE_STREAM_DURATION_MS
+        val isNonStreamingOrBurst = speedUnmeasurableReason in listOf(
+            SpeedUnmeasurableReason.NON_STREAMING,
+            SpeedUnmeasurableReason.SINGLE_CHUNK,
+            SpeedUnmeasurableReason.ZERO_TIME_SPAN,
+            SpeedUnmeasurableReason.BUFFERED_BURST
+        )
+        return isExtremelyShortDelivery || closeToTotal || isNonStreamingOrBurst
+    }
+

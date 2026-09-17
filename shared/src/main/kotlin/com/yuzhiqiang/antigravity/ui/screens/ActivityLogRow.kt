@@ -3,7 +3,8 @@ package com.yuzhiqiang.antigravity.ui.screens
 import com.yuzhiqiang.antigravity.domain.model.AgentActionClassifier
 import com.yuzhiqiang.antigravity.domain.model.AgentActionType
 import com.yuzhiqiang.antigravity.domain.model.generationTokensPerSecond
-import com.yuzhiqiang.antigravity.domain.model.throughputTokensPerSecond
+import com.yuzhiqiang.antigravity.domain.model.hasSubstantialGenerationStream
+import com.yuzhiqiang.antigravity.domain.model.isFirstTokenRedundant
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -391,7 +392,7 @@ internal fun ActivityLogRow(
                         }
 
                         if (log.isPending) {
-                            if (log.firstTokenMs != null) {
+                            if (log.toolCallName.isNullOrBlank() && log.firstTokenMs != null && log.firstTokenMs >= 0L) {
                                 val ttftTier = getFirstTokenLatencyTier(log.firstTokenMs)
                                 MetricPill(
                                     icon = Icons.Outlined.Bolt,
@@ -408,7 +409,7 @@ internal fun ActivityLogRow(
                                 color = MaterialTheme.colorScheme.primary
                             )
                         } else {
-                            if (log.firstTokenMs != null) {
+                            if (!log.isFirstTokenRedundant && log.firstTokenMs != null && log.firstTokenMs >= 0L) {
                                 val ttftTier = getFirstTokenLatencyTier(log.firstTokenMs)
                                 MetricPill(
                                     icon = Icons.Outlined.Bolt,
@@ -417,22 +418,13 @@ internal fun ActivityLogRow(
                                 )
                             }
                             val generationSpeed = log.generationTokensPerSecond
-                            if (generationSpeed != null) {
+                            if (log.hasSubstantialGenerationStream && generationSpeed != null) {
                                 MetricPill(
                                     icon = Icons.Outlined.Speed,
                                     text = "TPS ${formatTps(generationSpeed)}",
                                     color = MaterialTheme.colorScheme.secondary,
                                     tooltip = s.activityTpsTooltip
                                 )
-                            } else {
-                                log.throughputTokensPerSecond?.let { throughput ->
-                                    MetricPill(
-                                        icon = Icons.Outlined.Speed,
-                                        text = "${s.activityThroughputLabel} ${formatTps(throughput)}",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        tooltip = s.activityE2eTpsTooltip
-                                    )
-                                }
                             }
                             val durationTier = getDurationLatencyTier(log.durationMs)
                             MetricPill(
