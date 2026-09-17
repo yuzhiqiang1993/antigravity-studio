@@ -201,16 +201,16 @@ class AccountDelegate(
     fun startHostAccountDetectionLoop() {
         scope.launch(Dispatchers.IO) {
             while (this.isActive) {
-                try {
-                    syncHostAccounts().join()
-                    onRefreshHostStatus()
-                } catch (_: Exception) {
-                }
-                // 启动事件无法跨平台可靠订阅，保留 10 秒心跳补齐外部启动发现。
-                delay(10000)
-            }
-        }
-    }
+               try {
+                   syncHostAccounts().join()
+                   onRefreshHostStatus()
+               } catch (_: Exception) {
+               }
+                // 启动事件无法跨平台可靠订阅，保留 30 秒兜底心跳补齐外部启动发现（文件改动已有 HostFileWatcher 实时响应）
+                delay(30000)
+           }
+       }
+   }
 
     /**
      * 窗口获得焦点时由 UI 层调用，立即刷新宿主账号与运行状态。

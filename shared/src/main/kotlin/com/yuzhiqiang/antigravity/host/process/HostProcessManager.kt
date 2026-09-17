@@ -13,14 +13,18 @@ object HostProcessManager {
 
     private const val GRACEFUL_EXIT_TIMEOUT_MILLIS = 2_000L
     private const val FORCE_EXIT_TIMEOUT_MILLIS = 1_500L
-    private const val POLL_INTERVAL_MILLIS = 50L
-    private const val COMMAND_TIMEOUT_MILLIS = 3_000L
+   private const val POLL_INTERVAL_MILLIS = 50L
+   private const val COMMAND_TIMEOUT_MILLIS = 3_000L
+    private const val SNAPSHOT_CACHE_TTL_MILLIS = 2_000L
 
-    private val osName = System.getProperty("os.name", "").lowercase()
-    private val isWindows = osName.contains("win")
-    private val isMac = osName.contains("mac")
+   private val osName = System.getProperty("os.name", "").lowercase()
+   private val isWindows = osName.contains("win")
+   private val isMac = osName.contains("mac")
 
-    /**
+    @Volatile
+    private var cachedSnapshots: Pair<Long, List<ProcessSnapshot>>? = null
+
+   /**
      * 检测指定特征的进程是否在运行。
      */
     fun isProcessRunning(
@@ -49,17 +53,17 @@ object HostProcessManager {
      * 默认超时后返回 `false`，不会自动强杀。只有调用方明确传入 [force] 时，才会对本次
      * 已确认归属的 PID 集合执行强制终止，不会按进程名扩大终止范围。
      */
-    suspend fun terminateApplication(
-        bundleId: String?,
-        matchPatterns: List<String>,
-        excludePatterns: List<String> = emptyList(),
-        languageServerPatterns: List<String> = emptyList(),
-        label: String,
-        force: Boolean = false
-    ): Boolean {
-        val snapshots = readProcessSnapshots() ?: return false
-        val hostPids = snapshots
-            .filter { snapshot -> snapshot.matches(matchPatterns, excludePatterns) }
+   suspend fun terminateApplication(
+       bundleId: String?,
+       matchPatterns: List<String>,
+       excludePatterns: List<String> = emptyList(),
+       languageServerPatterns: List<String> = emptyList(),
+       label: String,
+       force: Boolean = false
+   ): Boolean {
+        val snapshots = readProcessSnapshots(forceRefresh = true) ?: return false
+       val hostPids = snapshots
+           .filter { snapshot -> snapshot.matches(matchPatterns, excludePatterns) }
             .mapTo(linkedSetOf(), ProcessSnapshot::pid)
         val descendantPids = collectDescendantPids(hostPids, snapshots)
         val scopedServerPatterns = languageServerPatterns.filter(::isPathScopedPattern)
@@ -98,13 +102,13 @@ object HostProcessManager {
         return stopped && areProcessesStopped(matchPatterns + scopedServerPatterns, excludePatterns)
     }
 
-    private fun areProcessesStopped(
-        matchPatterns: List<String>,
-        excludePatterns: List<String>
-    ): Boolean {
-        val snapshots = readProcessSnapshots() ?: return false
-        return snapshots.none { snapshot -> snapshot.matches(matchPatterns, excludePatterns) }
-    }
+   private fun areProcessesStopped(
+       matchPatterns: List<String>,
+       excludePatterns: List<String>
+   ): Boolean {
+        val snapshots = readProcessSnapshots(forceRefresh = true) ?: return false
+       return snapshots.none { snapshot -> snapshot.matches(matchPatterns, excludePatterns) }
+   }
 
     private fun requestGracefulExit(bundleId: String?, rootPids: Set<Long>): Boolean {
         if (rootPids.isEmpty()) return true
@@ -202,13 +206,26 @@ object HostProcessManager {
         }
     }
 
-    private fun isPathScopedPattern(pattern: String): Boolean {
-        return pattern.contains('/') || pattern.contains('\\')
+   private fun isPathScopedPattern(pattern: String): Boolean {
+       return pattern.contains('/') || pattern.contains('\\')
+   }
+
+    private fun readProcessSnapshots(forceRefresh: Boolean = false): List<ProcessSnapshot>? {
+        val now = System.currentTimeMillis()
+        val current = cachedSnapshots
+        if (!forceRefresh && current != null && (now - current.first) < SNAPSHOT_CACHE_TTL_MILLIS) {
+            return current.second
+        }
+        val fresh = readProcessSnapshotsInternal()
+        if (fresh != null) {
+            cachedSnapshots = now to fresh
+        }
+        return fresh ?: current?.second
     }
 
-    private fun readProcessSnapshots(): List<ProcessSnapshot>? {
-        val studioPid = ProcessHandle.current().pid()
-        return try {
+    private fun readProcessSnapshotsInternal(): List<ProcessSnapshot>? {
+       val studioPid = ProcessHandle.current().pid()
+       return try {
             ProcessHandle.allProcesses().use { processes ->
                 processes.map { handle ->
                     val info = handle.info()
