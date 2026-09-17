@@ -83,7 +83,7 @@ class AccountStore(
     fun loadAccounts(): Result<List<AccountInfo>> {
         try {
             if (!accountsFile.exists()) {
-                val officialAccount = importOfficialCredentials()
+                val officialAccount = importOfficialCredentials()?.takeIf { isValidAccount(it) }
                 if (officialAccount != null) {
                     val initialList = listOf(officialAccount)
                     saveAccountsInternal(initialList, officialAccount.id)
@@ -100,12 +100,33 @@ class AccountStore(
 
             val text = accountsFile.readText(Charsets.UTF_8)
             val data = json.decodeFromString<AccountStoreData>(text)
-            val accounts = data.accounts
+            val rawAccounts = data.accounts
+
+            // 过滤历史残留的无效/占位账号（如 default-user@antigravity 或数据不全账号）
+            val validAccounts = rawAccounts.filter { acc -> isValidAccount(acc) }
+            val hadDirtyData = validAccounts.size != rawAccounts.size
+
+            val accounts = if (validAccounts.isEmpty() && hadDirtyData) {
+                // 原文件仅含无效/占位账号，尝试重新从外部官方凭据安全导入
+                val recovered = importOfficialCredentials()?.takeIf { isValidAccount(it) }
+                if (recovered != null) {
+                    listOf(recovered)
+                } else {
+                    emptyList()
+                }
+            } else {
+                validAccounts
+            }
+
             val active = accounts.firstOrNull { it.id == data.activeAccountId || it.isActive }
                 ?: accounts.firstOrNull()
 
             val normalizedAccounts = accounts.map { acc ->
                 acc.copy(isActive = acc.id == active?.id)
+            }
+
+            if (hadDirtyData || normalizedAccounts != rawAccounts) {
+                saveAccountsInternal(normalizedAccounts, active?.id)
             }
 
             _accountsState.value = normalizedAccounts
@@ -123,6 +144,9 @@ class AccountStore(
      * 保存或更新单个账号
      */
     suspend fun upsertAccount(account: AccountInfo): Result<Unit> = mutex.withLock {
+        if (!isValidAccount(account)) {
+            return Result.failure(IllegalArgumentException("账号数据不完整或邮箱无效，禁止保存: ${account.email}"))
+        }
         try {
             val current = _accountsState.value.toMutableList()
             val existingIndex =
@@ -465,5 +489,14 @@ class AccountStore(
         ).getOrThrow()
     }
 
-
+    private fun isValidAccount(account: AccountInfo): Boolean {
+        val email = account.email.trim()
+        if (email.isBlank() || !OfficialCredentialsStore.isValidEmail(email)) {
+            return false
+        }
+        if (account.tokens.accessToken.isBlank() && account.tokens.refreshToken.isBlank()) {
+            return false
+        }
+        return true
+    }
 }

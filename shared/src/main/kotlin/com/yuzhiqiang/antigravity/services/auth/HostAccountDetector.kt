@@ -168,7 +168,9 @@ object HostAccountDetector {
             val name = root["name"]?.jsonPrimitive?.contentOrNull
             val expiryTimestamp = resolveExpiryTimestamp(root)
             val tokenType = root["token_type"]?.jsonPrimitive?.contentOrNull
-            val email = directEmail?.takeIf { value -> value.contains("@") }
+            val email = directEmail?.takeIf { value ->
+                value.contains("@") && !value.equals("default-user@antigravity", ignoreCase = true) && value.contains(".")
+            }
                 ?: parseEmailFromRefreshToken(root)
                 ?: tokenObj?.get("id_token")?.jsonPrimitive?.contentOrNull?.let(::parseEmailFromJwt)
                 ?: tokenObj?.get("access_token")?.jsonPrimitive?.contentOrNull?.let(::parseEmailFromJwt)
@@ -197,7 +199,9 @@ object HostAccountDetector {
                 }.replace('-', '+').replace('_', '/')
                 val decoded = Base64.getDecoder().decode(padded).toString(Charsets.UTF_8)
                 val obj = json.parseToJsonElement(decoded) as? JsonObject
-                obj?.get("email")?.jsonPrimitive?.contentOrNull?.takeIf { it.contains("@") }
+                obj?.get("email")?.jsonPrimitive?.contentOrNull?.takeIf {
+                    it.contains("@") && !it.equals("default-user@antigravity", ignoreCase = true) && it.contains(".")
+                }
             } else null
         } catch (_: Throwable) {
             null

@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.services.auth.HostAccountDetector
+import com.yuzhiqiang.antigravity.services.auth.RefreshTokenParser
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -15,6 +16,8 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.io.File
+import java.util.Base64
+import java.util.regex.Pattern
 
 /**
  * 管理 App 与外部宿主共用的官方 OAuth 凭据文件。
@@ -55,15 +58,31 @@ internal class OfficialCredentialsStore(
         return try {
             val element = json.parseToJsonElement(file.readText(Charsets.UTF_8)) as? JsonObject
                 ?: return null
-            val accessToken = element["access_token"]?.jsonPrimitive?.contentOrNull ?: return null
-            val refreshToken = element["refresh_token"]?.jsonPrimitive?.contentOrNull ?: ""
-            val email = element["email"]?.jsonPrimitive?.contentOrNull
-                ?: element["user_email"]?.jsonPrimitive?.contentOrNull
-                ?: "default-user@antigravity"
-            val name = element["name"]?.jsonPrimitive?.contentOrNull
+            val tokenObj = element["token"] as? JsonObject
+            val accessToken = (element["access_token"]?.jsonPrimitive?.contentOrNull
+                ?: tokenObj?.get("access_token")?.jsonPrimitive?.contentOrNull)?.trim()
+            if (accessToken.isNullOrBlank()) {
+                AppLog.d("OfficialCredentialsStore") { "凭据文件中未找到有效 access_token，跳过导入" }
+                return null
+            }
+            val refreshToken = (element["refresh_token"]?.jsonPrimitive?.contentOrNull
+                ?: tokenObj?.get("refresh_token")?.jsonPrimitive?.contentOrNull)?.trim() ?: ""
+            val idToken = (element["id_token"]?.jsonPrimitive?.contentOrNull
+                ?: tokenObj?.get("id_token")?.jsonPrimitive?.contentOrNull)?.trim()
+
+            val (email, jwtName) = resolveAccountIdentity(element, tokenObj, idToken, accessToken, refreshToken)
+            if (email.isNullOrBlank() || !isValidEmail(email)) {
+                AppLog.w("OfficialCredentialsStore") { "官方凭据文件中未包含有效用户邮箱或数据不完整，跳过自动加载" }
+                return null
+            }
+
+            val directName = element["name"]?.jsonPrimitive?.contentOrNull
+                ?: tokenObj?.get("name")?.jsonPrimitive?.contentOrNull
+            val name = directName?.trim()?.takeIf { it.isNotBlank() } ?: jwtName?.trim()?.takeIf { it.isNotBlank() }
             val expiryTimestamp = resolveExpiryTimestamp(element)
-            val tokenType = element["token_type"]?.jsonPrimitive?.contentOrNull ?: "Bearer"
-            val idToken = element["id_token"]?.jsonPrimitive?.contentOrNull
+            val tokenType = element["token_type"]?.jsonPrimitive?.contentOrNull
+                ?: tokenObj?.get("token_type")?.jsonPrimitive?.contentOrNull
+                ?: "Bearer"
 
             AccountInfo(
                 id = "acc_${email.hashCode().toUInt().toString(16)}",
@@ -237,9 +256,83 @@ internal class OfficialCredentialsStore(
         ).getOrThrow()
     }
 
-    private companion object {
+    private fun resolveAccountIdentity(
+        root: JsonObject,
+        tokenObj: JsonObject?,
+        idToken: String?,
+        accessToken: String?,
+        refreshToken: String
+    ): Pair<String?, String?> {
+        val directEmail = (root["email"]?.jsonPrimitive?.contentOrNull
+            ?: root["user_email"]?.jsonPrimitive?.contentOrNull
+            ?: root["antigravity_cockpit_active_email"]?.jsonPrimitive?.contentOrNull
+            ?: tokenObj?.get("email")?.jsonPrimitive?.contentOrNull
+            ?: tokenObj?.get("user_email")?.jsonPrimitive?.contentOrNull)?.trim()
+
+        if (!directEmail.isNullOrBlank() && isValidEmail(directEmail)) {
+            return Pair(directEmail.lowercase(), null)
+        }
+
+        if (!idToken.isNullOrBlank()) {
+            val profile = parseProfileFromJwt(idToken)
+            if (profile?.first != null && isValidEmail(profile.first)) {
+                return profile
+            }
+        }
+
+        if (!accessToken.isNullOrBlank()) {
+            val profile = parseProfileFromJwt(accessToken)
+            if (profile?.first != null && isValidEmail(profile.first)) {
+                return profile
+            }
+        }
+
+        if (refreshToken.isNotBlank()) {
+            val parsedEmail = RefreshTokenParser.parse(refreshToken).firstOrNull()?.email
+            if (!parsedEmail.isNullOrBlank() && isValidEmail(parsedEmail)) {
+                return Pair(parsedEmail.lowercase(), null)
+            }
+        }
+
+        return Pair(null, null)
+    }
+
+    private fun parseProfileFromJwt(token: String): Pair<String?, String?>? {
+        return try {
+            val parts = token.split(".")
+            if (parts.size != 3) return null
+            val payload = parts[1]
+            val padded = when (payload.length % 4) {
+                2 -> "$payload=="
+                3 -> "$payload="
+                else -> payload
+            }.replace('-', '+').replace('_', '/')
+            val decoded = Base64.getDecoder().decode(padded).toString(Charsets.UTF_8)
+            val obj = json.parseToJsonElement(decoded) as? JsonObject ?: return null
+            val email = obj["email"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
+            val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim()
+            if (email != null && isValidEmail(email)) {
+                Pair(email, name)
+            } else {
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    internal companion object {
         const val MILLIS_PER_SECOND = 1_000L
         const val EPOCH_MILLIS_THRESHOLD = 10_000_000_000L
         const val DEFAULT_TOKEN_LIFETIME_SECONDS = 3_600L
+
+        private val EMAIL_PATTERN = Pattern.compile("^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\\.[a-zA-Z0-9-.]+$")
+
+        fun isValidEmail(email: String?): Boolean {
+            if (email.isNullOrBlank()) return false
+            val trimmed = email.trim()
+            if (trimmed.equals("default-user@antigravity", ignoreCase = true)) return false
+            return EMAIL_PATTERN.matcher(trimmed).matches()
+        }
     }
 }

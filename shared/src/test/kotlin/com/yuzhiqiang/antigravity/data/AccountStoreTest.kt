@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.data
 
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.data.storage.AccountStoreData
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
@@ -392,5 +393,130 @@ class AccountStoreTest {
         assertTrue(content.contains("test_acc_123"))
         assertTrue(content.contains("test_user@example.com"))
         assertTrue(content.contains("antigravity-studio"))
+    }
+
+    @Test
+    fun testImportOfficialCredentialsWithValidEmail() {
+        val credFile = accountStore.officialCredentialsFile()
+        credFile.parentFile.mkdirs()
+        credFile.writeText(
+            """
+            {
+                "access_token": "valid_token",
+                "refresh_token": "valid_refresh",
+                "email": "real_user@example.com",
+                "name": "Real User"
+            }
+            """.trimIndent()
+        )
+
+        val freshStore = AccountStore(customRootDir = tempDir)
+        assertEquals(1, freshStore.currentAccounts().size)
+        val loaded = freshStore.currentAccounts().first()
+        assertEquals("real_user@example.com", loaded.email)
+        assertEquals("Real User", loaded.profile.name)
+        assertTrue(loaded.isActive)
+    }
+
+    @Test
+    fun testImportOfficialCredentialsExtractsEmailFromIdTokenJwt() {
+        val credFile = accountStore.officialCredentialsFile()
+        credFile.parentFile.mkdirs()
+        val payload = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+            """{"email":"jwt_user@example.com","name":"JWT User"}""".toByteArray()
+        )
+        val dummyJwt = "eyJhbGciOiJub25lIn0.$payload.sig"
+        credFile.writeText(
+            """
+            {
+                "access_token": "valid_access_token",
+                "refresh_token": "valid_refresh_token",
+                "id_token": "$dummyJwt"
+            }
+            """.trimIndent()
+        )
+
+        val freshStore = AccountStore(customRootDir = tempDir)
+        assertEquals(1, freshStore.currentAccounts().size)
+        val loaded = freshStore.currentAccounts().first()
+        assertEquals("jwt_user@example.com", loaded.email)
+        assertEquals("JWT User", loaded.profile.name)
+    }
+
+    @Test
+    fun testImportOfficialCredentialsMissingOrDummyEmailDoesNotLoad() {
+        val credFile = accountStore.officialCredentialsFile()
+        credFile.parentFile.mkdirs()
+
+        // 场景 1: 缺少 email 且无可用 id_token
+        credFile.writeText(
+            """
+            {
+                "access_token": "valid_access_token",
+                "refresh_token": "valid_refresh_token"
+            }
+            """.trimIndent()
+        )
+        assertNull(accountStore.importOfficialCredentials())
+
+        // 场景 2: 包含旧版的 default-user@antigravity 兜底假邮箱
+        credFile.writeText(
+            """
+            {
+                "access_token": "valid_access_token",
+                "refresh_token": "valid_refresh_token",
+                "email": "default-user@antigravity"
+            }
+            """.trimIndent()
+        )
+        assertNull(accountStore.importOfficialCredentials())
+
+        // 验证新建 Store 时宁可不加载，也绝不生成错误账号
+        val freshStore = AccountStore(customRootDir = tempDir)
+        assertTrue(freshStore.currentAccounts().isEmpty())
+        assertNull(freshStore.currentActiveAccount())
+    }
+
+    @Test
+    fun testLoadAccountsCleansExistingDirtyPlaceholderAccounts() = runBlocking {
+        val accountsFile = File(tempDir, "accounts.v1.json")
+        accountsFile.parentFile.mkdirs()
+        val dirtyAccount = AccountInfo(
+            id = "acc_dirty",
+            profile = AccountProfile(email = "default-user@antigravity", name = "Dirty"),
+            tokens = OAuthTokens(accessToken = "at", refreshToken = "rt", expiryTimestamp = 2000000000L),
+            isActive = true,
+            status = AccountStatus.ACTIVE
+        )
+        val testData = AccountStoreData(version = 1, accounts = listOf(dirtyAccount), activeAccountId = "acc_dirty")
+        accountsFile.writeText(kotlinx.serialization.json.Json.encodeToString(AccountStoreData.serializer(), testData))
+
+        val store = AccountStore(customRootDir = tempDir)
+        // 验证自动清洗后，不再加载该错误账号
+        assertTrue(store.currentAccounts().isEmpty())
+        assertNull(store.currentActiveAccount())
+
+        // 验证磁盘上的 accounts.v1.json 也被清洗覆盖
+        val diskContent = accountsFile.readText()
+        assertFalse(diskContent.contains("default-user@antigravity"))
+    }
+
+    @Test
+    fun testUpsertAccountRejectsDummyOrInvalidEmail() = runBlocking {
+        val dummyAccount = AccountInfo(
+            id = "acc_dummy",
+            profile = AccountProfile("default-user@antigravity"),
+            tokens = OAuthTokens("access", "refresh", 2000000000L)
+        )
+        val result1 = accountStore.upsertAccount(dummyAccount)
+        assertTrue(result1.isFailure)
+
+        val invalidAccount = AccountInfo(
+            id = "acc_invalid",
+            profile = AccountProfile("invalid-email-without-at"),
+            tokens = OAuthTokens("access", "refresh", 2000000000L)
+        )
+        val result2 = accountStore.upsertAccount(invalidAccount)
+        assertTrue(result2.isFailure)
     }
 }
