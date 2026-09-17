@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
 object StudioHttpClientFactory {
 
     private val sharedConnectionPool by lazy {
-        ConnectionPool(32, 5, TimeUnit.MINUTES)
+        ConnectionPool(8, 2, TimeUnit.MINUTES)
     }
 
     private val sharedDispatcher by lazy {

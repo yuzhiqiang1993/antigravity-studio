@@ -22,20 +22,40 @@ dependencies {
     implementation(libs.compose.components.uiToolingPreview)
     implementation(libs.koin.core)
     implementation("org.slf4j:slf4j-nop:2.0.16")
+
+    testImplementation(libs.kotlin.test)
+    testImplementation(libs.junit)
 }
 
 val studioJvmArgs = listOf(
-    "-Dapple.awt.application.appearance=system",
-    "-Dskiko.vsync=true",
-    "-Xmx768m",
-    "-Xms256m",
+    // 放开堆下限与收敛上限
+    "-Xms32m",
+    "-Xmx384m",
+    "-XX:SoftMaxHeapSize=256m",
+
+    // 积极归还空闲物理内存给 macOS
     "-XX:+UseG1GC",
-    "-XX:G1PeriodicGCInterval=15000",
+    "-XX:G1PeriodicGCInterval=10000",
     "-XX:+G1PeriodicGCInvokesConcurrent",
     "-XX:MinHeapFreeRatio=10",
-    "-XX:MaxHeapFreeRatio=30",
-    "-Dskiko.gpu.resourceCacheLimit=64M",
-    "-Dskiko.metal.gpu.priority=integrated"
+    "-XX:MaxHeapFreeRatio=15",
+    "-XX:-ShrinkHeapInSteps",
+
+    // 线程栈、代码缓存与并发压制
+    "-Xss384k",
+    "-XX:CICompilerCount=2",
+    "-XX:ParallelGCThreads=2",
+    "-XX:ConcGCThreads=1",
+    "-XX:ReservedCodeCacheSize=64m",
+    "-XX:+UseCodeCacheFlushing",
+    "-XX:+UseStringDeduplication",
+
+    // Skiko 显存与图形缓冲深度约束
+    "-Dskiko.buffering=DOUBLE",
+    "-Dskiko.gpu.resourceCacheLimit=16M",
+    "-Dskiko.metal.gpu.priority=integrated",
+    "-Dapple.awt.application.appearance=system",
+    "-Dskiko.vsync=true"
 )
 
 compose.desktop {
@@ -77,5 +97,3 @@ tasks.withType<JavaExec>().configureEach {
     systemProperty("app.debug", "true")
     jvmArgs(studioJvmArgs)
 }
-
-

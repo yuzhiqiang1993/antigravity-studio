@@ -103,7 +103,7 @@ private fun cleanupAppResources() {
     com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle.shutdown()
 }
 
-fun main() {
+internal fun configureDesktopSystemProperties() {
     val osName = System.getProperty("os.name", "").lowercase()
     if (osName.contains("mac")) {
         // macOS 原生 Skiko Metal 硬件加速与系统外观同步
@@ -114,9 +114,18 @@ fun main() {
         System.setProperty("skiko.renderApi", "DIRECT3D")
     }
     System.setProperty("skiko.vsync", "true")
-    System.setProperty("skiko.gpu.resourceCacheLimit", "67108864")
+    if (System.getProperty("skiko.gpu.resourceCacheLimit").isNullOrBlank()) {
+        System.setProperty("skiko.gpu.resourceCacheLimit", "16777216")
+    }
+    if (System.getProperty("skiko.buffering").isNullOrBlank()) {
+        System.setProperty("skiko.buffering", "DOUBLE")
+    }
     System.setProperty("skiko.metal.gpu.priority", "integrated")
     com.yuzhiqiang.antigravity.network.PlatformNetworkConfig.applySystemProperties()
+}
+
+fun main() {
+    configureDesktopSystemProperties()
 
     startKoin {
         modules(appModule)

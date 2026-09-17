@@ -242,11 +242,13 @@ class AppViewModel(
         }
     }
 
-    private val usageDelegate = UsageDelegate(
-        scope = viewModelScope,
-        usageRepository = usageRepository,
-        showNotice = ::showNotice
-    )
+    private val usageDelegate by lazy {
+        UsageDelegate(
+            scope = viewModelScope,
+            usageRepository = usageRepository,
+            showNotice = ::showNotice
+        )
+    }
 
     val usageStats get() = usageDelegate.usageStats
     val isRefreshingUsage get() = usageDelegate.isRefreshing
@@ -278,22 +280,24 @@ class AppViewModel(
 
     private val s get() = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
 
-    private val doctorDelegate = DoctorDelegate(
-        scope = viewModelScope,
-        doctorEngine = doctorEngine,
-        isDoctorRunningFlow = _isDoctorRunning,
-        doctorReportFlow = _doctorReport,
-        showDoctorDialogFlow = _showDoctorDialog,
-        showNotice = ::showNotice,
-        onOpenAddProvider = {
-            selectTab(NavTab.MODELS)
-            requestOpenProviderEditor()
-        },
-        onOpenNetworkSettings = {
-            openNetworkSettings()
-        },
-        onRefreshHostStatus = ::refreshHostStatus
-    )
+    private val doctorDelegate by lazy {
+        DoctorDelegate(
+            scope = viewModelScope,
+            doctorEngine = doctorEngine,
+            isDoctorRunningFlow = _isDoctorRunning,
+            doctorReportFlow = _doctorReport,
+            showDoctorDialogFlow = _showDoctorDialog,
+            showNotice = ::showNotice,
+            onOpenAddProvider = {
+                selectTab(NavTab.MODELS)
+                requestOpenProviderEditor()
+            },
+            onOpenNetworkSettings = {
+                openNetworkSettings()
+            },
+            onRefreshHostStatus = ::refreshHostStatus
+        )
+    }
 
     private val accountDelegate = AccountDelegate(
         scope = viewModelScope,
