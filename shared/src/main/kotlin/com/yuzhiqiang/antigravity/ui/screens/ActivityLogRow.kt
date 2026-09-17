@@ -102,6 +102,7 @@ internal fun ActivityLogRow(
     onClick: () -> Unit,
     isDebugMode: Boolean = false,
     isPrivacyMode: Boolean = false,
+    isSelected: Boolean = false,
     onCopyNotice: ((String) -> Unit)? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -130,7 +131,9 @@ internal fun ActivityLogRow(
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
         shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.outlinedCardColors(
-            containerColor = if (isHovered) {
+            containerColor = if (isSelected) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+            } else if (isHovered) {
                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
             } else {
                 MaterialTheme.colorScheme.surface
@@ -138,7 +141,9 @@ internal fun ActivityLogRow(
         ),
         border = BorderStroke(
             1.dp,
-            if (isHovered) {
+            if (isSelected) {
+                MaterialTheme.colorScheme.primary
+            } else if (isHovered) {
                 MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
             } else {
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)

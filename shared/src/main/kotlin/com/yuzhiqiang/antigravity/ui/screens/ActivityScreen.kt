@@ -233,7 +233,8 @@ fun ActivityScreen(
                     totalCount = displayedLogs.size,
                     failedCount = statistics.failedCount,
                     averageFirstTokenMs = statistics.averageFirstTokenMs,
-                    averageTps = statistics.averageTps,
+                    averageTps = statistics.averageTps ?: statistics.averageE2eTps,
+                    isE2eTps = statistics.averageTps == null && statistics.averageE2eTps != null,
                     averageDuration = statistics.averageDuration,
                     overallCacheHitRate = statistics.overallCacheHitRate,
                     filter = activityFilter,
@@ -244,39 +245,78 @@ fun ActivityScreen(
 
                 Spacer(Modifier.height(14.dp))
 
-                if (displayedLogs.isEmpty()) {
-                    EmptyStateView(
-                        icon = if (logs.isEmpty()) Icons.Outlined.History else Icons.Outlined.SearchOff,
-                        title = if (logs.isEmpty()) s.activityEmpty else s.activityNoMatchingLogs,
-                        description = if (logs.isEmpty()) s.activityEmptyDesc else s.activityNoMatchingDesc,
-                        modifier = Modifier.weight(1f)
-                    )
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(
-                            items = displayedLogs,
-                            key = { it.id },
-                            contentType = { "activity_log_row" }
-                        ) { log ->
-                            ActivityLogRow(
-                                log = log,
-                                s = s,
-                                searchQuery = searchQuery,
-                                onClick = { selectedLog = log },
-                                isDebugMode = config.isDebugMode,
-                                isPrivacyMode = isPrivacyMode,
-                                onCopyNotice = { viewModel.showNotice(it) }
-                            )
+                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                    val showInspector = maxWidth >= 1360.dp
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column(Modifier.weight(1f).fillMaxHeight()) {
+                            if (displayedLogs.isEmpty()) {
+                                EmptyStateView(
+                                    icon = if (logs.isEmpty()) Icons.Outlined.History else Icons.Outlined.SearchOff,
+                                    title = if (logs.isEmpty()) s.activityEmpty else s.activityNoMatchingLogs,
+                                    description = if (logs.isEmpty()) s.activityEmptyDesc else s.activityNoMatchingDesc,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            } else {
+                                LazyColumn(
+                                    state = listState,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    items(
+                                        items = displayedLogs,
+                                        key = { it.id },
+                                        contentType = { "activity_log_row" }
+                                    ) { log ->
+                                        ActivityLogRow(
+                                            log = log,
+                                            s = s,
+                                            searchQuery = searchQuery,
+                                            onClick = { selectedLog = log },
+                                            isDebugMode = config.isDebugMode,
+                                            isPrivacyMode = isPrivacyMode,
+                                            isSelected = selectedLog?.id == log.id,
+                                            onCopyNotice = { viewModel.showNotice(it) }
+                                        )
+                                    }
+                                }
+                            }
+
+                        }
+                        if (showInspector && selectedLog != null) {
+                            Box(Modifier.width(540.dp).fillMaxHeight()) {
+                                val log = logs.firstOrNull { it.id == selectedLog?.id } ?: selectedLog!!
+                                key(log.id) {
+                                    com.yuzhiqiang.antigravity.ui.dialogs.ActivityDetailDialog(
+                                        log = log,
+                                        onDismiss = { selectedLog = null },
+                                        onCopyNotice = { viewModel.showNotice(it) },
+                                        onOpenNetworkSettings = viewModel::openNetworkSettings,
+                                        isDebugMode = config.isDebugMode,
+                                        isPrivacyMode = isPrivacyMode,
+                                        embedded = true
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (!showInspector) {
+                        selectedLog?.let { selected ->
+                            val log = logs.firstOrNull { it.id == selected.id } ?: selected
+                            key(log.id) {
+                                com.yuzhiqiang.antigravity.ui.dialogs.ActivityDetailDialog(
+                                    log = log,
+                                    onDismiss = { selectedLog = null },
+                                    onCopyNotice = { viewModel.showNotice(it) },
+                                    onOpenNetworkSettings = viewModel::openNetworkSettings,
+                                    isDebugMode = config.isDebugMode,
+                                    isPrivacyMode = isPrivacyMode
+                                )
+                            }
                         }
                     }
                 }
-
                 Spacer(Modifier.height(6.dp))
 
                 // 底部轻量桌面端分页控制栏
@@ -293,18 +333,6 @@ fun ActivityScreen(
             }
         }
     }
-
-    selectedLog?.let { log ->
-        com.yuzhiqiang.antigravity.ui.dialogs.ActivityDetailDialog(
-            log = log,
-            onDismiss = { selectedLog = null },
-            onCopyNotice = { viewModel.showNotice(it) },
-            onOpenNetworkSettings = viewModel::openNetworkSettings,
-            isDebugMode = config.isDebugMode,
-            isPrivacyMode = isPrivacyMode
-        )
-    }
-
     if (showModelLatencyStats) {
         com.yuzhiqiang.antigravity.ui.dialogs.ModelLatencyStatsDialog(
             logs = displayedLogs,
@@ -322,6 +350,7 @@ fun ActivityScreen(
             isDestructive = true,
             onConfirm = {
                 viewModel.clearActivityLogs()
+                selectedLog = null
                 resetActivityFilters()
                 showClearConfirmDialog = false
             },
