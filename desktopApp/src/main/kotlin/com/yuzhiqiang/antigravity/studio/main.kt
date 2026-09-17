@@ -114,6 +114,8 @@ fun main() {
         System.setProperty("skiko.renderApi", "DIRECT3D")
     }
     System.setProperty("skiko.vsync", "true")
+    System.setProperty("skiko.gpu.resourceCacheLimit", "67108864")
+    System.setProperty("skiko.metal.gpu.priority", "integrated")
     com.yuzhiqiang.antigravity.network.PlatformNetworkConfig.applySystemProperties()
 
     startKoin {
@@ -284,6 +286,7 @@ fun main() {
             onCloseRequest = {
                 persistWindowState()
                 isVisible = false
+                System.gc()
             },
             state = windowState,
             title = "Antigravity Studio",

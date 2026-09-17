@@ -24,17 +24,25 @@ dependencies {
     implementation("org.slf4j:slf4j-nop:2.0.16")
 }
 
+val studioJvmArgs = listOf(
+    "-Dapple.awt.application.appearance=system",
+    "-Dskiko.vsync=true",
+    "-Xmx768m",
+    "-Xms256m",
+    "-XX:+UseG1GC",
+    "-XX:G1PeriodicGCInterval=15000",
+    "-XX:+G1PeriodicGCInvokesConcurrent",
+    "-XX:MinHeapFreeRatio=10",
+    "-XX:MaxHeapFreeRatio=30",
+    "-Dskiko.gpu.resourceCacheLimit=64M",
+    "-Dskiko.metal.gpu.priority=integrated"
+)
+
 compose.desktop {
     application {
         mainClass = "com.yuzhiqiang.antigravity.studio.MainKt"
 
-        jvmArgs += listOf(
-            "-Dapple.awt.application.appearance=system",
-            "-Dskiko.vsync=true",
-            "-Xmx1024m",
-            "-Xms256m",
-            "-XX:+UseG1GC"
-        )
+        jvmArgs += studioJvmArgs
 
         nativeDistributions {
             modules("java.sql", "java.naming")
@@ -64,8 +72,10 @@ compose.desktop {
     }
 }
 
-// 本地开发运行 (run 任务) 时注入 -Dapp.debug=true
+// 本地开发运行 (run 任务) 时注入 -Dapp.debug=true 及 JVM 优化参数
 tasks.withType<JavaExec>().configureEach {
     systemProperty("app.debug", "true")
+    jvmArgs(studioJvmArgs)
 }
+
 
