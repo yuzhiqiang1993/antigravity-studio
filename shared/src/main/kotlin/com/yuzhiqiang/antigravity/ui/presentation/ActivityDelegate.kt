@@ -45,7 +45,9 @@ class ActivityDelegate(
         initialValue = emptyList()
     )
 
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
     val proxySummaryMetrics: StateFlow<ProxySummaryMetrics> = ActivityRecorder.logs
+        .debounce(300L)
         .map { logs ->
             if (logs.isEmpty()) {
                 ProxySummaryMetrics()
@@ -53,12 +55,13 @@ class ActivityDelegate(
                 val total = logs.size
                 val failedCount = logs.count { it.statusCode >= 400 }
                 val rate = ((total - failedCount) * 100f / total).toInt()
-               val avgLatency = logs.map { it.durationMs }.average().toLong()
-               ProxySummaryMetrics(
-                   totalRequests = total,
+                val completed = logs.filter { !it.isPending && it.durationMs > 0 }
+                val avgLatency = if (completed.isEmpty()) 0L else completed.map { it.durationMs }.average().toLong()
+                ProxySummaryMetrics(
+                    totalRequests = total,
                     successRateText = "$rate%",
-                   avgLatencyText = com.yuzhiqiang.antigravity.ui.utils.formatDuration(avgLatency)
-               )
+                    avgLatencyText = com.yuzhiqiang.antigravity.ui.utils.formatDuration(avgLatency)
+                )
             }
         }
         .stateIn(

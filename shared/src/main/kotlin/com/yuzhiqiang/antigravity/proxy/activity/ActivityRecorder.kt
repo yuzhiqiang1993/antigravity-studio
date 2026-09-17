@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.update
 import java.util.UUID
 
 object ActivityRecorder {
-    private const val MAX_LOGS = 1000
+    private const val MAX_LOGS = 200
     private val _logs = MutableStateFlow<List<ActivityLog>>(emptyList())
     val logs: StateFlow<List<ActivityLog>> = _logs.asStateFlow()
 
