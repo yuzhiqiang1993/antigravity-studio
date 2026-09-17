@@ -23,9 +23,9 @@ internal object DesktopPlatformService {
         }
         return runCatching {
             when {
-                isMac -> ProcessBuilder("open", url).start()
-                isWindows -> ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", url).start()
-                else -> ProcessBuilder("xdg-open", url).start()
+                isMac -> ProcessCommand.fireAndForget("open", url)
+                isWindows -> ProcessCommand.fireAndForget("rundll32", "url.dll,FileProtocolHandler", url)
+                else -> ProcessCommand.fireAndForget("xdg-open", url)
             }
             true
         }.getOrDefault(false)
@@ -37,9 +37,9 @@ internal object DesktopPlatformService {
         }
         return runCatching {
             when {
-                isMac -> ProcessBuilder("open", file.absolutePath).start()
-                isWindows -> ProcessBuilder("cmd.exe", "/c", "start", "\"\"", file.absolutePath).start()
-                else -> ProcessBuilder("xdg-open", file.absolutePath).start()
+                isMac -> ProcessCommand.fireAndForget("open", file.absolutePath)
+                isWindows -> ProcessCommand.fireAndForget("cmd.exe", "/c", "start", "\"\"", file.absolutePath)
+                else -> ProcessCommand.fireAndForget("xdg-open", file.absolutePath)
             }
             true
         }.getOrDefault(false)
@@ -49,16 +49,15 @@ internal object DesktopPlatformService {
         return runCatching {
             when {
                 isMac -> {
-                    val process = ProcessBuilder("open", file.absolutePath).start()
-                    process.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
+                    ProcessCommand.runCommand("open", file.absolutePath, timeoutSeconds = 3)
                 }
 
                 isWindows -> {
-                    ProcessBuilder("cmd.exe", "/c", "start", "\"\"", file.absolutePath).start()
+                    ProcessCommand.fireAndForget("cmd.exe", "/c", "start", "\"\"", file.absolutePath)
                 }
 
                 !tryDesktop(Desktop.Action.OPEN) { desktop -> desktop.open(file) } -> {
-                    ProcessBuilder("xdg-open", file.absolutePath).start()
+                    ProcessCommand.fireAndForget("xdg-open", file.absolutePath)
                 }
             }
             true
@@ -73,12 +72,12 @@ internal object DesktopPlatformService {
         return runCatching {
             when {
                 isMac -> {
-                    ProcessBuilder("open", "-R", file.absolutePath).start()
+                    ProcessCommand.fireAndForget("open", "-R", file.absolutePath)
                     true
                 }
 
                 isWindows -> {
-                    ProcessBuilder("explorer.exe", "/select,${file.absolutePath}").start()
+                    ProcessCommand.fireAndForget("explorer.exe", "/select,${file.absolutePath}")
                     true
                 }
 
@@ -170,9 +169,7 @@ internal object DesktopPlatformService {
                     val escapedTitle = title.replace("\\", "\\\\").replace("\"", "\\\"").replace("'", "\\'")
                     val escapedMsg = message.replace("\\", "\\\\").replace("\"", "\\\"").replace("'", "\\'")
                     val script = "display notification \"$escapedMsg\" with title \"$escapedTitle\""
-                    val process = ProcessBuilder("osascript", "-e", script).start()
-                    process.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
-                    process.exitValue() == 0
+                    ProcessCommand.runCommand("osascript", "-e", script, timeoutSeconds = 3).isSuccess
                 }
                 isWindows -> {
                     // Windows 托盘气泡通知兜底
@@ -187,9 +184,7 @@ internal object DesktopPlatformService {
                 }
                 else -> {
                     // Linux 使用 notify-send
-                    val process = ProcessBuilder("notify-send", title, message).start()
-                    process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)
-                    process.exitValue() == 0
+                    ProcessCommand.runCommand("notify-send", title, message, timeoutSeconds = 2).isSuccess
                 }
             }
         }.getOrDefault(false)
