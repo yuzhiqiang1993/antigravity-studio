@@ -26,11 +26,11 @@ class UsageDelegate(
     val selectedSources: StateFlow<Set<String>> = usageRepository.selectedSources
     val selectedModel: StateFlow<String?> = usageRepository.selectedModel
 
-    companion object {
-        const val DEFAULT_AUTO_REFRESH_INTERVAL_SECONDS = 30
-    }
+   companion object {
+        const val DEFAULT_AUTO_REFRESH_INTERVAL_SECONDS = 120
+   }
 
-    private val _autoRefreshInterval = kotlinx.coroutines.flow.MutableStateFlow(DEFAULT_AUTO_REFRESH_INTERVAL_SECONDS)
+   private val _autoRefreshInterval = kotlinx.coroutines.flow.MutableStateFlow(DEFAULT_AUTO_REFRESH_INTERVAL_SECONDS)
     val autoRefreshInterval: StateFlow<Int> = _autoRefreshInterval
 
     private var initialRefreshStarted = false

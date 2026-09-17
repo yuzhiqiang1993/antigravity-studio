@@ -29,13 +29,13 @@ data class SessionUiState(
     val currentFilter: SessionFilter = SessionFilter(),
     val searchMatches: List<SearchMatch> = emptyList(),
     val isSearchingContent: Boolean = false,
-    val isFixing: Boolean = false,
-    val isGeneratingTitleId: String? = null,
-    val generatingTitleSessionIds: Set<String> = emptySet(),
-    val suggestedTitles: Map<String, String> = emptyMap(),
-    val autoRefreshIntervalSeconds: Int = 30,
-    val currentTimeEpochMillis: Long = 0L,
-    val errorMessage: String? = null
+   val isFixing: Boolean = false,
+   val isGeneratingTitleId: String? = null,
+   val generatingTitleSessionIds: Set<String> = emptySet(),
+   val suggestedTitles: Map<String, String> = emptyMap(),
+    val autoRefreshIntervalSeconds: Int = 60,
+   val currentTimeEpochMillis: Long = 0L,
+   val errorMessage: String? = null
 )
 
 /**

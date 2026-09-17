@@ -199,15 +199,15 @@ class SessionDelegate(
                 }
             }
 
-            if (currentSeq != refreshSequence.get() || !isActive) return@launch
-            _uiState.update { state ->
-                state.copy(
-                    isScanning = if (isSilent) state.isScanning else false,
-                    currentTimeEpochMillis = System.currentTimeMillis(),
-                    availableWorkspaces = workspaces,
-                    errorMessage = syncResult.exceptionOrNull()?.message
-                )
-            }
+           if (currentSeq != refreshSequence.get() || !isActive) return@launch
+           _uiState.update { state ->
+               state.copy(
+                   isScanning = if (isSilent) state.isScanning else false,
+                    currentTimeEpochMillis = if (isSilent) state.currentTimeEpochMillis else System.currentTimeMillis(),
+                   availableWorkspaces = workspaces,
+                   errorMessage = syncResult.exceptionOrNull()?.message
+               )
+           }
         }
     }
 
