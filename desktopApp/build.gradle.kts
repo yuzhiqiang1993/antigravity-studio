@@ -33,6 +33,11 @@ val studioJvmArgs = listOf(
     "-Xmx512m",
     "-XX:SoftMaxHeapSize=320m",
 
+    // 压制 Metaspace 虚拟预留，降低 macOS 活动监视器 footprint 记账
+    // 实测 Metaspace 稳定在 ~90M、class space ~9M，上限给足余量即可
+    "-XX:MaxMetaspaceSize=192m",
+    "-XX:CompressedClassSpaceSize=96m",
+
     // 积极归还空闲物理内存给 macOS
     "-XX:+UseG1GC",
     "-XX:G1PeriodicGCInterval=10000",
