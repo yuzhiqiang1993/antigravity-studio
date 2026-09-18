@@ -214,7 +214,7 @@ data class AccountQuotaSnapshot(
             val lower = modelId.lowercase()
             return when {
                 lower.contains("claude") || lower.contains("anthropic") || lower.contains("gpt") || lower.contains("3p") -> "claude"
-                lower.contains("gemini") -> "gemini"
+                lower.contains("gemini") || lower.contains("gemma") || lower.contains("gecko") -> "gemini"
                 else -> null
             }
         }

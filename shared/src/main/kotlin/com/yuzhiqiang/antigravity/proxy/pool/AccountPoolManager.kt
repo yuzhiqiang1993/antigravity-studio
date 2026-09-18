@@ -63,15 +63,68 @@ class AccountPoolManager(
     var ideActiveEmailProvider: (() -> String?)? = null
     var appCliActiveEmailProvider: (() -> String?)? = null
 
+    // 记录各宿主主账号按模型族细分的接力服务映射 ("hostAccountId:family" -> servingAccountId)
+    private val hostServingAccountsByFamily = ConcurrentHashMap<String, String>()
+
     // 记录各宿主主账号独立的接力服务映射 (hostAccountId -> servingAccountId)
     private val _hostServingAccounts = MutableStateFlow<Map<String, String>>(emptyMap())
     val hostServingAccounts: StateFlow<Map<String, String>> = _hostServingAccounts.asStateFlow()
     private val hostServingMap: Map<String, String> get() = _hostServingAccounts.value
 
-    private fun setHostServingAccount(hostId: String, servingId: String?) {
-        _hostServingAccounts.update { current ->
-            if (servingId == null || servingId == hostId) current - hostId else current + (hostId to servingId)
+    private fun setHostServingAccount(hostId: String, servingId: String?, family: String? = null) {
+        val targetFamily = family ?: "default"
+        val key = "$hostId:$targetFamily"
+        if (servingId == null || servingId == hostId) {
+            hostServingAccountsByFamily.remove(key)
+            if (family == null) {
+                hostServingAccountsByFamily.keys.filter { it.startsWith("$hostId:") }.forEach {
+                    hostServingAccountsByFamily.remove(it)
+                }
+            }
+        } else {
+            hostServingAccountsByFamily[key] = servingId
         }
+        syncHostServingAccountsState()
+    }
+
+    private fun getHostServingAccount(hostId: String, family: String? = null): String? {
+        return if (family != null) {
+            // 已知模型族必须严格隔离，不能继承无模型请求留下的 default 接力状态。
+            hostServingAccountsByFamily["$hostId:$family"]
+        } else {
+            hostServingAccountsByFamily["$hostId:default"]
+                ?: _hostServingAccounts.value[hostId]
+        }
+    }
+
+    private fun syncHostServingAccountsState() {
+        val map = mutableMapOf<String, String>()
+        for ((key, servingId) in hostServingAccountsByFamily) {
+            val hostId = key.substringBefore(":")
+            map[hostId] = servingId
+        }
+        _hostServingAccounts.value = map
+    }
+
+    /**
+     * 获取用于控制面与非生成类请求（如 loadCodeAssist、fetchUserInfo 等）的有效账号。
+     * 控制面请求不消耗大模型配额，严禁主动触发模型额度抢先换号；
+     * 始终使用宿主原生主账号，仅在主账号发生过 429 故障转移时才跟随接力账号。
+     */
+    fun getActiveServingAccountForControlPlane(
+        hostAccount: AccountInfo? = null,
+        clientSource: String? = null
+    ): AccountInfo? {
+        val effectiveHost = getEffectiveHostAccount(hostAccount, clientSource) ?: return null
+        if (!isRelayEnabled) return effectiveHost
+
+        if (exhaustedQuotaVersions.containsKey(effectiveHost.id)) {
+            val servingId = _hostServingAccounts.value[effectiveHost.id]
+            if (servingId != null) {
+                accountStore.currentAccounts().firstOrNull { it.id == servingId }?.let { return it }
+            }
+        }
+        return effectiveHost
     }
 
     // 记录遭遇 429 时的配额版本；无可靠版本时仅允许手动重置，避免旧快照误恢复。
@@ -221,6 +274,7 @@ class AccountPoolManager(
         val effectiveHost = getEffectiveHostAccount(hostAccount, clientSource)
 
         if (!isRelayEnabled) {
+            hostServingAccountsByFamily.clear()
             _hostServingAccounts.value = emptyMap()
             return effectiveHost
         }
@@ -230,21 +284,24 @@ class AccountPoolManager(
         }
 
         restoreRecoveredAccounts()
+
+        val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
         // 检查当前宿主主账号针对当前请求模型的健康状态 (额度是否低于临界阈值)
         val isHostBelowThreshold = isAccountBelowThreshold(effectiveHost.id, modelId = modelId)
 
         // 1. 当前宿主主账号针对该模型状态健康 (额度高于临界阈值)：
         if (!isHostBelowThreshold) {
-            // 如果该宿主此前处于被接力状态，且当前会话模型在主号完全健康，解除接力恢复由主账号原生服务
-            if (hostServingMap.containsKey(effectiveHost.id)) {
-                setHostServingAccount(effectiveHost.id, null)
-                AppLog.i(logTag) { "宿主主账号 ${effectiveHost.email} 针对当前模型状态健康，恢复由主账号服务" }
+            // 如果该宿主此前针对该模型族处于被接力状态，解除该模型族的接力恢复由主账号原生服务
+            val currentRelayForFamily = getHostServingAccount(effectiveHost.id, family)
+            if (currentRelayForFamily != null) {
+                setHostServingAccount(effectiveHost.id, null, family)
+                AppLog.i(logTag) { "宿主主账号 ${effectiveHost.email} 针对模型族 [${family ?: "默认"}] 状态健康，恢复由主账号服务" }
             }
             return effectiveHost
         }
 
         // 2. 当前宿主主账号额度低于临界阈值：接力账号生效接管
-        val currentRelayId = hostServingMap[effectiveHost.id]
+        val currentRelayId = getHostServingAccount(effectiveHost.id, family)
         if (currentRelayId != null && currentRelayId != effectiveHost.id) {
             val currentRelay = allAccounts.firstOrNull { it.id == currentRelayId }
             val isExcluded = configStore.currentConfig.accountPoolRelayConfig.excludedAccountIds.contains(currentRelayId)
@@ -253,7 +310,7 @@ class AccountPoolManager(
                 if (isAccountBelowThreshold(currentRelay.id, modelId = modelId)) {
                     val next = selectCandidate(failedAccountId = currentRelay.id, hostAccountId = effectiveHost.id, modelId = modelId)
                     if (next != null && next.id != currentRelay.id) {
-                        setHostServingAccount(effectiveHost.id, next.id)
+                        setHostServingAccount(effectiveHost.id, next.id, family)
                         val threshold = configStore.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent
                         _relayEvents.tryEmit(
                             AccountRelayEvent(
@@ -265,20 +322,19 @@ class AccountPoolManager(
                         return next
                     }
                 }
-                setHostServingAccount(effectiveHost.id, currentRelay.id)
+                setHostServingAccount(effectiveHost.id, currentRelay.id, family)
                 return currentRelay
             } else if (isExcluded) {
-                setHostServingAccount(effectiveHost.id, null)
+                setHostServingAccount(effectiveHost.id, null, family)
             }
         }
 
         // 首次为该宿主主账号针对当前模型挑选接力账号
         val candidate = selectCandidate(failedAccountId = effectiveHost.id, hostAccountId = effectiveHost.id, modelId = modelId)
         if (candidate != null) {
-            setHostServingAccount(effectiveHost.id, candidate.id)
+            setHostServingAccount(effectiveHost.id, candidate.id, family)
             val threshold = configStore.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent
             val reason = s.accountsRelayReasonThreshold(threshold)
-            val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
             val lowQuota = quotasProvider()[effectiveHost.id]?.findBelowThresholdQuota(
                 thresholdPercent = threshold,
                 targetFamily = family,
@@ -288,7 +344,7 @@ class AccountPoolManager(
                 val windowName = if (lowQuota.window == QuotaWindow.WEEKLY) "周额度" else "5小时额度"
                 " [${lowQuota.displayName ?: windowName} 剩余 ${lowQuota.percentage}%]"
             } else ""
-            val modelMsg = if (modelId != null) " [模型: $modelId]" else ""
+            val modelMsg = if (modelId != null) " [模型: $modelId, 模型族: ${family ?: "未指定"}]" else ""
             AppLog.i(logTag) {
                 "⚡️ 宿主主账号 ${effectiveHost.email}${if (clientSource != null) " [$clientSource]" else ""}$modelMsg$detailMsg $reason，自动换由备用账号 ${candidate.email} 接力服务"
             }
@@ -303,7 +359,7 @@ class AccountPoolManager(
         }
 
         // 池内无可用备用账号，回退由主账号勉力响应
-        setHostServingAccount(effectiveHost.id, null)
+        setHostServingAccount(effectiveHost.id, null, family)
         return effectiveHost
     }
 
@@ -319,12 +375,13 @@ class AccountPoolManager(
         exhaustedQuotaVersions[failedAccountId] = quotasProvider()[failedAccountId]?.fetchedAt ?: 0L
         val allAccounts = accountStore.currentAccounts()
         val fromAccount = allAccounts.firstOrNull { it.id == failedAccountId }
+        val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
         val effectiveHostId = hostAccountId ?: hostServingMap.entries.firstOrNull { it.value == failedAccountId }?.key
             ?: failedAccountId
         val nextAccount = selectCandidate(failedAccountId = failedAccountId, hostAccountId = effectiveHostId, modelId = modelId)
 
         if (nextAccount != null) {
-            setHostServingAccount(effectiveHostId, nextAccount.id)
+            setHostServingAccount(effectiveHostId, nextAccount.id, family)
             if (fromAccount != null && fromAccount.id != nextAccount.id) {
                 AppLog.i(logTag) {
                     "⚡️ 触发自动接力：账号 ${fromAccount.email} 额度耗尽(429)，已自动切换至 ${nextAccount.email} 接力服务"
@@ -339,7 +396,7 @@ class AccountPoolManager(
             }
         } else {
             AppLog.w(logTag) { "⚠️ 账号池所有备用账号均已排除或无可用候选账号！" }
-            setHostServingAccount(effectiveHostId, null)
+            setHostServingAccount(effectiveHostId, null, family)
         }
 
         return nextAccount
@@ -511,6 +568,7 @@ class AccountPoolManager(
      */
     fun resetToHostActive() {
         exhaustedQuotaVersions.clear()
+        hostServingAccountsByFamily.clear()
         _hostServingAccounts.value = emptyMap()
         AppLog.i(logTag) { "已重置代理层出口，恢复由主账号原生服务" }
     }
