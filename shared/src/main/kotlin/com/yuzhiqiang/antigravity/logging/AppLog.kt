@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.logging
 
+import com.yuzhiqiang.antigravity.BuildInfo
 import co.touchlab.kermit.CommonWriter
 import co.touchlab.kermit.DefaultFormatter
 import co.touchlab.kermit.Logger
@@ -13,8 +14,8 @@ import co.touchlab.kermit.Severity
  * - **本地开发/调试阶段** ([isDebug] = true)：
  *   自动探测源码构建路径 (`build/classes`)、IDE 运行环境或 JDWP 参数，默认开启 [Severity.Debug] 分级日志输出。
  * - **生产打包安装包阶段** ([isDebug] = false)：
- *   默认完全静默 ([isEnabled] = false)，零控制台输出、零字符串拼接开销。
- *   生产环境如需临时抓取排查日志，可通过 `-Dantigravity.debug=true` 或环境变量 `ANTIGRAVITY_DEBUG=true` 动态覆盖。
+ *   编译期移除内联日志分支及消息 Lambda，所有级别均静默。
+ *   环境变量、JVM 属性和运行时开关不能重新开启 Release 日志。
  *
  * ## 设计准则与规范
  * 1. **Lambda 延迟计算**：所有日志均使用 Lambda `{ "..." }` 传入，在日志级别未开启时避免字符串拼接开销。
@@ -26,12 +27,15 @@ object AppLog {
     const val DEFAULT_TAG = "Antigravity"
 
     /**
-     * 是否启用日志输出（生产环境默认静默，本地调试默认开启）
+     * 是否启用日志输出（Release 强制关闭，仅 Debug 允许动态修改）
      */
     var isEnabled: Boolean = detectIsDebugEnvironment()
+        set(value) {
+            field = BuildInfo.DEBUG && value
+        }
 
     /**
-     * 当前是否处于 Debug 调试模式（支持自动检测与运行时修改）
+     * 当前是否处于 Debug 调试模式（仅 Debug 构建支持自动检测与运行时修改）
      */
     var isDebug: Boolean
         get() = isEnabled
@@ -45,10 +49,12 @@ object AppLog {
     var minSeverity: Severity = Severity.Debug
 
     @PublishedApi
-    internal val mutableConfig = object : LoggerConfig {
-        override val minSeverity: Severity
-            get() = this@AppLog.minSeverity
-        override val logWriterList = listOf(CommonWriter(DefaultFormatter))
+    internal val mutableConfig: LoggerConfig by lazy {
+        object : LoggerConfig {
+            override val minSeverity: Severity
+                get() = this@AppLog.minSeverity
+            override val logWriterList = listOf(CommonWriter(DefaultFormatter))
+        }
     }
 
     @PublishedApi
@@ -63,7 +69,7 @@ object AppLog {
      * Verbose 日志 (极高频调试信息)
      */
     inline fun v(tag: String = DEFAULT_TAG, crossinline message: () -> String) {
-        if (isEnabled && minSeverity <= Severity.Verbose) {
+        if (BuildInfo.DEBUG && isEnabled && minSeverity <= Severity.Verbose) {
             baseLogger.withTag(tag).v { message() }
         }
     }
@@ -72,7 +78,7 @@ object AppLog {
      * Debug 日志 (开发期调试信息)
      */
     inline fun d(tag: String = DEFAULT_TAG, crossinline message: () -> String) {
-        if (isEnabled && minSeverity <= Severity.Debug) {
+        if (BuildInfo.DEBUG && isEnabled && minSeverity <= Severity.Debug) {
             baseLogger.withTag(tag).d { message() }
         }
     }
@@ -81,7 +87,7 @@ object AppLog {
      * Info 日志 (关键业务节点、生命周期)
      */
     inline fun i(tag: String = DEFAULT_TAG, crossinline message: () -> String) {
-        if (isEnabled && minSeverity <= Severity.Info) {
+        if (BuildInfo.DEBUG && isEnabled && minSeverity <= Severity.Info) {
             baseLogger.withTag(tag).i { message() }
         }
     }
@@ -90,7 +96,7 @@ object AppLog {
      * Warn 日志 (警告信息、非致命错误)
      */
     inline fun w(tag: String = DEFAULT_TAG, throwable: Throwable? = null, crossinline message: () -> String) {
-        if (isEnabled && minSeverity <= Severity.Warn) {
+        if (BuildInfo.DEBUG && isEnabled && minSeverity <= Severity.Warn) {
             val logger = baseLogger.withTag(tag)
             if (throwable != null) {
                 logger.w(throwable) { message() }
@@ -104,7 +110,7 @@ object AppLog {
      * Error 日志 (严重错误、未捕获异常)
      */
     inline fun e(tag: String = DEFAULT_TAG, throwable: Throwable? = null, crossinline message: () -> String) {
-        if (isEnabled && minSeverity <= Severity.Error) {
+        if (BuildInfo.DEBUG && isEnabled && minSeverity <= Severity.Error) {
             val logger = baseLogger.withTag(tag)
             if (throwable != null) {
                 logger.e(throwable) { message() }
@@ -117,12 +123,15 @@ object AppLog {
     /**
      * 获取指定 Tag 的局部 Logger 包装
      */
-    fun withTag(tag: String): NamedLogger = NamedLogger(baseLogger.withTag(tag))
+    fun withTag(tag: String): NamedLogger =
+        NamedLogger(if (BuildInfo.DEBUG) baseLogger.withTag(tag) else null)
 
     /**
      * 自动探测当前是否处于本地开发/调试环境
      */
     fun detectIsDebugEnvironment(): Boolean {
+        if (!BuildInfo.DEBUG) return false
+
         // 1. 显式环境变量优先
         val envDebug = System.getenv("ANTIGRAVITY_DEBUG") ?: System.getenv("DEBUG")
         if (!envDebug.isNullOrBlank()) {
@@ -200,28 +209,28 @@ object AppLog {
     /**
      * 局部带固定 Tag 的 Logger 辅助类
      */
-    class NamedLogger @PublishedApi internal constructor(@PublishedApi internal val kermit: Logger) {
+    class NamedLogger @PublishedApi internal constructor(@PublishedApi internal val kermit: Logger?) {
         inline fun v(crossinline message: () -> String) {
-            if (isEnabled && minSeverity <= Severity.Verbose) kermit.v { message() }
+            if (BuildInfo.DEBUG && isEnabled && minSeverity <= Severity.Verbose) kermit?.v { message() }
         }
 
         inline fun d(crossinline message: () -> String) {
-            if (isEnabled && minSeverity <= Severity.Debug) kermit.d { message() }
+            if (BuildInfo.DEBUG && isEnabled && minSeverity <= Severity.Debug) kermit?.d { message() }
         }
 
         inline fun i(crossinline message: () -> String) {
-            if (isEnabled && minSeverity <= Severity.Info) kermit.i { message() }
+            if (BuildInfo.DEBUG && isEnabled && minSeverity <= Severity.Info) kermit?.i { message() }
         }
 
         inline fun w(throwable: Throwable? = null, crossinline message: () -> String) {
-            if (isEnabled && minSeverity <= Severity.Warn) {
-                if (throwable != null) kermit.w(throwable) { message() } else kermit.w { message() }
+            if (BuildInfo.DEBUG && isEnabled && minSeverity <= Severity.Warn) {
+                if (throwable != null) kermit?.w(throwable) { message() } else kermit?.w { message() }
             }
         }
 
         inline fun e(throwable: Throwable? = null, crossinline message: () -> String) {
-            if (isEnabled && minSeverity <= Severity.Error) {
-                if (throwable != null) kermit.e(throwable) { message() } else kermit.e { message() }
+            if (BuildInfo.DEBUG && isEnabled && minSeverity <= Severity.Error) {
+                if (throwable != null) kermit?.e(throwable) { message() } else kermit?.e { message() }
             }
         }
     }

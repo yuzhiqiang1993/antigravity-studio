@@ -12,7 +12,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.Base64
 import java.util.UUID
-import java.util.logging.Logger
+import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -44,8 +44,6 @@ object AppUpdateDownloader {
         "github-releases.githubusercontent.com"
     )
 
-    private val logger = Logger.getLogger(AppUpdateDownloader::class.java.name)
-
     private data class SignedManifest(
         val manifest: UpdateManifest,
         val bytes: ByteArray,
@@ -67,7 +65,7 @@ object AppUpdateDownloader {
         try {
             UpdateArtifactVerifier.verifyArtifact(targetFile, signed.manifest)
         } catch (error: IllegalArgumentException) {
-            logger.warning("本地更新缓存校验失败，将重新下载：${error.message}")
+            AppLog.w("Update/Downloader") { "本地更新缓存校验失败，将重新下载：${error.message}" }
             return@withContext null
         }
         DownloadedUpdateArtifact(targetFile, UpdateArtifactVerifier.sha256(targetFile), signed.manifest, signed.bytes, signed.signature)
@@ -113,7 +111,7 @@ object AppUpdateDownloader {
             moveAtomically(partFile, targetFile)
             emit(DownloadProgress.Completed(DownloadedUpdateArtifact(targetFile, digest, manifest, signed?.bytes, signed?.signature)))
         } finally {
-            if (partFile.exists() && !partFile.delete()) logger.warning("无法清理更新临时文件：${partFile.absolutePath}")
+            if (partFile.exists() && !partFile.delete()) AppLog.w("Update/Downloader") { "无法清理更新临时文件：${partFile.absolutePath}" }
         }
     }.flowOn(Dispatchers.IO)
 
@@ -131,7 +129,7 @@ object AppUpdateDownloader {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: IOException) {
-                logger.warning("更新签名侧车获取失败，按普通下载处理：${error.message}")
+                AppLog.w("Update/Downloader") { "更新签名侧车获取失败，按普通下载处理：${error.message}" }
                 null
             }
         }
