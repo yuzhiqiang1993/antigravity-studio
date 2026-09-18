@@ -450,7 +450,7 @@ class SessionDataSource(
 
                             val timestamp = json["created_at"]?.jsonPrimitive?.contentOrNull?.let {
                                 try {
-                                    kotlinx.datetime.Instant.parse(it).toEpochMilliseconds()
+                                    java.time.Instant.parse(it).toEpochMilli()
                                 } catch (_: Throwable) {
                                     0L
                                 }
