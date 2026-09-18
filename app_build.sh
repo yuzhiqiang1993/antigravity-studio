@@ -19,6 +19,8 @@ NC='\033[0m' # No Color
 # 全局变量
 ACTION=""
 BUILD_TYPE="release"     # debug | release
+TASK_VARIANT=""           # 普通任务为空，Release 任务为 Release
+BINARIES_DIR="desktopApp/build/compose/binaries/main"
 FORMATS=()              # dmg, pkg, app, msi, exe, all
 SKIP_TEST=false
 AUTO_OPEN=false
@@ -61,7 +63,7 @@ usage() {
     echo -e "  ${GREEN}help${NC}                    - 显示本帮助信息"
     echo ""
     echo -e "${BOLD}选项说明 (Options):${NC}"
-    echo -e "  ${YELLOW}--build-type <type>${NC}     - 指定构建环境类型: debug 或 release (默认: release)"
+    echo -e "  ${YELLOW}--build-type <type>${NC}     - 指定构建环境类型: debug 或 release (默认: run 为 debug，其他为 release)"
     echo -e "  ${YELLOW}--formats <f1,f2,...>${NC}   - 指定打包格式: dmg, pkg, app, msi, exe, deb, rpm, all (默认: all)"
     echo -e "  ${YELLOW}--skip-test${NC}             - 在执行 assemble 流水线时跳过测试"
     echo -e "  ${YELLOW}--open${NC}                  - 构建成功后自动在文件管理器/访达中打开产物目录"
@@ -129,6 +131,11 @@ parse_args() {
             ;;
     esac
 
+    # 先设置 run 默认值，后续显式参数仍可覆盖
+    if [[ "$ACTION" == "run" ]]; then
+        BUILD_TYPE="debug"
+    fi
+
     # 解析附加选项
     while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -167,6 +174,11 @@ parse_args() {
         shift
     done
 
+    if [[ "$BUILD_TYPE" == "release" ]]; then
+        TASK_VARIANT="Release"
+        BINARIES_DIR="desktopApp/build/compose/binaries/main-release"
+    fi
+
     # 默认格式填充
     if [[ ${#FORMATS[@]} -eq 0 ]]; then
         FORMATS=("all")
@@ -190,22 +202,43 @@ action_test() {
     log_success "所有单元测试通过！"
 }
 
+# 只接受业务类实际重命名，成员映射或第三方类的箭头不能证明业务混淆成功
+verify_release_mapping() {
+    if [[ "$BUILD_TYPE" != "release" ]]; then
+        return
+    fi
+    local mapping="desktopApp/build/reports/proguard/release/mapping.txt"
+    if [[ ! -f "$mapping" ]] || ! awk '
+        /^com\.yuzhiqiang\.antigravity\./ && NF == 3 && $2 == "->" && $3 ~ /:$/ {
+            target=$3
+            sub(/:$/, "", target)
+            if ($1 != target) renamed=1
+        }
+        END { exit !renamed }
+    ' "$mapping"; then
+        log_error "Release 混淆校验失败：$mapping 缺失或没有业务类重命名记录"
+        exit 1
+    fi
+    log_success "Release 业务类混淆已确认，mapping: $mapping"
+}
+
 # 3. 本地运行
 action_run() {
     log_header "启动桌面端应用 (环境: $BUILD_TYPE)"
     local gradle_args=("-PbuildType=$BUILD_TYPE")
-    log_info "运行 ./gradlew :desktopApp:run ${gradle_args[*]}..."
-    ./gradlew :desktopApp:run "${gradle_args[@]}"
+    log_info "运行 ./gradlew :desktopApp:run${TASK_VARIANT} ${gradle_args[*]}..."
+    ./gradlew :desktopApp:run${TASK_VARIANT} "${gradle_args[@]}"
 }
 
 # 4. 生成免安装分发包
 action_dist() {
     log_header "生成免安装独立 App 目录 (环境: $BUILD_TYPE)"
     local gradle_args=("-PbuildType=$BUILD_TYPE")
-    log_info "运行 ./gradlew :desktopApp:createDistributable ${gradle_args[*]}..."
-    ./gradlew :desktopApp:createDistributable "${gradle_args[@]}"
+    log_info "运行 ./gradlew :desktopApp:create${TASK_VARIANT}Distributable ${gradle_args[*]}..."
+    ./gradlew :desktopApp:create${TASK_VARIANT}Distributable "${gradle_args[@]}"
+    verify_release_mapping
     log_success "免安装 App 生成成功！"
-    echo -e "产物目录: ${CYAN}desktopApp/build/compose/binaries/main/app/${NC}"
+    echo -e "产物目录: ${CYAN}$BINARIES_DIR/app/${NC}"
 }
 
 # 5. 构建分发安装包
@@ -221,28 +254,28 @@ action_build() {
     for fmt in "${FORMATS[@]}"; do
         case "$fmt" in
             all)
-                tasks+=(":desktopApp:packageDistributionForCurrentOS")
+                tasks+=(":desktopApp:package${TASK_VARIANT}DistributionForCurrentOS")
                 ;;
             dmg)
-                tasks+=(":desktopApp:packageDmg")
+                tasks+=(":desktopApp:package${TASK_VARIANT}Dmg")
                 ;;
             pkg)
-                tasks+=(":desktopApp:packagePkg")
+                tasks+=(":desktopApp:package${TASK_VARIANT}Pkg")
                 ;;
             app)
-                tasks+=(":desktopApp:createDistributable")
+                tasks+=(":desktopApp:create${TASK_VARIANT}Distributable")
                 ;;
             msi)
-                tasks+=(":desktopApp:packageMsi")
+                tasks+=(":desktopApp:package${TASK_VARIANT}Msi")
                 ;;
             exe)
-                tasks+=(":desktopApp:packageExe")
+                tasks+=(":desktopApp:package${TASK_VARIANT}Exe")
                 ;;
             deb)
-                tasks+=(":desktopApp:packageDeb")
+                tasks+=(":desktopApp:package${TASK_VARIANT}Deb")
                 ;;
             rpm)
-                tasks+=(":desktopApp:packageRpm")
+                tasks+=(":desktopApp:package${TASK_VARIANT}Rpm")
                 ;;
             *)
                 log_error "不支持的打包格式: $fmt (支持: dmg, pkg, app, msi, exe, deb, rpm, all)"
@@ -258,6 +291,7 @@ action_build() {
     log_info "执行 Gradle 任务: ${unique_tasks[*]} (参数: ${gradle_args[*]})"
     ./gradlew "${unique_tasks[@]}" "${gradle_args[@]}"
 
+    verify_release_mapping
     log_success "所有目标安装包构建成功！"
     show_artifacts_summary
 }
@@ -281,7 +315,7 @@ get_cpu_arch() {
 
 # 6. 展示产物汇总与文件大小，并生成带架构标记的标准发布包
 show_artifacts_summary() {
-    local binaries_dir="desktopApp/build/compose/binaries/main"
+    local binaries_dir="$BINARIES_DIR"
     local version
     version=$(get_version_name)
     local arch

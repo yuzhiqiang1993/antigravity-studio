@@ -92,8 +92,26 @@ compose.desktop {
         }
 
         buildTypes.release.proguard {
-            isEnabled.set(false)
+            isEnabled.set(true)
+            obfuscate.set(true)
+            // 首次启用先保证反射、JNI 与 Compose 兼容；仍执行代码裁剪和名称混淆。
+            optimize.set(false)
+            configurationFiles.from(project.file("proguard-rules.pro"))
         }
+    }
+}
+
+// 报告单独留存，不进入安装包；缺失报告时 Gradle 会重新执行混淆。
+tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractProguardTask>().configureEach {
+    val reports = layout.buildDirectory.dir("reports/proguard/release")
+    val buildType = providers.gradleProperty("buildType").orElse("debug")
+    inputs.property("studioBuildType", buildType)
+    outputs.dir(reports)
+    doFirst {
+        check(buildType.get() == "release") {
+            "Release 混淆必须使用 -PbuildType=release，避免将 Debug 日志编入正式包"
+        }
+        reports.get().asFile.mkdirs()
     }
 }
 

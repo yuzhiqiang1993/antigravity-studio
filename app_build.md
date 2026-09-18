@@ -24,12 +24,16 @@
 
 ### 1. 构建环境 (`--build-type`)
 
-对标 Android 的 `buildTypes` 机制，通过 Gradle 原生 Task 在编译期自动注入 `BuildInfo` 常量：
+构建类型由 `-PbuildType` 在编译期注入 `BuildInfo` 常量；Compose 普通任务与 Release 任务决定是否经过 ProGuard。脚本会同时选择匹配的任务并传递该参数，二者不能互相替代：
 
 | 构建类型 | 默认行为 | `BuildInfo.DEBUG` | 用途与说明 |
 | :--- | :--- | :--- | :--- |
 | **`debug`** | 本地 `run` 默认 | `true` | 开发调试使用：保留原始 JSON、修改后 JSON 协议审查等开发者入口，输出详尽调试日志 |
-| **`release`** | 打包 `build` 默认 | `false` | 正式分发使用：隐藏内部调试入口，开启 ProGuard 与运行时性能优化 |
+| **`release`** | `dist` / `build` / `assemble` 默认 | `false` | 正式分发使用：隐藏内部调试入口，开启 ProGuard 代码裁剪与名称混淆 |
+
+`run` 不指定参数时使用 debug；显式传入 `--build-type release` 时会执行 `runRelease`。Release 配置为 `isEnabled=true`、`obfuscate=true`、`optimize=false`：**关闭额外字节码优化，但仍执行 shrink + obfuscate（代码裁剪与名称混淆）**，不改变现有 JVM 运行参数。
+
+混淆以业务稳定性为先：保留已验证的反射、JNI、服务加载和资源规则，不以重命名比例为目标，也不为了删除日志开启全局优化。Release 通过 `BuildInfo.DEBUG` 编译期移除统一日志入口的全部级别打印及消息 Lambda，环境变量、JVM 参数和运行期开关均不能重新开启；Debug 继续保留日志能力。更新下载器同样使用统一入口，业务活动记录、数据持久化和用户可见错误提示不删除。SLF4J 继续使用 no-op 实现；不重定向全局 stdout/stderr 来掩盖 JVM 或原生库的致命错误。
 
 ### 2. 打包格式 (`--formats`)
 
@@ -66,11 +70,11 @@
 
 ### 2. 快速生成免安装 App 验证
 ```bash
-# 免去制作 DMG/PKG 镜像的耗时，秒级生成独立可执行 App
+# 免去制作 DMG/PKG 镜像的耗时，生成经过混淆的 Release 独立 App
 ./app_build.sh dist
 
 # 直接打开运行生成的独立 App
-open "desktopApp/build/compose/binaries/main/app/Antigravity Studio.app"
+open "desktopApp/build/compose/binaries/main-release/app/Antigravity Studio.app"
 ```
 
 ### 3. 打包指定安装包
@@ -114,10 +118,10 @@ macOS 平台目前存在两种 CPU 架构体系，本项目在原生底层与更
 
 ## 五、产物输出目录结构
 
-构建完成后，所有二进制产物统一输出至 `desktopApp/build/compose/binaries/main/` 目录：
+Debug 普通任务输出至 `desktopApp/build/compose/binaries/main/`；Release 原生任务输出至 `desktopApp/build/compose/binaries/main-release/`。脚本按构建类型选择汇总、归档副本及打开的目录，发布时不要使用 `main/` 下残留的未混淆包。以下为 Release 目录，Debug 子目录结构相同：
 
 ```text
-desktopApp/build/compose/binaries/main/
+desktopApp/build/compose/binaries/main-release/
 ├── app/
 │   └── Antigravity Studio.app                         # 免安装原生独立 App 目录
 ├── dmg/
@@ -131,6 +135,27 @@ desktopApp/build/compose/binaries/main/
 └── exe/
     └── Antigravity Studio-1.0.0.exe                   # Windows EXE 安装器
 ```
+
+---
+
+### 原生 Gradle 任务与混淆报告
+
+直接使用 Gradle Release 任务时必须传入 `-PbuildType=release`；混淆任务会拒绝缺省或 debug 构建类型，防止 Debug 日志进入正式包：
+
+```bash
+./gradlew :desktopApp:run -PbuildType=debug
+./gradlew :desktopApp:runRelease -PbuildType=release
+./gradlew :desktopApp:createReleaseDistributable -PbuildType=release
+./gradlew :desktopApp:packageReleaseDmg -PbuildType=release
+./gradlew :desktopApp:packageReleaseDistributionForCurrentOS -PbuildType=release
+# Windows PowerShell
+.\gradlew.bat :desktopApp:packageReleaseExe -PbuildType=release
+```
+
+- 混淆报告固定输出到 `desktopApp/build/reports/proguard/release/`，其中 `mapping.txt` 用于将混淆后的堆栈通过 ProGuard ReTrace 还原。排查崩溃时必须使用与安装包版本、平台和构建对应的 mapping，不能拿最新一次构建的报告替代。
+- Release 分发构建结束后，脚本和 Windows CI 都会校验 mapping 存在且业务类确有重命名；只有成员箭头、第三方类映射或原名保留记录不能通过校验。
+- CI 按版本、平台与架构将报告单独上传到私有 core 仓库的 Actions 工件，不放入安装包或公开 Release 附件。本地发布也应另行妥善保存对应报告。
+- 混淆不是字符串加密，也不能替代凭据保护。macOS 构建成功不代表 Windows 原生接口已验证；Windows 凭据和 JNA 行为仍需在 Windows 上实际回归。
 
 ---
 

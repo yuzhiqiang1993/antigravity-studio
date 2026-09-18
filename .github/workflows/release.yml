@@ -171,7 +171,26 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          .\gradlew.bat :desktopApp:packageExe -PbuildType=release
+          .\gradlew.bat :desktopApp:packageReleaseExe -PbuildType=release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $mapping = "desktopApp/build/reports/proguard/release/mapping.txt"
+          if (-not (Test-Path -PathType Leaf $mapping)) {
+            throw "Release mapping 未找到：$mapping"
+          }
+          $renamed = Get-Content $mapping | Where-Object {
+            $_ -cmatch '^(com\.yuzhiqiang\.antigravity\.\S+) -> (\S+):$' -and $Matches[1] -cne $Matches[2]
+          } | Select-Object -First 1
+          if (-not $renamed) {
+            throw "Release mapping 中没有业务类重命名记录"
+          }
+
+      # 混淆报告仅留在私有 core 仓库的 Actions 工件，不进入公开 Release
+      - name: Upload ProGuard Reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: proguard-${{ needs.init-release.outputs.version }}-${{ matrix.platform }}-${{ matrix.arch }}
+          path: desktopApp/build/reports/proguard/release/
+          if-no-files-found: error
 
       # 整理产物并生成 Manifest 与 Ed25519 签名 (Unix)
       - name: Generate Manifest & Sign Artifacts (Unix)
@@ -183,7 +202,7 @@ jobs:
           VERSION="${{ needs.init-release.outputs.version }}"
           ARCH="${{ matrix.arch }}"
           ASSET_NAME="Antigravity-Studio-$VERSION-macos-$ARCH.dmg"
-          SRC_DMG="desktopApp/build/compose/binaries/main/dmg/Antigravity Studio-$VERSION.dmg"
+          SRC_DMG="desktopApp/build/compose/binaries/main-release/dmg/Antigravity Studio-$VERSION.dmg"
 
           if [ ! -f "$SRC_DMG" ]; then
             echo "::error::构建产物 $SRC_DMG 未找到！"
@@ -218,7 +237,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path release-artifacts | Out-Null
           $version = "${{ needs.init-release.outputs.version }}"
           $assetName = "Antigravity-Studio-$version-windows-x64.exe"
-          $srcExe = "desktopApp/build/compose/binaries/main/exe/Antigravity Studio-$version.exe"
+          $srcExe = "desktopApp/build/compose/binaries/main-release/exe/Antigravity Studio-$version.exe"
 
           if (-not (Test-Path $srcExe)) {
             Write-Error "构建产物 $srcExe 未找到！"
