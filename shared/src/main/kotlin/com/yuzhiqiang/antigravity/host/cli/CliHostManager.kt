@@ -128,20 +128,15 @@ object CliHostManager {
 
     fun detectVersion(customInstallation: String? = null): String? {
         val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
-        val customBin = customInstallation?.trim()?.takeIf { it.isNotEmpty() }?.let(::File)?.let {
-            if (it.isDirectory) {
-                if (File(it, "agy").isFile) File(it, "agy")
-                else if (File(it, "agy.exe").isFile) File(it, "agy.exe")
-                else if (File(it, "agy.cmd").isFile) File(it, "agy.cmd")
-                else null
-            } else if (it.isFile) it else null
-        }
+        val candidates = getCandidateInstallations(customInstallation)
         val commands = buildList {
-            customBin?.let {
-                if (isWindows && (it.name.endsWith(".cmd") || it.name.endsWith(".bat"))) {
-                    add(listOf("cmd.exe", "/c", it.absolutePath, "--version"))
+            for (file in candidates) {
+                if (!file.isFile) continue
+                if (!isWindows && !file.canExecute()) continue
+                if (isWindows && (file.name.endsWith(".cmd") || file.name.endsWith(".bat"))) {
+                    add(listOf("cmd.exe", "/c", file.absolutePath, "--version"))
                 } else {
-                    add(listOf(it.absolutePath, "--version"))
+                    add(listOf(file.absolutePath, "--version"))
                 }
             }
             if (isWindows) {
@@ -151,7 +146,7 @@ object CliHostManager {
                 add(listOf("agy", "--version"))
                 add(listOf("antigravity", "--version"))
             }
-        }
+        }.distinct()
         for (cmd in commands) {
             val version = runCatching {
                 val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()

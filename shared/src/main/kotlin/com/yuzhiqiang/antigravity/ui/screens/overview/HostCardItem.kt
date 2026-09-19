@@ -185,55 +185,27 @@ fun HostCardItem(
                         if (!data.version.isNullOrBlank()) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                            Text(
-                                text = if (data.version.startsWith("v", ignoreCase = true)) data.version else "v${data.version}",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFamily = FontFamily.Monospace
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                                Text(
+                                    text = if (data.version.startsWith("v", ignoreCase = true)) data.version else "v${data.version}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = FontFamily.Monospace
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
 
                                 if (data.hasVersionUpdate && !data.latestVersion.isNullOrBlank()) {
-                                    val targetVerText = if (data.latestVersion.startsWith("v", ignoreCase = true)) data.latestVersion else "v${data.latestVersion}"
-                                    Surface(
-                                        shape = RoundedCornerShape(AppTokens.Radius.pill),
-                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.55f else 0.75f),
-                                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                                    Box(
                                         modifier = Modifier
-                                            .pointerHoverIcon(if (data.versionUpdateUrl != null) PointerIcon.Hand else PointerIcon.Default)
-                                            .clickable(enabled = data.versionUpdateUrl != null) {
-                                                data.versionUpdateUrl?.let { url ->
-                                                    DesktopPlatformService.openBrowser(url)
-                                                }
-                                            }
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(5.dp)
-                                                    .clip(CircleShape)
-                                                    .background(MaterialTheme.colorScheme.primary)
-                                            )
-                                            Text(
-                                                text = s.hostVersionUpdateAvailable(targetVerText),
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontSize = 10.5.sp,
-                                                    fontWeight = FontWeight.SemiBold
-                                                ),
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
-                                        }
-                                    }
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFEF4444))
+                                    )
                                 }
                             }
                         }
@@ -244,6 +216,90 @@ fun HostCardItem(
                     text = data.statusLabel,
                     tone = data.statusTone
                 )
+            }
+
+            // 1.5 独立版本更新提示条 (解决头部拥挤，醒目立体红点 + 外部跳转)
+            if (data.hasVersionUpdate && !data.latestVersion.isNullOrBlank()) {
+                val targetVerText = if (data.latestVersion.startsWith("v", ignoreCase = true)) data.latestVersion else "v${data.latestVersion}"
+                val updateInteractionSource = remember { MutableInteractionSource() }
+                val isUpdateHovered by updateInteractionSource.collectIsHoveredAsState()
+
+                val bannerBg = if (isDark) {
+                    if (isUpdateHovered) Color(0xFF451A1A).copy(alpha = 0.85f) else Color(0xFF3B1E1E).copy(alpha = 0.60f)
+                } else {
+                    if (isUpdateHovered) Color(0xFFFEE2E2) else Color(0xFFFEF2F2)
+                }
+                val bannerBorderColor = if (isDark) {
+                    if (isUpdateHovered) Color(0xFFEF4444).copy(alpha = 0.65f) else Color(0xFFEF4444).copy(alpha = 0.35f)
+                } else {
+                    if (isUpdateHovered) Color(0xFFF87171) else Color(0xFFFECACA)
+                }
+                val bannerTextColor = if (isDark) Color(0xFFFCA5A5) else Color(0xFF991B1B)
+
+                Surface(
+                    shape = RoundedCornerShape(AppTokens.Radius.small),
+                    color = bannerBg,
+                    border = BorderStroke(1.dp, bannerBorderColor),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(AppTokens.Radius.small))
+                        .hoverable(updateInteractionSource)
+                        .pointerHoverIcon(if (data.versionUpdateUrl != null) PointerIcon.Hand else PointerIcon.Default)
+                        .clickable(
+                            enabled = data.versionUpdateUrl != null,
+                            interactionSource = updateInteractionSource,
+                            indication = null
+                        ) {
+                            data.versionUpdateUrl?.let { url ->
+                                DesktopPlatformService.openBrowser(url)
+                            }
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        // 醒目的立体小红点 (带高光)
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFEF4444)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(2.5.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.85f))
+                            )
+                        }
+
+                        Text(
+                            text = s.hostVersionUpdateAvailable(targetVerText),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = bannerTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+
+                        Spacer(modifier = Modifier.weight(1f))
+
+                        if (data.versionUpdateUrl != null) {
+                            Icon(
+                                imageVector = Icons.Outlined.ArrowOutward,
+                                contentDescription = null,
+                                tint = bannerTextColor.copy(alpha = 0.85f),
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+                }
             }
 
             // 2. 核心代理模式状态区 (与卡片本体完全融为一体，间距舒展有呼吸感)

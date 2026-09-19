@@ -152,24 +152,40 @@ object HostVersionChecker {
         val candidate = CliHostManager.getCandidateInstallations().firstOrNull { it.isFile && it.canExecute() }
             ?: return HostVersionInfo("cli", currentVersion)
 
-        val process = ProcessBuilder(candidate.absolutePath, "update")
-            .redirectErrorStream(true)
-            .start()
+        val process = runCatching {
+            ProcessBuilder(candidate.absolutePath, "update")
+                .redirectErrorStream(true)
+                .start()
+        }.getOrNull() ?: return HostVersionInfo("cli", currentVersion)
 
-        val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        process.waitFor(6, TimeUnit.SECONDS)
+        val completed = process.waitFor(8, TimeUnit.SECONDS)
+        val output = if (completed) {
+            process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } else {
+            process.destroyForcibly()
+            ""
+        }
+
+        AppLog.d(TAG) { "checkCli candidate=${candidate.absolutePath}, completed=$completed, output=$output" }
 
         val latestMatch = Regex("""latest version(?:\s*\(?v?([0-9.]+)\)?)?""", RegexOption.IGNORE_CASE).find(output)
             ?: Regex("""version\s+([0-9.]+)""", RegexOption.IGNORE_CASE).find(output)
 
         val isAlreadyLatest = output.contains("already on the latest version", ignoreCase = true)
-        val hasUpdate = !isAlreadyLatest && output.contains("update", ignoreCase = true) && !output.contains("failed", ignoreCase = true)
-        val latest = if (isAlreadyLatest) currentVersion else latestMatch?.groupValues?.get(1)
+        val candidateLatest = latestMatch?.groupValues?.get(1)
+        val latest = if (isAlreadyLatest) currentVersion else (candidateLatest ?: currentVersion)
+        val hasUpdate = if (isAlreadyLatest) {
+            false
+        } else if (!candidateLatest.isNullOrBlank() && !currentVersion.isNullOrBlank()) {
+            SemVer.isNewer(candidateLatest, currentVersion)
+        } else {
+            !isAlreadyLatest && output.contains("update", ignoreCase = true) && !output.contains("failed", ignoreCase = true)
+        }
 
         return HostVersionInfo(
             hostKey = "cli",
             currentVersion = currentVersion,
-            latestVersion = latest ?: currentVersion,
+            latestVersion = latest,
             hasUpdate = hasUpdate,
             releaseUrl = "https://antigravity.google"
         )
