@@ -326,32 +326,44 @@ fun OverviewScreen(
             )
         }
 
-        // 宿主环境卡片网格 (固定 2 列网格布局，严格保持与此前一致的卡片宽度)
-        Column(
+        // 宿主环境卡片网格 (自适应响应式布局：窗口放大时一行最多显示 3 个卡片)
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .tourAnchor(TourStep.OVERVIEW_HOST_GRID, tourManager),
-            verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
+                .tourAnchor(TourStep.OVERVIEW_HOST_GRID, tourManager)
         ) {
-            hostCardItems.chunked(2).forEach { rowItems ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
-                ) {
-                    rowItems.forEach { item ->
-                        key(item.title) {
-                            HostCardItem(
-                                data = item,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                            )
+            val columns = when {
+                maxWidth >= 1360.dp -> 3 // 仅在窗口宽度足够宽时（大宽屏/大窗口），一行最多显示 3 个
+                maxWidth >= 640.dp -> 2  // 标准桌面窗口与一般状态：保持舒适宽敞的 2 列
+                else -> 1                // 极端窄窗口：单列自适应
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
+            ) {
+                hostCardItems.chunked(columns).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
+                    ) {
+                        rowItems.forEach { item ->
+                            key(item.title) {
+                                HostCardItem(
+                                    data = item,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                )
+                            }
                         }
-                    }
-                    if (rowItems.size == 1) {
-                        Spacer(modifier = Modifier.weight(1f))
+                        // 补齐末行不足的空白占位，确保未满行的卡片宽度与整行卡片严格保持一致
+                        val remainingSpacers = columns - rowItems.size
+                        repeat(remainingSpacers) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
                     }
                 }
             }
