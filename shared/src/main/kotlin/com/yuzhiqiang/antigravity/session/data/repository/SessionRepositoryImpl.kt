@@ -63,6 +63,14 @@ class SessionRepositoryImpl(
         )
     )
 
+    private fun getDataSourceFor(sourceType: SessionSourceType): SessionDataSource? {
+        val targetType = when (sourceType) {
+            SessionSourceType.VSCODE_EXTENSION -> SessionSourceType.STANDALONE_APP
+            else -> sourceType
+        }
+        return dataSources.find { it.sourceType == targetType }
+    }
+
     private val _sessionsFlow = MutableStateFlow<List<SessionSummary>>(emptyList())
     override val sessionsFlow: Flow<List<SessionSummary>> = _sessionsFlow.asStateFlow()
 
@@ -118,7 +126,7 @@ class SessionRepositoryImpl(
             val summary = _sessionsFlow.value.find { it.id == sessionId }
                 ?: return@withContext Result.failure(NoSuchElementException("未找到会话 $sessionId"))
 
-            val source = dataSources.find { it.sourceType == summary.sourceType }
+            val source = getDataSourceFor(summary.sourceType)
                 ?: return@withContext Result.failure(IllegalStateException("未找到数据源 ${summary.sourceType}"))
 
             val detail = source.loadSessionDetail(summary, limit = 50)
@@ -140,7 +148,7 @@ class SessionRepositoryImpl(
         try {
             val summary = _sessionsFlow.value.find { it.id == sessionId }
                 ?: return@withContext Result.failure(NoSuchElementException("未找到会话 $sessionId"))
-            val source = dataSources.find { it.sourceType == summary.sourceType }
+            val source = getDataSourceFor(summary.sourceType)
                 ?: return@withContext Result.failure(IllegalStateException("未找到数据源 ${summary.sourceType}"))
 
             val pagedMessages = source.loadMessagesPaged(sessionId, offset = offset, limit = limit)
@@ -180,10 +188,10 @@ class SessionRepositoryImpl(
         try {
             val summary = _sessionsFlow.value.find { it.id == sessionId }
                 ?: return@withContext Result.failure(NoSuchElementException("未找到会话 $sessionId"))
-            val source = dataSources.find { it.sourceType == summary.sourceType }
+            val source = getDataSourceFor(summary.sourceType)
                 ?: return@withContext Result.failure(IllegalStateException("未找到数据源"))
 
-            val success = source.renameSession(sessionId, newTitle)
+            val success = source.renameSession(sessionId, newTitle, summary.sourceType)
             if (!success) return@withContext Result.failure(IllegalStateException("修改会话标题失败"))
 
             _sessionsFlow.update { current ->
@@ -204,7 +212,7 @@ class SessionRepositoryImpl(
         try {
             val summary = _sessionsFlow.value.find { it.id == sessionId }
                 ?: return@withContext Result.failure(NoSuchElementException("未找到会话 $sessionId"))
-            val source = dataSources.find { it.sourceType == summary.sourceType }
+            val source = getDataSourceFor(summary.sourceType)
                 ?: return@withContext Result.failure(IllegalStateException("未找到数据源"))
 
             val clean = WorkspacePathUtils.sanitizeWorkspacePath(newWorkspacePath)
@@ -241,7 +249,7 @@ class SessionRepositoryImpl(
         try {
             val summary = _sessionsFlow.value.find { it.id == sessionId }
                 ?: return@withContext Result.failure(NoSuchElementException("未找到会话 $sessionId"))
-            val source = dataSources.find { it.sourceType == summary.sourceType }
+            val source = getDataSourceFor(summary.sourceType)
                 ?: return@withContext Result.failure(IllegalStateException("未找到数据源"))
 
             val sessionBrainDir = File(source.brainDir, sessionId)
@@ -277,7 +285,7 @@ class SessionRepositoryImpl(
         try {
             val summary = _sessionsFlow.value.find { it.id == sessionId }
                 ?: return@withContext Result.failure(NoSuchElementException("未找到会话 $sessionId"))
-            val source = dataSources.find { it.sourceType == summary.sourceType }
+            val source = getDataSourceFor(summary.sourceType)
                 ?: return@withContext Result.failure(IllegalStateException("未找到数据源"))
 
             val success = source.togglePin(sessionId)
@@ -304,7 +312,7 @@ class SessionRepositoryImpl(
         val deleted = mutableListOf<String>()
         for (id in sessionIds) {
             val summary = _sessionsFlow.value.find { it.id == id }
-            val preferredSource = if (summary != null) dataSources.find { it.sourceType == summary.sourceType } else null
+            val preferredSource = if (summary != null) getDataSourceFor(summary.sourceType) else null
             val sourcesToTry = if (preferredSource != null) {
                 listOf(preferredSource) + dataSources.filter { it != preferredSource }
             } else {
@@ -338,7 +346,7 @@ class SessionRepositoryImpl(
 
             var repairedCount = 0
             for (session in abnormalSessions) {
-                val preferredSource = dataSources.find { it.sourceType == session.sourceType }
+                val preferredSource = getDataSourceFor(session.sourceType)
                 val sourcesToTry = if (preferredSource != null) {
                     listOf(preferredSource) + dataSources.filter { it != preferredSource }
                 } else {

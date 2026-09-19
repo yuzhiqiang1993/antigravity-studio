@@ -490,7 +490,7 @@ class SessionDataSource(
     }
 
 
-    fun renameSession(sessionId: String, newTitle: String): Boolean {
+    fun renameSession(sessionId: String, newTitle: String, targetSourceType: SessionSourceType = sourceType): Boolean {
         val metaOk = updateCustomMeta(sessionId) { existing ->
             existing["customTitle"] = JsonPrimitive(newTitle)
             existing["title"] = JsonPrimitive(newTitle)
@@ -500,7 +500,7 @@ class SessionDataSource(
         val hostOk = runCatching {
             val home = rootDir.parentFile?.parentFile ?: File(System.getProperty("user.home") ?: "")
             com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService.syncRename(
-                sourceType = sourceType,
+                sourceType = targetSourceType,
                 sessionId = sessionId,
                 newTitle = newTitle,
                 userHome = home,

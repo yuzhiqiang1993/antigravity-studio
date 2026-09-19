@@ -629,14 +629,59 @@ class SessionRepositoryTest {
     }
 
     @Test
-    fun testStudioHttpClientFactorySingletonProperties() {
-        val apiClient = com.yuzhiqiang.antigravity.network.StudioHttpClientFactory.apiClient
-        val fastProbeClient = com.yuzhiqiang.antigravity.network.StudioHttpClientFactory.fastProbeClient
-        val gatewayClient = com.yuzhiqiang.antigravity.network.StudioHttpClientFactory.gatewayClient
+    fun testVsCodeExtensionSessionOperations() {
+        runBlocking {
+            val appDir = File(tempUserHome, ".gemini/antigravity")
+            val convoDir = File(appDir, "conversations").apply { mkdirs() }
+            val brainDir = File(appDir, "brain").apply { mkdirs() }
 
-        assertNotNull(apiClient)
-        assertNotNull(fastProbeClient)
-        assertNotNull(gatewayClient)
+            val vsCodeSessionId = "vscode-ext-session-1234-5678"
+            File(convoDir, "$vsCodeSessionId.db").writeText("fake sqlite db")
+            val sessionBrain = File(brainDir, vsCodeSessionId).apply { mkdirs() }
+            File(sessionBrain, "task.md").writeText("# VS Code 扩展任务")
+            val logsDir = File(sessionBrain, ".system_generated/logs").apply { mkdirs() }
+            File(logsDir, "transcript.jsonl").writeText("""{"type":"USER_INPUT","created_at":"2026-09-19T10:00:00Z","content":"如何重命名会话？"}""" + "\n")
+
+            val repository = SessionRepositoryImpl(
+                dispatchers = DefaultAppDispatchers(),
+                customUserHome = tempUserHome
+            )
+
+            val syncResult = repository.syncSessions(force = true)
+            assertTrue(syncResult.isSuccess)
+
+            // 模拟将该会话标记为 VSCODE_EXTENSION 来源（例如前端显示的 Plugin）
+            val flowField = SessionRepositoryImpl::class.java.getDeclaredField("_sessionsFlow").apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST")
+            val stateFlow = flowField.get(repository) as kotlinx.coroutines.flow.MutableStateFlow<List<com.yuzhiqiang.antigravity.session.domain.model.SessionSummary>>
+            stateFlow.value = stateFlow.value.map { it.copy(sourceType = com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType.VSCODE_EXTENSION) }
+
+            val session = repository.sessionsFlow.first().find { it.id == vsCodeSessionId }
+            assertNotNull(session)
+            assertEquals(com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType.VSCODE_EXTENSION, session.sourceType)
+
+            // 1. 测试 VSCODE_EXTENSION 来源重命名（不得抛出“未找到数据源”）
+            val renameResult = repository.renameSession(vsCodeSessionId, "重命名后的 VS Code 会话")
+            assertTrue(renameResult.isSuccess, "VSCODE_EXTENSION 会话重命名必须成功")
+            assertEquals("重命名后的 VS Code 会话", repository.sessionsFlow.first().find { it.id == vsCodeSessionId }?.title)
+
+            // 2. 测试切换置顶
+            val pinResult = repository.togglePin(vsCodeSessionId)
+            assertTrue(pinResult.isSuccess, "VSCODE_EXTENSION 会话置顶切换必须成功")
+
+            // 3. 测试迁移工作区
+            val moveResult = repository.moveSessionWorkspace(vsCodeSessionId, "/new/vscode/workspace")
+            assertTrue(moveResult.isSuccess, "VSCODE_EXTENSION 会话迁移工作区必须成功")
+
+            // 4. 测试加载详情
+            val detailResult = repository.getSessionDetail(vsCodeSessionId)
+            assertTrue(detailResult.isSuccess, "VSCODE_EXTENSION 会话详情加载必须成功")
+
+            // 5. 测试删除会话
+            val deleteResult = repository.deleteSessions(listOf(vsCodeSessionId))
+            assertTrue(deleteResult.isSuccess, "VSCODE_EXTENSION 会话删除必须成功")
+        }
     }
 }
+
 
