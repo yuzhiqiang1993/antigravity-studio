@@ -7,12 +7,14 @@ import kotlinx.serialization.Serializable
 enum class SessionSourceType {
     IDE,
     STANDALONE_APP,
-    CLI;
+    CLI,
+    VSCODE_EXTENSION;
 
     companion object {
         fun fromString(value: String): SessionSourceType = when (value.lowercase()) {
             "app", "standalone" -> STANDALONE_APP
             "cli" -> CLI
+            "extension", "vscode_extension", "vscode" -> VSCODE_EXTENSION
             else -> IDE
         }
     }

@@ -63,13 +63,15 @@ fun SessionScreen(
         state.filteredSessions.size,
         state.ideCount,
         state.appCount,
-        state.cliCount
+        state.cliCount,
+        state.extensionCount
     ) {
         val currentSourceCount = when (state.activeSourceTab) {
             null -> state.sessions.size
             SessionSourceType.IDE -> state.ideCount
             SessionSourceType.STANDALONE_APP -> state.appCount
             SessionSourceType.CLI -> state.cliCount
+            SessionSourceType.VSCODE_EXTENSION -> state.extensionCount
         }
         if (state.filteredSessions.size != currentSourceCount) {
             "${state.filteredSessions.size} / $currentSourceCount"

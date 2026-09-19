@@ -117,4 +117,32 @@ class IdeSessionStorageHelperTest {
         assertEquals(StepType.USER_INPUT, page2[0].stepType)
         assertEquals(3, page2[1].stepIndex)
     }
+
+    @Test
+    fun testLoadVsCodeExtensionSessionIdsFromStateDb() {
+        val dbFile = File(tempDir, "state.vscdb")
+        Class.forName("org.sqlite.JDBC")
+        DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.execute("CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
+            }
+            val mockJson = """
+                {
+                    "workbench.panel.antigravity.activeSessionId": "c3b313ef-efab-40fc-a17a-dbe8374d7541",
+                    "history": [
+                        {"id": "6a96f1d2-0fb3-4f9e-a03e-c67d3e691234"},
+                        {"id": "c3b313ef-efab-40fc-a17a-dbe8374d7541"}
+                    ]
+                }
+            """.trimIndent()
+            conn.prepareStatement("INSERT INTO ItemTable (key, value) VALUES (?, ?)").use { stmt ->
+                stmt.setString(1, "google.google-antigravity")
+                stmt.setString(2, mockJson)
+                stmt.executeUpdate()
+            }
+        }
+
+        val sessionIds = IdeSessionStorageHelper.loadVsCodeExtensionSessionIds(dbFile)
+        assertEquals(setOf("c3b313ef-efab-40fc-a17a-dbe8374d7541", "6a96f1d2-0fb3-4f9e-a03e-c67d3e691234"), sessionIds)
+    }
 }

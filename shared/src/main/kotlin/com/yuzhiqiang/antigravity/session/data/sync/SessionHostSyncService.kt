@@ -46,7 +46,8 @@ object SessionHostSyncService {
         var overallSuccess = false
 
         when (sourceType) {
-            SessionSourceType.STANDALONE_APP -> {
+            SessionSourceType.STANDALONE_APP,
+            SessionSourceType.VSCODE_EXTENSION -> {
                 val pbOk = syncAppPbTitle(sessionId, newTitle, userHome)
                 val pbtxtOk = syncAppPbtxtTitle(sessionId, newTitle, userHome)
                 overallSuccess = pbOk || pbtxtOk

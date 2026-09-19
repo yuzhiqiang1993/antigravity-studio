@@ -185,6 +185,7 @@ fun SessionDetailHeader(
                                 SessionSourceType.IDE -> Icons.Outlined.Code
                                 SessionSourceType.STANDALONE_APP -> Icons.Outlined.Apps
                                 SessionSourceType.CLI -> Icons.Outlined.Terminal
+                                SessionSourceType.VSCODE_EXTENSION -> Icons.Outlined.Extension
                             },
                             contentDescription = null,
                             modifier = Modifier.size(11.dp),
@@ -195,6 +196,7 @@ fun SessionDetailHeader(
                                 SessionSourceType.IDE -> "IDE"
                                 SessionSourceType.STANDALONE_APP -> "App"
                                 SessionSourceType.CLI -> "CLI"
+                                SessionSourceType.VSCODE_EXTENSION -> "Plugin"
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary

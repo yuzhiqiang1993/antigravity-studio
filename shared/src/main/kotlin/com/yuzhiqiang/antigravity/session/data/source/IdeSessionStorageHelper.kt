@@ -219,5 +219,70 @@ internal object IdeSessionStorageHelper {
         return summaries
     }
 
+    fun getVsCodeStateDbFile(): File? {
+        val userHome = System.getProperty("user.home")
+        val os = System.getProperty("os.name").lowercase()
+        val candidates = when {
+            os.contains("mac") -> listOf(
+                File(userHome, "Library/Application Support/Code/User/globalStorage/state.vscdb"),
+                File(userHome, "Library/Application Support/Code - Insiders/User/globalStorage/state.vscdb"),
+                File(userHome, "Library/Application Support/VSCodium/User/globalStorage/state.vscdb")
+            )
+            os.contains("win") -> {
+                val appData = System.getenv("APPDATA") ?: "$userHome/AppData/Roaming"
+                listOf(
+                    File(appData, "Code/User/globalStorage/state.vscdb"),
+                    File(appData, "Code - Insiders/User/globalStorage/state.vscdb"),
+                    File(appData, "VSCodium/User/globalStorage/state.vscdb")
+                )
+            }
+            else -> listOf(
+                File(userHome, ".config/Code/User/globalStorage/state.vscdb"),
+                File(userHome, ".config/Code - Insiders/User/globalStorage/state.vscdb"),
+                File(userHome, ".config/VSCodium/User/globalStorage/state.vscdb")
+            )
+        }
+        return candidates.firstOrNull { it.exists() }
+    }
 
+    @Volatile
+    private var cachedVsCodeDbPath: String? = null
+    @Volatile
+    private var cachedVsCodeDbModified: Long = 0L
+    @Volatile
+    private var cachedVsCodeSessionIds: Set<String> = emptySet()
+
+    fun loadVsCodeExtensionSessionIds(stateDbFile: File? = getVsCodeStateDbFile()): Set<String> {
+        val dbFile = stateDbFile ?: return emptySet()
+        if (!dbFile.exists()) return emptySet()
+        val currentPath = dbFile.absolutePath
+        val currentModified = dbFile.lastModified()
+        if (currentPath == cachedVsCodeDbPath && currentModified != 0L && currentModified == cachedVsCodeDbModified && cachedVsCodeSessionIds.isNotEmpty()) {
+            return cachedVsCodeSessionIds
+        }
+        val result = mutableSetOf<String>()
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+                conn.createStatement().use { stmt ->
+                    stmt.queryTimeout = 3
+                    stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
+                    stmt.executeQuery("SELECT value FROM ItemTable WHERE key = 'google.google-antigravity'").use { rs ->
+                        if (rs.next()) {
+                            val jsonVal = rs.getString("value")
+                            if (!jsonVal.isNullOrBlank()) {
+                                val uuidRegex = Regex("""[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}""", RegexOption.IGNORE_CASE)
+                                uuidRegex.findAll(jsonVal).forEach { match ->
+                                    result.add(match.value.lowercase())
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            cachedVsCodeDbPath = currentPath
+            cachedVsCodeDbModified = currentModified
+            cachedVsCodeSessionIds = result
+        } catch (_: Throwable) {}
+        return result
+    }
 }

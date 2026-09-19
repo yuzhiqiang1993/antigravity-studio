@@ -16,6 +16,7 @@ data class SessionUiState(
     val ideCount: Int = 0,
     val appCount: Int = 0,
     val cliCount: Int = 0,
+    val extensionCount: Int = 0,
     val sessions: List<SessionSummary> = emptyList(),
     val filteredSessions: List<SessionSummary> = emptyList(),
     val groups: List<SessionGroup> = emptyList(),

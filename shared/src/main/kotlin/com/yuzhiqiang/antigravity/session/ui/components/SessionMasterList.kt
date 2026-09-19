@@ -123,12 +123,13 @@ fun SessionMasterList(
     }
 
     // 当前选定宿主平台下的总会话数
-    val currentSourceTotalSessions = remember(state.sessions.size, state.ideCount, state.appCount, state.cliCount, state.activeSourceTab) {
+    val currentSourceTotalSessions = remember(state.sessions.size, state.ideCount, state.appCount, state.cliCount, state.extensionCount, state.activeSourceTab) {
         when (state.activeSourceTab) {
             null -> state.sessions.size
             SessionSourceType.IDE -> state.ideCount
             SessionSourceType.STANDALONE_APP -> state.appCount
             SessionSourceType.CLI -> state.cliCount
+            SessionSourceType.VSCODE_EXTENSION -> state.extensionCount
         }
     }
     val isFilterActive = state.currentFilter.query.isNotBlank() ||

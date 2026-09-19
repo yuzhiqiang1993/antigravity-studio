@@ -99,6 +99,10 @@ class SessionDataSource(
         // 排除已删除的会话 ID
         sessionIds.removeAll(deletedSessionIds)
 
+        val vsCodeSessionIds = if (sourceType == SessionSourceType.STANDALONE_APP) {
+            IdeSessionStorageHelper.loadVsCodeExtensionSessionIds()
+        } else emptySet()
+
         // 3. 逐个解析聚合为真实 SessionSummary，并彻底过滤掉所有子代理会话（只保留顶级主会话）
         val allSummaries = sessionIds.mapNotNull { id ->
             resolveSessionSummary(
@@ -106,7 +110,8 @@ class SessionDataSource(
                 ideFallback = ideSummaries[id],
                 appFallback = appSummaries[id],
                 cliFallback = cliHistories[id],
-                deletedSessionIds = deletedSessionIds
+                deletedSessionIds = deletedSessionIds,
+                vsCodeSessionIds = vsCodeSessionIds
             )
         }
         return allSummaries.filterNot { it.isSubagent }
@@ -117,7 +122,8 @@ class SessionDataSource(
         ideFallback: TrajectorySummaryItem?,
         appFallback: AgyHubSummaryItem?,
         cliFallback: CliConversationHistory?,
-        deletedSessionIds: Set<String> = emptySet()
+        deletedSessionIds: Set<String> = emptySet(),
+        vsCodeSessionIds: Set<String> = emptySet()
     ): SessionSummary? {
         // 若已被标记删除，直接过滤
         if (sessionId in deletedSessionIds) {
@@ -306,10 +312,16 @@ class SessionDataSource(
 
         val isSubagent = isSubagentSession(sessionId, appFallback, effectiveTranscriptFile, sessionBrainDir)
 
+        val effectiveSourceType = if (sourceType == SessionSourceType.STANDALONE_APP && vsCodeSessionIds.contains(sessionId.lowercase())) {
+            SessionSourceType.VSCODE_EXTENSION
+        } else {
+            sourceType
+        }
+
         return SessionSummary(
             id = sessionId,
             title = resolvedTitle,
-            sourceType = sourceType,
+            sourceType = effectiveSourceType,
             workspacePath = workspacePath,
             workspaceName = workspaceName,
             stepCount = stepCount,

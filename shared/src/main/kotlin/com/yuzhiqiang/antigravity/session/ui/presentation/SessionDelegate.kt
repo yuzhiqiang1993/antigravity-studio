@@ -53,6 +53,7 @@ class SessionDelegate(
                     val ideCount = rawSessions.count { it.sourceType == SessionSourceType.IDE }
                     val appCount = rawSessions.count { it.sourceType == SessionSourceType.STANDALONE_APP }
                     val cliCount = rawSessions.count { it.sourceType == SessionSourceType.CLI }
+                    val extensionCount = rawSessions.count { it.sourceType == SessionSourceType.VSCODE_EXTENSION }
 
                     val filtered = applyFilterAndSort(rawSessions, state.activeSourceTab, state.currentFilter)
                     val isSearching = state.currentFilter.query.isNotBlank()
@@ -76,6 +77,7 @@ class SessionDelegate(
                         ideCount = ideCount,
                         appCount = appCount,
                         cliCount = cliCount,
+                        extensionCount = extensionCount,
                         sessions = rawSessions,
                         filteredSessions = filtered,
                         groups = groups,

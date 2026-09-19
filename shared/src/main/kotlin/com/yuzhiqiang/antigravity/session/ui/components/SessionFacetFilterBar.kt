@@ -107,12 +107,13 @@ internal fun SessionFacetFilterBar(
                         text = s.sessionsDimensionSource
                     )
 
-                    val sourceTabs = remember(state.sessions.size, state.ideCount, state.appCount, state.cliCount, s) {
+                    val sourceTabs = remember(state.sessions.size, state.ideCount, state.appCount, state.cliCount, state.extensionCount, s) {
                         listOf(
                             StudioTabItem(key = null as SessionSourceType?, title = s.sessionsSourceAll, badge = state.sessions.size.toString()),
                             StudioTabItem(key = SessionSourceType.IDE as SessionSourceType?, title = "IDE", badge = state.ideCount.toString()),
                             StudioTabItem(key = SessionSourceType.STANDALONE_APP as SessionSourceType?, title = "App", badge = state.appCount.toString()),
-                            StudioTabItem(key = SessionSourceType.CLI as SessionSourceType?, title = "CLI", badge = state.cliCount.toString())
+                            StudioTabItem(key = SessionSourceType.CLI as SessionSourceType?, title = "CLI", badge = state.cliCount.toString()),
+                            StudioTabItem(key = SessionSourceType.VSCODE_EXTENSION as SessionSourceType?, title = "Plugin", badge = state.extensionCount.toString())
                         )
                     }
 
@@ -121,7 +122,7 @@ internal fun SessionFacetFilterBar(
                         selectedKey = state.activeSourceTab,
                         onSelect = { onIntent(SessionIntent.SwitchSourceTab(it)) },
                         tabHeight = 30.dp,
-                        scrollable = false
+                        scrollable = true
                     )
                 }
 

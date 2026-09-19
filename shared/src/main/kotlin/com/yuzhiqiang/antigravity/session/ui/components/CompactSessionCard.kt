@@ -286,6 +286,7 @@ fun CompactSessionCard(
                                     SessionSourceType.IDE -> Triple(Icons.Outlined.Code, "IDE", MaterialTheme.colorScheme.secondary)
                                     SessionSourceType.STANDALONE_APP -> Triple(Icons.Outlined.Apps, "App", MaterialTheme.colorScheme.primary)
                                     SessionSourceType.CLI -> Triple(Icons.Outlined.Terminal, "CLI", MaterialTheme.colorScheme.tertiary)
+                                    SessionSourceType.VSCODE_EXTENSION -> Triple(Icons.Outlined.Extension, "Plugin", MaterialTheme.colorScheme.outline)
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(AppTokens.Radius.xs),
