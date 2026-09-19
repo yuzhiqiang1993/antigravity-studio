@@ -3,7 +3,8 @@ package com.yuzhiqiang.antigravity.host.model
 enum class HostType {
     IDE,
     APP,
-    CLI
+    CLI,
+    EXTENSION
 }
 
 

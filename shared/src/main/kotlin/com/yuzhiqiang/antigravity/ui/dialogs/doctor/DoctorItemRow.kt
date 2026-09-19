@@ -88,9 +88,9 @@ fun DoctorItemRow(
                 val actionLabel = when (item.fixAction) {
                     is DoctorFixAction.StartProxy -> s.doctorFixStartProxy
                     is DoctorFixAction.OpenAddProvider -> s.doctorFixGoConfigure
-                    is DoctorFixAction.RepairIdeSettings, is DoctorFixAction.RepairAppEnvironment -> s.doctorFixOneClickEnable
-                    is DoctorFixAction.UpdateIdeSettings, is DoctorFixAction.UpdateAppEnvironment, is DoctorFixAction.UpdateCliConfig -> s.doctorFixUpdateConfig
-                    is DoctorFixAction.ResetIdeHostToOfficial, is DoctorFixAction.ResetAppHostToOfficial, is DoctorFixAction.ResetCliHostToOfficial -> s.doctorFixResetOfficial
+                    is DoctorFixAction.RepairIdeSettings, is DoctorFixAction.RepairAppEnvironment, is DoctorFixAction.RepairExtensionSettings -> s.doctorFixOneClickEnable
+                    is DoctorFixAction.UpdateIdeSettings, is DoctorFixAction.UpdateAppEnvironment, is DoctorFixAction.UpdateCliConfig, is DoctorFixAction.UpdateExtensionSettings -> s.doctorFixUpdateConfig
+                    is DoctorFixAction.ResetIdeHostToOfficial, is DoctorFixAction.ResetAppHostToOfficial, is DoctorFixAction.ResetCliHostToOfficial, is DoctorFixAction.ResetExtensionHostToOfficial -> s.doctorFixResetOfficial
                     is DoctorFixAction.RestartIdeHost -> s.doctorFixRestartIde
                     is DoctorFixAction.RestartAppHost -> s.doctorFixRestartApp
                     is DoctorFixAction.PruneInvalidModels -> s.doctorFixPruneModels

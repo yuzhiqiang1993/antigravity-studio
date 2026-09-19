@@ -405,6 +405,56 @@ class DoctorEngine(
                 }
             }
         }
+
+        // (4) IDE 扩展插件诊断
+        val extensionStatus = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.inspect(
+            proxyPort = actualPort,
+            isProxyRunning = isProxyRunning
+        )
+        if (extensionStatus.isInstalled) {
+            when {
+                extensionStatus.needsUpdate -> {
+                    items.add(
+                        DoctorCheckItem(
+                            id = "host.extension.mismatch",
+                            category = DoctorCheckCategory.HOST,
+                            title = s.hostExtensionTitle + " " + s.hostStatusNeedsUpdate,
+                            status = DoctorCheckStatus.WARNING,
+                            message = "${extensionStatus.configuredEndpoint ?: s.commonUnknown} -> $actualPort",
+                            suggestion = s.hostExtensionPendingUpdate(actualPort),
+                            autoFixable = true,
+                            fixAction = DoctorFixAction.UpdateExtensionSettings
+                        )
+                    )
+                }
+
+                extensionStatus.isProxyActive -> {
+                    items.add(
+                        DoctorCheckItem(
+                            id = "host.extension.healthy",
+                            category = DoctorCheckCategory.HOST,
+                            title = s.hostExtensionTitle + " " + s.hostStatusActive,
+                            status = DoctorCheckStatus.PASSED,
+                            message = s.hostExtensionActiveDesc
+                        )
+                    )
+                }
+
+                else -> {
+                    items.add(
+                        DoctorCheckItem(
+                            id = "host.extension.official",
+                            category = DoctorCheckCategory.HOST,
+                            title = s.hostExtensionTitle + " " + s.hostStatusInactive,
+                            status = DoctorCheckStatus.INFO,
+                            message = s.hostExtensionOfficialDirectDesc,
+                            autoFixable = true,
+                            fixAction = DoctorFixAction.RepairExtensionSettings
+                        )
+                    )
+                }
+            }
+        }
         return items
     }
 
@@ -551,6 +601,18 @@ class DoctorEngine(
 
                 is DoctorFixAction.ResetCliHostToOfficial -> {
                     CliHostManager.forceReset()
+                }
+
+                is DoctorFixAction.RepairExtensionSettings -> {
+                    com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.enable(port)
+                }
+
+                is DoctorFixAction.UpdateExtensionSettings -> {
+                    com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.enable(port)
+                }
+
+                is DoctorFixAction.ResetExtensionHostToOfficial -> {
+                    com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.forceReset()
                 }
 
                 is DoctorFixAction.RestartIdeHost -> {

@@ -13,6 +13,7 @@ object AppDataPaths {
     const val QUOTAS_FILE_NAME = "quotas.v1.json"
     const val ENVIRONMENT_RECEIPT_FILE_NAME = "environment-ownership.json"
     const val IDE_RECEIPT_FILE_NAME = "ide-settings-ownership.json"
+    const val EXTENSION_RECEIPT_FILE_NAME = "extension-settings-ownership.json"
 
     private const val CONFIG_PATH_ENV = "ANTIGRAVITY_STUDIO_CONFIG_PATH"
     private const val STUDIO_HOME_ENV = "ANTIGRAVITY_STUDIO_HOME"
