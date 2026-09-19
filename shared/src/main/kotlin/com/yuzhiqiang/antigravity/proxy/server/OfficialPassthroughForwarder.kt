@@ -54,11 +54,19 @@ internal class OfficialPassthroughForwarder(
         val hostAccount = hostFromToken
             ?: accountPoolManager?.getEffectiveHostAccount(clientSource = clientSource)
 
-        var currentAccount = accountPoolManager?.getOrSelectServingAccount(
-            hostAccount = hostAccount,
-            clientSource = clientSource,
-            modelId = modelId
-        ) ?: hostAccount
+        val isAiChat = isAiChatOrCompletion(path, modelId)
+        var currentAccount = if (isAiChat) {
+            accountPoolManager?.getOrSelectServingAccount(
+                hostAccount = hostAccount,
+                clientSource = clientSource,
+                modelId = modelId
+            ) ?: hostAccount
+        } else {
+            accountPoolManager?.getActiveServingAccountForControlPlane(
+                hostAccount = hostAccount,
+                clientSource = clientSource
+            ) ?: hostAccount
+        }
         var isRelayed = currentAccount != null && hostAccount != null && currentAccount.id != hostAccount.id
 
         val fallbackEmail = if (currentAccount == null && hostAccount == null) {
@@ -148,7 +156,7 @@ internal class OfficialPassthroughForwarder(
                 }
                 var retryNeeded = false
                 try {
-                    val overrideToken = if ((isRelayed || tokenRefreshed) && currentAccount != null) {
+                    val overrideToken = if ((isRelayed || tokenRefreshed || (hostAccount == null && currentAccount != null)) && currentAccount != null) {
                         currentAccount?.tokens?.accessToken
                     } else {
                         null

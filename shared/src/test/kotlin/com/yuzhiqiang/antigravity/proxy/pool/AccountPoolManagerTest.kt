@@ -1052,4 +1052,120 @@ class AccountPoolManagerTest {
         assertNotNull(serving)
         assertEquals(accountC.id, serving.id, "应精准根据 Claude 额度池选择合格候选号 C")
     }
+
+    @Test
+    fun testAntigravity20AndVsCodeClientSourceRecognition() = runBlocking {
+        poolManager.ideActiveEmailProvider = { accountA.email }
+        poolManager.appCliActiveEmailProvider = { accountB.email }
+
+        // 1. Antigravity 2.0 桌面端来源应精准解析到 appCliActiveEmail (accountB)，绝不能降级到 IDE (accountA)
+        val hostFromApp20 = poolManager.getEffectiveHostAccount(clientSource = "Antigravity 2.0")
+        assertEquals(accountB.id, hostFromApp20?.id, "Antigravity 2.0 来源必须精准匹配到 App/CLI 宿主账号")
+
+        // 2. VS Code 来源应精准解析到 appCliActiveEmail (accountB)
+        val hostFromVsCode = poolManager.getEffectiveHostAccount(clientSource = "VS Code")
+        assertEquals(accountB.id, hostFromVsCode?.id, "VS Code 来源必须精准匹配到 App/CLI 宿主账号")
+
+        // 3. Antigravity IDE 来源应精准解析到 ideActiveEmail (accountA)
+        val hostFromIde = poolManager.getEffectiveHostAccount(clientSource = "Antigravity IDE")
+        assertEquals(accountA.id, hostFromIde?.id, "Antigravity IDE 来源必须精准匹配到 IDE 宿主账号")
+    }
+
+    @Test
+    fun testNoModelIdRequestDoesNotClearSpecificFamilyRelay() = runBlocking {
+        configStore.saveConfig(
+            configStore.currentConfig.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    enablePreemptiveRelay = true,
+                    preemptiveThresholdPercent = 5,
+                    candidateMinPercent = 15
+                )
+            )
+        )
+
+        // 账号 A: Claude 耗尽 (0%)，Gemini 充裕 (100%)
+        val quotaA = AccountQuotaSnapshot(
+            accountId = accountA.id,
+            email = accountA.email,
+            groups = listOf(
+                QuotaGroup(family = "gemini", label = "Gemini", displayName = "Gemini", buckets = listOf(ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 1.0, percentage = 100))),
+                QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 0.0, percentage = 0, isExhausted = true)))
+            )
+        )
+        // 账号 B: Claude 充裕 (100%)
+        val quotaB = AccountQuotaSnapshot(
+            accountId = accountB.id,
+            email = accountB.email,
+            groups = listOf(
+                QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100)))
+            )
+        )
+
+        poolManager.quotasProvider = { mapOf(accountA.id to quotaA, accountB.id to quotaB) }
+
+        // 1. Claude 请求触发接力至账号 B
+        val claudeServing = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
+        assertEquals(accountB.id, claudeServing?.id)
+        assertEquals(accountB.id, poolManager.hostServingAccounts.value[accountA.id])
+
+        // 2. 发送无 modelId 的请求 (如控制面或非生成请求): 绝不能把已建立的 Claude 模型族接力状态清空！
+        val controlPlaneServing = poolManager.getActiveServingAccountForControlPlane(accountA)
+        assertEquals(accountA.id, controlPlaneServing?.id, "控制面请求在未发生 429 时应始终使用原生主账号")
+
+        // 3. 再次发起 Claude 请求: 账号 B 的接力必须依然稳固生效！
+        val claudeServingAgain = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
+        assertEquals(accountB.id, claudeServingAgain?.id, "无 modelId 请求后，具体模型族接力必须稳固保持，绝不能被重置")
+    }
+
+    @Test
+    fun testClaude429DoesNotAffectGeminiServingOnPrimaryAccount() = runBlocking {
+        configStore.saveConfig(
+            configStore.currentConfig.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    enablePreemptiveRelay = true,
+                    preemptiveThresholdPercent = 5,
+                    candidateMinPercent = 15
+                )
+            )
+        )
+
+        // 账号 A: Gemini 额度 100% 充裕，Claude 额度也 100% (但将在调用 Claude 时突发 429)
+        val quotaA = AccountQuotaSnapshot(
+            accountId = accountA.id,
+            email = accountA.email,
+            groups = listOf(
+                QuotaGroup(family = "gemini", label = "Gemini", displayName = "Gemini", buckets = listOf(ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 1.0, percentage = 100))),
+                QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100)))
+            )
+        )
+        // 账号 B: Gemini 与 Claude 均充裕
+        val quotaB = AccountQuotaSnapshot(
+            accountId = accountB.id,
+            email = accountB.email,
+            groups = listOf(
+                QuotaGroup(family = "gemini", label = "Gemini", displayName = "Gemini", buckets = listOf(ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 1.0, percentage = 100))),
+                QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100)))
+            )
+        )
+
+        poolManager.quotasProvider = { mapOf(accountA.id to quotaA, accountB.id to quotaB) }
+
+        // 1. Claude 调用遭遇 429 报错，故障转移切换到账号 B
+        val nextAccount = poolManager.handle429AndSelectNext(
+            failedAccountId = accountA.id,
+            hostAccountId = accountA.id,
+            modelId = "claude-3-7-sonnet"
+        )
+        assertEquals(accountB.id, nextAccount?.id, "Claude 遭遇 429 应自动接力到 B")
+
+        // 2. 发起 Gemini 请求: 账号 A 的 Gemini 额度完全健康且未发生 Gemini 429，绝不能被误判为耗尽，必须坚守主账号 A 原生服务！
+        val geminiServing = poolManager.getOrSelectServingAccount(accountA, modelId = "gemini-2.5-pro")
+        assertEquals(accountA.id, geminiServing?.id, "Claude 遭遇 429 绝不能影响 Gemini，Gemini 必须坚守主账号 A 原生响应")
+
+        // 3. 发起 Claude 请求: Claude 依然由接力账号 B 服务！
+        val claudeServing = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
+        assertEquals(accountB.id, claudeServing?.id, "Claude 接力状态不受 Gemini 影响，继续由 B 接力")
+    }
 }

@@ -76,11 +76,6 @@ class AccountPoolManager(
         val key = "$hostId:$targetFamily"
         if (servingId == null || servingId == hostId) {
             hostServingAccountsByFamily.remove(key)
-            if (family == null) {
-                hostServingAccountsByFamily.keys.filter { it.startsWith("$hostId:") }.forEach {
-                    hostServingAccountsByFamily.remove(it)
-                }
-            }
         } else {
             hostServingAccountsByFamily[key] = servingId
         }
@@ -88,13 +83,8 @@ class AccountPoolManager(
     }
 
     private fun getHostServingAccount(hostId: String, family: String? = null): String? {
-        return if (family != null) {
-            // 已知模型族必须严格隔离，不能继承无模型请求留下的 default 接力状态。
-            hostServingAccountsByFamily["$hostId:$family"]
-        } else {
-            hostServingAccountsByFamily["$hostId:default"]
-                ?: _hostServingAccounts.value[hostId]
-        }
+        val targetFamily = family ?: "default"
+        return hostServingAccountsByFamily["$hostId:$targetFamily"]
     }
 
     private fun syncHostServingAccountsState() {
@@ -118,7 +108,8 @@ class AccountPoolManager(
         val effectiveHost = getEffectiveHostAccount(hostAccount, clientSource) ?: return null
         if (!isRelayEnabled) return effectiveHost
 
-        if (exhaustedQuotaVersions.containsKey(effectiveHost.id)) {
+        val hasExhaustion = exhaustedQuotaVersions.keys.any { it.startsWith("${effectiveHost.id}:") || it == effectiveHost.id }
+        if (hasExhaustion) {
             val servingId = _hostServingAccounts.value[effectiveHost.id]
             if (servingId != null) {
                 accountStore.currentAccounts().firstOrNull { it.id == servingId }?.let { return it }
@@ -127,7 +118,7 @@ class AccountPoolManager(
         return effectiveHost
     }
 
-    // 记录遭遇 429 时的配额版本；无可靠版本时仅允许手动重置，避免旧快照误恢复。
+    // 记录遭遇 429 时的配额版本；key 格式为 "$accountId:$family" 或 "$accountId:default"，确保 Gemini 与 Claude 耗尽严格隔离
     private val exhaustedQuotaVersions = ConcurrentHashMap<String, Long>()
 
     // Token 刷新并发互斥锁池 (accountId -> Mutex)
@@ -161,17 +152,23 @@ class AccountPoolManager(
         val quotas = quotasProvider()
         val config = configStore.currentConfig.accountPoolRelayConfig
         val thresholdFraction = config.preemptiveThresholdPercent / 100.0
-        exhaustedQuotaVersions.forEach { (accountId, failedVersion) ->
+        exhaustedQuotaVersions.forEach { (exhaustedKey, failedVersion) ->
+            val accountId = exhaustedKey.substringBefore(":")
+            val targetFamily = exhaustedKey.substringAfter(":", "default")
             val snapshot = quotas[accountId] ?: return@forEach
             if (failedVersion <= 0 || snapshot.fetchedAt <= failedVersion || snapshot.isError || snapshot.isForbidden) {
                 return@forEach
             }
-            val checkQuotas = snapshot.relayCheckQuotas()
+            val checkQuotas = if (targetFamily != "default") {
+                snapshot.relevantQuotasForFamily(targetFamily, null)
+            } else {
+                snapshot.relayCheckQuotas()
+            }
             val isHealthy = checkQuotas.isNotEmpty() && checkQuotas.all {
                 !it.isExhausted && it.remainingFraction > thresholdFraction && it.percentage > config.preemptiveThresholdPercent
             }
-            if (isHealthy && exhaustedQuotaVersions.remove(accountId, failedVersion)) {
-                AppLog.i(logTag) { "账号 $accountId 配额已恢复健康，自动解除耗尽状态" }
+            if (isHealthy && exhaustedQuotaVersions.remove(exhaustedKey, failedVersion)) {
+                AppLog.i(logTag) { "账号 $accountId 针对模型族 [$targetFamily] 配额已恢复健康，自动解除耗尽状态" }
             }
         }
     }
@@ -181,14 +178,21 @@ class AccountPoolManager(
      */
     fun isAccountBelowThreshold(accountId: String, modelId: String? = null): Boolean {
         val config = configStore.currentConfig.accountPoolRelayConfig
-        if (exhaustedQuotaVersions.containsKey(accountId)) return true
+        val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
+        val isExhausted = if (family != null) {
+            exhaustedQuotaVersions.containsKey("$accountId:$family") ||
+                    exhaustedQuotaVersions.containsKey("$accountId:default") ||
+                    exhaustedQuotaVersions.containsKey(accountId)
+        } else {
+            exhaustedQuotaVersions.keys.any { it.startsWith("$accountId:") || it == accountId }
+        }
+        if (isExhausted) return true
 
         if (!config.enablePreemptiveRelay || config.preemptiveThresholdPercent <= 0) {
             return false
         }
         val quotas = quotasProvider()
         val snapshot = quotas[accountId] ?: return false
-        val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
         return snapshot.findBelowThresholdQuota(
             thresholdPercent = config.preemptiveThresholdPercent,
             targetFamily = family,
@@ -233,8 +237,17 @@ class AccountPoolManager(
 
         // 1. 若指明了客户端来源，精准定位对应宿主绑定的活跃账号
         if (!clientSource.isNullOrBlank()) {
-            val isAppOrCli = clientSource.contains("App", ignoreCase = true) || clientSource.contains("CLI", ignoreCase = true)
-            val isIde = clientSource.contains("IDE", ignoreCase = true) || clientSource.contains("Plugin", ignoreCase = true) || clientSource.contains("Cockpit", ignoreCase = true)
+            val isAppOrCli = clientSource.contains("App", ignoreCase = true) ||
+                    clientSource.contains("CLI", ignoreCase = true) ||
+                    clientSource.contains("2.0", ignoreCase = true) ||
+                    clientSource.contains("VS Code", ignoreCase = true) ||
+                    clientSource.contains("vscode", ignoreCase = true)
+            val isIde = clientSource.contains("IDE", ignoreCase = true) ||
+                    clientSource.contains("Plugin", ignoreCase = true) ||
+                    clientSource.contains("Cockpit", ignoreCase = true) ||
+                    clientSource.contains("JetBrains", ignoreCase = true) ||
+                    clientSource.contains("Zed", ignoreCase = true) ||
+                    clientSource.contains("Xcode", ignoreCase = true)
 
             if (isAppOrCli) {
                 val appCliEmail = appCliActiveEmailProvider?.invoke()
@@ -372,10 +385,11 @@ class AccountPoolManager(
         reason: String = s.accountsRelayReasonRateLimit,
         modelId: String? = null
     ): AccountInfo? {
-        exhaustedQuotaVersions[failedAccountId] = quotasProvider()[failedAccountId]?.fetchedAt ?: 0L
+        val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
+        val targetFamily = family ?: "default"
+        exhaustedQuotaVersions["$failedAccountId:$targetFamily"] = quotasProvider()[failedAccountId]?.fetchedAt ?: 0L
         val allAccounts = accountStore.currentAccounts()
         val fromAccount = allAccounts.firstOrNull { it.id == failedAccountId }
-        val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
         val effectiveHostId = hostAccountId ?: hostServingMap.entries.firstOrNull { it.value == failedAccountId }?.key
             ?: failedAccountId
         val nextAccount = selectCandidate(failedAccountId = failedAccountId, hostAccountId = effectiveHostId, modelId = modelId)
@@ -384,7 +398,7 @@ class AccountPoolManager(
             setHostServingAccount(effectiveHostId, nextAccount.id, family)
             if (fromAccount != null && fromAccount.id != nextAccount.id) {
                 AppLog.i(logTag) {
-                    "⚡️ 触发自动接力：账号 ${fromAccount.email} 额度耗尽(429)，已自动切换至 ${nextAccount.email} 接力服务"
+                    "⚡️ 触发自动接力：账号 ${fromAccount.email} 针对模型族 [$targetFamily] 额度耗尽(429)，已自动切换至 ${nextAccount.email} 接力服务"
                 }
                 _relayEvents.tryEmit(
                     AccountRelayEvent(
@@ -395,7 +409,7 @@ class AccountPoolManager(
                 )
             }
         } else {
-            AppLog.w(logTag) { "⚠️ 账号池所有备用账号均已排除或无可用候选账号！" }
+            AppLog.w(logTag) { "⚠️ 账号池针对模型族 [$targetFamily] 所有备用账号均已排除或无可用候选账号！" }
             setHostServingAccount(effectiveHostId, null, family)
         }
 
@@ -426,18 +440,24 @@ class AccountPoolManager(
             allAccounts.firstOrNull { it.email.equals(appCliEmail, ignoreCase = true) }?.let { activeHostIds.add(it.id) }
         }
 
+        val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
         val candidates = allAccounts.filter { account ->
+            val isExhaustedForFamily = if (family != null) {
+                exhaustedQuotaVersions.containsKey("${account.id}:$family") ||
+                        exhaustedQuotaVersions.containsKey("${account.id}:default") ||
+                        exhaustedQuotaVersions.containsKey(account.id)
+            } else {
+                exhaustedQuotaVersions.keys.any { it.startsWith("${account.id}:") || it == account.id }
+            }
             !activeHostIds.contains(account.id) &&
                     !excludedIds.contains(account.id) &&
-                    !exhaustedQuotaVersions.containsKey(account.id) &&
+                    !isExhaustedForFamily &&
                     account.tokens.refreshToken.isNotBlank()
         }
 
         if (candidates.isEmpty()) {
             return emptyList()
         }
-
-        val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
 
         // 优先筛选高于临界阈值且满足备用号最低额度门槛 (candidateMinPercent) 的健康备用账号 (按对应模型池周额度与5小时额度严格过滤)
         val aboveThreshold = if (config.enablePreemptiveRelay && config.preemptiveThresholdPercent > 0) {
