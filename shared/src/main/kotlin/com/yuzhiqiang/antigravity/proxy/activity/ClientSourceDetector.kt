@@ -38,47 +38,42 @@ object ClientSourceDetector {
         val normalizedUserAgent = userAgent?.trim().orEmpty()
         val lowerUserAgent = normalizedUserAgent.lowercase()
 
-        // 2. 如果提供了 sessionId 且属于 VS Code 扩展会话，优先直接断定为 VS Code
+        // 2. 官方标准子系统 UA 正向精准匹配（绝不使用脆弱排除法猜测，且不被会话出生地反向绑架）
+        if (lowerUserAgent.isNotEmpty()) {
+            when {
+                lowerUserAgent.contains("antigravity/cockpit/") ||
+                        lowerUserAgent.contains("antigravity-cockpit") -> return CLIENT_PLUGIN
+
+                lowerUserAgent.contains("antigravity/cli/") ||
+                        lowerUserAgent.contains("antigravity-cli") -> return CLIENT_CLI
+
+                lowerUserAgent.contains("antigravity/hub/") ||
+                        lowerUserAgent.contains("antigravity-app") ||
+                        lowerUserAgent.contains("antigravityapp") -> return CLIENT_APP
+
+                lowerUserAgent.contains("vscode") ||
+                        lowerUserAgent.contains("visual_studio_code") -> return CLIENT_VSCODE
+
+                lowerUserAgent.contains("antigravity/ide/") ||
+                        lowerUserAgent.contains("antigravity-ide") ||
+                        lowerUserAgent.contains("codeium") ||
+                        hasCodeiumCsrfToken ||
+                        OFFICIAL_IDE_NODE_CLIENT_REGEX.containsMatchIn(normalizedUserAgent) -> return CLIENT_IDE
+            }
+        }
+
+        // 3. 若 User-Agent 无法匹配任何已知官方客户端：
+        // 3.1 尝试利用 sessionId 检查是否属于 VS Code 扩展发出的匿名/兜底调用
         if (!sessionId.isNullOrBlank() && isVsCodeSession(sessionId)) {
             return CLIENT_VSCODE
         }
 
-        // 3. 官方标准子系统 UA 正向精准匹配（绝不使用脆弱排除法猜测）
-        return when {
-            lowerUserAgent.contains("antigravity/cockpit/") ||
-                    lowerUserAgent.contains("antigravity-cockpit") -> CLIENT_PLUGIN
-
-            lowerUserAgent.contains("antigravity/cli/") ||
-                    lowerUserAgent.contains("antigravity-cli") -> CLIENT_CLI
-
-            lowerUserAgent.contains("antigravity/hub/") ||
-                    lowerUserAgent.contains("antigravity-app") ||
-                    lowerUserAgent.contains("antigravityapp") -> {
-                if (!sessionId.isNullOrBlank() && isVsCodeSession(sessionId)) {
-                    CLIENT_VSCODE
-                } else {
-                    CLIENT_APP
-                }
-            }
-
-            lowerUserAgent.contains("vscode") -> CLIENT_VSCODE
-
-            lowerUserAgent.contains("antigravity/ide/") ||
-                    lowerUserAgent.contains("antigravity-ide") ||
-                    lowerUserAgent.contains("codeium") ||
-                    hasCodeiumCsrfToken ||
-                    OFFICIAL_IDE_NODE_CLIENT_REGEX.containsMatchIn(normalizedUserAgent) -> {
-                if (!sessionId.isNullOrBlank() && isVsCodeSession(sessionId)) {
-                    CLIENT_VSCODE
-                } else {
-                    CLIENT_IDE
-                }
-            }
-
-            // 4. 真实提取首段标识（如 curl/8.7, custom-agent/1.0 等），诚实呈现为独立来源，绝不误归类
-            normalizedUserAgent.isNotEmpty() -> normalizedUserAgent.substringBefore(' ').take(MAX_FALLBACK_LENGTH)
-            else -> CLIENT_UNKNOWN
+        // 3.2 真实提取首段标识（如 curl/8.7, custom-agent/1.0 等），诚实呈现为独立来源，绝不误归类
+        if (normalizedUserAgent.isNotEmpty()) {
+            return normalizedUserAgent.substringBefore(' ').take(MAX_FALLBACK_LENGTH)
         }
+
+        return CLIENT_UNKNOWN
     }
 
     fun isVsCodeSession(sessionId: String?): Boolean {

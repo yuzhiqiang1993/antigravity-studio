@@ -160,6 +160,18 @@ class ClientSourceDetectorTest {
 
         assertEquals(ClientSourceDetector.CLIENT_VSCODE, source)
     }
+
+    @Test
+    fun appUserAgentTakesPrecedenceOverVsCodeSessionHistory() {
+        // 当客户端明确使用 Antigravity 2.0 (hub/app) 发起请求时，即便会话曾在 VS Code 创建，也必须识别为 Antigravity 2.0
+        val source = ClientSourceDetector.detect(
+            explicitClient = null,
+            userAgent = "antigravity/hub/2.15.0 (aidev_client; os_type=darwin; arch=arm64)",
+            sessionId = "108e25e4-0847-4d65-afdc-eef890af033e"
+        )
+
+        assertEquals(ClientSourceDetector.CLIENT_APP, source)
+    }
 }
 
 

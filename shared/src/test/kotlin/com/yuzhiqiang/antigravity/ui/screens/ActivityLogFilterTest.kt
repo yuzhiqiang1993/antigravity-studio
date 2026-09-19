@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.ui.screens
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
+import com.yuzhiqiang.antigravity.domain.model.resolveEffectiveClientSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -216,6 +217,20 @@ class ActivityLogFilterTest {
         assertEquals(listOf("vscode-1"), result.map { it.id })
     }
 
+    @Test
+    fun appLogIsNotOverwrittenByVsCodeSessionHistory() {
+        val appLog = log(
+            id = "app-log-1",
+            path = "/v1internal:streamGenerateContent",
+            client = "Antigravity 2.0",
+            provider = "Official Cloud Code",
+            status = 200,
+            sessionId = "108e25e4-0847-4d65-afdc-eef890af033e"
+        )
+        assertEquals("Antigravity 2.0", appLog.resolveEffectiveClientSource())
+        assertEquals(ActivityClientKind.APP, appLog.clientKind())
+    }
+
     private fun log(
         id: String,
         path: String,
@@ -225,7 +240,8 @@ class ActivityLogFilterTest {
         status: Int,
         retries: Int = 0,
         pending: Boolean = false,
-        error: String? = null
+        error: String? = null,
+        sessionId: String? = null
     ) = ActivityLog(
         id = id,
         method = "POST",
@@ -238,6 +254,7 @@ class ActivityLogFilterTest {
         isOfficialPassthrough = official,
         isPending = pending,
         errorMessage = error,
-        retryCount = retries
+        retryCount = retries,
+        sessionId = sessionId
     )
 }

@@ -72,19 +72,21 @@ enum class ContextCompressionState {
 }
 
 /**
- * 解析并纠偏 ActivityLog 的有效客户端来源。
- * 如果原始 client_source 属于 App/Hub，但其 sessionId 命中 VS Code 扩展会话，则动态识别为 VS Code。
+ * 解析并呈现 ActivityLog 的有效客户端来源。
+ * 忠实尊重采集到的客户端名称；仅当原始客户端来源为空或未能识别（Unknown）时，才尝试结合 sessionId 兜底推断。
  */
 fun ActivityLog.resolveEffectiveClientSource(): String {
     val src = clientSource?.trim().orEmpty()
-    if (src.equals("VS Code", ignoreCase = true) || src.equals("vscode", ignoreCase = true)) {
-        return "VS Code"
+    if (src.isNotEmpty() && !src.equals("Unknown Client", ignoreCase = true)) {
+        return when {
+            src.equals("vscode", ignoreCase = true) -> "VS Code"
+            src.equals("Antigravity App", ignoreCase = true) -> "Antigravity 2.0"
+            else -> src
+        }
     }
     val sid = sessionId?.trim()
-    if (!sid.isNullOrBlank() && (src.isEmpty() || src.contains("App", ignoreCase = true) || src.contains("2.0", ignoreCase = true) || src.contains("hub", ignoreCase = true) || src.contains("Unknown", ignoreCase = true))) {
-        if (com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.isVsCodeSession(sid)) {
-            return "VS Code"
-        }
+    if (!sid.isNullOrBlank() && com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.isVsCodeSession(sid)) {
+        return "VS Code"
     }
     return if (src.isNotEmpty()) src else "Unknown Client"
 }
