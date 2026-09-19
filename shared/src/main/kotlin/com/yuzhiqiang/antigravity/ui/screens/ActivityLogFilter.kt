@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.AgentActionClassifier
 import com.yuzhiqiang.antigravity.domain.model.AgentActionType
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
+import com.yuzhiqiang.antigravity.domain.model.resolveEffectiveClientSource
 
 internal const val OFFICIAL_ROUTE_KEY = "__official_passthrough__"
 internal const val UNKNOWN_ROUTE_KEY = "__unknown_provider__"
@@ -12,6 +13,7 @@ internal enum class ActivityClientKind {
     IDE,
     CLI,
     APP,
+    VSCODE,
     PLUGIN,
     OTHER
 }
@@ -171,8 +173,11 @@ internal data class ActivityLogFilter(
 }
 
 internal fun ActivityLog.clientKind(): ActivityClientKind {
-    val src = clientSource ?: return ActivityClientKind.OTHER
-    if (src.isEmpty()) return ActivityClientKind.OTHER
+    val src = resolveEffectiveClientSource()
+    if (src.isEmpty() || src == "Unknown Client") return ActivityClientKind.OTHER
+
+    val lower = src.lowercase()
+    if ("vscode" in lower || "vs code" in lower) return ActivityClientKind.VSCODE
 
     var i = 0
     val len = src.length
@@ -184,9 +189,9 @@ internal fun ActivityLog.clientKind(): ActivityClientKind {
             val token = src.substring(start, i).lowercase()
             when (token) {
                 "cockpit", "plugin" -> return ActivityClientKind.PLUGIN
-                "ide", "vscode", "codeium" -> return ActivityClientKind.IDE
+                "ide", "codeium" -> return ActivityClientKind.IDE
                 "cli", "agy", "terminal" -> return ActivityClientKind.CLI
-                "app", "hub", "desktop", "electron" -> return ActivityClientKind.APP
+                "app", "hub", "desktop", "electron", "2" -> return ActivityClientKind.APP
             }
         }
     }

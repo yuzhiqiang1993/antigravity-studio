@@ -5,26 +5,30 @@ import io.ktor.server.request.*
 
 object ClientSourceDetector {
     const val CLIENT_IDE = "Antigravity IDE"
-    const val CLIENT_APP = "Antigravity App"
+    const val CLIENT_APP = "Antigravity 2.0"
+    const val CLIENT_APP_LEGACY = "Antigravity App"
     const val CLIENT_CLI = "Antigravity CLI"
+    const val CLIENT_VSCODE = "VS Code"
     const val CLIENT_PLUGIN = "Cockpit Plugin"
     const val CLIENT_UNKNOWN = "Unknown Client"
 
-    fun detect(call: ApplicationCall): String {
+    fun detect(call: ApplicationCall, sessionId: String? = null): String {
         val explicitClient = call.request.header("X-Antigravity-Client")
             ?: call.request.header("X-Client-Type")
             ?: call.request.header("X-Client-Name")
         return detect(
             explicitClient = explicitClient,
             userAgent = call.request.header("User-Agent"),
-            hasCodeiumCsrfToken = call.request.header("x-codeium-csrf-token") != null
+            hasCodeiumCsrfToken = call.request.header("x-codeium-csrf-token") != null,
+            sessionId = sessionId
         )
     }
 
     internal fun detect(
         explicitClient: String?,
         userAgent: String?,
-        hasCodeiumCsrfToken: Boolean = false
+        hasCodeiumCsrfToken: Boolean = false,
+        sessionId: String? = null
     ): String {
         // 1. 显式客户端声明（最高优先级）
         explicitClient?.trim()?.takeIf { it.isNotEmpty() }?.let { client ->
@@ -34,7 +38,12 @@ object ClientSourceDetector {
         val normalizedUserAgent = userAgent?.trim().orEmpty()
         val lowerUserAgent = normalizedUserAgent.lowercase()
 
-        // 2. 官方标准子系统 UA 正向精准匹配（绝不使用脆弱排除法猜测）
+        // 2. 如果提供了 sessionId 且属于 VS Code 扩展会话，优先直接断定为 VS Code
+        if (!sessionId.isNullOrBlank() && isVsCodeSession(sessionId)) {
+            return CLIENT_VSCODE
+        }
+
+        // 3. 官方标准子系统 UA 正向精准匹配（绝不使用脆弱排除法猜测）
         return when {
             lowerUserAgent.contains("antigravity/cockpit/") ||
                     lowerUserAgent.contains("antigravity-cockpit") -> CLIENT_PLUGIN
@@ -44,19 +53,42 @@ object ClientSourceDetector {
 
             lowerUserAgent.contains("antigravity/hub/") ||
                     lowerUserAgent.contains("antigravity-app") ||
-                    lowerUserAgent.contains("antigravityapp") -> CLIENT_APP
+                    lowerUserAgent.contains("antigravityapp") -> {
+                if (!sessionId.isNullOrBlank() && isVsCodeSession(sessionId)) {
+                    CLIENT_VSCODE
+                } else {
+                    CLIENT_APP
+                }
+            }
+
+            lowerUserAgent.contains("vscode") -> CLIENT_VSCODE
 
             lowerUserAgent.contains("antigravity/ide/") ||
                     lowerUserAgent.contains("antigravity-ide") ||
-                    lowerUserAgent.contains("vscode") ||
                     lowerUserAgent.contains("codeium") ||
                     hasCodeiumCsrfToken ||
-                    OFFICIAL_IDE_NODE_CLIENT_REGEX.containsMatchIn(normalizedUserAgent) -> CLIENT_IDE
+                    OFFICIAL_IDE_NODE_CLIENT_REGEX.containsMatchIn(normalizedUserAgent) -> {
+                if (!sessionId.isNullOrBlank() && isVsCodeSession(sessionId)) {
+                    CLIENT_VSCODE
+                } else {
+                    CLIENT_IDE
+                }
+            }
 
-            // 3. 真实提取首段标识（如 curl/8.7, custom-agent/1.0 等），诚实呈现为独立来源，绝不误归类
+            // 4. 真实提取首段标识（如 curl/8.7, custom-agent/1.0 等），诚实呈现为独立来源，绝不误归类
             normalizedUserAgent.isNotEmpty() -> normalizedUserAgent.substringBefore(' ').take(MAX_FALLBACK_LENGTH)
             else -> CLIENT_UNKNOWN
         }
+    }
+
+    fun isVsCodeSession(sessionId: String?): Boolean {
+        if (sessionId.isNullOrBlank()) return false
+        val cleanId = sessionId.trim().lowercase()
+        return runCatching {
+            com.yuzhiqiang.antigravity.session.data.source.IdeSessionStorageHelper
+                .loadVsCodeExtensionSessionIds()
+                .contains(cleanId)
+        }.getOrDefault(false)
     }
 
     private fun normalizeExplicitClient(client: String): String {
@@ -65,9 +97,10 @@ object ClientSourceDetector {
             lower.containsClientToken("cockpit") ||
                     lower.containsClientToken("plugin") -> CLIENT_PLUGIN
 
-            lower.containsClientToken("ide") ||
-                    lower.contains("vscode") ||
-                    lower.contains("visual_studio_code") -> CLIENT_IDE
+            lower.contains("vscode") ||
+                    lower.contains("visual_studio_code") -> CLIENT_VSCODE
+
+            lower.containsClientToken("ide") -> CLIENT_IDE
 
             lower.containsClientToken("app") ||
                     lower.containsClientToken("hub") ||

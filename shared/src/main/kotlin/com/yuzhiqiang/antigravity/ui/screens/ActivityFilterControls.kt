@@ -307,6 +307,7 @@ internal fun activityClientLabel(kind: ActivityClientKind, s: Strings): String =
     ActivityClientKind.IDE -> s.activityFilterClientIde
     ActivityClientKind.CLI -> s.activityFilterClientCli
     ActivityClientKind.APP -> s.activityFilterClientApp
+    ActivityClientKind.VSCODE -> s.activityFilterClientVsCode
     ActivityClientKind.PLUGIN -> s.activityFilterClientPlugin
     ActivityClientKind.OTHER -> s.activityFilterOtherClient
 }

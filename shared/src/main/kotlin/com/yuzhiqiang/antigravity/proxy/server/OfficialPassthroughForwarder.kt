@@ -50,7 +50,7 @@ internal class OfficialPassthroughForwarder(
             accountPoolManager?.findAccountByToken(incomingToken)
         } else null
 
-        val clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call)
+        val clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call, sessionId)
         val hostAccount = hostFromToken
             ?: accountPoolManager?.getEffectiveHostAccount(clientSource = clientSource)
 

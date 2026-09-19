@@ -65,7 +65,7 @@ class ByokForwardHandler(
             method = "POST",
             path = path,
             modelIdentity = activityIdentity,
-            clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call),
+            clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call, sessionId),
             providerName = route.provider.name,
             isOfficialPassthrough = false,
             timestamp = timing.wallTimeMs,

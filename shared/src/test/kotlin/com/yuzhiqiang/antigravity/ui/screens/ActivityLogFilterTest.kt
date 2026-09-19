@@ -202,6 +202,20 @@ class ActivityLogFilterTest {
         assertEquals(listOf("web-search"), byWebSearchQuery.map { it.id })
     }
 
+    @Test
+    fun filtersVsCodeClientKind() {
+        val vscodeLogs = listOf(
+            log(id = "vscode-1", path = "/v1internal:streamGenerateContent", client = "VS Code", provider = "ModelGate", status = 200),
+            log(id = "app-1", path = "/v1internal:streamGenerateContent", client = "Antigravity App", provider = "ModelGate", status = 200)
+        )
+        val result = filterActivityLogs(
+            logs = vscodeLogs,
+            query = "",
+            filter = ActivityLogFilter(clients = setOf(ActivityClientKind.VSCODE))
+        )
+        assertEquals(listOf("vscode-1"), result.map { it.id })
+    }
+
     private fun log(
         id: String,
         path: String,

@@ -71,3 +71,21 @@ enum class ContextCompressionState {
     }
 }
 
+/**
+ * 解析并纠偏 ActivityLog 的有效客户端来源。
+ * 如果原始 client_source 属于 App/Hub，但其 sessionId 命中 VS Code 扩展会话，则动态识别为 VS Code。
+ */
+fun ActivityLog.resolveEffectiveClientSource(): String {
+    val src = clientSource?.trim().orEmpty()
+    if (src.equals("VS Code", ignoreCase = true) || src.equals("vscode", ignoreCase = true)) {
+        return "VS Code"
+    }
+    val sid = sessionId?.trim()
+    if (!sid.isNullOrBlank() && (src.isEmpty() || src.contains("App", ignoreCase = true) || src.contains("2.0", ignoreCase = true) || src.contains("hub", ignoreCase = true) || src.contains("Unknown", ignoreCase = true))) {
+        if (com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.isVsCodeSession(sid)) {
+            return "VS Code"
+        }
+    }
+    return if (src.isNotEmpty()) src else "Unknown Client"
+}
+

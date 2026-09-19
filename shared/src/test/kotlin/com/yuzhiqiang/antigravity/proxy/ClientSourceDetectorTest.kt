@@ -135,5 +135,31 @@ class ClientSourceDetectorTest {
 
         assertEquals(ClientSourceDetector.CLIENT_PLUGIN, source)
     }
+
+    @Test
+    fun detectsVsCodeFromExplicitClientHeader() {
+        val fromTitleCase = ClientSourceDetector.detect(
+            explicitClient = "VS Code",
+            userAgent = "antigravity/hub/2.11.0"
+        )
+        val fromLowerCase = ClientSourceDetector.detect(
+            explicitClient = "vscode",
+            userAgent = null
+        )
+
+        assertEquals(ClientSourceDetector.CLIENT_VSCODE, fromTitleCase)
+        assertEquals(ClientSourceDetector.CLIENT_VSCODE, fromLowerCase)
+    }
+
+    @Test
+    fun detectsVsCodeFromUserAgent() {
+        val source = ClientSourceDetector.detect(
+            explicitClient = null,
+            userAgent = "antigravity/vscode/1.0.0 (darwin; arm64)"
+        )
+
+        assertEquals(ClientSourceDetector.CLIENT_VSCODE, source)
+    }
 }
+
 

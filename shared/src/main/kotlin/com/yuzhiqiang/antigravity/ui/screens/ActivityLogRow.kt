@@ -5,6 +5,7 @@ import com.yuzhiqiang.antigravity.domain.model.AgentActionType
 import com.yuzhiqiang.antigravity.domain.model.generationTokensPerSecond
 import com.yuzhiqiang.antigravity.domain.model.hasSubstantialGenerationStream
 import com.yuzhiqiang.antigravity.domain.model.isFirstTokenRedundant
+import com.yuzhiqiang.antigravity.domain.model.resolveEffectiveClientSource
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -452,8 +453,8 @@ internal fun ActivityLogRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        val client = log.clientSource
-                        if (!client.isNullOrBlank()) {
+                        val client = log.resolveEffectiveClientSource()
+                        if (client.isNotBlank()) {
                             ClientSourceBadge(client)
                         }
                         val email = log.routedAccountEmail
@@ -691,24 +692,35 @@ private fun ClientSourceBadge(
     clientSource: String,
     modifier: Modifier = Modifier
 ) {
-    val isPlugin = "Plugin" in clientSource || "Cockpit" in clientSource
-    val isIde = "IDE" in clientSource
-    val isApp = "App" in clientSource
-    val isCli = "CLI" in clientSource || "agy" in clientSource.lowercase()
+    val lower = clientSource.lowercase()
+    val isVsCode = "vscode" in lower || "vs code" in lower
+    val isPlugin = "plugin" in lower || "cockpit" in lower
+    val isIde = "ide" in clientSource && !isVsCode
+    val isApp = "app" in lower || "2.0" in lower
+    val isCli = "cli" in clientSource || "agy" in lower
 
     val icon = when {
+        isVsCode -> Icons.Outlined.Extension
         isApp -> Icons.Outlined.DesktopMac
-        isIde || isPlugin -> Icons.Outlined.Code
+        isIde -> Icons.Outlined.Code
+        isPlugin -> Icons.Outlined.Extension
         isCli -> Icons.Outlined.Terminal
         else -> Icons.Outlined.Apps
     }
 
     val (bg, textColor) = when {
+        isVsCode -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.60f) to MaterialTheme.colorScheme.primary
         isPlugin -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f) to MaterialTheme.colorScheme.onTertiaryContainer
         isIde -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) to MaterialTheme.colorScheme.onPrimaryContainer
         isApp -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f) to MaterialTheme.colorScheme.onSecondaryContainer
         isCli -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f) to MaterialTheme.colorScheme.onSurfaceVariant
         else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.60f) to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    val displayLabel = when {
+        isVsCode -> "VS Code"
+        isApp -> "Antigravity 2.0"
+        else -> clientSource
     }
 
     Surface(
@@ -729,7 +741,7 @@ private fun ClientSourceBadge(
                 tint = textColor
             )
             Text(
-                text = clientSource,
+                text = displayLabel,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                 fontWeight = FontWeight.SemiBold,
                 color = textColor

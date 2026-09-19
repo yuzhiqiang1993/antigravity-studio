@@ -67,6 +67,7 @@ interface ActivityStrings {
     val activityFilterClientIde: String
     val activityFilterClientCli: String
     val activityFilterClientApp: String
+    val activityFilterClientVsCode: String
     val activityFilterClientPlugin: String
     val activityFilterOtherClient: String
     val activityFilterEndpointSearch: String
@@ -235,7 +236,8 @@ object ActivityStringsZh : ActivityStrings {
     override val activityFilterRetried = "有重试"
     override val activityFilterClientIde = "IDE"
     override val activityFilterClientCli = "CLI"
-    override val activityFilterClientApp = "App"
+    override val activityFilterClientApp = "Antigravity 2.0"
+    override val activityFilterClientVsCode = "VS Code"
     override val activityFilterClientPlugin = "插件"
     override val activityFilterOtherClient = "其他"
     override val activityFilterEndpointSearch = "搜索接口路径..."
@@ -450,7 +452,8 @@ object ActivityStringsEn : ActivityStrings {
     override val activityFilterRetried = "Retried"
     override val activityFilterClientIde = "IDE"
     override val activityFilterClientCli = "CLI"
-    override val activityFilterClientApp = "App"
+    override val activityFilterClientApp = "Antigravity 2.0"
+    override val activityFilterClientVsCode = "VS Code"
     override val activityFilterClientPlugin = "Plugin"
     override val activityFilterOtherClient = "Other"
     override val activityFilterEndpointSearch = "Search endpoint path"
