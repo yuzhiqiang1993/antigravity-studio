@@ -162,15 +162,68 @@ class ClientSourceDetectorTest {
     }
 
     @Test
-    fun appUserAgentTakesPrecedenceOverVsCodeSessionHistory() {
-        // 当客户端明确使用 Antigravity 2.0 (hub/app) 发起请求时，即便会话曾在 VS Code 创建，也必须识别为 Antigravity 2.0
+    fun portClassificationTakesPrecedenceOverVsCodeSessionHistory() {
+        com.yuzhiqiang.antigravity.proxy.activity.PortHostTracker.registerPort(63679, ClientSourceDetector.CLIENT_APP)
+        val source = ClientSourceDetector.detect(
+            explicitClient = null,
+            userAgent = "antigravity/hub/2.15.0 (aidev_client; os_type=darwin; arch=arm64)",
+            sessionId = "108e25e4-0847-4d65-afdc-eef890af033e",
+            remotePort = 63679
+        )
+        assertEquals(ClientSourceDetector.CLIENT_APP, source)
+    }
+
+    @Test
+    fun detectsVsCodeViaPortTrackingEvenWithHubUserAgent() {
+        com.yuzhiqiang.antigravity.proxy.activity.PortHostTracker.registerPort(63722, ClientSourceDetector.CLIENT_VSCODE)
+        val source = ClientSourceDetector.detect(
+            explicitClient = null,
+            userAgent = "antigravity/hub/2.15.0 (aidev_client; os_type=darwin; arch=arm64)",
+            sessionId = null,
+            remotePort = 63722
+        )
+        assertEquals(ClientSourceDetector.CLIENT_VSCODE, source)
+    }
+
+    @Test
+    fun fallsBackToVsCodeWhenSessionBelongsToVsCodeWithoutPort() {
         val source = ClientSourceDetector.detect(
             explicitClient = null,
             userAgent = "antigravity/hub/2.15.0 (aidev_client; os_type=darwin; arch=arm64)",
             sessionId = "108e25e4-0847-4d65-afdc-eef890af033e"
         )
+        assertEquals(ClientSourceDetector.CLIENT_VSCODE, source)
+    }
 
+    @Test
+    fun detectsAppFromHubUserAgentWhenNotVsCodeSession() {
+        val source = ClientSourceDetector.detect(
+            explicitClient = null,
+            userAgent = "antigravity/hub/2.15.0 (aidev_client; os_type=darwin; arch=arm64)",
+            sessionId = "non-vscode-session-id"
+        )
         assertEquals(ClientSourceDetector.CLIENT_APP, source)
+    }
+
+    @Test
+    fun detectsMultiHostFromUserAgentOrExplicitHeader() {
+        // JetBrains
+        val jetbrainsUa = ClientSourceDetector.detect(null, "antigravity-jetbrains-plugin/1.0.0")
+        val jetbrainsHeader = ClientSourceDetector.detect("IntelliJ IDEA", null)
+        assertEquals(ClientSourceDetector.CLIENT_JETBRAINS, jetbrainsUa)
+        assertEquals(ClientSourceDetector.CLIENT_JETBRAINS, jetbrainsHeader)
+
+        // Zed
+        val zedUa = ClientSourceDetector.detect(null, "zed-editor/0.150.0")
+        val zedHeader = ClientSourceDetector.detect("zed", null)
+        assertEquals(ClientSourceDetector.CLIENT_ZED, zedUa)
+        assertEquals(ClientSourceDetector.CLIENT_ZED, zedHeader)
+
+        // Xcode
+        val xcodeUa = ClientSourceDetector.detect(null, "xcode-extension/16.0")
+        val xcodeHeader = ClientSourceDetector.detect("xcode", null)
+        assertEquals(ClientSourceDetector.CLIENT_XCODE, xcodeUa)
+        assertEquals(ClientSourceDetector.CLIENT_XCODE, xcodeHeader)
     }
 }
 

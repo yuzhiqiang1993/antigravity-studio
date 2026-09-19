@@ -10,17 +10,22 @@ object ClientSourceDetector {
     const val CLIENT_CLI = "Antigravity CLI"
     const val CLIENT_VSCODE = "VS Code"
     const val CLIENT_PLUGIN = "Cockpit Plugin"
+    const val CLIENT_JETBRAINS = "JetBrains"
+    const val CLIENT_ZED = "Zed"
+    const val CLIENT_XCODE = "Xcode"
     const val CLIENT_UNKNOWN = "Unknown Client"
 
-    fun detect(call: ApplicationCall, sessionId: String? = null): String {
+    fun detect(call: ApplicationCall, sessionId: String? = null, remotePort: Int? = null): String {
         val explicitClient = call.request.header("X-Antigravity-Client")
             ?: call.request.header("X-Client-Type")
             ?: call.request.header("X-Client-Name")
+        val effectivePort = remotePort ?: runCatching { call.request.local.remotePort }.getOrNull()
         return detect(
             explicitClient = explicitClient,
             userAgent = call.request.header("User-Agent"),
             hasCodeiumCsrfToken = call.request.header("x-codeium-csrf-token") != null,
-            sessionId = sessionId
+            sessionId = sessionId,
+            remotePort = effectivePort
         )
     }
 
@@ -28,7 +33,8 @@ object ClientSourceDetector {
         explicitClient: String?,
         userAgent: String?,
         hasCodeiumCsrfToken: Boolean = false,
-        sessionId: String? = null
+        sessionId: String? = null,
+        remotePort: Int? = null
     ): String {
         // 1. 显式客户端声明（最高优先级）
         explicitClient?.trim()?.takeIf { it.isNotEmpty() }?.let { client ->
@@ -38,7 +44,7 @@ object ClientSourceDetector {
         val normalizedUserAgent = userAgent?.trim().orEmpty()
         val lowerUserAgent = normalizedUserAgent.lowercase()
 
-        // 2. 官方标准子系统 UA 正向精准匹配（绝不使用脆弱排除法猜测，且不被会话出生地反向绑架）
+        // 2. 官方标准子系统非歧义 UA 正向精准匹配
         if (lowerUserAgent.isNotEmpty()) {
             when {
                 lowerUserAgent.contains("antigravity/cockpit/") ||
@@ -47,12 +53,15 @@ object ClientSourceDetector {
                 lowerUserAgent.contains("antigravity/cli/") ||
                         lowerUserAgent.contains("antigravity-cli") -> return CLIENT_CLI
 
-                lowerUserAgent.contains("antigravity/hub/") ||
-                        lowerUserAgent.contains("antigravity-app") ||
-                        lowerUserAgent.contains("antigravityapp") -> return CLIENT_APP
-
                 lowerUserAgent.contains("vscode") ||
                         lowerUserAgent.contains("visual_studio_code") -> return CLIENT_VSCODE
+
+                lowerUserAgent.contains("jetbrains") ||
+                        lowerUserAgent.contains("intellij") -> return CLIENT_JETBRAINS
+
+                lowerUserAgent.contains("zed") -> return CLIENT_ZED
+
+                lowerUserAgent.contains("xcode") -> return CLIENT_XCODE
 
                 lowerUserAgent.contains("antigravity/ide/") ||
                         lowerUserAgent.contains("antigravity-ide") ||
@@ -62,13 +71,34 @@ object ClientSourceDetector {
             }
         }
 
-        // 3. 若 User-Agent 无法匹配任何已知官方客户端：
-        // 3.1 尝试利用 sessionId 检查是否属于 VS Code 扩展发出的匿名/兜底调用
+        // 3. 歧义客户端（包含 antigravity/hub/、antigravity-app 等）或未命中明确 UA 的客户端：
+        // 优先利用本地 TCP Socket 临时端口反查发起端真实活动进程（100% 物理级精准区分 VS Code 与 Antigravity 2.0，且前瞻性支持多宿主）
+        val isHubOrAppUa = lowerUserAgent.contains("antigravity/hub/") ||
+                lowerUserAgent.contains("antigravity-app") ||
+                lowerUserAgent.contains("antigravityapp")
+
+        if (remotePort != null && remotePort > 0) {
+            val resolvedFromPort = PortHostTracker.resolveClient(remotePort)
+            if (!resolvedFromPort.isNullOrBlank() && resolvedFromPort != CLIENT_UNKNOWN) {
+                return resolvedFromPort
+            }
+        }
+
+        // 4. 若端口反查未命中（如极端时序、测试环境或无端口入参）：
+        // 4.1 针对歧义的 hub/app UA：优先通过 sessionId 检查是否属于 VS Code 扩展会话
+        if (isHubOrAppUa) {
+            if (!sessionId.isNullOrBlank() && isVsCodeSession(sessionId)) {
+                return CLIENT_VSCODE
+            }
+            return CLIENT_APP
+        }
+
+        // 4.2 若非 hub/app UA，检查 sessionId 兜底
         if (!sessionId.isNullOrBlank() && isVsCodeSession(sessionId)) {
             return CLIENT_VSCODE
         }
 
-        // 3.2 真实提取首段标识（如 curl/8.7, custom-agent/1.0 等），诚实呈现为独立来源，绝不误归类
+        // 5. 真实提取首段标识（如 curl/8.7, custom-agent/1.0 等），诚实呈现为独立来源
         if (normalizedUserAgent.isNotEmpty()) {
             return normalizedUserAgent.substringBefore(' ').take(MAX_FALLBACK_LENGTH)
         }
@@ -94,6 +124,15 @@ object ClientSourceDetector {
 
             lower.contains("vscode") ||
                     lower.contains("visual_studio_code") -> CLIENT_VSCODE
+
+            lower.containsClientToken("jetbrains") ||
+                    lower.containsClientToken("intellij") ||
+                    lower.containsClientToken("idea") ||
+                    lower.containsClientToken("pycharm") -> CLIENT_JETBRAINS
+
+            lower.containsClientToken("zed") -> CLIENT_ZED
+
+            lower.containsClientToken("xcode") -> CLIENT_XCODE
 
             lower.containsClientToken("ide") -> CLIENT_IDE
 

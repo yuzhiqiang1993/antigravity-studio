@@ -694,13 +694,19 @@ private fun ClientSourceBadge(
 ) {
     val lower = clientSource.lowercase()
     val isVsCode = "vscode" in lower || "vs code" in lower
+    val isJetBrains = "jetbrains" in lower || "idea" in lower || "pycharm" in lower || "webstorm" in lower || "android studio" in lower
+    val isZed = "zed" in lower
+    val isXcode = "xcode" in lower
     val isPlugin = "plugin" in lower || "cockpit" in lower
-    val isIde = "ide" in clientSource && !isVsCode
+    val isIde = "ide" in clientSource && !isVsCode && !isJetBrains
     val isApp = "app" in lower || "2.0" in lower
     val isCli = "cli" in clientSource || "agy" in lower
 
     val icon = when {
         isVsCode -> Icons.Outlined.Extension
+        isJetBrains -> Icons.Outlined.Code
+        isZed -> Icons.Outlined.Bolt
+        isXcode -> Icons.Outlined.DesktopMac
         isApp -> Icons.Outlined.DesktopMac
         isIde -> Icons.Outlined.Code
         isPlugin -> Icons.Outlined.Extension
@@ -710,6 +716,9 @@ private fun ClientSourceBadge(
 
     val (bg, textColor) = when {
         isVsCode -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.60f) to MaterialTheme.colorScheme.primary
+        isJetBrains -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f) to MaterialTheme.colorScheme.onTertiaryContainer
+        isZed -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f) to MaterialTheme.colorScheme.secondary
+        isXcode -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f) to MaterialTheme.colorScheme.primary
         isPlugin -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f) to MaterialTheme.colorScheme.onTertiaryContainer
         isIde -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) to MaterialTheme.colorScheme.onPrimaryContainer
         isApp -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f) to MaterialTheme.colorScheme.onSecondaryContainer
@@ -719,6 +728,9 @@ private fun ClientSourceBadge(
 
     val displayLabel = when {
         isVsCode -> "VS Code"
+        isJetBrains -> "JetBrains"
+        isZed -> "Zed"
+        isXcode -> "Xcode"
         isApp -> "Antigravity 2.0"
         else -> clientSource
     }
