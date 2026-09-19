@@ -23,7 +23,7 @@ import java.util.TimeZone
 internal class AccountSwitchCredentialApplier(
     private val accountStore: AccountStore,
     private val tokenRefresher: suspend (String) -> Result<OAuthTokens>,
-    private val systemCredentialStore: SystemCredentialStore = NoOpSystemCredentialStore
+    private val systemCredentialStore: SystemCredentialStore = SystemCredentialInjector
 ) {
     private fun log(stage: String, message: String) {
         AppLog.i("Auth/Switch") { "[$stage] $message" }
@@ -43,21 +43,24 @@ internal class AccountSwitchCredentialApplier(
 
         var sharedCredentialsSnapshot: OfficialCredentialsStore.Snapshot? = null
         var jetskiTokenSnapshot: FileSnapshot? = null
+        var systemCredentialSnapshot: SystemCredentialSnapshot? = null
         return try {
             if (request.applyToAppCli) {
                 sharedCredentialsSnapshot = accountStore.captureOfficialCredentialsSnapshot().getOrThrow()
                 jetskiTokenSnapshot = captureFileSnapshot(resolveJetskiStandaloneTokenFile())
+                systemCredentialSnapshot = systemCredentialStore.capture().getOrNull()
             }
             OriginalState(
                 ideSnapshot = ideSnapshot,
                 appDbSnapshot = appDbSnapshot,
                 sharedCredentialsSnapshot = sharedCredentialsSnapshot,
                 jetskiTokenSnapshot = jetskiTokenSnapshot,
-                systemCredentialSnapshot = null
+                systemCredentialSnapshot = systemCredentialSnapshot
             )
         } catch (error: Exception) {
             sharedCredentialsSnapshot?.close()
             jetskiTokenSnapshot?.close()
+            systemCredentialSnapshot?.close()
             throw error
         }
     }
@@ -140,6 +143,15 @@ internal class AccountSwitchCredentialApplier(
         changes.sharedCredentialsWritten = true
         changes.appUnavailable = !AppHostManager.isInstalled(request.appInstallationPath)
 
+        // 核心突破：注入系统级安全存储 (macOS Keychain: service=gemini, account=antigravity / Windows Credential Manager)
+        log("Keychain注入", "正在向系统钥匙串静默写入 Antigravity 认证凭据...")
+        changes.systemCredentialWriteAttempted = true
+        val keychainResult = systemCredentialStore.inject(targetAccount)
+        requireStep(
+            keychainResult.isSuccess,
+            "系统钥匙串凭据注入失败: " + keychainResult.exceptionOrNull()?.message
+        )
+
         if (appWasRunning && !request.restartApp) {
             return targetAccount
         }
@@ -161,7 +173,7 @@ internal class AccountSwitchCredentialApplier(
             )
             changes.appDbWritten = true
         }
-        log("App凭据写入完成", "所有凭据文件已就绪")
+        log("App凭据写入完成", "所有文件与系统钥匙串已就绪")
         return targetAccount
     }
 

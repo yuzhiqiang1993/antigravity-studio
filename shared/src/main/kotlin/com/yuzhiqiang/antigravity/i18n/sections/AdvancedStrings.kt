@@ -23,6 +23,8 @@ interface AdvancedStrings {
     val accountsSwitchSharedTitleCliExtension: String
     val accountsSwitchSharedTitleExtension: String
     val accountsSwitchStatusExtensionRunning: String
+    val accountsSwitchAutoRestartTitle: String
+    val accountsSwitchAutoRestartSubtitle: String
     val accountsSwitchStatusAppAndExtensionRunning: String
 
     val hotSwitchTaskAlreadyRunning: String
@@ -189,11 +191,11 @@ object AdvancedStringsZh : AdvancedStrings {
     override val accountsSwitchSelectTargetTitle = "选择目标应用"
     override val accountsSwitchStatusIdeNotInstalled = "未安装 · 本机未检测到 IDE"
     override val accountsSwitchStatusIdeRunning = "运行中 · 选中后将安全退出并重启"
-    override val accountsSwitchStatusIdeStopped = "未运行 · 选中后将写入凭据并直接启动"
+    override val accountsSwitchStatusIdeStopped = "未运行 · 仅写入凭据，待手动启动生效"
     override val accountsSwitchSharedTitleCli = "Antigravity CLI (共享凭据)"
     override val accountsSwitchSharedTitleSystem = "系统共享凭据 (CLI / 本地)"
     override val accountsSwitchStatusAppRunning = "App 运行中 · 选中后将安全退出并重启"
-    override val accountsSwitchStatusAppStopped = "App 未运行 · 选中后将写入凭据并直接启动"
+    override val accountsSwitchStatusAppStopped = "App 未运行 · 仅写入凭据，待手动启动生效"
     override val accountsSwitchStatusCliOnly = "未安装 App · 将同步 ~/.gemini/ 凭据供 CLI 使用"
     override val accountsSwitchStatusNone = "未检测到客户端 · 仅更新 Studio 活跃账号与共享凭据"
     override val accountsSwitchRememberChoice = "记住本次选择"
@@ -208,6 +210,8 @@ object AdvancedStringsZh : AdvancedStrings {
     override val accountsSwitchSharedTitleExtension = "VS Code 扩展 (共享凭据)"
     override val accountsSwitchStatusExtensionRunning = "扩展运行中 · 选中后将刷新后台服务生效新账号"
     override val accountsSwitchStatusAppAndExtensionRunning = "App 与扩展运行中 · 选中后将重启生效新账号"
+    override val accountsSwitchAutoRestartTitle = "自动重启运行中的宿主"
+    override val accountsSwitchAutoRestartSubtitle = "检测到目标应用正在运行，切号后自动重启生效；取消则仅写入凭据"
 
     override val hotSwitchTaskAlreadyRunning = "已有账号切换任务正在执行，请稍后再试"
     override val hotSwitchIdeNotApplied = "IDE 账号尚未生效"
@@ -387,11 +391,11 @@ object AdvancedStringsEn : AdvancedStrings {
     override val accountsSwitchSelectTargetTitle = "Select Target Applications"
     override val accountsSwitchStatusIdeNotInstalled = "Not installed · Antigravity IDE not detected"
     override val accountsSwitchStatusIdeRunning = "Running · Will safely exit and restart"
-    override val accountsSwitchStatusIdeStopped = "Stopped · Will inject credentials and launch"
+    override val accountsSwitchStatusIdeStopped = "Stopped · Updates credentials only, waiting for manual launch"
     override val accountsSwitchSharedTitleCli = "Antigravity CLI (Shared Credentials)"
     override val accountsSwitchSharedTitleSystem = "System Shared Credentials (CLI / Local)"
     override val accountsSwitchStatusAppRunning = "App is running · Will safely exit and restart"
-    override val accountsSwitchStatusAppStopped = "App is stopped · Will inject credentials and launch"
+    override val accountsSwitchStatusAppStopped = "App is stopped · Updates credentials only, waiting for manual launch"
     override val accountsSwitchStatusCliOnly = "App not installed · Syncs ~/.gemini/ credentials for CLI"
     override val accountsSwitchStatusNone =
         "No client detected · Only updates Studio active account and shared credentials"
@@ -407,6 +411,8 @@ object AdvancedStringsEn : AdvancedStrings {
     override val accountsSwitchSharedTitleExtension = "VS Code Extension (Shared Credentials)"
     override val accountsSwitchStatusExtensionRunning = "Extension running · Will refresh background service for new account"
     override val accountsSwitchStatusAppAndExtensionRunning = "App & Extension running · Will restart to apply new account"
+    override val accountsSwitchAutoRestartTitle = "Restart running hosts automatically"
+    override val accountsSwitchAutoRestartSubtitle = "Running host(s) detected. Automatically restart after switch; if unchecked, only updates credentials"
 
     override val hotSwitchTaskAlreadyRunning = "Another account switch task is already running, please try again later"
     override val hotSwitchIdeNotApplied = "IDE account is not yet active"

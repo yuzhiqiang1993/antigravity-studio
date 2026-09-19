@@ -68,18 +68,19 @@ class AccountSwitchCredentialApplierTest {
     }
 
     @Test
-    fun keychainStoreIsNotInvokedDuringCaptureOrApply() = runBlocking {
+    fun keychainStoreIsInvokedDuringCaptureAndApply() = runBlocking {
         var captureCalled = false
-        var injectCalled = false
+        var injectedAccount: AccountInfo? = null
+        val expectedSnapshot = SystemCredentialSnapshot.Absent(SystemCredentialBackend.MACOS_KEYCHAIN)
         val mockSystemStore = object : SystemCredentialStore {
             override fun capture(): Result<SystemCredentialSnapshot> {
                 captureCalled = true
-                error("capture should not be invoked")
+                return Result.success(expectedSnapshot)
             }
 
             override fun inject(account: AccountInfo): Result<Unit> {
-                injectCalled = true
-                error("inject should not be invoked")
+                injectedAccount = account
+                return Result.success(Unit)
             }
 
             override fun restore(snapshot: SystemCredentialSnapshot): Result<Unit> = Result.success(Unit)
@@ -96,8 +97,8 @@ class AccountSwitchCredentialApplierTest {
 
         val req = request(target)
         val originalState = applier.captureOriginalState(req)
-        assertEquals(null, originalState.systemCredentialSnapshot)
-        kotlin.test.assertFalse(captureCalled, "SystemCredentialStore.capture must not be called")
+        assertEquals(expectedSnapshot, originalState.systemCredentialSnapshot)
+        kotlin.test.assertTrue(captureCalled, "SystemCredentialStore.capture must be called")
 
         val changes = AppliedChanges()
         val snapshot = originalState.sharedCredentialsSnapshot
@@ -109,8 +110,8 @@ class AccountSwitchCredentialApplierTest {
             sharedCredentialsSnapshot = snapshot
         )
 
-        kotlin.test.assertFalse(injectCalled, "SystemCredentialStore.inject must not be called")
-        kotlin.test.assertFalse(changes.systemCredentialWriteAttempted, "systemCredentialWriteAttempted must remain false")
+        assertEquals(target, injectedAccount, "SystemCredentialStore.inject must be called with target account")
+        kotlin.test.assertTrue(changes.systemCredentialWriteAttempted, "systemCredentialWriteAttempted must be true")
         kotlin.test.assertTrue(changes.sharedCredentialsWritten, "Shared credentials should be written")
     }
 

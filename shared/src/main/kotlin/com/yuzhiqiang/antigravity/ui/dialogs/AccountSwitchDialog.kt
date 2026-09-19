@@ -122,6 +122,7 @@ fun AccountSwitchDialog(
     }
 
     val hasRunningTarget = (applyToIde && isIdeRunning) || (applyToAppCli && (isAppRunning || isExtensionRunning))
+    var autoRestartRunningHosts by remember(targetAccount.id, hasRunningTarget) { mutableStateOf(true) }
 
     val displayEmail = if (isPrivacyMode) {
         targetAccount.maskedEmail()
@@ -367,6 +368,54 @@ fun AccountSwitchDialog(
                             onCheckedChange = { applyToAppCli = it },
                             isDark = isDark
                         )
+
+                        // 3. 检测到运行中的宿主时，提供是否自动重启的选择卡片
+                        if (hasRunningTarget) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isDark) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                } else {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.35f else 0.25f)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(enabled = !isSwitching) { autoRestartRunningHosts = !autoRestartRunningHosts }
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    StudioCheckbox(
+                                        checked = autoRestartRunningHosts,
+                                        onCheckedChange = { autoRestartRunningHosts = it },
+                                        enabled = !isSwitching
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = s.accountsSwitchAutoRestartTitle,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 12.5.sp
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = s.accountsSwitchAutoRestartSubtitle,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -435,11 +484,9 @@ fun AccountSwitchDialog(
                             )
                         }
 
-                        val hasLaunchableTarget = (applyToIde && isIdeInstalled) || (applyToAppCli && (isAppInstalled || isExtensionInstalled))
                         val confirmButtonText = when {
                             isSwitching -> s.accountsSwitching
-                            hasRunningTarget -> s.accountsSwitchConfirmRestart
-                            hasLaunchableTarget -> s.accountsSwitchConfirmLaunch
+                            hasRunningTarget && autoRestartRunningHosts -> s.accountsSwitchConfirmRestart
                             else -> s.accountsSwitchConfirm
                         }
 
@@ -448,11 +495,13 @@ fun AccountSwitchDialog(
                         Button(
                             enabled = canConfirm,
                             onClick = {
+                                val shouldRestartIde = applyToIde && isIdeRunning && autoRestartRunningHosts
+                                val shouldRestartApp = applyToAppCli && (isAppRunning || isExtensionRunning) && autoRestartRunningHosts
                                 onConfirm(
                                     applyToIde,
                                     applyToAppCli,
-                                    applyToIde && isIdeInstalled,
-                                    applyToAppCli && (isAppInstalled || isExtensionInstalled),
+                                    shouldRestartIde,
+                                    shouldRestartApp,
                                     rememberChoice
                                 )
                             },

@@ -222,14 +222,19 @@ internal object SystemCredentialInjector : SystemCredentialStore {
     }
 
     private fun captureMacKeychain(accountName: String = CREDENTIAL_ACCOUNT): SystemCredentialSnapshot {
-        val result = runProcess(
-            listOf(
-                "/usr/bin/security",
-                "find-generic-password",
-                "-s", CREDENTIAL_SERVICE,
-                "-a", accountName,
-                "-w"
+        val result = runCatching {
+            runProcess(
+                listOf(
+                    "/usr/bin/security",
+                    "find-generic-password",
+                    "-s", CREDENTIAL_SERVICE,
+                    "-a", accountName,
+                    "-w"
+                )
             )
+        }.getOrNull() ?: return SystemCredentialSnapshot.Absent(
+            backend = SystemCredentialBackend.MACOS_KEYCHAIN,
+            userName = accountName
         )
         return when (result.exitCode) {
             0 -> {
@@ -247,20 +252,29 @@ internal object SystemCredentialInjector : SystemCredentialStore {
                 userName = accountName
             )
 
-            else -> error("macOS Keychain 凭据捕获失败 ($accountName): exitCode=${result.exitCode}")
+            else -> SystemCredentialSnapshot.Absent(
+                backend = SystemCredentialBackend.MACOS_KEYCHAIN,
+                userName = accountName
+            )
         }
     }
 
     private fun writeMacKeychain(secret: ByteArray, accountName: String = CREDENTIAL_ACCOUNT) {
         val secretStr = secret.toString(Charsets.UTF_8)
+        // 先删除旧条目。macOS 删除 Keychain 条目无需解密，零弹窗；
+        // 如果条目不存在，退出码 44 会被自动忽略。
+        deleteMacKeychain(accountName)
+        // 再带 -A 参数新建条目。
+        // 新建条目无需比对旧条目的修改 ACL，绝不会触发系统密码授权弹窗；
+        // 且 -A 赋予所有应用免警告访问权限，确保后续宿主（Antigravity 2.0 / CLI / VS Code）读取时也 100% 不弹窗。
         val result = runProcess(
             command = listOf(
                 "/usr/bin/security",
                 "add-generic-password",
-                "-U",
                 "-s", CREDENTIAL_SERVICE,
                 "-a", accountName,
-                "-w", secretStr
+                "-w", secretStr,
+                "-A"
             )
         )
         check(result.exitCode == 0) {
@@ -446,6 +460,9 @@ internal object SystemCredentialInjector : SystemCredentialStore {
                 put("expiry", expiryIso)
             }
             put("auth_method", "consumer")
+            account.tokens.idToken?.takeIf { it.isNotBlank() }?.let { idToken ->
+                put("id_token", idToken)
+            }
         }.toString()
 
         if (isWindows) {

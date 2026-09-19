@@ -14,7 +14,7 @@ import kotlinx.coroutines.delay
 internal class AccountSwitchSession(
     private val accountStore: AccountStore,
     private val googleAuthService: GoogleAuthService = GoogleAuthService(),
-    private val systemCredentialStore: SystemCredentialStore = NoOpSystemCredentialStore
+    private val systemCredentialStore: SystemCredentialStore = SystemCredentialInjector
 ) {
     private val credentialApplier = AccountSwitchCredentialApplier(
         accountStore,
@@ -147,15 +147,15 @@ internal class AccountSwitchSession(
         }
 
         if (request.applyToAppCli && request.restartApp) {
-            request.progressCallback?.invoke("1/4 正在安全停止 Antigravity App...")
-            log("停止App", "正在请求安全退出 Antigravity App 及其语言服务...")
-            val terminated = AppHostManager.terminate(request.appInstallationPath, force = true)
             if (appWasRunning) {
+                request.progressCallback?.invoke("1/4 正在安全停止 Antigravity App...")
+                log("停止App", "正在请求安全退出 Antigravity App 及其语言服务...")
+                val terminated = AppHostManager.terminate(request.appInstallationPath, force = true)
                 requireStep(terminated, "Antigravity App 退出失败，已取消切号")
                 changes.appTerminated = true
+                log("停止App完成", "Antigravity App 已安全退出")
+                delay(100)
             }
-            log("停止App完成", "Antigravity App 已停止 (wasRunning=" + appWasRunning + ")")
-            delay(100)
 
             if (vsCodeWasRunning) {
                 request.progressCallback?.invoke("1/4 正在安全停止 VS Code...")
@@ -174,7 +174,7 @@ internal class AccountSwitchSession(
 
     private suspend fun launchRequestedHosts(request: Request, changes: AppliedChanges) {
         if (request.applyToIde && request.restartIde && IdeHostManager.isInstalled(request.ideInstallationPath)) {
-            val shouldLaunch = changes.ideTerminated || !IdeHostManager.isRunning(request.ideInstallationPath)
+            val shouldLaunch = changes.ideTerminated
             if (shouldLaunch) {
                 request.progressCallback?.invoke(
                     if (changes.ideTerminated) "3/4 正在重启 Antigravity IDE..." else "3/4 正在启动 Antigravity IDE..."
@@ -216,7 +216,7 @@ internal class AccountSwitchSession(
             changes.vsCodeLaunchAttempted = true
             val launched = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.launchVsCode()
             log("启动VSCode完成", "已触发 VS Code 启动 (success=$launched)")
-        } else if (request.applyToAppCli && com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.isRunning()) {
+        } else if (request.applyToAppCli && request.restartApp && com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.isRunning()) {
             request.progressCallback?.invoke("3/4 正在刷新 IDE 扩展语言服务...")
             log("刷新扩展后台", "检测到官方 IDE 扩展后台正在运行，正在重启扩展语言服务以生效新账号...")
             com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.restartRunningExtensionBackend()
