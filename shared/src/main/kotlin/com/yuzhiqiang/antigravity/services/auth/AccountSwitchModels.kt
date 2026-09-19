@@ -66,5 +66,8 @@ internal data class AppliedChanges(
     var ideLaunchAttempted: Boolean = false,
     var appLaunchAttempted: Boolean = false,
     var ideUnavailable: Boolean = false,
-    var appUnavailable: Boolean = false
+    var appUnavailable: Boolean = false,
+    var extensionRestarted: Boolean = false,
+    var vsCodeTerminated: Boolean = false,
+    var vsCodeLaunchAttempted: Boolean = false
 )

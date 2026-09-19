@@ -146,6 +146,24 @@ class AccountSwitchVerificationPolicyTest {
     }
 
     @Test
+    fun appNotRunningWithExtensionRestartedIsConfirmed() {
+        val result = AccountSwitchVerificationPolicy.appCliResult(
+            requested = true,
+            targetEmail = TARGET,
+            observations = AccountObservations(configuredEmail = TARGET),
+            credentialsMatchTarget = true,
+            wasRunning = false,
+            restartRequested = true,
+            isRunning = false,
+            isUnavailable = false,
+            extensionRestarted = true
+        )
+
+        assertEquals(HotSwitchCoordinator.TargetStatus.CONFIRMED, result.status)
+        assertEquals("App & CLI 共享凭据已配置，VS Code 扩展已就绪", result.message)
+    }
+
+    @Test
     fun appOldRuntimeAfterRestartFails() {
         val result = AccountSwitchVerificationPolicy.appCliResult(
             requested = true,

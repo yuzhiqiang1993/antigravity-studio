@@ -94,7 +94,8 @@ internal object AccountSwitchVerificationPolicy {
         wasRunning: Boolean,
         restartRequested: Boolean,
         isRunning: Boolean,
-        isUnavailable: Boolean
+        isUnavailable: Boolean,
+        extensionRestarted: Boolean = false
     ): HotSwitchCoordinator.TargetResult {
         if (!requested) {
             return result(HotSwitchCoordinator.TargetStatus.NOT_REQUESTED)
@@ -129,7 +130,7 @@ internal object AccountSwitchVerificationPolicy {
                 "CLI 共享凭据已配置；未安装 App，无法进行运行态确认"
             )
         }
-        if (restartRequested && !isRunning) {
+        if (restartRequested && wasRunning && !isRunning) {
             return result(
                 HotSwitchCoordinator.TargetStatus.FAILED,
                 actualEmail,
@@ -141,6 +142,13 @@ internal object AccountSwitchVerificationPolicy {
                 HotSwitchCoordinator.TargetStatus.FAILED,
                 observations.runtimeEmail,
                 "App 运行态仍为其他账号"
+            )
+        }
+        if (!wasRunning && !isRunning) {
+            return result(
+                HotSwitchCoordinator.TargetStatus.CONFIRMED,
+                observations.configuredEmail,
+                if (extensionRestarted) "App & CLI 共享凭据已配置，VS Code 扩展已就绪" else "App & CLI 共享凭据已配置并生效"
             )
         }
         return result(

@@ -137,7 +137,8 @@ internal class AccountSwitchVerifier(
                 wasRunning = appWasRunning,
                 restartRequested = request.restartApp,
                 isRunning = appIsRunning,
-                isUnavailable = changes.appUnavailable
+                isUnavailable = changes.appUnavailable,
+                extensionRestarted = changes.vsCodeTerminated || changes.extensionRestarted
             ),
             ideWasRunning = ideWasRunning,
             appWasRunning = appWasRunning
@@ -182,8 +183,8 @@ internal class AccountSwitchVerifier(
     }
 
     companion object {
-        private const val VERIFY_TIMEOUT_MS = 5_000L
-        private const val CONFIGURED_GRACE_TIMEOUT_MS = 1_500L
+        private const val VERIFY_TIMEOUT_MS = 6_000L
+        private const val CONFIGURED_GRACE_TIMEOUT_MS = 3_500L
         private const val VERIFY_INTERVAL_MS = 300L
     }
 }

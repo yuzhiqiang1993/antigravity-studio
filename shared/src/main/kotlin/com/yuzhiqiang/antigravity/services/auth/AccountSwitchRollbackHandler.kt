@@ -47,6 +47,11 @@ internal class AccountSwitchRollbackHandler(
         restoreSharedCredentials(originalState, changes, errors)
 
         ensureOriginalHostsRunning(request, ideWasRunning, appWasRunning, errors)
+        if (changes.vsCodeTerminated && !com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.isVsCodeRunning()) {
+            com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.launchVsCode()
+        } else if (changes.extensionRestarted && com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.isRunning()) {
+            com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.restartRunningExtensionBackend()
+        }
         return errors
     }
 

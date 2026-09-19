@@ -55,6 +55,7 @@ internal class AccountSwitchSession(
 
         val ideWasRunning = IdeHostManager.isRunning(preparedRequest.ideInstallationPath)
         val appWasRunning = AppHostManager.isRunning(preparedRequest.appInstallationPath)
+        val vsCodeWasRunning = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.isVsCodeRunning()
         val originalState = try {
             credentialApplier.captureOriginalState(preparedRequest)
         } catch (error: CancellationException) {
@@ -64,7 +65,7 @@ internal class AccountSwitchSession(
         }
         val changes = AppliedChanges()
         return try {
-            stopRequestedHosts(preparedRequest, ideWasRunning, appWasRunning, changes)
+            stopRequestedHosts(preparedRequest, ideWasRunning, appWasRunning, vsCodeWasRunning, changes)
             val updatedTargetAccount = credentialApplier.applyCredentials(
                 request = preparedRequest,
                 ideWasRunning = ideWasRunning,
@@ -131,6 +132,7 @@ internal class AccountSwitchSession(
         request: Request,
         ideWasRunning: Boolean,
         appWasRunning: Boolean,
+        vsCodeWasRunning: Boolean,
         changes: AppliedChanges
     ) {
         if (request.applyToIde && request.restartIde && ideWasRunning) {
@@ -154,6 +156,19 @@ internal class AccountSwitchSession(
             }
             log("停止App完成", "Antigravity App 已停止 (wasRunning=" + appWasRunning + ")")
             delay(100)
+
+            if (vsCodeWasRunning) {
+                request.progressCallback?.invoke("1/4 正在安全停止 VS Code...")
+                log("停止VSCode", "检测到 VS Code 正在运行，正在请求安全退出并保存会话...")
+                val vsCodeTerminated = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.terminateVsCode(force = true)
+                if (vsCodeTerminated) {
+                    changes.vsCodeTerminated = true
+                    log("停止VSCode完成", "VS Code 进程已安全退出")
+                } else {
+                    log("停止VSCode警告", "VS Code 退出超时或未完全停止，继续执行切号")
+                }
+                delay(100)
+            }
         }
     }
 
@@ -176,7 +191,7 @@ internal class AccountSwitchSession(
         }
 
         if (request.applyToAppCli && request.restartApp && AppHostManager.isInstalled(request.appInstallationPath)) {
-            val shouldLaunch = changes.appTerminated || !AppHostManager.isRunning(request.appInstallationPath)
+            val shouldLaunch = changes.appTerminated
             if (shouldLaunch) {
                 request.progressCallback?.invoke(
                     if (changes.appTerminated) "3/4 正在重启 Antigravity App..." else "3/4 正在启动 Antigravity App..."
@@ -193,6 +208,20 @@ internal class AccountSwitchSession(
                 )
                 log("启动App完成", "Antigravity App 已进入运行状态")
             }
+        }
+
+        if (changes.vsCodeTerminated) {
+            request.progressCallback?.invoke("3/4 正在重启 VS Code...")
+            log("启动VSCode", "正在拉起 VS Code (恢复会话并以新账号加载扩展)...")
+            changes.vsCodeLaunchAttempted = true
+            val launched = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.launchVsCode()
+            log("启动VSCode完成", "已触发 VS Code 启动 (success=$launched)")
+        } else if (request.applyToAppCli && com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.isRunning()) {
+            request.progressCallback?.invoke("3/4 正在刷新 IDE 扩展语言服务...")
+            log("刷新扩展后台", "检测到官方 IDE 扩展后台正在运行，正在重启扩展语言服务以生效新账号...")
+            com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.restartRunningExtensionBackend()
+            changes.extensionRestarted = true
+            log("刷新扩展后台完成", "已触发扩展后台进程刷新")
         }
     }
 
