@@ -65,8 +65,7 @@ object HostAccountDetector {
      * 此方法不代表 macOS App 的运行态；macOS App 的运行态确认必须走 [detectAppActiveProfile]。
      */
     fun detectSharedExternalProfile(customCredentialsFile: File? = null): CliAppAccountProfile? {
-        val credentialsFile = customCredentialsFile ?: resolveSharedExternalCredentialsFile()
-        val staticProfile = detectStaticCliAppProfile(credentialsFile)?.first
+        val staticProfile = detectStaticCliAppProfile(customCredentialsFile)?.first
         if (staticProfile != null || customCredentialsFile != null) {
             return staticProfile
         }
@@ -154,7 +153,8 @@ object HostAccountDetector {
         return listOf(
             File(userHome, ".gemini/oauth_creds.json"),
             resolvePlatformAppCredentialsFile(),
-            File(userHome, ".gemini/oauth_credentials.json")
+            File(userHome, ".gemini/oauth_credentials.json"),
+            File(userHome, ".gemini/antigravity/oauth_credentials.json")
         ).distinct()
     }
 

@@ -37,10 +37,12 @@ internal sealed interface SystemCredentialSnapshot : AutoCloseable {
     }
 
     class Absent(
-        override val backend: SystemCredentialBackend
+        override val backend: SystemCredentialBackend,
+        internal val userName: String = CREDENTIAL_ACCOUNT,
+        internal val targetName: String = CREDENTIAL_TARGET_KEYRING
     ) : SystemCredentialSnapshot {
         override fun close() = Unit
-        override fun toString(): String = "SystemCredentialSnapshot.Absent(backend=$backend)"
+        override fun toString(): String = "SystemCredentialSnapshot.Absent(backend=$backend, userName=$userName)"
     }
 
     class Present(
@@ -55,14 +57,31 @@ internal sealed interface SystemCredentialSnapshot : AutoCloseable {
         }
 
         override fun toString(): String {
-            return "SystemCredentialSnapshot.Present(backend=$backend, secret=<redacted>)"
+            return "SystemCredentialSnapshot.Present(backend=$backend, userName=$userName, secret=<redacted>)"
+        }
+    }
+
+    class Composite(
+        internal val snapshots: List<SystemCredentialSnapshot>
+    ) : SystemCredentialSnapshot {
+        override val backend: SystemCredentialBackend =
+            snapshots.firstOrNull()?.backend ?: SystemCredentialBackend.NONE
+
+        override fun close() {
+            snapshots.forEach { it.close() }
+        }
+
+        override fun toString(): String {
+            return "SystemCredentialSnapshot.Composite(backend=$backend, size=${snapshots.size})"
         }
     }
 
     companion object {
         internal const val CREDENTIAL_SERVICE = "gemini"
         internal const val CREDENTIAL_ACCOUNT = "antigravity"
+        internal const val CREDENTIAL_ACCOUNT_ACP = "antigravity-acp"
         internal const val CREDENTIAL_TARGET_KEYRING = "gemini:antigravity"
+        internal const val CREDENTIAL_TARGET_KEYRING_ACP = "gemini:antigravity-acp"
         internal const val WINDOWS_PERSIST_LOCAL_MACHINE = 2
     }
 }
@@ -84,7 +103,9 @@ internal object SystemCredentialInjector : SystemCredentialStore {
     private const val TAG = "Auth/Keychain"
     private const val CREDENTIAL_SERVICE = "gemini"
     private const val CREDENTIAL_ACCOUNT = "antigravity"
+    private const val CREDENTIAL_ACCOUNT_ACP = "antigravity-acp"
     private const val CREDENTIAL_TARGET_KEYRING = "gemini:antigravity"
+    private const val CREDENTIAL_TARGET_KEYRING_ACP = "gemini:antigravity-acp"
     private const val COMMAND_TIMEOUT_MILLIS = 10_000L
     private const val MAC_ITEM_NOT_FOUND_EXIT_CODE = 44
     private const val WIN32_NOT_FOUND_CODE = 1168
@@ -96,8 +117,16 @@ internal object SystemCredentialInjector : SystemCredentialStore {
     override fun capture(): Result<SystemCredentialSnapshot> {
         return runCatching {
             when {
-                isMac -> captureMacKeychain()
-                isWindows -> captureWindowsCredentialManager()
+                isMac -> {
+                    val defaultSnap = captureMacKeychain(CREDENTIAL_ACCOUNT)
+                    val acpSnap = captureMacKeychain(CREDENTIAL_ACCOUNT_ACP)
+                    SystemCredentialSnapshot.Composite(listOf(defaultSnap, acpSnap))
+                }
+                isWindows -> {
+                    val defaultSnap = captureWindowsCredentialManager(CREDENTIAL_TARGET_KEYRING, CREDENTIAL_ACCOUNT)
+                    val acpSnap = captureWindowsCredentialManager(CREDENTIAL_TARGET_KEYRING_ACP, CREDENTIAL_ACCOUNT_ACP)
+                    SystemCredentialSnapshot.Composite(listOf(defaultSnap, acpSnap))
+                }
                 else -> SystemCredentialSnapshot.NoOp
             }
         }
@@ -107,7 +136,8 @@ internal object SystemCredentialInjector : SystemCredentialStore {
         return runCatching {
             when {
                 isMac -> withCredentialPayload(account) { secret ->
-                    writeMacKeychain(secret)
+                    writeMacKeychain(secret, CREDENTIAL_ACCOUNT)
+                    writeMacKeychain(secret, CREDENTIAL_ACCOUNT_ACP)
                 }
 
                 isWindows -> withCredentialPayload(account) { secret ->
@@ -116,6 +146,12 @@ internal object SystemCredentialInjector : SystemCredentialStore {
                         userName = CREDENTIAL_ACCOUNT,
                         persist = SystemCredentialSnapshot.WINDOWS_PERSIST_LOCAL_MACHINE,
                         targetName = CREDENTIAL_TARGET_KEYRING
+                    )
+                    writeWindowsCredential(
+                        secret = secret,
+                        userName = CREDENTIAL_ACCOUNT_ACP,
+                        persist = SystemCredentialSnapshot.WINDOWS_PERSIST_LOCAL_MACHINE,
+                        targetName = CREDENTIAL_TARGET_KEYRING_ACP
                     )
                 }
 
@@ -129,33 +165,40 @@ internal object SystemCredentialInjector : SystemCredentialStore {
 
     override fun restore(snapshot: SystemCredentialSnapshot): Result<Unit> {
         return runCatching {
-            when (snapshot) {
-                SystemCredentialSnapshot.NoOp -> Unit
-                is SystemCredentialSnapshot.Absent -> {
-                    requireBackend(snapshot.backend)
-                    when (snapshot.backend) {
-                        SystemCredentialBackend.MACOS_KEYCHAIN -> deleteMacKeychain()
-                        SystemCredentialBackend.WINDOWS_CREDENTIAL_MANAGER -> deleteWindowsCredential()
-                        SystemCredentialBackend.NONE -> Unit
-                    }
-                }
+            restoreSnapshotInternal(snapshot)
+            AppLog.i(TAG) { "已恢复系统凭据: backend=${snapshot.backend}" }
+        }
+    }
 
-                is SystemCredentialSnapshot.Present -> {
-                    requireBackend(snapshot.backend)
-                    when (snapshot.backend) {
-                        SystemCredentialBackend.MACOS_KEYCHAIN -> writeMacKeychain(snapshot.secret)
-                        SystemCredentialBackend.WINDOWS_CREDENTIAL_MANAGER -> writeWindowsCredential(
-                            secret = snapshot.secret,
-                            userName = snapshot.userName,
-                            persist = snapshot.persist,
-                            targetName = snapshot.targetName
-                        )
-
-                        SystemCredentialBackend.NONE -> Unit
-                    }
+    private fun restoreSnapshotInternal(snapshot: SystemCredentialSnapshot) {
+        when (snapshot) {
+            SystemCredentialSnapshot.NoOp -> Unit
+            is SystemCredentialSnapshot.Composite -> {
+                snapshot.snapshots.forEach { restoreSnapshotInternal(it) }
+            }
+            is SystemCredentialSnapshot.Absent -> {
+                requireBackend(snapshot.backend)
+                when (snapshot.backend) {
+                    SystemCredentialBackend.MACOS_KEYCHAIN -> deleteMacKeychain(snapshot.userName)
+                    SystemCredentialBackend.WINDOWS_CREDENTIAL_MANAGER -> deleteWindowsCredential(snapshot.targetName)
+                    SystemCredentialBackend.NONE -> Unit
                 }
             }
-            AppLog.i(TAG) { "已恢复系统凭据: backend=${snapshot.backend}" }
+
+            is SystemCredentialSnapshot.Present -> {
+                requireBackend(snapshot.backend)
+                when (snapshot.backend) {
+                    SystemCredentialBackend.MACOS_KEYCHAIN -> writeMacKeychain(snapshot.secret, snapshot.userName)
+                    SystemCredentialBackend.WINDOWS_CREDENTIAL_MANAGER -> writeWindowsCredential(
+                        secret = snapshot.secret,
+                        userName = snapshot.userName,
+                        persist = snapshot.persist,
+                        targetName = snapshot.targetName
+                    )
+
+                    SystemCredentialBackend.NONE -> Unit
+                }
+            }
         }
     }
 
@@ -172,13 +215,13 @@ internal object SystemCredentialInjector : SystemCredentialStore {
         }
     }
 
-    private fun captureMacKeychain(): SystemCredentialSnapshot {
+    private fun captureMacKeychain(accountName: String = CREDENTIAL_ACCOUNT): SystemCredentialSnapshot {
         val result = runProcess(
             listOf(
                 "/usr/bin/security",
                 "find-generic-password",
                 "-s", CREDENTIAL_SERVICE,
-                "-a", CREDENTIAL_ACCOUNT,
+                "-a", accountName,
                 "-w"
             )
         )
@@ -188,51 +231,48 @@ internal object SystemCredentialInjector : SystemCredentialStore {
                 result.output.fill(0)
                 SystemCredentialSnapshot.Present(
                     backend = SystemCredentialBackend.MACOS_KEYCHAIN,
-                    secret = secret
+                    secret = secret,
+                    userName = accountName
                 )
             }
 
             MAC_ITEM_NOT_FOUND_EXIT_CODE -> SystemCredentialSnapshot.Absent(
-                SystemCredentialBackend.MACOS_KEYCHAIN
+                backend = SystemCredentialBackend.MACOS_KEYCHAIN,
+                userName = accountName
             )
 
-            else -> error("macOS Keychain 凭据捕获失败: exitCode=${result.exitCode}")
+            else -> error("macOS Keychain 凭据捕获失败 ($accountName): exitCode=${result.exitCode}")
         }
     }
 
-    private fun writeMacKeychain(secret: ByteArray) {
-        val input = secret + byteArrayOf('\n'.code.toByte())
-        try {
-            val result = runProcess(
-                command = listOf(
-                    "/usr/bin/security",
-                    "add-generic-password",
-                    "-U",
-                    "-s", CREDENTIAL_SERVICE,
-                    "-a", CREDENTIAL_ACCOUNT,
-                    "-w"
-                ),
-                standardInput = input
+    private fun writeMacKeychain(secret: ByteArray, accountName: String = CREDENTIAL_ACCOUNT) {
+        val secretStr = secret.toString(Charsets.UTF_8)
+        val result = runProcess(
+            command = listOf(
+                "/usr/bin/security",
+                "add-generic-password",
+                "-U",
+                "-s", CREDENTIAL_SERVICE,
+                "-a", accountName,
+                "-w", secretStr
             )
-            check(result.exitCode == 0) {
-                "macOS Keychain 凭据写入失败: exitCode=${result.exitCode}"
-            }
-        } finally {
-            input.fill(0)
+        )
+        check(result.exitCode == 0) {
+            "macOS Keychain 凭据写入失败 ($accountName): exitCode=${result.exitCode}"
         }
     }
 
-    private fun deleteMacKeychain() {
+    private fun deleteMacKeychain(accountName: String = CREDENTIAL_ACCOUNT) {
         val result = runProcess(
             listOf(
                 "/usr/bin/security",
                 "delete-generic-password",
                 "-s", CREDENTIAL_SERVICE,
-                "-a", CREDENTIAL_ACCOUNT
+                "-a", accountName
             )
         )
         check(result.exitCode == 0 || result.exitCode == MAC_ITEM_NOT_FOUND_EXIT_CODE) {
-            "macOS Keychain 凭据删除失败: exitCode=${result.exitCode}"
+            "macOS Keychain 凭据删除失败 ($accountName): exitCode=${result.exitCode}"
         }
     }
 
@@ -281,8 +321,15 @@ internal object SystemCredentialInjector : SystemCredentialStore {
         }
     }
 
-    private fun captureWindowsCredentialManager(): SystemCredentialSnapshot {
-        val targets = listOf(CREDENTIAL_TARGET_KEYRING, CREDENTIAL_SERVICE)
+    private fun captureWindowsCredentialManager(
+        targetName: String = CREDENTIAL_TARGET_KEYRING,
+        fallbackUser: String = CREDENTIAL_ACCOUNT
+    ): SystemCredentialSnapshot {
+        val targets = if (targetName == CREDENTIAL_TARGET_KEYRING) {
+            listOf(CREDENTIAL_TARGET_KEYRING, CREDENTIAL_SERVICE)
+        } else {
+            listOf(targetName)
+        }
         var pointer: Pointer? = null
         var matchedTarget: String? = null
 
@@ -301,7 +348,11 @@ internal object SystemCredentialInjector : SystemCredentialStore {
         }
 
         if (pointer == null) {
-            return SystemCredentialSnapshot.Absent(SystemCredentialBackend.WINDOWS_CREDENTIAL_MANAGER)
+            return SystemCredentialSnapshot.Absent(
+                backend = SystemCredentialBackend.WINDOWS_CREDENTIAL_MANAGER,
+                userName = fallbackUser,
+                targetName = targetName
+            )
         }
 
         try {
@@ -311,9 +362,9 @@ internal object SystemCredentialInjector : SystemCredentialStore {
             } else {
                 ByteArray(0)
             }
-            val user = cred.UserName?.toString() ?: CREDENTIAL_ACCOUNT
+            val user = cred.UserName?.toString() ?: fallbackUser
             val persist = cred.Persist
-            val target = cred.TargetName?.toString() ?: matchedTarget ?: CREDENTIAL_TARGET_KEYRING
+            val target = cred.TargetName?.toString() ?: matchedTarget ?: targetName
             return SystemCredentialSnapshot.Present(
                 backend = SystemCredentialBackend.WINDOWS_CREDENTIAL_MANAGER,
                 secret = secret,
@@ -347,7 +398,7 @@ internal object SystemCredentialInjector : SystemCredentialStore {
             val ok = Advapi32.INSTANCE.CredWriteW(cred, 0)
             if (!ok) {
                 val err = Native.getLastError()
-                error("Windows Credential Manager 凭据写入失败: Win32Error=$err")
+                error("Windows Credential Manager 凭据写入失败 ($targetName): Win32Error=$err")
             }
         } finally {
             memory.clear()
@@ -355,12 +406,14 @@ internal object SystemCredentialInjector : SystemCredentialStore {
     }
 
     private fun deleteWindowsCredential(targetName: String = CREDENTIAL_TARGET_KEYRING) {
-        Advapi32.INSTANCE.CredDeleteW(WString(CREDENTIAL_SERVICE), 1, 0)
+        if (targetName == CREDENTIAL_TARGET_KEYRING) {
+            Advapi32.INSTANCE.CredDeleteW(WString(CREDENTIAL_SERVICE), 1, 0)
+        }
         val ok = Advapi32.INSTANCE.CredDeleteW(WString(targetName), 1, 0)
         if (!ok) {
             val err = Native.getLastError()
             if (err != WIN32_NOT_FOUND_CODE) {
-                error("Windows Credential Manager 凭据删除失败: Win32Error=$err")
+                error("Windows Credential Manager 凭据删除失败 ($targetName): Win32Error=$err")
             }
         }
     }
