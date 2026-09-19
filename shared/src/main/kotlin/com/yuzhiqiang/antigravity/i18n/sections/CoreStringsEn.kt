@@ -150,7 +150,7 @@ object CoreStringsEn : CoreStrings {
     override val hostIdeSubtitle = "Official customized standalone IDE"
     override val hostAppSubtitle = "Official standalone desktop application"
     override val hostCliSubtitle = "Command-line & terminal automation toolkit"
-    override val hostExtensionSubtitle = "VS Code, JetBrains & Zed ecosystem"
+    override val hostExtensionSubtitle = "VS Code extension"
 
     override val hostIdeUpdateConfirmTitle = "Update IDE Proxy Config"
     override fun hostIdeUpdateConfirmMessageRunning(endpoint: String, port: Int) =
@@ -220,7 +220,7 @@ object CoreStringsEn : CoreStrings {
         "Proxy port changed to $port. Update configuration now?"
     override val hostExtensionEnableConfirmTitle = "Enable IDE Extension Proxy"
     override val hostExtensionEnableConfirmMessage =
-        "The official IDE extension will route requests through Studio proxy. Continue?"
+        "The official VS Code extension will route requests through Studio proxy. Continue?"
     override val hostExtensionDisableConfirmTitle = "Restore IDE Extension Direct Mode"
     override val hostExtensionDisableConfirmMessage =
         "Proxy configuration will be removed to restore direct mode. Continue?"
@@ -228,7 +228,7 @@ object CoreStringsEn : CoreStrings {
     override val hostExtensionDisabledNotice = "IDE extension restored to official direct mode"
     override val hostExtensionEnableFailed = "Failed to configure IDE extension proxy"
     override val hostExtensionDisableFailed = "Failed to restore IDE extension direct mode"
-    override val hostExtensionNotInstalled = "Official IDE extension not detected"
+    override val hostExtensionNotInstalled = "Official VS Code extension not detected"
 
     override fun hostStartProxyFirstNotice(hostName: String) =
         "Please start the local proxy server before integrating with $hostName"

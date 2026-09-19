@@ -144,12 +144,12 @@ object CoreStringsZh : CoreStrings {
     override val hostExtensionReady = "Antigravity Extensions 已安装"
     override val hostExtensionNotDetected = "未检测到 Antigravity Extensions"
     override fun hostExtensionPendingUpdate(port: Int) = "代理端口已变更为 $port，需更新配置"
-    override val hostExtensionActiveDesc = "已接入代理，直接在编辑器中使用即可"
+    override val hostExtensionActiveDesc = "已接入代理，直接在 VS Code 中使用即可"
     override val hostExtensionOfficialDirectDesc = "未走代理，直连官方服务"
     override val hostIdeSubtitle = "独立开发环境"
     override val hostAppSubtitle = "桌面客户端与多 Agent 控制台"
     override val hostCliSubtitle = "命令行终端工具"
-    override val hostExtensionSubtitle = "VS Code / JetBrains / Zed 扩展"
+    override val hostExtensionSubtitle = "VS Code 扩展"
 
     override val hostIdeUpdateConfirmTitle = "更新 Antigravity IDE 代理配置"
     override fun hostIdeUpdateConfirmMessageRunning(endpoint: String, port: Int) =
@@ -217,7 +217,7 @@ object CoreStringsZh : CoreStrings {
         "代理端口已变更为 $port。更新配置后生效，是否继续？"
     override val hostExtensionEnableConfirmTitle = "接入 Antigravity Extensions 代理"
     override val hostExtensionEnableConfirmMessage =
-        "接入后，VS Code 等编辑器内的 Antigravity Extensions 请求将走 Studio 本地代理。是否继续？"
+        "接入后，VS Code 内的 Antigravity Extensions 请求将走 Studio 本地代理。是否继续？"
     override val hostExtensionDisableConfirmTitle = "恢复 Antigravity Extensions 官方直连"
     override val hostExtensionDisableConfirmMessage =
         "将清除 Antigravity Extensions 的代理配置，切回官方直连。是否继续？"
@@ -225,7 +225,7 @@ object CoreStringsZh : CoreStrings {
     override val hostExtensionDisabledNotice = "Antigravity Extensions 已恢复官方直连"
     override val hostExtensionEnableFailed = "Antigravity Extensions 代理配置失败"
     override val hostExtensionDisableFailed = "恢复官方直连失败"
-    override val hostExtensionNotInstalled = "未检测到 Antigravity Extensions 安装"
+    override val hostExtensionNotInstalled = "未检测到 VS Code Antigravity Extensions 安装"
 
     override fun hostStartProxyFirstNotice(hostName: String) = "请先启动本地代理服务，再接入 $hostName"
     override fun hostForceResetConfirmTitle(hostName: String) = "强制重置 $hostName 为官方直连"
