@@ -19,6 +19,11 @@ interface AdvancedStrings {
     val accountsSwitchConfirm: String
     val accountsSwitchTargetIde: String
     val accountsSwitchTargetAppCli: String
+    val accountsSwitchTargetAllShared: String
+    val accountsSwitchSharedTitleCliExtension: String
+    val accountsSwitchSharedTitleExtension: String
+    val accountsSwitchStatusExtensionRunning: String
+    val accountsSwitchStatusAppAndExtensionRunning: String
 
     val hotSwitchTaskAlreadyRunning: String
     val hotSwitchIdeNotApplied: String
@@ -198,6 +203,11 @@ object AdvancedStringsZh : AdvancedStrings {
     override val accountsSwitchConfirm = "确定切换"
     override val accountsSwitchTargetIde = "Antigravity IDE"
     override val accountsSwitchTargetAppCli = "Antigravity App & CLI"
+    override val accountsSwitchTargetAllShared = "Antigravity App、CLI 与 VS Code 扩展"
+    override val accountsSwitchSharedTitleCliExtension = "Antigravity CLI 与 VS Code 扩展"
+    override val accountsSwitchSharedTitleExtension = "VS Code 扩展 (共享凭据)"
+    override val accountsSwitchStatusExtensionRunning = "扩展运行中 · 选中后将刷新后台服务生效新账号"
+    override val accountsSwitchStatusAppAndExtensionRunning = "App 与扩展运行中 · 选中后将重启生效新账号"
 
     override val hotSwitchTaskAlreadyRunning = "已有账号切换任务正在执行，请稍后再试"
     override val hotSwitchIdeNotApplied = "IDE 账号尚未生效"
@@ -392,6 +402,11 @@ object AdvancedStringsEn : AdvancedStrings {
     override val accountsSwitchConfirm = "Confirm Switch"
     override val accountsSwitchTargetIde = "Antigravity IDE"
     override val accountsSwitchTargetAppCli = "Antigravity App & CLI"
+    override val accountsSwitchTargetAllShared = "Antigravity App, CLI & VS Code Extension"
+    override val accountsSwitchSharedTitleCliExtension = "Antigravity CLI & VS Code Extension"
+    override val accountsSwitchSharedTitleExtension = "VS Code Extension (Shared Credentials)"
+    override val accountsSwitchStatusExtensionRunning = "Extension running · Will refresh background service for new account"
+    override val accountsSwitchStatusAppAndExtensionRunning = "App & Extension running · Will restart to apply new account"
 
     override val hotSwitchTaskAlreadyRunning = "Another account switch task is already running, please try again later"
     override val hotSwitchIdeNotApplied = "IDE account is not yet active"

@@ -57,6 +57,17 @@ class HostLifecycleDelegate(
     )
     val cliDetailedStatus: StateFlow<HostDetailedStatus> = _cliDetailedStatus.asStateFlow()
 
+    private val _extensionDetailedStatus = MutableStateFlow(
+        HostDetailedStatus(
+            HostType.EXTENSION,
+            isInstalled = false,
+            isRunning = false,
+            integrationState = ClientIntegrationState.UNAVAILABLE,
+            configurationState = ClientConfigurationState.UNAVAILABLE
+        )
+    )
+    val extensionDetailedStatus: StateFlow<HostDetailedStatus> = _extensionDetailedStatus.asStateFlow()
+
     private val _ideHostError = MutableStateFlow<String?>(null)
     val ideHostError: StateFlow<String?> = _ideHostError.asStateFlow()
 
@@ -92,10 +103,14 @@ class HostLifecycleDelegate(
             val cliStatus = CliHostManager.inspect(actualPort, isProxyRunning, hostPaths["cli"])
             _cliDetailedStatus.value = cliStatus
 
+            val extensionStatus = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.inspect(actualPort, isProxyRunning)
+            _extensionDetailedStatus.value = extensionStatus
+
             val versions = mapOf(
                 "ide" to ideStatus.version,
                 "app" to appStatus.version,
-                "cli" to cliStatus.version
+                "cli" to cliStatus.version,
+                "extension" to extensionStatus.version
             )
             com.yuzhiqiang.antigravity.host.version.HostVersionChecker.checkAllAsync(scope, versions, force = forceVersionCheck)
         }
@@ -421,6 +436,92 @@ class HostLifecycleDelegate(
         }
     }
 
+    fun requestToggleExtensionHost(actualPort: Int) {
+        val currentStatus = _extensionDetailedStatus.value
+        val needsUpdate = currentStatus.needsUpdate
+
+        if (needsUpdate) {
+            showConfirmDialog(
+                AppViewModel.ConfirmDialogState(
+                    title = s.hostExtensionUpdateConfirmTitle,
+                    message = s.hostExtensionUpdateConfirmMessage(actualPort),
+                    confirmLabel = s.hostUpdateAction,
+                    cancelLabel = s.commonCancel,
+                    isDestructive = false,
+                    onConfirm = { enableExtensionHostInternal(actualPort, isUpdate = true) }
+                )
+            )
+            return
+        }
+
+        val shouldBeActive = !currentStatus.isProxyActive
+        if (shouldBeActive && !proxyServer.isRunning.value) {
+            showNotice(s.hostStartProxyFirstNotice(s.hostExtensionTitle), NoticeKind.ERROR)
+            return
+        }
+        if (shouldBeActive) {
+            showConfirmDialog(
+                AppViewModel.ConfirmDialogState(
+                    title = s.hostExtensionEnableConfirmTitle,
+                    message = s.hostExtensionEnableConfirmMessage,
+                    confirmLabel = s.hostEnable,
+                    cancelLabel = s.commonCancel,
+                    isDestructive = false,
+                    onConfirm = { enableExtensionHostInternal(actualPort, isUpdate = false) }
+                )
+            )
+        } else {
+            showConfirmDialog(
+                AppViewModel.ConfirmDialogState(
+                    title = s.hostExtensionDisableConfirmTitle,
+                    message = s.hostExtensionDisableConfirmMessage,
+                    confirmLabel = s.hostDisable,
+                    cancelLabel = s.commonCancel,
+                    isDestructive = false,
+                    onConfirm = { disableExtensionHostInternal(actualPort) }
+                )
+            )
+        }
+    }
+
+    fun enableExtensionHostInternal(actualPort: Int, isUpdate: Boolean = false) {
+        scope.launch(Dispatchers.IO) {
+            _operatingHostKeys.value = _operatingHostKeys.value + "extension"
+            try {
+                val operationSucceeded = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.enable(actualPort)
+                val newStatus = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.inspect(actualPort, proxyServer.isRunning.value)
+                _extensionDetailedStatus.value = newStatus
+                val succeeded = operationSucceeded && newStatus.isProxyActive
+                showNotice(
+                    if (succeeded) s.hostExtensionEnabledNotice else s.hostExtensionEnableFailed,
+                    if (succeeded) NoticeKind.SUCCESS else NoticeKind.ERROR
+                )
+                refreshHostStatus(actualPort)
+            } finally {
+                _operatingHostKeys.value = _operatingHostKeys.value - "extension"
+            }
+        }
+    }
+
+    fun disableExtensionHostInternal(actualPort: Int) {
+        scope.launch(Dispatchers.IO) {
+            _operatingHostKeys.value = _operatingHostKeys.value + "extension"
+            try {
+                val operationSucceeded = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.forceReset()
+                val newStatus = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.inspect(actualPort, proxyServer.isRunning.value)
+                _extensionDetailedStatus.value = newStatus
+                val succeeded = operationSucceeded && !newStatus.isProxyActive
+                showNotice(
+                    if (succeeded) s.hostExtensionDisabledNotice else s.hostExtensionDisableFailed,
+                    if (succeeded) NoticeKind.SUCCESS else NoticeKind.ERROR
+                )
+                refreshHostStatus(actualPort)
+            } finally {
+                _operatingHostKeys.value = _operatingHostKeys.value - "extension"
+            }
+        }
+    }
+
     /**
      * 强制重置指定宿主为纯净官方直连模式（无视所有历史收据与冲突设置）。
      */
@@ -429,6 +530,7 @@ class HostLifecycleDelegate(
             "ide" -> s.hostIdeTitle
             "app" -> s.hostAppTitle
             "cli" -> s.hostCliTitle
+            "extension" -> s.hostExtensionTitle
             else -> hostKey
         }
         showConfirmDialog(
@@ -450,6 +552,10 @@ class HostLifecycleDelegate(
         }
         if (hostKey == "cli") {
             disableCliHostInternal(actualPort)
+            return
+        }
+        if (hostKey == "extension") {
+            disableExtensionHostInternal(actualPort)
             return
         }
         scope.launch(Dispatchers.IO) {

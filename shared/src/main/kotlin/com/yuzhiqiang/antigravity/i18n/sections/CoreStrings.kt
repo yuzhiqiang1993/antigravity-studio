@@ -92,6 +92,7 @@ interface CoreStrings {
     val hostIdeTitle: String
     val hostAppTitle: String
     val hostCliTitle: String
+    val hostExtensionTitle: String
 
     // Host Status Labels
     val hostStatusActive: String
@@ -144,6 +145,13 @@ interface CoreStrings {
     val hostCliLaunchCommandRequiresProxy: String
     val hostCliLaunchCommandRequiresIntegration: String
 
+    val hostExtensionRunning: String
+    val hostExtensionReady: String
+    val hostExtensionNotDetected: String
+    fun hostExtensionPendingUpdate(port: Int): String
+    val hostExtensionActiveDesc: String
+    val hostExtensionOfficialDirectDesc: String
+
     // Host Confirm Dialogs & Notices
     val hostIdeUpdateConfirmTitle: String
     fun hostIdeUpdateConfirmMessageRunning(endpoint: String, port: Int): String
@@ -189,6 +197,18 @@ interface CoreStrings {
     val hostCliEnableFailed: String
     val hostCliDisableFailed: String
     val hostCliNotInstalled: String
+
+    val hostExtensionUpdateConfirmTitle: String
+    fun hostExtensionUpdateConfirmMessage(port: Int): String
+    val hostExtensionEnableConfirmTitle: String
+    val hostExtensionEnableConfirmMessage: String
+    val hostExtensionDisableConfirmTitle: String
+    val hostExtensionDisableConfirmMessage: String
+    val hostExtensionEnabledNotice: String
+    val hostExtensionDisabledNotice: String
+    val hostExtensionEnableFailed: String
+    val hostExtensionDisableFailed: String
+    val hostExtensionNotInstalled: String
 
     fun hostStartProxyFirstNotice(hostName: String): String
     fun hostForceResetConfirmTitle(hostName: String): String

@@ -77,8 +77,10 @@ fun AccountSwitchDialog(
     isIdeInstalled: Boolean,
     isAppInstalled: Boolean,
     isCliInstalled: Boolean = false,
+    isExtensionInstalled: Boolean = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.isInstalled(),
     isIdeRunning: Boolean,
     isAppRunning: Boolean,
+    isExtensionRunning: Boolean = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.isRunning(),
     isIdeActive: Boolean,
     isPrivacyMode: Boolean,
     isSwitching: Boolean,
@@ -104,7 +106,7 @@ fun AccountSwitchDialog(
     }
 
     val initialApplyToAppCli =
-        remember(targetAccount.id, defaultTarget, isIdeInstalled, isAppInstalled, isCliInstalled) {
+        remember(targetAccount.id, defaultTarget, isIdeInstalled, isAppInstalled, isCliInstalled, isExtensionInstalled) {
             when (defaultTarget) {
                 DefaultSwitchTarget.ALL -> true
                 DefaultSwitchTarget.IDE_ONLY -> !isIdeInstalled
@@ -119,7 +121,7 @@ fun AccountSwitchDialog(
         mutableStateOf(defaultTarget == DefaultSwitchTarget.REMEMBER_LAST)
     }
 
-    val hasRunningTarget = (applyToIde && isIdeRunning) || (applyToAppCli && isAppRunning)
+    val hasRunningTarget = (applyToIde && isIdeRunning) || (applyToAppCli && (isAppRunning || isExtensionRunning))
 
     val displayEmail = if (isPrivacyMode) {
         targetAccount.maskedEmail()
@@ -330,24 +332,29 @@ fun AccountSwitchDialog(
                             isDark = isDark
                         )
 
-                        // 2. App & CLI / 共享凭据选项卡片（根据安装组合自适应标题与文案）
+                        // 2. App & CLI / 扩展共享凭据选项卡片（根据安装组合自适应标题与文案）
                         val sharedCardTitle = when {
+                            isAppInstalled && isCliInstalled && isExtensionInstalled -> s.accountsSwitchTargetAllShared
                             isAppInstalled && isCliInstalled -> s.accountsSwitchTargetAppCli
+                            isCliInstalled && isExtensionInstalled -> s.accountsSwitchSharedTitleCliExtension
                             isAppInstalled -> s.hostAppTitle
                             isCliInstalled -> s.accountsSwitchSharedTitleCli
+                            isExtensionInstalled -> s.accountsSwitchSharedTitleExtension
                             else -> s.accountsSwitchSharedTitleSystem
                         }
 
                         val sharedCardStatusText = when {
+                            isAppRunning && isExtensionRunning -> s.accountsSwitchStatusAppAndExtensionRunning
                             isAppRunning -> s.accountsSwitchStatusAppRunning
+                            isExtensionRunning -> s.accountsSwitchStatusExtensionRunning
                             isAppInstalled -> s.accountsSwitchStatusAppStopped
                             isCliInstalled -> s.accountsSwitchStatusCliOnly
                             else -> s.accountsSwitchStatusNone
                         }
 
                         val sharedCardStatusColor = when {
-                            isAppRunning -> if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
-                            isAppInstalled || isCliInstalled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                            isAppRunning || isExtensionRunning -> if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
+                            isAppInstalled || isCliInstalled || isExtensionInstalled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                             else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                         }
 
@@ -428,7 +435,7 @@ fun AccountSwitchDialog(
                             )
                         }
 
-                        val hasLaunchableTarget = (applyToIde && isIdeInstalled) || (applyToAppCli && isAppInstalled)
+                        val hasLaunchableTarget = (applyToIde && isIdeInstalled) || (applyToAppCli && (isAppInstalled || isExtensionInstalled))
                         val confirmButtonText = when {
                             isSwitching -> s.accountsSwitching
                             hasRunningTarget -> s.accountsSwitchConfirmRestart
@@ -445,7 +452,7 @@ fun AccountSwitchDialog(
                                     applyToIde,
                                     applyToAppCli,
                                     applyToIde && isIdeInstalled,
-                                    applyToAppCli && isAppInstalled,
+                                    applyToAppCli && (isAppInstalled || isExtensionInstalled),
                                     rememberChoice
                                 )
                             },

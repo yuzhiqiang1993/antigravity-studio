@@ -108,9 +108,13 @@ fun OverviewScreen(
     val isAppActive by viewModel.isAppHostActive.collectAsState()
     val isAppRunning by viewModel.isAppRunning.collectAsState()
     val isAppInstalled by viewModel.isAppInstalled.collectAsState()
+    val isExtensionActive by viewModel.isExtensionHostActive.collectAsState()
+    val isExtensionRunning by viewModel.isExtensionRunning.collectAsState()
+    val isExtensionInstalled by viewModel.isExtensionInstalled.collectAsState()
     val ideDetailedStatus by viewModel.ideDetailedStatus.collectAsState()
     val appDetailedStatus by viewModel.appDetailedStatus.collectAsState()
     val cliDetailedStatus by viewModel.cliDetailedStatus.collectAsState()
+    val extensionDetailedStatus by viewModel.extensionDetailedStatus.collectAsState()
     val config by viewModel.config.collectAsState()
     val hostVersions by viewModel.hostVersionUpdates.collectAsState()
     val operatingHostKeys by viewModel.operatingHostKeys.collectAsState()
@@ -263,6 +267,7 @@ fun OverviewScreen(
             isIdeActive, isIdeRunning, isIdeInstalled, ideDetailedStatus,
             isAppActive, isAppRunning, isAppInstalled, appDetailedStatus,
             isCliActive, isCliInstalled, cliDetailedStatus,
+            isExtensionActive, isExtensionRunning, isExtensionInstalled, extensionDetailedStatus,
             operatingHostKeys, config.customHostPaths, actualPort, hostVersions, s
         ) {
             val ideVer = hostVersions["ide"]
@@ -391,6 +396,48 @@ fun OverviewScreen(
                     onConfigurePath = { viewModel.openHostPathDialog("cli", "Antigravity CLI") },
                     customPath = config.customHostPaths["cli"],
                     isLoading = "cli" in operatingHostKeys
+                ),
+                HostCardData(
+                    title = s.hostExtensionTitle,
+                    statusLabel = when {
+                        extensionDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
+                        isExtensionRunning -> s.hostStatusRunning
+                        isExtensionInstalled -> s.hostStatusInstalled
+                        else -> s.hostStatusNotInstalled
+                    },
+                    statusTone = when {
+                        extensionDetailedStatus.needsUpdate -> BadgeTone.WARNING
+                        isExtensionRunning -> BadgeTone.SUCCESS
+                        isExtensionInstalled -> BadgeTone.INFO
+                        else -> BadgeTone.NEUTRAL
+                    },
+                    desc = when {
+                        isExtensionRunning -> s.hostExtensionRunning
+                        isExtensionInstalled -> s.hostExtensionReady
+                        else -> s.hostExtensionNotDetected
+                    },
+                    isProxyActive = isExtensionActive,
+                    needsUpdate = extensionDetailedStatus.needsUpdate,
+                    version = extensionDetailedStatus.version,
+                    latestVersion = null,
+                    hasVersionUpdate = false,
+                    versionUpdateUrl = null,
+                    configuredEndpoint = extensionDetailedStatus.configuredEndpoint,
+                    targetEndpoint = extensionDetailedStatus.targetEndpoint,
+                    integrationDetail = when {
+                        extensionDetailedStatus.needsUpdate -> s.hostExtensionPendingUpdate(actualPort)
+                        isExtensionActive -> s.hostExtensionActiveDesc
+                        else -> s.hostExtensionOfficialDirectDesc
+                    },
+                    onToggle = { viewModel.toggleExtensionHost() },
+                    actionLabel = null,
+                    onAction = null,
+                    onKill = null,
+                    killLabel = null,
+                    onRefresh = { viewModel.refreshHostStatus(forceVersionCheck = true) },
+                    onConfigurePath = null,
+                    customPath = null,
+                    isLoading = "extension" in operatingHostKeys
                 )
             )
         }

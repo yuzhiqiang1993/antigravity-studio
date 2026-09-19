@@ -90,6 +90,7 @@ object CoreStringsEn : CoreStrings {
     override val hostIdeTitle = "Antigravity IDE"
     override val hostAppTitle = "Antigravity App"
     override val hostCliTitle = "Antigravity CLI"
+    override val hostExtensionTitle = "IDE Extension"
 
     override val hostStatusActive = "Active"
     override val hostStatusInactive = "Official Direct"
@@ -139,6 +140,13 @@ object CoreStringsEn : CoreStrings {
     override val hostCliLaunchCommandCopied = "Launch command copied. Run agy-studio in terminal"
     override val hostCliLaunchCommandRequiresProxy = "Please start the local proxy before copying launch command"
     override val hostCliLaunchCommandRequiresIntegration = "Please click 'Enable Proxy' before copying launch command"
+ 
+    override val hostExtensionRunning = "Extension core process is running"
+    override val hostExtensionReady = "IDE Extension is installed"
+    override val hostExtensionNotDetected = "Official extension not detected"
+    override fun hostExtensionPendingUpdate(port: Int) = "Proxy port changed to $port (pending update)"
+    override val hostExtensionActiveDesc = "Proxy configured; use in VS Code to connect"
+    override val hostExtensionOfficialDirectDesc = "Currently using official direct mode"
 
     override val hostIdeUpdateConfirmTitle = "Update IDE Proxy Config"
     override fun hostIdeUpdateConfirmMessageRunning(endpoint: String, port: Int) =
@@ -202,6 +210,21 @@ object CoreStringsEn : CoreStrings {
     override val hostCliEnableFailed = "Failed to configure CLI proxy"
     override val hostCliDisableFailed = "Failed to restore CLI direct mode"
     override val hostCliNotInstalled = "agy CLI not detected"
+
+    override val hostExtensionUpdateConfirmTitle = "Update IDE Extension Proxy Config"
+    override fun hostExtensionUpdateConfirmMessage(port: Int) =
+        "Proxy port changed to $port. Update configuration now?"
+    override val hostExtensionEnableConfirmTitle = "Enable IDE Extension Proxy"
+    override val hostExtensionEnableConfirmMessage =
+        "The official IDE extension will route requests through Studio proxy. Continue?"
+    override val hostExtensionDisableConfirmTitle = "Restore IDE Extension Direct Mode"
+    override val hostExtensionDisableConfirmMessage =
+        "Proxy configuration will be removed to restore direct mode. Continue?"
+    override val hostExtensionEnabledNotice = "IDE extension proxy enabled"
+    override val hostExtensionDisabledNotice = "IDE extension restored to official direct mode"
+    override val hostExtensionEnableFailed = "Failed to configure IDE extension proxy"
+    override val hostExtensionDisableFailed = "Failed to restore IDE extension direct mode"
+    override val hostExtensionNotInstalled = "Official IDE extension not detected"
 
     override fun hostStartProxyFirstNotice(hostName: String) =
         "Please start the local proxy server before integrating with $hostName"

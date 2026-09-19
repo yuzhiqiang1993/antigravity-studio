@@ -189,6 +189,7 @@ class AppViewModel(
     val ideDetailedStatus: StateFlow<com.yuzhiqiang.antigravity.host.model.HostDetailedStatus> get() = hostDelegate.ideDetailedStatus
     val appDetailedStatus: StateFlow<com.yuzhiqiang.antigravity.host.model.HostDetailedStatus> get() = hostDelegate.appDetailedStatus
     val cliDetailedStatus: StateFlow<com.yuzhiqiang.antigravity.host.model.HostDetailedStatus> get() = hostDelegate.cliDetailedStatus
+    val extensionDetailedStatus: StateFlow<com.yuzhiqiang.antigravity.host.model.HostDetailedStatus> get() = hostDelegate.extensionDetailedStatus
     val ideHostError: StateFlow<String?> get() = hostDelegate.ideHostError
 
     val isIdeHostActive: StateFlow<Boolean> = hostDelegate.ideDetailedStatus.map { it.isProxyActive }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
@@ -201,6 +202,10 @@ class AppViewModel(
 
     val isCliInstalled: StateFlow<Boolean> = hostDelegate.cliDetailedStatus.map { it.isInstalled }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val isCliHostActive: StateFlow<Boolean> = hostDelegate.cliDetailedStatus.map { it.isProxyActive }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val isExtensionInstalled: StateFlow<Boolean> = hostDelegate.extensionDetailedStatus.map { it.isInstalled }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val isExtensionHostActive: StateFlow<Boolean> = hostDelegate.extensionDetailedStatus.map { it.isProxyActive }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val isExtensionRunning: StateFlow<Boolean> = hostDelegate.extensionDetailedStatus.map { it.isRunning }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val operatingHostKeys: StateFlow<Set<String>> = hostDelegate.operatingHostKeys
     private val _isSidebarCollapsed = MutableStateFlow(false)
     val isSidebarCollapsed: StateFlow<Boolean> = _isSidebarCollapsed.asStateFlow()
@@ -617,6 +622,9 @@ class AppViewModel(
 
     fun toggleAppHost() = hostDelegate.requestToggleAppHost(actualProxyPort.value)
     fun requestToggleAppHost() = hostDelegate.requestToggleAppHost(actualProxyPort.value)
+
+    fun toggleExtensionHost() = hostDelegate.requestToggleExtensionHost(actualProxyPort.value)
+    fun requestToggleExtensionHost() = hostDelegate.requestToggleExtensionHost(actualProxyPort.value)
     fun forceResetHost(hostKey: String) = hostDelegate.requestForceResetHost(hostKey, actualProxyPort.value)
     fun requestRestartOrLaunchApp(isAppRunning: Boolean) {
         if (isAppRunning) {

@@ -89,6 +89,7 @@ object CoreStringsZh : CoreStrings {
     override val hostIdeTitle = "Antigravity IDE"
     override val hostAppTitle = "Antigravity App"
     override val hostCliTitle = "Antigravity CLI"
+    override val hostExtensionTitle = "IDE 扩展插件"
 
     override val hostStatusActive = "已接入"
     override val hostStatusInactive = "官方直连"
@@ -138,6 +139,13 @@ object CoreStringsZh : CoreStrings {
     override val hostCliLaunchCommandCopied = "启动命令已复制，在终端运行 agy-studio 即可"
     override val hostCliLaunchCommandRequiresProxy = "请先启动本地代理，再复制启动命令"
     override val hostCliLaunchCommandRequiresIntegration = "请先点击「接入代理」，再复制启动命令"
+ 
+    override val hostExtensionRunning = "扩展核心进程正在运行"
+    override val hostExtensionReady = "IDE 扩展插件已安装"
+    override val hostExtensionNotDetected = "未检测到官方扩展插件"
+    override fun hostExtensionPendingUpdate(port: Int) = "代理端口已变更为 $port，待更新"
+    override val hostExtensionActiveDesc = "已接入代理，在 VS Code 中使用即可生效"
+    override val hostExtensionOfficialDirectDesc = "当前处于官方直连模式"
 
     override val hostIdeUpdateConfirmTitle = "更新 IDE 代理配置"
     override fun hostIdeUpdateConfirmMessageRunning(endpoint: String, port: Int) =
@@ -199,6 +207,21 @@ object CoreStringsZh : CoreStrings {
     override val hostCliEnableFailed = "CLI 代理配置失败"
     override val hostCliDisableFailed = "恢复 CLI 官方直连失败"
     override val hostCliNotInstalled = "未检测到 agy CLI 安装"
+
+    override val hostExtensionUpdateConfirmTitle = "更新 IDE 扩展代理配置"
+    override fun hostExtensionUpdateConfirmMessage(port: Int) =
+        "代理端口已变更为 $port。更新配置后生效，是否继续？"
+    override val hostExtensionEnableConfirmTitle = "接入 IDE 扩展代理"
+    override val hostExtensionEnableConfirmMessage =
+        "接入后官方 IDE 插件将通过 Studio 本地代理请求模型。是否继续？"
+    override val hostExtensionDisableConfirmTitle = "恢复 IDE 扩展官方直连"
+    override val hostExtensionDisableConfirmMessage =
+        "将清除 VS Code 插件代理配置，恢复官方直连。是否继续？"
+    override val hostExtensionEnabledNotice = "IDE 扩展插件已接入代理"
+    override val hostExtensionDisabledNotice = "IDE 扩展插件已恢复官方直连"
+    override val hostExtensionEnableFailed = "IDE 扩展代理配置失败"
+    override val hostExtensionDisableFailed = "恢复 IDE 扩展官方直连失败"
+    override val hostExtensionNotInstalled = "未检测到官方 IDE 扩展插件"
 
     override fun hostStartProxyFirstNotice(hostName: String) = "请先启动本地代理服务，再接入 $hostName"
     override fun hostForceResetConfirmTitle(hostName: String) = "强制重置 $hostName 为官方直连"
