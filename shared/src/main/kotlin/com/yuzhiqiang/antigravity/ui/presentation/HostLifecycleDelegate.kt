@@ -98,6 +98,17 @@ class HostLifecycleDelegate(
                     "Antigravity App",
                     AppHostManager.findPids(hostPaths["app"])
                 )
+                if (isProxyRunning && appStatus.isProxyActive) {
+                    val targetEndpoint = "http://127.0.0.1:$actualPort"
+                    scope.launch(Dispatchers.IO) {
+                        runCatching {
+                            com.yuzhiqiang.antigravity.session.data.sync.LanguageServerRpcNotifier.broadcastCloudCodeUrl(
+                                targetEndpoint,
+                                com.yuzhiqiang.antigravity.host.model.HostType.APP
+                            )
+                        }
+                    }
+                }
             }
 
             val cliStatus = CliHostManager.inspect(actualPort, isProxyRunning, hostPaths["cli"])
@@ -111,6 +122,17 @@ class HostLifecycleDelegate(
                     "Visual Studio Code",
                     com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.findPids(hostPaths["extension"])
                 )
+                if (isProxyRunning && extensionStatus.isProxyActive) {
+                    val targetEndpoint = "http://127.0.0.1:$actualPort"
+                    scope.launch(Dispatchers.IO) {
+                        runCatching {
+                            com.yuzhiqiang.antigravity.session.data.sync.LanguageServerRpcNotifier.broadcastCloudCodeUrl(
+                                targetEndpoint,
+                                com.yuzhiqiang.antigravity.host.model.HostType.EXTENSION
+                            )
+                        }
+                    }
+                }
             }
 
             val versions = mapOf(

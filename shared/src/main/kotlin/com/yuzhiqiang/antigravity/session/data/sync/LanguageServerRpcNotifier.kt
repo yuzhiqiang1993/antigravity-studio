@@ -259,6 +259,8 @@ object LanguageServerRpcNotifier {
             if (ok) {
                 successCount++
                 AppLog.d(TAG) { "通过缓存的 LS 端点 (port=${ep.port}, host=${ep.hostType}) 成功注入 CloudCodeURL: $effectiveUrl" }
+            } else {
+                endpointCache.remove(ep.pid)
             }
         }
 
@@ -268,7 +270,7 @@ object LanguageServerRpcNotifier {
             if (targetHost != null && cand.hostType != targetHost) {
                 continue
             }
-            if (cachedList.any { it.pid == cand.pid }) {
+            if (endpointCache.containsKey(cand.pid)) {
                 continue
             }
             val activeEndpoint = findActiveRpcPort(cand)?.let { (port, proto, token) ->
@@ -322,16 +324,8 @@ object LanguageServerRpcNotifier {
         val ports = getListeningPortsForPid(cand.pid)
         if (ports.isEmpty()) return@coroutineScope null
 
-        // 优先排列 49970..60000 范围的典型 IDE (50xxx) 与 App (49980) 端口
-        val sortedPorts = ports.sortedWith(
-            compareBy(
-                { it !in 50000..60000 && it !in 49970..49999 },
-                { it }
-            )
-        )
-
         val channel = Channel<Triple<Int, String, String>?>(Channel.UNLIMITED)
-        sortedPorts.forEach { port ->
+        ports.forEach { port ->
             launch(Dispatchers.IO) {
                 var token = cand.csrfToken
                 if (token.isBlank()) {
@@ -347,7 +341,7 @@ object LanguageServerRpcNotifier {
             }
         }
 
-        var remaining = sortedPorts.size
+        var remaining = ports.size
         while (remaining > 0) {
             val res = channel.receive()
             remaining--
@@ -375,8 +369,8 @@ object LanguageServerRpcNotifier {
                 connection.hostnameVerifier = HostnameVerifier { _, _ -> true }
             }
             connection.requestMethod = "POST"
-            connection.connectTimeout = 150
-            connection.readTimeout = 200
+            connection.connectTimeout = 800
+            connection.readTimeout = 1000
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("Connect-Protocol-Version", "1")
             if (csrfToken.isNotBlank()) {
@@ -405,8 +399,8 @@ object LanguageServerRpcNotifier {
             }
 
             connection.requestMethod = "POST"
-            connection.connectTimeout = 300
-            connection.readTimeout = 500
+            connection.connectTimeout = 1000
+            connection.readTimeout = 1500
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("Connect-Protocol-Version", "1")

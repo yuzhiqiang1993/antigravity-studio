@@ -26,7 +26,7 @@ object PortHostTracker {
 
     private val portCache = ConcurrentHashMap<Int, HostClientInfo>()
     private val pidInfoCache = ConcurrentHashMap<String, Pair<String, Long>>()
-    private val isScanning = AtomicBoolean(false)
+    private val scanLock = java.util.concurrent.locks.ReentrantLock()
 
     /** 允许单元测试注入模拟命令执行器 */
     @Volatile
@@ -52,8 +52,8 @@ object PortHostTracker {
             }
         }
 
-        // 2. 未命中时触发并发防抖快照扫描
-        triggerPortScan(proxyPort)
+        // 2. 未命中时触发并发快照扫描（允许并发请求短暂停留等待复用扫描结果）
+        triggerPortScan(proxyPort, remotePort)
 
         // 3. 扫描后再次检查缓存
         return portCache[remotePort]?.takeIf { now - it.timestamp < PORT_CACHE_TTL_MS }?.clientName
@@ -75,16 +75,31 @@ object PortHostTracker {
     }
 
     /**
-     * 触发端口反查扫描（利用 CAS 防抖节流，避免并发请求风暴拉起多个子进程）
+     * 触发端口反查扫描（利用带超时的锁协同，避免并发风暴并确保并发请求能够获取最新快照）
      */
-    private fun triggerPortScan(proxyPort: Int) {
-        if (isScanning.compareAndSet(false, true)) {
+    private fun triggerPortScan(proxyPort: Int, remotePort: Int) {
+        val now = System.currentTimeMillis()
+        if (portCache[remotePort]?.let { now - it.timestamp < PORT_CACHE_TTL_MS } == true) {
+            return
+        }
+
+        val acquired = try {
+            scanLock.tryLock(200, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            false
+        }
+
+        if (acquired) {
             try {
+                // 获取锁后进行双重检查
+                if (portCache[remotePort]?.let { System.currentTimeMillis() - it.timestamp < PORT_CACHE_TTL_MS } == true) {
+                    return
+                }
                 scanAndRefreshPorts(proxyPort)
             } catch (e: Throwable) {
                 AppLog.d(TAG) { "端口反查扫描异常: ${e.message}" }
             } finally {
-                isScanning.set(false)
+                scanLock.unlock()
             }
         }
     }

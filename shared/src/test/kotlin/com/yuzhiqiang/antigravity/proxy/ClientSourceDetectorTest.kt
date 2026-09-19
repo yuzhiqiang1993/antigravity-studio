@@ -225,6 +225,31 @@ class ClientSourceDetectorTest {
         assertEquals(ClientSourceDetector.CLIENT_XCODE, xcodeUa)
         assertEquals(ClientSourceDetector.CLIENT_XCODE, xcodeHeader)
     }
+
+    @Test
+    fun testSessionStickyCacheEnsuresConsistentSource() {
+        ClientSourceDetector.clearSessionCache()
+        val testSessionId = "sticky-session-12345"
+
+        // 1. 初次请求：通过端口反查识别为 VS Code
+        com.yuzhiqiang.antigravity.proxy.activity.PortHostTracker.registerPort(55667, ClientSourceDetector.CLIENT_VSCODE)
+        val firstResult = ClientSourceDetector.detect(
+            explicitClient = null,
+            userAgent = "antigravity/hub/2.15.0 (aidev_client; os_type=darwin; arch=arm64)",
+            sessionId = testSessionId,
+            remotePort = 55667
+        )
+        assertEquals(ClientSourceDetector.CLIENT_VSCODE, firstResult)
+
+        // 2. 后续请求：即使 remotePort 丢失（如传入 0 或 null，或者连接已关闭），凭借 session 粘性缓存必须依然稳固返回 VS Code，绝不能跳变！
+        val subsequentResult = ClientSourceDetector.detect(
+            explicitClient = null,
+            userAgent = "antigravity/hub/2.15.0 (aidev_client; os_type=darwin; arch=arm64)",
+            sessionId = testSessionId,
+            remotePort = 0
+        )
+        assertEquals(ClientSourceDetector.CLIENT_VSCODE, subsequentResult, "同一会话后续请求即使无端口反查，也必须稳固保持 VS Code 宿主来源")
+    }
 }
 
 

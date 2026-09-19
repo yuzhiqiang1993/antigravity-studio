@@ -29,7 +29,44 @@ object ClientSourceDetector {
         )
     }
 
+    private val sessionSourceCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun rememberSessionSource(sessionId: String?, source: String) {
+        if (!sessionId.isNullOrBlank() && source.isNotBlank() && source != CLIENT_UNKNOWN) {
+            sessionSourceCache[sessionId.trim().lowercase()] = source
+        }
+    }
+
+    fun getSessionSource(sessionId: String?): String? {
+        if (sessionId.isNullOrBlank()) return null
+        return sessionSourceCache[sessionId.trim().lowercase()]
+    }
+
+    fun clearSessionCache() {
+        sessionSourceCache.clear()
+    }
+
     internal fun detect(
+        explicitClient: String?,
+        userAgent: String?,
+        hasCodeiumCsrfToken: Boolean = false,
+        sessionId: String? = null,
+        remotePort: Int? = null
+    ): String {
+        val result = detectInternal(
+            explicitClient = explicitClient,
+            userAgent = userAgent,
+            hasCodeiumCsrfToken = hasCodeiumCsrfToken,
+            sessionId = sessionId,
+            remotePort = remotePort
+        )
+        if (!sessionId.isNullOrBlank() && result != CLIENT_UNKNOWN) {
+            rememberSessionSource(sessionId, result)
+        }
+        return result
+    }
+
+    private fun detectInternal(
         explicitClient: String?,
         userAgent: String?,
         hasCodeiumCsrfToken: Boolean = false,
@@ -84,18 +121,23 @@ object ClientSourceDetector {
             }
         }
 
-        // 4. 若端口反查未命中（如极端时序、测试环境或无端口入参）：
-        // 4.1 针对歧义的 hub/app UA：优先通过 sessionId 检查是否属于 VS Code 扩展会话
-        if (isHubOrAppUa) {
-            if (!sessionId.isNullOrBlank() && isVsCodeSession(sessionId)) {
-                return CLIENT_VSCODE
+        // 4. 若端口反查未命中（如连接已断开或并发时序）：
+        // 4.1 优先使用内存中的会话粘性缓存（确保同一 Session 内来源绝对稳固，不来回跳变）
+        if (!sessionId.isNullOrBlank()) {
+            val cachedSource = getSessionSource(sessionId)
+            if (!cachedSource.isNullOrBlank()) {
+                return cachedSource
             }
-            return CLIENT_APP
         }
 
-        // 4.2 若非 hub/app UA，检查 sessionId 兜底
+        // 4.2 检查 sessionId 文件特征兜底判断是否属于 VS Code 扩展会话
         if (!sessionId.isNullOrBlank() && isVsCodeSession(sessionId)) {
             return CLIENT_VSCODE
+        }
+
+        // 4.3 针对歧义的 hub/app UA 回退
+        if (isHubOrAppUa) {
+            return CLIENT_APP
         }
 
         // 5. 真实提取首段标识（如 curl/8.7, custom-agent/1.0 等），诚实呈现为独立来源
