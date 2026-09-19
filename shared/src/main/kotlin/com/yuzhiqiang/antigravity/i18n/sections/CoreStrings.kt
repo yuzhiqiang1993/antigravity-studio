@@ -151,6 +151,10 @@ interface CoreStrings {
     fun hostExtensionPendingUpdate(port: Int): String
     val hostExtensionActiveDesc: String
     val hostExtensionOfficialDirectDesc: String
+    val hostIdeSubtitle: String
+    val hostAppSubtitle: String
+    val hostCliSubtitle: String
+    val hostExtensionSubtitle: String
 
     // Host Confirm Dialogs & Notices
     val hostIdeUpdateConfirmTitle: String

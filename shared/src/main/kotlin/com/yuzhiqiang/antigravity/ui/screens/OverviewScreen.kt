@@ -1,12 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.graphics.Color
-import com.yuzhiqiang.antigravity.ui.theme.isDark
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,70 +21,44 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material.ripple.rememberRipple
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.pointerHoverIcon
-import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
-import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
-import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.ui.components.PageHeader
-import com.yuzhiqiang.antigravity.ui.components.StatusBadge
-import com.yuzhiqiang.antigravity.ui.components.StudioCard
-import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
 import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
 import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
 import com.yuzhiqiang.antigravity.ui.screens.overview.HeroProxyServiceCard
-import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
-import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardData
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardItem
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
-import com.yuzhiqiang.antigravity.ui.screens.models.ActionSquareIcon
-import com.yuzhiqiang.antigravity.ui.utils.formatDuration
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import java.awt.Toolkit
-import java.awt.datatransfer.StringSelection
+import com.yuzhiqiang.antigravity.ui.theme.isDark
+import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 
 @Composable
 fun OverviewScreen(
@@ -164,104 +133,6 @@ fun OverviewScreen(
             modifier = Modifier.tourAnchor(TourStep.OVERVIEW_HERO_PROXY, tourManager)
         )
 
-        // 宿主实际生效活跃账号与核心模型配额摘要 (按 IDE 与 App & CLI 两大应用环境归集)
-        val accounts by viewModel.accounts.collectAsState()
-        val appCliActiveEmail by viewModel.appCliActiveEmail.collectAsState()
-        val ideActiveEmail by viewModel.ideActiveEmail.collectAsState()
-        val activeAccount by viewModel.activeAccount.collectAsState()
-        val isPrivacyMode by viewModel.isPrivacyMode.collectAsState()
-        val quotas by viewModel.accountQuotas.collectAsState()
-        val refreshingAccountIds by viewModel.refreshingAccountIds.collectAsState(initial = emptySet())
-
-        LaunchedEffect(Unit) {
-            viewModel.syncHostAccounts()
-        }
-
-        val displayActiveAccounts = remember(
-            accounts,
-            appCliActiveEmail,
-            ideActiveEmail,
-            activeAccount,
-            s
-        ) {
-            val sourceGroups = linkedMapOf<String, MutableList<String>>()
-            listOf(
-                "IDE" to ideActiveEmail,
-                "App & CLI" to appCliActiveEmail
-            ).forEach { (source, email) ->
-                email?.trim()?.takeIf { it.isNotEmpty() }?.let { value ->
-                    sourceGroups.getOrPut(value.lowercase()) { mutableListOf() }.add(source)
-                }
-            }
-
-            val result = sourceGroups.mapNotNull { (email, sources) ->
-                val account = accounts.firstOrNull { it.email.equals(email, ignoreCase = true) }
-                    ?: return@mapNotNull null
-                HostActiveAccountDisplay(
-                    account = account,
-                    sourceLabel = s.overviewSourceInUse(sources.joinToString(" & ")),
-                    isIde = sources.contains("IDE"),
-                    isApp = sources.contains("App & CLI"),
-                    isCli = sources.contains("App & CLI")
-                )
-            }.toMutableList()
-
-            // 若未检测到任何客户端账号，则回退展示 Studio 当前生效账号
-            if (result.isEmpty()) {
-                activeAccount?.let { account ->
-                    result.add(
-                        HostActiveAccountDisplay(
-                            account,
-                            s.overviewActiveAccountBadge,
-                            isIde = false,
-                            isApp = false,
-                            isCli = false
-                        )
-                    )
-                }
-            }
-            result
-        }
-
-        if (displayActiveAccounts.isNotEmpty()) {
-            if (displayActiveAccounts.size == 1) {
-                val item = displayActiveAccounts.first()
-                val activeQuota = quotas[item.account.id]
-                ActiveAccountQuotaCard(
-                    item = item,
-                    quotaSnapshot = activeQuota,
-                    isPrivacyMode = isPrivacyMode,
-                    isRefreshingQuota = item.account.id in refreshingAccountIds,
-                    onRefreshQuota = { viewModel.refreshSingleAccountQuota(item.account.id) },
-                    onCopyEmail = {
-                        viewModel.showNotice(s.accountsCopiedEmail, NoticeKind.SUCCESS)
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
-                ) {
-                    displayActiveAccounts.forEach { item ->
-                        val activeQuota = quotas[item.account.id]
-                        ActiveAccountQuotaCard(
-                            item = item,
-                            quotaSnapshot = activeQuota,
-                            isPrivacyMode = isPrivacyMode,
-                            isRefreshingQuota = item.account.id in refreshingAccountIds,
-                            onRefreshQuota = { viewModel.refreshSingleAccountQuota(item.account.id) },
-                            onCopyEmail = {
-                                viewModel.showNotice(s.accountsCopiedEmail, NoticeKind.SUCCESS)
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-        }
-
-
         // 宿主环境卡片网格
         val hostCardItems = remember(
             isIdeActive, isIdeRunning, isIdeInstalled, ideDetailedStatus,
@@ -274,50 +145,11 @@ fun OverviewScreen(
             val appVer = hostVersions["app"]
             val cliVer = hostVersions["cli"]
             listOf(
+                // 1. Antigravity 2.0 (App)
                 HostCardData(
-                    title = "Antigravity IDE",
-                    statusLabel = when {
-                        ideDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
-                        isIdeRunning -> s.hostStatusRunning
-                        isIdeInstalled -> s.hostStatusInstalled
-                        else -> s.hostStatusNotInstalled
-                    },
-                    statusTone = when {
-                        ideDetailedStatus.needsUpdate -> BadgeTone.WARNING
-                        isIdeRunning -> BadgeTone.SUCCESS
-                        isIdeInstalled -> BadgeTone.INFO
-                        else -> BadgeTone.NEUTRAL
-                    },
-                    desc = when {
-                        isIdeRunning -> s.hostIdeRunning
-                        isIdeInstalled -> s.hostIdeReady
-                        else -> s.hostIdeNotDetected
-                    },
-                    isProxyActive = isIdeActive,
-                    needsUpdate = ideDetailedStatus.needsUpdate,
-                    version = ideDetailedStatus.version,
-                    latestVersion = ideVer?.latestVersion,
-                    hasVersionUpdate = ideVer?.hasUpdate == true,
-                    versionUpdateUrl = ideVer?.releaseUrl,
-                    configuredEndpoint = ideDetailedStatus.configuredEndpoint,
-                    targetEndpoint = ideDetailedStatus.targetEndpoint,
-                    integrationDetail = when {
-                        ideDetailedStatus.needsUpdate -> s.hostIdePendingUpdate(actualPort)
-                        isIdeActive -> s.hostIdeActiveDesc
-                        else -> s.hostOfficialDirectDesc
-                    },
-                    onToggle = { viewModel.toggleIdeHost() },
-                    actionLabel = if (isIdeRunning) s.hostRestart else if (isIdeInstalled) s.hostLaunch else null,
-                    onAction = if (isIdeInstalled) ({ viewModel.requestRestartOrLaunchIde(isIdeRunning) }) else null,
-                    onKill = if (isIdeRunning) ({ viewModel.requestKillIde() }) else null,
-                    killLabel = s.hostKill,
-                    onRefresh = { viewModel.refreshHostStatus(forceVersionCheck = true) },
-                    onConfigurePath = { viewModel.openHostPathDialog("ide", "Antigravity IDE") },
-                    customPath = config.customHostPaths["ide"],
-                    isLoading = "ide" in operatingHostKeys
-                ),
-                HostCardData(
-                    title = "Antigravity App",
+                    title = s.hostAppTitle,
+                    subtitle = s.hostAppSubtitle,
+                    hostType = com.yuzhiqiang.antigravity.host.model.HostType.APP,
                     statusLabel = when {
                         appDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
                         isAppRunning -> s.hostStatusRunning
@@ -354,12 +186,15 @@ fun OverviewScreen(
                     onKill = if (isAppRunning) ({ viewModel.requestKillApp() }) else null,
                     killLabel = s.hostKill,
                     onRefresh = { viewModel.refreshHostStatus(forceVersionCheck = true) },
-                    onConfigurePath = { viewModel.openHostPathDialog("app", "Antigravity App") },
+                    onConfigurePath = { viewModel.openHostPathDialog("app", s.hostAppTitle) },
                     customPath = config.customHostPaths["app"],
                     isLoading = "app" in operatingHostKeys
                 ),
+                // 2. Antigravity CLI
                 HostCardData(
-                    title = "Antigravity CLI",
+                    title = s.hostCliTitle,
+                    subtitle = s.hostCliSubtitle,
+                    hostType = com.yuzhiqiang.antigravity.host.model.HostType.CLI,
                     statusLabel = when {
                         cliDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
                         isCliActive -> s.hostStatusActive
@@ -393,12 +228,15 @@ fun OverviewScreen(
                     actionLabel = s.hostCopyCliLaunchCommand,
                     onAction = { viewModel.copyCliLaunchCommand() },
                     onRefresh = { viewModel.refreshHostStatus(forceVersionCheck = true) },
-                    onConfigurePath = { viewModel.openHostPathDialog("cli", "Antigravity CLI") },
+                    onConfigurePath = { viewModel.openHostPathDialog("cli", s.hostCliTitle) },
                     customPath = config.customHostPaths["cli"],
                     isLoading = "cli" in operatingHostKeys
                 ),
+                // 3. Antigravity Extensions
                 HostCardData(
                     title = s.hostExtensionTitle,
+                    subtitle = s.hostExtensionSubtitle,
+                    hostType = com.yuzhiqiang.antigravity.host.model.HostType.EXTENSION,
                     statusLabel = when {
                         extensionDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
                         isExtensionRunning -> s.hostStatusRunning
@@ -438,46 +276,116 @@ fun OverviewScreen(
                     onConfigurePath = null,
                     customPath = null,
                     isLoading = "extension" in operatingHostKeys
+                ),
+                // 4. Antigravity IDE
+                HostCardData(
+                    title = s.hostIdeTitle,
+                    subtitle = s.hostIdeSubtitle,
+                    hostType = com.yuzhiqiang.antigravity.host.model.HostType.IDE,
+                    statusLabel = when {
+                        ideDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
+                        isIdeRunning -> s.hostStatusRunning
+                        isIdeInstalled -> s.hostStatusInstalled
+                        else -> s.hostStatusNotInstalled
+                    },
+                    statusTone = when {
+                        ideDetailedStatus.needsUpdate -> BadgeTone.WARNING
+                        isIdeRunning -> BadgeTone.SUCCESS
+                        isIdeInstalled -> BadgeTone.INFO
+                        else -> BadgeTone.NEUTRAL
+                    },
+                    desc = when {
+                        isIdeRunning -> s.hostIdeRunning
+                        isIdeInstalled -> s.hostIdeReady
+                        else -> s.hostIdeNotDetected
+                    },
+                    isProxyActive = isIdeActive,
+                    needsUpdate = ideDetailedStatus.needsUpdate,
+                    version = ideDetailedStatus.version,
+                    latestVersion = ideVer?.latestVersion,
+                    hasVersionUpdate = ideVer?.hasUpdate == true,
+                    versionUpdateUrl = ideVer?.releaseUrl,
+                    configuredEndpoint = ideDetailedStatus.configuredEndpoint,
+                    targetEndpoint = ideDetailedStatus.targetEndpoint,
+                    integrationDetail = when {
+                        ideDetailedStatus.needsUpdate -> s.hostIdePendingUpdate(actualPort)
+                        isIdeActive -> s.hostIdeActiveDesc
+                        else -> s.hostOfficialDirectDesc
+                    },
+                    onToggle = { viewModel.toggleIdeHost() },
+                    actionLabel = if (isIdeRunning) s.hostRestart else if (isIdeInstalled) s.hostLaunch else null,
+                    onAction = if (isIdeInstalled) ({ viewModel.requestRestartOrLaunchIde(isIdeRunning) }) else null,
+                    onKill = if (isIdeRunning) ({ viewModel.requestKillIde() }) else null,
+                    killLabel = s.hostKill,
+                    onRefresh = { viewModel.refreshHostStatus(forceVersionCheck = true) },
+                    onConfigurePath = { viewModel.openHostPathDialog("ide", s.hostIdeTitle) },
+                    customPath = config.customHostPaths["ide"],
+                    isLoading = "ide" in operatingHostKeys
                 )
             )
         }
 
-        // 宿主环境卡片 (固定平铺 3 列并排布局，使用 IntrinsicSize.Max 确保各卡片高度物理对齐，杜绝高度参差不齐)
-        Row(
+        // 宿主环境卡片网格 (响应式：>= 1240dp 时平铺 4 列，< 1240dp 时自适应 2x2 网格，彻底消除宽度挤压与文字截断)
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Max)
-                .tourAnchor(TourStep.OVERVIEW_HOST_GRID, tourManager),
-            horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
+                .tourAnchor(TourStep.OVERVIEW_HOST_GRID, tourManager)
         ) {
-            hostCardItems.forEach { item ->
-                key(item.title) {
-                    HostCardItem(
-                        data = item,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    )
+            val isWideScreen = maxWidth >= 1240.dp
+            if (isWideScreen) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
+                ) {
+                    hostCardItems.forEach { item ->
+                        key(item.title) {
+                            HostCardItem(
+                                data = item,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
+                        }
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
+                ) {
+                    hostCardItems.chunked(2).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
+                        ) {
+                            rowItems.forEach { item ->
+                                key(item.title) {
+                                    HostCardItem(
+                                        data = item,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                    )
+                                }
+                            }
+                            if (rowItems.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
             }
         }
 
         listOfNotNull(appDetailedStatus.externalEndpoint, cliDetailedStatus.externalEndpoint).distinct().forEach { endpoint ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = s.hostExternalEnvironmentNotice(endpoint),
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                TextButton(onClick = { viewModel.migrateSharedHostEnvironment() }) {
-                    Text(s.hostMigrateSharedEnvironment)
-                }
-            }
+            ExternalEnvironmentNoticeBanner(
+                endpoint = endpoint,
+                onMigrate = { viewModel.migrateSharedHostEnvironment() }
+            )
         }
 
         // 底部生态联动卡片：推荐搭配 Antigravity Cockpit 插件
@@ -661,186 +569,63 @@ private fun EcosystemCockpitBanner(
     }
 }
 
-private data class HostActiveAccountDisplay(
-    val account: AccountInfo,
-    val sourceLabel: String,
-    val isIde: Boolean,
-    val isApp: Boolean,
-    val isCli: Boolean
-)
-
 @Composable
-private fun ActiveAccountQuotaCard(
-    item: HostActiveAccountDisplay,
-    quotaSnapshot: com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot?,
-    isPrivacyMode: Boolean,
-    isRefreshingQuota: Boolean = false,
-    onRefreshQuota: (() -> Unit)? = null,
-    onCopyEmail: ((String) -> Unit)? = null,
+private fun ExternalEnvironmentNoticeBanner(
+    endpoint: String,
+    onMigrate: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val s = strings()
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val acc = item.account
-    val displayEmail = if (isPrivacyMode) acc.maskedEmail() else acc.email
-    val badgeTone = if (item.isIde) BadgeTone.INFO else BadgeTone.SUCCESS
-
-    val tier: AccountTier = when {
-        quotaSnapshot?.tier == AccountTier.ULTRA ||
-                quotaSnapshot?.tierName?.contains("ultra", ignoreCase = true) == true ||
-                acc.profile.tier == AccountTier.ULTRA -> AccountTier.ULTRA
-
-        quotaSnapshot?.tier == AccountTier.ENTERPRISE ||
-                quotaSnapshot?.tierName?.contains("enterprise", ignoreCase = true) == true ||
-                acc.profile.tier == AccountTier.ENTERPRISE -> AccountTier.ENTERPRISE
-
-        quotaSnapshot?.tier == AccountTier.PRO ||
-                quotaSnapshot?.isPro == true ||
-                quotaSnapshot?.tierName?.contains("pro", ignoreCase = true) == true ||
-                acc.profile.tier == AccountTier.PRO -> AccountTier.PRO
-
-        else -> AccountTier.FREE
-    }
-
-    val badgeBg = when (tier) {
-        AccountTier.ULTRA -> MaterialTheme.colorScheme.tertiaryContainer
-        AccountTier.PRO -> MaterialTheme.colorScheme.primaryContainer
-        AccountTier.ENTERPRISE -> MaterialTheme.colorScheme.secondaryContainer
-        AccountTier.FREE -> MaterialTheme.colorScheme.surfaceVariant
-    }
-
-    val badgeText = when (tier) {
-        AccountTier.ULTRA -> MaterialTheme.colorScheme.onTertiaryContainer
-        AccountTier.PRO -> MaterialTheme.colorScheme.onPrimaryContainer
-        AccountTier.ENTERPRISE -> MaterialTheme.colorScheme.onSecondaryContainer
-        AccountTier.FREE -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-    val badgeLabel = when (tier) {
-        AccountTier.ULTRA -> "Ultra"
-        AccountTier.PRO -> "Pro"
-        AccountTier.ENTERPRISE -> "Enterprise"
-        AccountTier.FREE -> "Free"
-    }
-
-    val cardBg = StudioGlassTokens.cardBackgroundColor(isDark)
-    val borderColor = StudioGlassTokens.cleanBorderColor(isDark)
+    val isDark = MaterialTheme.isDark
+    val warningColor = com.yuzhiqiang.antigravity.ui.theme.AppStatusColors.warning
+    val bg = if (isDark) warningColor.copy(alpha = 0.12f) else warningColor.copy(alpha = 0.08f)
+    val border = if (isDark) warningColor.copy(alpha = 0.35f) else warningColor.copy(alpha = 0.25f)
 
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .border(
-                width = StudioGlassTokens.borderWidth,
-                color = borderColor,
-                shape = RoundedCornerShape(14.dp)
-            ),
-        shape = RoundedCornerShape(14.dp),
-        color = cardBg,
-        shadowElevation = 0.dp,
-        tonalElevation = 0.dp
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = bg,
+        border = BorderStroke(1.dp, border)
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            // === 头部第一行: 宿主正在使用状态徽标 + 右侧订阅等级徽章 ===
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                StatusBadge(
-                    text = item.sourceLabel,
-                    tone = badgeTone,
-                    pulse = false
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    tint = warningColor,
+                    modifier = Modifier.size(18.dp)
                 )
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                Surface(
-                    shape = RoundedCornerShape(AppTokens.Radius.pill),
-                    color = badgeBg.copy(alpha = if (isDark) 0.55f else 0.70f),
-                    border = BorderStroke(1.dp, badgeText.copy(alpha = 0.20f))
-                ) {
-                    Text(
-                        text = badgeLabel,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = badgeText,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                    )
-                }
-
-                    if (onRefreshQuota != null) {
-                        ActionSquareIcon(
-                            icon = Icons.Outlined.Refresh,
-                            contentDescription = s.commonRefresh,
-                            tooltip = s.commonRefresh,
-                            onClick = if (!isRefreshingQuota) onRefreshQuota else null,
-                            size = 26.dp,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                        )
-                    }
-                }
-            }
-
-            // === 头部第二行: 纯邮箱地址独立成行 (支持点击复制) ===
-            val emailInteractionSource = remember { MutableInteractionSource() }
-            val isEmailHovered by emailInteractionSource.collectIsHoveredAsState()
-
-            StudioTooltip(text = s.accountsEmailTooltip(acc.email)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(StudioDesignTokens.CornerRadius.xs))
-                        .background(
-                            if (isEmailHovered) MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.10f else 0.06f)
-                            else Color.Transparent
-                        )
-                        .pointerHoverIcon(PointerIcon.Hand)
-                        .clickable(
-                            interactionSource = emailInteractionSource,
-                            indication = null
-                        ) {
-                            if (copyToClipboard(acc.email)) {
-                                onCopyEmail?.invoke(acc.email)
-                            }
-                        }
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = displayEmail,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
-                        ),
-                        color = if (isEmailHovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                thickness = 1.dp
-            )
-
-            // === 配额展示区 ===
-            if (quotaSnapshot != null) {
-                com.yuzhiqiang.antigravity.ui.components.CompactDualQuotaBar(quotaSnapshot = quotaSnapshot)
-            } else {
-                val s = strings()
                 Text(
-                    text = s.overviewSyncingQuotas,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = s.hostExternalEnvironmentNotice(endpoint),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            OutlinedButton(
+                onClick = onMigrate,
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                modifier = Modifier.height(30.dp),
+                border = BorderStroke(1.dp, warningColor.copy(alpha = 0.5f))
+            ) {
+                Text(
+                    text = s.hostMigrateSharedEnvironment,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = if (isDark) Color(0xFFFDE68A) else Color(0xFF92400E)
                 )
             }
         }

@@ -88,9 +88,9 @@ object CoreStringsEn : CoreStrings {
     override val overviewCopiedProxyAddress = "Proxy address copied to clipboard"
 
     override val hostIdeTitle = "Antigravity IDE"
-    override val hostAppTitle = "Antigravity App"
+    override val hostAppTitle = "Antigravity 2.0"
     override val hostCliTitle = "Antigravity CLI"
-    override val hostExtensionTitle = "IDE Extension"
+    override val hostExtensionTitle = "Antigravity Extensions"
 
     override val hostStatusActive = "Active"
     override val hostStatusInactive = "Official Direct"
@@ -147,6 +147,10 @@ object CoreStringsEn : CoreStrings {
     override fun hostExtensionPendingUpdate(port: Int) = "Proxy port changed to $port (pending update)"
     override val hostExtensionActiveDesc = "Proxy configured; use in VS Code to connect"
     override val hostExtensionOfficialDirectDesc = "Currently using official direct mode"
+    override val hostIdeSubtitle = "Official customized standalone IDE"
+    override val hostAppSubtitle = "Official standalone desktop application"
+    override val hostCliSubtitle = "Command-line & terminal automation toolkit"
+    override val hostExtensionSubtitle = "VS Code, JetBrains & Zed ecosystem"
 
     override val hostIdeUpdateConfirmTitle = "Update IDE Proxy Config"
     override fun hostIdeUpdateConfirmMessageRunning(endpoint: String, port: Int) =

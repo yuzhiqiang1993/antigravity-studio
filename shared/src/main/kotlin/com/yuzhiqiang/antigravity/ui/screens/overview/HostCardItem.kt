@@ -41,10 +41,13 @@ import com.yuzhiqiang.antigravity.ui.screens.models.ActionSquareIcon
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
+import antigravity_studio.shared.generated.resources.*
+import org.jetbrains.compose.resources.painterResource
 
 @Immutable
 data class HostCardData(
     val title: String,
+    val subtitle: String? = null,
     val statusLabel: String,
     val statusTone: BadgeTone,
     val desc: String,
@@ -65,14 +68,15 @@ data class HostCardData(
     val onKill: (() -> Unit)? = null,
     val killLabel: String? = null,
     val customPath: String? = null,
-    val isLoading: Boolean = false
+    val isLoading: Boolean = false,
+    val hostType: com.yuzhiqiang.antigravity.host.model.HostType? = null
 )
 
 /**
  * 宿主环境卡片组件 (HostCardItem)：
  * - 遵循 Studio 全套毛玻璃与高光微描边设计系统
  * - 紧凑清晰的信息架构：消除冗余废话，采用通透 Sub-Glass 状态条
- * - 对称规整的操作工具栏，3 列严格等高对齐
+ * - 对称规整的操作工具栏，支持 2x2 网格与宽屏弹性排版
  */
 @Composable
 fun HostCardItem(
@@ -95,24 +99,51 @@ fun HostCardItem(
         animationSpec = tween(150)
     )
 
-    // 根据宿主类型确定专属图标与品牌色彩 (严格联动 Material 3 调色板系统)
-    val (hostIcon, hostIconTint, hostIconBg) = remember(data.title, isDark, primaryColor, tertiaryColor, secondaryColor) {
-        when {
-            data.title.contains("IDE", ignoreCase = true) -> Triple(
-                Icons.Outlined.Code,
+    // 根据宿主类型确定官方专属矢量图标 (来自 antigravity.google 官方字形) 与品牌色彩
+    val (hostDrawableRes, hostIconTint, hostIconBg) = remember(data.hostType, data.title, isDark, primaryColor, tertiaryColor, secondaryColor) {
+        when (data.hostType) {
+            com.yuzhiqiang.antigravity.host.model.HostType.APP -> Triple(
+                Res.drawable.ic_host_antigravity_app,
                 primaryColor,
                 primaryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
             )
-            data.title.contains("App", ignoreCase = true) -> Triple(
-                Icons.Outlined.Laptop,
-                tertiaryColor,
-                tertiaryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
-            )
-            else -> Triple(
-                Icons.Outlined.Terminal,
+            com.yuzhiqiang.antigravity.host.model.HostType.CLI -> Triple(
+                Res.drawable.ic_host_antigravity_cli,
                 secondaryColor,
                 secondaryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
             )
+            com.yuzhiqiang.antigravity.host.model.HostType.EXTENSION -> Triple(
+                Res.drawable.ic_host_antigravity_extension,
+                Color(0xFF8B5CF6),
+                Color(0xFF8B5CF6).copy(alpha = if (isDark) 0.18f else 0.10f)
+            )
+            com.yuzhiqiang.antigravity.host.model.HostType.IDE -> Triple(
+                Res.drawable.ic_host_antigravity_ide,
+                tertiaryColor,
+                tertiaryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
+            )
+            null -> when {
+                data.title.contains("扩展", ignoreCase = true) || data.title.contains("Plugin", ignoreCase = true) || data.title.contains("Extension", ignoreCase = true) -> Triple(
+                    Res.drawable.ic_host_antigravity_extension,
+                    Color(0xFF8B5CF6),
+                    Color(0xFF8B5CF6).copy(alpha = if (isDark) 0.18f else 0.10f)
+                )
+                data.title.contains("IDE", ignoreCase = true) -> Triple(
+                    Res.drawable.ic_host_antigravity_ide,
+                    tertiaryColor,
+                    tertiaryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
+                )
+                data.title.contains("App", ignoreCase = true) || data.title.contains("2.0", ignoreCase = true) -> Triple(
+                    Res.drawable.ic_host_antigravity_app,
+                    primaryColor,
+                    primaryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
+                )
+                else -> Triple(
+                    Res.drawable.ic_host_antigravity_cli,
+                    secondaryColor,
+                    secondaryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
+                )
+            }
         }
     }
 
@@ -143,7 +174,7 @@ fun HostCardItem(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Header: 专属图标 + (标题 + 版本胶囊) + 状态徽标
+            // 1. Header: 专属图标 + (标题 + 版本药丸胶囊 / 副标题) + 状态徽标
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -152,62 +183,84 @@ fun HostCardItem(
                 Row(
                     modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = hostIconBg,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, hostIconTint.copy(alpha = 0.20f)),
-                        modifier = Modifier.size(38.dp)
+                        border = androidx.compose.foundation.BorderStroke(1.dp, hostIconTint.copy(alpha = 0.25f)),
+                        modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = hostIcon,
+                                painter = painterResource(hostDrawableRes),
                                 contentDescription = null,
                                 tint = hostIconTint,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = data.title,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = data.title,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
 
-                        if (!data.version.isNullOrBlank()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Text(
-                                    text = if (data.version.startsWith("v", ignoreCase = true)) data.version else "v${data.version}",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFamily = FontFamily.Monospace
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                            if (!data.version.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(AppTokens.Radius.pill),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.55f else 0.70f),
+                                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                    ) {
+                                        Text(
+                                            text = if (data.version.startsWith("v", ignoreCase = true)) data.version else "v${data.version}",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFamily = FontFamily.Monospace
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
 
-                                if (data.hasVersionUpdate && !data.latestVersion.isNullOrBlank()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFFEF4444))
-                                    )
+                                        if (data.hasVersionUpdate && !data.latestVersion.isNullOrBlank()) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(5.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xFFEF4444))
+                                            )
+                                        }
+                                    }
                                 }
                             }
+                        }
+
+                        if (!data.subtitle.isNullOrBlank()) {
+                            Text(
+                                text = data.subtitle,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 11.5.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }

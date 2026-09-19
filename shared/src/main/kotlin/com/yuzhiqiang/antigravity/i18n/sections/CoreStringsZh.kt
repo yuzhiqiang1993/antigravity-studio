@@ -87,9 +87,9 @@ object CoreStringsZh : CoreStrings {
     override val overviewCopiedProxyAddress = "已复制代理地址"
 
     override val hostIdeTitle = "Antigravity IDE"
-    override val hostAppTitle = "Antigravity App"
+    override val hostAppTitle = "Antigravity 2.0"
     override val hostCliTitle = "Antigravity CLI"
-    override val hostExtensionTitle = "IDE 扩展插件"
+    override val hostExtensionTitle = "Antigravity Extensions"
 
     override val hostStatusActive = "已接入"
     override val hostStatusInactive = "官方直连"
@@ -146,6 +146,10 @@ object CoreStringsZh : CoreStrings {
     override fun hostExtensionPendingUpdate(port: Int) = "代理端口已变更为 $port，待更新"
     override val hostExtensionActiveDesc = "已接入代理，在 VS Code 中使用即可生效"
     override val hostExtensionOfficialDirectDesc = "当前处于官方直连模式"
+    override val hostIdeSubtitle = "官方深度定制独立开发环境"
+    override val hostAppSubtitle = "官方独立桌面客户端"
+    override val hostCliSubtitle = "命令行与终端自动化工具"
+    override val hostExtensionSubtitle = "VS Code / JetBrains / Zed 插件生态"
 
     override val hostIdeUpdateConfirmTitle = "更新 IDE 代理配置"
     override fun hostIdeUpdateConfirmMessageRunning(endpoint: String, port: Int) =
