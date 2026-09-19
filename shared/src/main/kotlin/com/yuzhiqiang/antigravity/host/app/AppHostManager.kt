@@ -104,17 +104,19 @@ object AppHostManager {
     }
 
 
-    fun isRunning(customInstallation: String? = null): Boolean {
+    fun isRunning(customInstallation: String? = null, forceRefresh: Boolean = false): Boolean {
         return HostProcessManager.isProcessRunning(
             buildProcessPatterns(customInstallation),
-            appExcludePatterns
+            appExcludePatterns,
+            forceRefresh = forceRefresh
         )
     }
 
-    fun findPids(customInstallation: String? = null): List<Long> {
+    fun findPids(customInstallation: String? = null, forceRefresh: Boolean = false): List<Long> {
         return HostProcessManager.findProcessPids(
             buildProcessPatterns(customInstallation),
-            appExcludePatterns
+            appExcludePatterns,
+            forceRefresh = forceRefresh
         )
     }
 
@@ -228,13 +230,17 @@ object AppHostManager {
         }
         val installationPath = customInstallation?.trim()?.takeIf(String::isNotEmpty)
             ?: AppHostLocator.getCandidateInstallations().firstOrNull(AppHostLocator::isInstallationComplete)?.absolutePath
-        val executable = if (isMac && installationPath != null) {
+        val targetPath = if (isMac && installationPath != null) {
             val root = AppHostLocator.normalizeCustomInstallation(installationPath)
-            listOf("Contents/MacOS/Antigravity", "Contents/MacOS/Antigravity App", "Contents/MacOS/Electron", "antigravity")
-                .map { File(root, it) }.firstOrNull { it.isFile && it.canExecute() }?.absolutePath ?: return false
+            if (root.isDirectory) {
+                root.absolutePath
+            } else {
+                listOf("Contents/MacOS/Antigravity", "Contents/MacOS/Antigravity App", "Contents/MacOS/Electron", "antigravity")
+                    .map { File(root, it) }.firstOrNull { it.isFile && it.canExecute() }?.absolutePath ?: installationPath
+            }
         } else installationPath
         return HostProcessManager.launch(
-            installationPath = executable,
+            installationPath = targetPath,
             defaultMacApp = "Antigravity",
             defaultWinExe = "Antigravity.exe",
             environment = env
@@ -265,7 +271,9 @@ object AppHostManager {
         val effectivePort = proxyPort?.takeIf { it in 1..65535 } ?: configuredPort
         if (configured != null && effectivePort == null) return false
         if (!terminate(customInstallation, force = true)) return false
-        delay(150)
+        HostProcessManager.invalidateSnapshotCache()
+        // 等待单例锁（SingletonLock）与本地 socket/端口释放
+        delay(400)
         if (!launch(customInstallation, effectivePort)) return false
         return waitUntilRunning(customInstallation)
     }
@@ -292,9 +300,10 @@ object AppHostManager {
     }
 
     private suspend fun waitUntilRunning(customInstallation: String?): Boolean {
+        HostProcessManager.invalidateSnapshotCache()
         repeat(30) {
-            if (isRunning(customInstallation)) return true
-            delay(100)
+            if (isRunning(customInstallation, forceRefresh = true)) return true
+            delay(200)
         }
         return false
     }

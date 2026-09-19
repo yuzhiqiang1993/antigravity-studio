@@ -243,21 +243,23 @@ object IdeHostManager {
     /**
      * 检测 Antigravity IDE 进程是否正在运行（精确匹配 IDE 进程）。
      */
-    fun isRunning(customInstallation: String?): Boolean {
+    fun isRunning(customInstallation: String?, forceRefresh: Boolean = false): Boolean {
         return HostProcessManager.isProcessRunning(
             buildProcessPatterns(customInstallation),
-            ideExcludePatterns
+            ideExcludePatterns,
+            forceRefresh = forceRefresh
         )
     }
 
-    fun isRunning(): Boolean {
-        return HostProcessManager.isProcessRunning(ideMatchPatterns, ideExcludePatterns)
+    fun isRunning(forceRefresh: Boolean = false): Boolean {
+        return HostProcessManager.isProcessRunning(ideMatchPatterns, ideExcludePatterns, forceRefresh = forceRefresh)
     }
 
-    fun findPids(customInstallation: String? = null): List<Long> {
+    fun findPids(customInstallation: String? = null, forceRefresh: Boolean = false): List<Long> {
         return HostProcessManager.findProcessPids(
             buildProcessPatterns(customInstallation),
-            ideExcludePatterns
+            ideExcludePatterns,
+            forceRefresh = forceRefresh
         )
     }
 
@@ -293,7 +295,9 @@ object IdeHostManager {
      */
     suspend fun restart(customInstallation: String? = null): Boolean {
         if (!terminate(customInstallation, force = true)) return false
-        delay(150)
+        HostProcessManager.invalidateSnapshotCache()
+        // 等待单例锁（SingletonLock）与本地 socket/端口释放
+        delay(400)
         if (!launch(customInstallation)) return false
         return waitUntilRunning(customInstallation)
     }
@@ -328,9 +332,10 @@ object IdeHostManager {
     }
 
     private suspend fun waitUntilRunning(customInstallation: String?): Boolean {
+        HostProcessManager.invalidateSnapshotCache()
         repeat(30) {
-            if (isRunning(customInstallation)) return true
-            delay(100)
+            if (isRunning(customInstallation, forceRefresh = true)) return true
+            delay(200)
         }
         return false
     }

@@ -12,26 +12,34 @@ import java.util.concurrent.TimeUnit
 object HostProcessManager {
 
     private const val GRACEFUL_EXIT_TIMEOUT_MILLIS = 2_000L
-    private const val FORCE_EXIT_TIMEOUT_MILLIS = 1_500L
-   private const val POLL_INTERVAL_MILLIS = 50L
-   private const val COMMAND_TIMEOUT_MILLIS = 3_000L
+    private const val FORCE_EXIT_TIMEOUT_MILLIS = 2_500L
+    private const val POLL_INTERVAL_MILLIS = 50L
+    private const val COMMAND_TIMEOUT_MILLIS = 3_000L
     private const val SNAPSHOT_CACHE_TTL_MILLIS = 2_000L
 
-   private val osName = System.getProperty("os.name", "").lowercase()
-   private val isWindows = osName.contains("win")
-   private val isMac = osName.contains("mac")
+    private val osName = System.getProperty("os.name", "").lowercase()
+    private val isWindows = osName.contains("win")
+    private val isMac = osName.contains("mac")
 
     @Volatile
     private var cachedSnapshots: Pair<Long, List<ProcessSnapshot>>? = null
 
-   /**
+    /**
+     * 主动清除进程快照缓存，确保随后的进程状态查询获取最新结果。
+     */
+    fun invalidateSnapshotCache() {
+        cachedSnapshots = null
+    }
+
+    /**
      * 检测指定特征的进程是否在运行。
      */
     fun isProcessRunning(
         matchPatterns: List<String>,
-        excludePatterns: List<String> = emptyList()
+        excludePatterns: List<String> = emptyList(),
+        forceRefresh: Boolean = false
     ): Boolean {
-        return findProcessPids(matchPatterns, excludePatterns).isNotEmpty()
+        return findProcessPids(matchPatterns, excludePatterns, forceRefresh).isNotEmpty()
     }
 
     /**
@@ -39,10 +47,11 @@ object HostProcessManager {
      */
     fun findProcessPids(
         matchPatterns: List<String>,
-        excludePatterns: List<String> = emptyList()
+        excludePatterns: List<String> = emptyList(),
+        forceRefresh: Boolean = false
     ): List<Long> {
         if (matchPatterns.isEmpty()) return emptyList()
-        return (readProcessSnapshots() ?: return emptyList())
+        return (readProcessSnapshots(forceRefresh) ?: return emptyList())
             .filter { snapshot -> snapshot.matches(matchPatterns, excludePatterns) }
             .map(ProcessSnapshot::pid)
     }
@@ -92,14 +101,25 @@ object HostProcessManager {
         if (!isWindows) {
             val gracefulRequestSent = requestGracefulExit(bundleId, rootPids)
             if (gracefulRequestSent && waitUntilStopped(ownedPids, 1_000L)) {
-                return areProcessesStopped(matchPatterns + scopedServerPatterns, excludePatterns)
+                invalidateSnapshotCache()
+                if (areProcessesStopped(matchPatterns + scopedServerPatterns, excludePatterns)) {
+                    return true
+                }
             }
         }
 
         // 强杀所有归属进程
         forceStopOwnedProcesses(ownedPids, rootPids, snapshots)
         val stopped = waitUntilStopped(ownedPids, FORCE_EXIT_TIMEOUT_MILLIS)
-        return stopped && areProcessesStopped(matchPatterns + scopedServerPatterns, excludePatterns)
+        invalidateSnapshotCache()
+        val allStopped = stopped && areProcessesStopped(matchPatterns + scopedServerPatterns, excludePatterns)
+        if (!allStopped) {
+            // 给系统内核极短时间（200ms）完成僵尸进程回收与文件锁释放，并再次确认
+            delay(200)
+            invalidateSnapshotCache()
+            return areProcessesStopped(matchPatterns + scopedServerPatterns, excludePatterns)
+        }
+        return true
     }
 
    private fun areProcessesStopped(
@@ -153,7 +173,13 @@ object HostProcessManager {
             val depthByPid = buildProcessDepths(ownedPids, snapshots)
             ownedPids.sortedByDescending { depthByPid[it] ?: 0 }.forEach { pid ->
                 if (!isPidAlive(pid)) return@forEach
-                runCommand("kill", "-9", pid.toString())
+                // 优先使用 JVM 原生强制终止，避免多次 fork 外部 kill 子进程的高昂开销
+                ProcessHandle.of(pid).ifPresent { handle ->
+                    runCatching { handle.destroyForcibly() }
+                }
+                if (isPidAlive(pid)) {
+                    runCommand("kill", "-9", pid.toString())
+                }
             }
         }
     }
@@ -310,21 +336,45 @@ object HostProcessManager {
             val file = File(customPath)
             return runLaunchCommand(listOf(file.absolutePath), environment, waitForExit = false, workingDir = file.parentFile)
         }
-        val command = if (customPath != null) {
-            val target = File(customPath)
-            if (!target.isDirectory) return false
-            listOf("/usr/bin/open", "-n", target.absolutePath)
+        val targetApp = if (customPath != null) {
+            File(customPath).takeIf(File::isDirectory) ?: return false
         } else {
             val systemApp = File("/Applications/$defaultAppName.app")
             val userApp = File(System.getProperty("user.home"), "Applications/$defaultAppName.app")
-            val target = listOf(systemApp, userApp).firstOrNull(File::isDirectory)
-            if (target != null) {
-                listOf("/usr/bin/open", "-n", target.absolutePath)
-            } else {
-                listOf("/usr/bin/open", "-n", "-a", defaultAppName)
-            }
+            listOf(systemApp, userApp).firstOrNull(File::isDirectory)
         }
-        return runLaunchCommand(command, environment, waitForExit = true)
+
+        if (targetApp != null) {
+            val openCommand = buildList {
+                add("/usr/bin/open")
+                add("-n")
+                environment?.forEach { (key, value) ->
+                    add("--env")
+                    add("$key=$value")
+                }
+                add(targetApp.absolutePath)
+            }
+            val ok = runLaunchCommand(openCommand, environment, waitForExit = true)
+            if (ok) return true
+            // 若 open --env 遭遇旧系统或参数异常，降级尝试无 --env 的标准 open 命令
+            if (!environment.isNullOrEmpty()) {
+                val fallbackOpen = listOf("/usr/bin/open", "-n", targetApp.absolutePath)
+                if (runLaunchCommand(fallbackOpen, environment, waitForExit = true)) return true
+            }
+            return false
+        } else {
+            val openCommand = buildList {
+                add("/usr/bin/open")
+                add("-n")
+                environment?.forEach { (key, value) ->
+                    add("--env")
+                    add("$key=$value")
+                }
+                add("-a")
+                add(defaultAppName)
+            }
+            return runLaunchCommand(openCommand, environment, waitForExit = true)
+        }
     }
 
     private fun launchLinux(
@@ -379,7 +429,7 @@ object HostProcessManager {
             processBuilder.environment().remove("CLOUD_CODE_URL")
             environment?.forEach { (key, value) -> processBuilder.environment()[key] = value }
             val process = processBuilder.start()
-            if (waitForExit) {
+            val success = if (waitForExit) {
                 val exited = process.waitFor(COMMAND_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
                 if (!exited) {
                     process.destroy()
@@ -394,6 +444,10 @@ object HostProcessManager {
                 val exited = process.waitFor(300, TimeUnit.MILLISECONDS)
                 !exited || process.exitValue() == 0
             }
+            if (success) {
+                invalidateSnapshotCache()
+            }
+            success
         } catch (_: Exception) {
             false
         }
