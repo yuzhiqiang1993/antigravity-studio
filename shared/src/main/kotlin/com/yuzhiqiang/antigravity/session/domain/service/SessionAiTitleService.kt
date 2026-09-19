@@ -79,10 +79,12 @@ class SessionAiTitleService(
         private const val DEFAULT_PROJECT_ID = "cloudaicompanion-enterprise"
 
 
-        // 真实 Cloud Code streamGenerateContent 接口端点（对齐 Cockpit STREAM_GENERATE_ENDPOINTS）
+        private val cachedProjectIds = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+        // 真实 Cloud Code streamGenerateContent 接口端点（优先正式生产环境，次选 daily 降级）
         private val STREAM_GENERATE_ENDPOINTS = listOf(
-            "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent",
-            "https://cloudcode-pa.googleapis.com/v1internal:streamGenerateContent"
+            "https://cloudcode-pa.googleapis.com/v1internal:streamGenerateContent",
+            "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent"
         )
 
         // 官方候选模型梯队（限定官方 Gemini 模型）
@@ -140,11 +142,22 @@ Quality Contrast Examples:
         taskFile: File?,
         dbFile: File?,
         cliHistoryFile: File?,
+        planFile: File? = null,
+        walkthroughFile: File? = null,
         language: AppLanguage = I18nManager.currentLanguage
     ): String {
         return try {
-            // 1. 抽取会话代表性文本上下文（首条提问 + 最终目标）
-            val contextText = extractConversationContext(transcriptFile, taskFile, dbFile, cliHistoryFile, sessionId)
+            // 1. 抽取会话代表性文本上下文（工程核心文档 + 实质性用户诉求 + 最终成果摘要）
+            val contextText = extractConversationContext(
+                transcriptFile = transcriptFile,
+                taskFile = taskFile,
+                dbFile = dbFile,
+                cliHistoryFile = cliHistoryFile,
+                sessionId = sessionId,
+                planFile = planFile,
+                walkthroughFile = walkthroughFile,
+                language = language
+            )
 
             // 2. 若存在可用账号凭据，尝试调用云端真实大模型 LLM 生成高质量标题（带 9 秒总超时）
             val llmTitle = withTimeoutOrNull(9_000L) {
@@ -154,13 +167,29 @@ Quality Contrast Examples:
                 return llmTitle
             }
 
-            // 3. 降级走本地高阶语义提炼引擎（结构化清洗、动宾提取、智能重组）
-            localSemanticRefine(contextText, currentTitle, sessionId, language)
+            // 3. 降级走本地高阶语义提炼引擎（优先复用工程文档标题、结构化清洗、动宾提取、智能重组）
+            localSemanticRefine(
+                contextText = contextText,
+                currentTitle = currentTitle,
+                sessionId = sessionId,
+                planFile = planFile,
+                walkthroughFile = walkthroughFile,
+                taskFile = taskFile,
+                language = language
+            )
         } catch (ce: CancellationException) {
             throw ce
         } catch (error: Throwable) {
             AppLog.w(TAG, error) { "AI 提炼会话标题发生异常，使用本地增强语义引擎兜底: ${error.message}" }
-            localSemanticRefine("", currentTitle, sessionId, language)
+            localSemanticRefine(
+                contextText = "",
+                currentTitle = currentTitle,
+                sessionId = sessionId,
+                planFile = planFile,
+                walkthroughFile = walkthroughFile,
+                taskFile = taskFile,
+                language = language
+            )
         }
     }
 
@@ -209,12 +238,19 @@ Quality Contrast Examples:
             CANDIDATE_MODELS
         }
 
+        val projectId = resolveProjectId(account, token)
+        val client = if (account.proxyConfig?.isValid() == true) {
+            com.yuzhiqiang.antigravity.network.AccountHttpClientRegistry.getApiClient(account)
+        } else {
+            httpClient
+        }
+
         // 端点与模型交错轮询降级
         for (endpoint in STREAM_GENERATE_ENDPOINTS) {
             for (model in modelsToTry) {
                 try {
                     val requestPayload = buildJsonObject {
-                        put("project", DEFAULT_PROJECT_ID)
+                        put("project", projectId)
                         put("model", model)
                         putJsonObject("request") {
                             putJsonArray("contents") {
@@ -234,7 +270,7 @@ Quality Contrast Examples:
                         }
                     }
 
-                    val response = httpClient.post(endpoint) {
+                    val response = client.post(endpoint) {
                         contentType(ContentType.Application.Json)
                         header(HttpHeaders.Authorization, "Bearer $token")
                         header(HttpHeaders.UserAgent, USER_AGENT)
@@ -261,6 +297,41 @@ Quality Contrast Examples:
             }
         }
         return null
+    }
+
+    private suspend fun resolveProjectId(account: com.yuzhiqiang.antigravity.domain.model.account.AccountInfo, token: String): String {
+        cachedProjectIds[account.email]?.let { return it }
+        return try {
+            withTimeoutOrNull(2500L) {
+                val client = if (account.proxyConfig?.isValid() == true) {
+                    com.yuzhiqiang.antigravity.network.AccountHttpClientRegistry.getApiClient(account)
+                } else {
+                    httpClient
+                }
+                for (endpoint in STREAM_GENERATE_ENDPOINTS) {
+                    val host = endpoint.substringBefore("/v1internal")
+                    try {
+                        val response = client.post("$host/v1internal:loadCodeAssist") {
+                            header(HttpHeaders.Authorization, "Bearer $token")
+                            header(HttpHeaders.UserAgent, USER_AGENT)
+                            contentType(ContentType.Application.Json)
+                            setBody("""{"metadata":{"ideType":"ANTIGRAVITY"}}""")
+                        }
+                        if (response.status == HttpStatusCode.OK) {
+                            val root = json.parseToJsonElement(response.bodyAsText()) as? JsonObject
+                            val p = root?.get("cloudaicompanionProject")?.jsonPrimitive?.contentOrNull
+                            if (!p.isNullOrBlank()) {
+                                cachedProjectIds[account.email] = p
+                                return@withTimeoutOrNull p
+                            }
+                        }
+                    } catch (_: Throwable) {}
+                }
+                null
+            } ?: DEFAULT_PROJECT_ID
+        } catch (_: Throwable) {
+            DEFAULT_PROJECT_ID
+        }
     }
 
     /**
@@ -358,6 +429,7 @@ Quality Contrast Examples:
             var candidate = line
                 .replace(Regex("""^[#*\->\d.\s]+"""), "") // 先去除开头的 Markdown 标记、引用、序号
                 .replace(Regex("""^(?:最终标题|最终答案|建议标题|推荐标题|会话标题|新标题|标题|Title|Suggested Title|Session Title|Final Title|Recommended Title|Proposed Title)[：:]\s*""", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("""^[【\[].*?[】\]][:：]?\s*"""), "")
                 .replace(Regex("""[#*"'“'”`]"""), "")
                 .trim()
 
@@ -367,14 +439,16 @@ Quality Contrast Examples:
             val formatted = SessionTitleGenerator.formatCleanTitle(candidate, language)
 
             val cleanLabel = formatted.trimEnd('：', ':', ' ')
-            if (cleanLabel in genericLabels) continue
+            if (cleanLabel in genericLabels || cleanLabel.startsWith("【初始诉求") || cleanLabel.startsWith("【用户指令")) continue
 
             // 校验合法性：
-            // 中文环境：必须包含中文字符，长度在 4 到 35 字之间，不包含 XML 标签
+            // 中文环境：优先包含中文字符，长度在 4 到 35 字之间；若模型输出纯英文技术标题，长度在 4 到 60 字符且不包含 XML 标签时也视为合法，避免误杀
             // 英文环境：必须包含英文字母，长度在 3 到 60 字符之间，不包含 XML 标签
             val isValid = if (language == AppLanguage.ZH_CN) {
                 val hasChinese = formatted.any { it.code in 0x4E00..0x9FFF }
-                hasChinese && formatted.length in 4..35 && !formatted.startsWith("<")
+                val hasLetter = formatted.any { it.isLetter() }
+                (hasChinese && formatted.length in 4..35 && !formatted.startsWith("<")) ||
+                        (!hasChinese && hasLetter && formatted.length in 4..60 && !formatted.startsWith("<"))
             } else {
                 val hasLetter = formatted.any { it.isLetter() }
                 hasLetter && formatted.length in 3..60 && !formatted.startsWith("<")
@@ -418,12 +492,19 @@ Quality Contrast Examples:
         dbFile: File?,
         cliHistoryFile: File?,
         sessionId: String,
+        planFile: File? = null,
+        walkthroughFile: File? = null,
         language: AppLanguage = AppLanguage.ZH_CN
     ): String {
         val userInputs = mutableListOf<String>()
         var lastAssistantResponse = ""
 
-        // 1. 尝试从 transcript.jsonl 中首尾双向提取（用户初始诉求 + 最终收尾指令 + 最终成果摘要）
+        // 0. 优先提取工程规划或成果总结文档中的核心标题
+        val docTitle = SessionTitleGenerator.extractTitleFromMarkdown(planFile)
+            ?: SessionTitleGenerator.extractTitleFromMarkdown(walkthroughFile)
+            ?: SessionTitleGenerator.extractTitleFromMarkdown(taskFile)
+
+        // 1. 尝试从 transcript.jsonl 中提取
         if (transcriptFile != null && transcriptFile.exists() && transcriptFile.length() > 0L) {
             try {
                 transcriptFile.useLines { lines ->
@@ -469,14 +550,7 @@ Quality Contrast Examples:
 
         // 3. 尝试从 task.md 提取
         if (userInputs.isEmpty() && taskFile != null && taskFile.exists()) {
-            try {
-                taskFile.useLines { lines ->
-                    lines.firstOrNull { it.isNotBlank() }?.let {
-                        val cleaned = it.removePrefix("#").trim()
-                        if (cleaned.isNotBlank()) userInputs.add(cleaned)
-                    }
-                }
-            } catch (_: Throwable) {}
+            SessionTitleGenerator.extractTitleFromMarkdown(taskFile)?.let { userInputs.add(it) }
         }
 
         // 4. 尝试从 cli history 提取
@@ -498,17 +572,28 @@ Quality Contrast Examples:
             } catch (_: Throwable) {}
         }
 
+        // 过滤掉纯闲聊或纯确认的无意义词
+        val meaningfulInputs = userInputs.filter { input ->
+            !SessionTitleGenerator.isTrivialPrompt(input) && input.length >= 3
+        }
+        val effectiveInputs = if (meaningfulInputs.isNotEmpty()) meaningfulInputs else userInputs
+
         val resultBuilder = StringBuilder()
         val isZh = language == AppLanguage.ZH_CN
-        if (userInputs.isNotEmpty()) {
-            if (userInputs.size <= 3) {
+
+        if (!docTitle.isNullOrBlank()) {
+            resultBuilder.append(if (isZh) "【工程核心目标】：\n$docTitle\n\n" else "[Project Core Goal]:\n$docTitle\n\n")
+        }
+
+        if (effectiveInputs.isNotEmpty()) {
+            if (effectiveInputs.size <= 3) {
                 resultBuilder.append(if (isZh) "【用户指令脉络】：\n" else "[User Instructions Context]:\n")
-                resultBuilder.append(userInputs.joinToString("\n---\n"))
+                resultBuilder.append(effectiveInputs.joinToString("\n---\n"))
             } else {
                 resultBuilder.append(if (isZh) "【初始诉求】：\n" else "[Initial Request]:\n")
-                resultBuilder.append(userInputs.take(2).joinToString("\n---\n"))
+                resultBuilder.append(effectiveInputs.take(2).joinToString("\n---\n"))
                 resultBuilder.append(if (isZh) "\n\n【最终收尾指令】：\n" else "\n\n[Final Instruction]:\n")
-                resultBuilder.append(userInputs.takeLast(2).joinToString("\n---\n"))
+                resultBuilder.append(effectiveInputs.takeLast(2).joinToString("\n---\n"))
             }
         }
 
@@ -527,10 +612,23 @@ Quality Contrast Examples:
         contextText: String,
         currentTitle: String?,
         sessionId: String,
+        planFile: File? = null,
+        walkthroughFile: File? = null,
+        taskFile: File? = null,
         language: AppLanguage = AppLanguage.ZH_CN
     ): String {
         val isZh = language == AppLanguage.ZH_CN
-        // 1. 全局扫描整个对话上下文中是否存在长错误堆栈、异常或关键组件类名
+
+        // 1. 最高优先级：从权威工程文档中提取一级标题（方案设计计划或验证总结）
+        val docTitle = SessionTitleGenerator.extractTitleFromMarkdown(planFile)
+            ?: SessionTitleGenerator.extractTitleFromMarkdown(walkthroughFile)
+            ?: SessionTitleGenerator.extractTitleFromMarkdown(taskFile)
+
+        if (!docTitle.isNullOrBlank()) {
+            return docTitle
+        }
+
+        // 2. 全局扫描整个对话上下文中是否存在长错误堆栈、异常或关键组件类名
         if (contextText.contains("Resolved 'dirty' @Composable scopes", ignoreCase = true) ||
             contextText.contains("Exception", ignoreCase = true) ||
             contextText.contains("Error", ignoreCase = true) ||
@@ -542,13 +640,57 @@ Quality Contrast Examples:
             }
         }
 
-        // 2. 识别常见高频技术与运维动作指令
-        val firstLine = contextText.lines().firstOrNull { it.isNotBlank() && !it.startsWith("<") }?.trim().orEmpty()
-        val textToProcess = if (firstLine.isNotBlank()) {
-            firstLine
+        // 3. 从 contextText 中提取所有实质性的指令行（彻底过滤结构性标签和无意义词，杜绝输出【初始诉求】：等标记）
+        val structuralHeaderRegex = Regex("""^[【\[].*?[】\]][:：]?\s*$""")
+        val rawCandidates = contextText.lines()
+            .map { it.trim() }
+            .filter { line ->
+                line.isNotBlank() &&
+                        !line.startsWith("<") &&
+                        !line.startsWith("---") &&
+                        !line.startsWith("[代码块") &&
+                        !line.startsWith("[Code block") &&
+                        !line.startsWith("……") &&
+                        !line.startsWith("...") &&
+                        !structuralHeaderRegex.matches(line)
+            }
+            .map { line ->
+                line.replace(Regex("""^[【\[].*?[】\]][:：]?\s*"""), "").trim()
+            }
+            .filter { it.isNotBlank() }
+
+        // 过滤无意义短语，寻找首个具备充分信息量的技术指令
+        var selectedLine = ""
+        for (candidate in rawCandidates) {
+            val cleaned = SessionTitleGenerator.cleanRawPrompt(candidate)
+            if (cleaned.isNotBlank() && !SessionTitleGenerator.isTrivialPrompt(cleaned) && cleaned.length >= 4) {
+                selectedLine = cleaned
+                break
+            }
+        }
+
+        // 若正向未找到长指令，倒序找一个非无意义词
+        if (selectedLine.isBlank()) {
+            for (candidate in rawCandidates.reversed()) {
+                val cleaned = SessionTitleGenerator.cleanRawPrompt(candidate)
+                if (cleaned.isNotBlank() && !SessionTitleGenerator.isTrivialPrompt(cleaned) && cleaned.length >= 3) {
+                    selectedLine = cleaned
+                    break
+                }
+            }
+        }
+
+        val textToProcess = if (selectedLine.isNotBlank()) {
+            selectedLine
         } else {
             currentTitle?.takeIf {
-                it.isNotBlank() && !it.startsWith("会话 ") && !it.startsWith("Session ") && !it.startsWith("<") && !it.startsWith("Chat (")
+                it.isNotBlank() &&
+                        !it.startsWith("会话 ") &&
+                        !it.startsWith("Session ") &&
+                        !it.startsWith("<") &&
+                        !it.startsWith("Chat (") &&
+                        !it.startsWith("【初始诉求") &&
+                        !it.startsWith("【用户指令")
             } ?: ""
         }
 
@@ -570,16 +712,18 @@ Quality Contrast Examples:
         val clean = SessionTitleGenerator.cleanRawPrompt(text)
         val formatted = SessionTitleGenerator.formatCleanTitle(clean, language)
 
+        // 如果提炼结果为空或仍是无意义前缀，做安全回退
+        if (formatted.isBlank() || formatted.startsWith("【初始诉求") || formatted.startsWith("【用户指令")) {
+            return if (isZh) "研发任务 ${sessionId.take(8)}" else "Dev Task ${sessionId.take(8)}"
+        }
+
         // 如果提炼结果与当前标题一模一样，执行深度结构重组，赋予差异化辨识度
-        if (formatted.equals(currentTitle?.trim(), ignoreCase = true) || formatted.isBlank()) {
+        if (formatted.equals(currentTitle?.trim(), ignoreCase = true)) {
             val sentences = formatted.split(Regex("""[，,、：:\s]+""")).filter { it.isNotBlank() }
             if (sentences.size >= 2) {
                 return if (isZh) "${sentences.first()}与${sentences.last()}" else "${sentences.first()} & ${sentences.last()}"
             }
-            if (formatted.isNotBlank()) {
-                return if (isZh) "深度推进：$formatted" else "In-depth: $formatted"
-            }
-            return if (isZh) "研发任务 ${sessionId.take(8)}" else "Dev Task ${sessionId.take(8)}"
+            return if (isZh) "深度推进：$formatted" else "In-depth: $formatted"
         }
 
         return formatted

@@ -101,10 +101,56 @@ class SessionAiTitleServiceTest {
         assertTrue(enTitle.contains("Troubleshoot") || enTitle.contains("analyze"))
         assertTrue(enTitle.contains("NullPointerException"))
 
-        val taskZh = titleService.localSemanticRefine("", null, "abcdef123456", AppLanguage.ZH_CN)
-        val taskEn = titleService.localSemanticRefine("", null, "abcdef123456", AppLanguage.EN_US)
+        val taskZh = titleService.localSemanticRefine("", null, "abcdef123456", language = AppLanguage.ZH_CN)
+        val taskEn = titleService.localSemanticRefine("", null, "abcdef123456", language = AppLanguage.EN_US)
         assertEquals("研发任务 abcdef12", taskZh)
         assertEquals("Dev Task abcdef12", taskEn)
+    }
+
+    @Test
+    fun localSemanticRefine_neverOutputsStructuralPrefix() {
+        val rawContextWithStructuralTags = """
+            【初始诉求】：
+            hi，你是什么模型
+            ---
+            仔细熟悉当前项目架构与模块设计
+
+            【最终收尾指令】：
+            push
+        """.trimIndent()
+
+        val refinedZh = titleService.localSemanticRefine(
+            contextText = rawContextWithStructuralTags,
+            currentTitle = "Inquiring About AI Model",
+            sessionId = "918b682a-ce33-4673-aadc-d70643bbeb92",
+            language = AppLanguage.ZH_CN
+        )
+
+        // 绝不可返回【初始诉求】：或包含结构标签
+        assertTrue(!refinedZh.contains("【初始诉求"), "标题绝对不能包含【初始诉求】结构标记: $refinedZh")
+        assertTrue(!refinedZh.startsWith("【"), "标题不能以【标记开头: $refinedZh")
+        assertTrue(refinedZh.contains("熟悉") || refinedZh.contains("架构") || refinedZh.contains("设计"), "标题应精准提炼实质指令: $refinedZh")
+    }
+
+    @Test
+    fun localSemanticRefine_prioritizesPlanAndWalkthroughDocs() {
+        val tempDir = java.io.File(System.getProperty("java.io.tmpdir"), "doc_title_test_${System.currentTimeMillis()}").apply { mkdirs() }
+        try {
+            val planFile = java.io.File(tempDir, "implementation_plan.md")
+            planFile.writeText("# 纳管官方 IDE 插件（VS Code / JetBrains / Zed）实现方案\n\n详细背景与架构决策...")
+
+            val titleFromDoc = titleService.localSemanticRefine(
+                contextText = "【初始诉求】：\nhi\n\n【最终收尾指令】：\npush",
+                currentTitle = "Old Title",
+                sessionId = "test-session-1234",
+                planFile = planFile,
+                language = AppLanguage.ZH_CN
+            )
+
+            assertEquals("纳管官方 IDE 插件（VS Code / JetBrains / Zed）实现方案", titleFromDoc)
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 
     @Test

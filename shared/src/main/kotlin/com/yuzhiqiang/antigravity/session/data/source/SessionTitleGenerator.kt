@@ -17,10 +17,55 @@ import java.io.File
  */
 object SessionTitleGenerator {
 
-    private val TRIVIAL_WORDS = setOf(
+    val TRIVIAL_WORDS = setOf(
         "开始", "继续", "好的", "确认", "启动", "确定", "运行", "好的收到", "收到", "同意",
+        "执行", "push", "commit", "提交", "开始吧", "可以", "行", "没问题",
+        "你好", "hi", "hello", "在吗", "你是什么模型", "你是谁", "测试",
         "go", "yes", "ok", "run", "start", "continue", "proceed", "done"
     )
+
+    private val TRIVIAL_PATTERNS = listOf(
+        // 问候 + 询问模型/身份，例如 "hi, 你是什么模型", "你好，你是谁", "hello who are you"
+        Regex("""^(?:hi|hello|hey|你好|您好|哈喽|在吗)[\s,，!！?？~～]*(?:你是谁|你是什么模型|你能做什么|你是哪个模型|你是gemini吗|你是gpt吗|介绍一下自己|who are you|what model are you)?[\s,，!！?？~～]*$""", RegexOption.IGNORE_CASE),
+        // 纯询问身份/模型，例如 "你是什么模型", "你是谁", "who are you"
+        Regex("""^(?:你是谁|你是什么模型|你能做什么|你是哪个模型|你是gemini吗|你是gpt吗|介绍一下自己|who are you|what model are you|what can you do)[\s,，!！?？~～]*$""", RegexOption.IGNORE_CASE),
+        // 纯确认/操作单字词，例如 "好的", "收到", "push", "commit", "继续", "开始", "ok"
+        Regex("""^(?:好|好的|收到|行|可以|确定|确认|开始|继续|运行|执行|提交|push|commit|ok|okay|yes|yeah|sure|go|run|start|continue|proceed|done|next)[\s,，!！?？~～]*$""", RegexOption.IGNORE_CASE)
+    )
+
+    fun isTrivialPrompt(text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isBlank()) return true
+        val normalized = trimmed
+            .replace(Regex("""[，,。！？!?\s~～、:：]+"""), "")
+            .lowercase()
+        if (normalized.isBlank()) return true
+        if (normalized in TRIVIAL_WORDS) return true
+        for (pattern in TRIVIAL_PATTERNS) {
+            if (pattern.matches(trimmed)) return true
+        }
+        return false
+    }
+
+    fun extractTitleFromMarkdown(file: File?): String? {
+        if (file == null || !file.exists() || file.length() <= 0L) return null
+        return try {
+            file.useLines { lines ->
+                for (line in lines) {
+                    val trimmed = line.removePrefix("\uFEFF").trim()
+                    if (trimmed.startsWith("#") && !trimmed.startsWith("##")) {
+                        val title = trimmed.removePrefix("#").trim()
+                        if (title.isNotBlank() && !isTrivialPrompt(title) && !title.startsWith("[")) {
+                            return@useLines formatCleanTitle(title)
+                        }
+                    }
+                }
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
 
     private val SLASH_COMMAND_REGEX = Regex(
         """^/(?:boost|teamwork-preview|goal|learn|grill-me|browser|schedule)\s*""",
@@ -108,7 +153,7 @@ object SessionTitleGenerator {
         // 寻找第一个非无意义词且具备充分语义长度的实质性指令
         for (prompt in userPrompts) {
             val normalized = prompt.trim()
-            if (normalized.length >= 4 && normalized !in TRIVIAL_WORDS) {
+            if (normalized.length >= 4 && !isTrivialPrompt(normalized)) {
                 return formatCleanTitle(normalized)
             }
         }
@@ -116,7 +161,7 @@ object SessionTitleGenerator {
         // 若前序全是短语，倒序找最后一条实质指令
         for (prompt in userPrompts.reversed()) {
             val normalized = prompt.trim()
-            if (normalized.length >= 3 && normalized !in TRIVIAL_WORDS) {
+            if (normalized.length >= 3 && !isTrivialPrompt(normalized)) {
                 return formatCleanTitle(normalized)
             }
         }
@@ -131,7 +176,7 @@ object SessionTitleGenerator {
                     ?.removePrefix("\uFEFF")
                     ?.removePrefix("#")
                     ?.trim()
-                    ?.takeIf { it.isNotBlank() && it !in TRIVIAL_WORDS }
+                    ?.takeIf { it.isNotBlank() && !isTrivialPrompt(it) }
                     ?.let { formatCleanTitle(it) }
             }
         } catch (_: Throwable) {
@@ -150,7 +195,7 @@ object SessionTitleGenerator {
                             val json = (Json.parseToJsonElement(cleanedLine) as? kotlinx.serialization.json.JsonObject) ?: continue
                             val display = json["display"]?.jsonPrimitive?.contentOrNull.orEmpty()
                             val cleaned = cleanRawPrompt(display)
-                            if (cleaned.isNotBlank() && cleaned !in TRIVIAL_WORDS) {
+                            if (cleaned.isNotBlank() && !isTrivialPrompt(cleaned)) {
                                 candidates.add(cleaned)
                             }
                         } catch (_: Throwable) {}
@@ -182,11 +227,12 @@ object SessionTitleGenerator {
         text = text.replace(Regex("""^/[a-zA-Z0-9_\-]+\s*"""), "")
         text = text.replace(Regex("""^[#*\-`\s]+"""), "")
         text = text.replace(Regex("""^\*{0,2}(?:Task|任务)\*{0,2}[:：]\s*""", RegexOption.IGNORE_CASE), "")
+        text = text.replace(Regex("""^[【\[].*?[】\]][:：]?\s*"""), "")
 
         // 4. 提取首个有效行
         for (line in text.lines()) {
-            val trimmed = line.trim()
-            if (trimmed.isNotBlank() && !trimmed.startsWith("<") && !trimmed.startsWith(">") && !trimmed.startsWith("#")) {
+            val trimmed = line.trim().replace(Regex("""^[【\[].*?[】\]][:：]?\s*"""), "").trim()
+            if (trimmed.isNotBlank() && !trimmed.startsWith("<") && !trimmed.startsWith(">") && !trimmed.startsWith("#") && !trimmed.startsWith("---")) {
                 return trimmed
             }
         }
@@ -201,7 +247,7 @@ object SessionTitleGenerator {
         val sentence = sentences.firstOrNull { it.length >= 6 }
             ?: if (clean.length >= 4) clean else sentences.firstOrNull() ?: clean
 
-        val maxLen = if (language == AppLanguage.EN_US) 60 else 36
+        val maxLen = if (language == AppLanguage.EN_US) 60 else 48
         return if (sentence.length > maxLen) {
             "${sentence.take(maxLen)}..."
         } else {

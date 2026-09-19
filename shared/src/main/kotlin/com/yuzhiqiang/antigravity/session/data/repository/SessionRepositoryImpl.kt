@@ -267,6 +267,8 @@ class SessionRepositoryImpl(
                 currentTitle = summary.title,
                 transcriptFile = targetTranscript,
                 taskFile = if (sessionBrainDir.exists()) File(sessionBrainDir, "task.md") else null,
+                planFile = if (sessionBrainDir.exists()) File(sessionBrainDir, "implementation_plan.md") else null,
+                walkthroughFile = if (sessionBrainDir.exists()) File(sessionBrainDir, "walkthrough.md") else null,
                 dbFile = if (dbFile.exists()) dbFile else null,
                 cliHistoryFile = if (summary.sourceType == SessionSourceType.CLI) File(source.rootDir, "history.jsonl") else null,
                 language = language
