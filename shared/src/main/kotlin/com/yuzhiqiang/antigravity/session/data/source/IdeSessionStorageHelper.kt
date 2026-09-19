@@ -59,7 +59,17 @@ internal object IdeSessionStorageHelper {
                             if (blob != null && blob.isNotEmpty()) {
                                 val fields = ProtobufLite.readFields(blob)
                                 val rawUri = ProtobufLite.findField(fields, 7, 2)?.asString().orEmpty()
-                                WorkspacePathUtils.sanitizeWorkspacePath(rawUri)
+                                if (rawUri.isNotBlank()) {
+                                    WorkspacePathUtils.sanitizeWorkspacePath(rawUri)
+                                } else {
+                                    val f1 = ProtobufLite.findField(fields, 1, 2)?.bytes
+                                    if (f1 != null && f1.isNotEmpty()) {
+                                        val f1Fields = ProtobufLite.readFields(f1)
+                                        val subUri = ProtobufLite.findField(f1Fields, 1, 2)?.asString()
+                                            ?: ProtobufLite.findField(f1Fields, 2, 2)?.asString().orEmpty()
+                                        WorkspacePathUtils.sanitizeWorkspacePath(subUri)
+                                    } else ""
+                                }
                             } else ""
                         } else ""
                     }
@@ -101,17 +111,17 @@ internal object IdeSessionStorageHelper {
                     }
                     val blob = existingBlob
                     if (blob != null && blob.isNotEmpty()) {
+                        val cleanPath = WorkspacePathUtils.sanitizeWorkspacePath(newWorkspacePath)
                         val newUri = if (newWorkspacePath.startsWith("file://") || newWorkspacePath.startsWith("vscode-remote://") || newWorkspacePath.startsWith("ssh://")) {
                             newWorkspacePath
                         } else {
-                            "file://$newWorkspacePath"
+                            "file://$cleanPath"
                         }
-                        val updatedBlob = replaceField7InBlob(blob, newUri)
-                        if (updatedBlob != null) {
-                            conn.prepareStatement("UPDATE trajectory_metadata_blob SET data = ? WHERE id = 'main'").use { pstmt ->
-                                pstmt.setBytes(1, updatedBlob)
-                                pstmt.executeUpdate()
-                            }
+                        val dir = File(cleanPath).takeIf { it.exists() && it.isDirectory }
+                        val updatedBlob = com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService.updateTrajectoryMetadataBlob(blob, newUri, dir)
+                        conn.prepareStatement("UPDATE trajectory_metadata_blob SET data = ? WHERE id = 'main'").use { pstmt ->
+                            pstmt.setBytes(1, updatedBlob)
+                            pstmt.executeUpdate()
                         }
                     }
                 }

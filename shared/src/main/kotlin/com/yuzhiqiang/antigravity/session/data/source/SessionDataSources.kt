@@ -284,14 +284,15 @@ class SessionDataSource(
 
         // 汇总会话涉及的所有工作区路径（支持多工程关联）
         val allWorkspaces = mutableListOf<String>()
-        if (customWorkspace != null && customWorkspace.isNotBlank()) {
+        if (!customWorkspace.isNullOrBlank()) {
             allWorkspaces.add(WorkspacePathUtils.sanitizeWorkspacePath(customWorkspace))
-        }
-        appFallback?.workspacePaths?.forEach { ws ->
-            if (ws.isNotBlank()) allWorkspaces.add(WorkspacePathUtils.sanitizeWorkspacePath(ws))
-        }
-        if (workspacePath.isNotBlank()) {
-            allWorkspaces.add(workspacePath)
+        } else {
+            appFallback?.workspacePaths?.forEach { ws ->
+                if (ws.isNotBlank()) allWorkspaces.add(WorkspacePathUtils.sanitizeWorkspacePath(ws))
+            }
+            if (workspacePath.isNotBlank()) {
+                allWorkspaces.add(workspacePath)
+            }
         }
         val distinctWorkspaces = allWorkspaces.distinct()
 
@@ -517,13 +518,25 @@ class SessionDataSource(
             existing["workspacePath"] = JsonPrimitive(cleanPath)
         }
 
-        // 对齐 Cockpit：若存在物理 SQLite 库，同步原位更新 trajectory_metadata_blob (field 7)，确保外部 VS Code 无缝感知
+        // 同步原位更新物理 SQLite 库中的 trajectory_metadata_blob (Field 1 与 Field 7)
         val dbFile = File(conversationsDir, "$sessionId.db")
         if (dbFile.exists()) {
             IdeSessionStorageHelper.updateWorkspaceInDb(dbFile, cleanPath)
         }
 
-        return metaSuccess
+        // 全宿主物理同步（App pb / IDE state.vscdb / CLI history）
+        val hostOk = runCatching {
+            val home = rootDir.parentFile?.parentFile ?: File(System.getProperty("user.home") ?: "")
+            SessionHostSyncService.syncWorkspace(
+                sourceType = sourceType,
+                sessionId = sessionId,
+                newWorkspacePath = cleanPath,
+                userHome = home,
+                stateDbFile = stateDbFile
+            )
+        }.getOrDefault(false)
+
+        return metaSuccess || hostOk
     }
 
 
