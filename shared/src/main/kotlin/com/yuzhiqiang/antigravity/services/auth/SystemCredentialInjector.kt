@@ -92,6 +92,12 @@ internal interface SystemCredentialStore {
     fun restore(snapshot: SystemCredentialSnapshot): Result<Unit>
 }
 
+internal object NoOpSystemCredentialStore : SystemCredentialStore {
+    override fun capture(): Result<SystemCredentialSnapshot> = Result.success(SystemCredentialSnapshot.NoOp)
+    override fun inject(account: AccountInfo): Result<Unit> = Result.success(Unit)
+    override fun restore(snapshot: SystemCredentialSnapshot): Result<Unit> = Result.success(Unit)
+}
+
 /**
  * App language server 使用的系统级安全凭据存储。
  *

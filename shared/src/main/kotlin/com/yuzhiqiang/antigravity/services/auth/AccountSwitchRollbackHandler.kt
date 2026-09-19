@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
  */
 internal class AccountSwitchRollbackHandler(
     private val accountStore: AccountStore,
-    private val systemCredentialStore: SystemCredentialStore
+    private val systemCredentialStore: SystemCredentialStore = NoOpSystemCredentialStore
 ) {
     suspend fun rollbackNonCancellable(
         request: AccountSwitchSession.Request,

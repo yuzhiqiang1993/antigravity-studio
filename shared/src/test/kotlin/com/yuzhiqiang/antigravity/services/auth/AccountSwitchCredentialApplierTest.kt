@@ -67,6 +67,53 @@ class AccountSwitchCredentialApplierTest {
         assertEquals("old-id", persistedTarget.tokens.idToken)
     }
 
+    @Test
+    fun keychainStoreIsNotInvokedDuringCaptureOrApply() = runBlocking {
+        var captureCalled = false
+        var injectCalled = false
+        val mockSystemStore = object : SystemCredentialStore {
+            override fun capture(): Result<SystemCredentialSnapshot> {
+                captureCalled = true
+                error("capture should not be invoked")
+            }
+
+            override fun inject(account: AccountInfo): Result<Unit> {
+                injectCalled = true
+                error("inject should not be invoked")
+            }
+
+            override fun restore(snapshot: SystemCredentialSnapshot): Result<Unit> = Result.success(Unit)
+        }
+
+        val target = account("target", "target@example.com", "refresh")
+        accountStore.upsertAccount(target).getOrThrow()
+
+        val applier = AccountSwitchCredentialApplier(
+            accountStore = accountStore,
+            tokenRefresher = { Result.success(target.tokens) },
+            systemCredentialStore = mockSystemStore
+        )
+
+        val req = request(target)
+        val originalState = applier.captureOriginalState(req)
+        assertEquals(null, originalState.systemCredentialSnapshot)
+        kotlin.test.assertFalse(captureCalled, "SystemCredentialStore.capture must not be called")
+
+        val changes = AppliedChanges()
+        val snapshot = originalState.sharedCredentialsSnapshot
+        applier.applyCredentials(
+            request = req,
+            ideWasRunning = false,
+            appWasRunning = false,
+            changes = changes,
+            sharedCredentialsSnapshot = snapshot
+        )
+
+        kotlin.test.assertFalse(injectCalled, "SystemCredentialStore.inject must not be called")
+        kotlin.test.assertFalse(changes.systemCredentialWriteAttempted, "systemCredentialWriteAttempted must remain false")
+        kotlin.test.assertTrue(changes.sharedCredentialsWritten, "Shared credentials should be written")
+    }
+
     private fun request(target: AccountInfo): AccountSwitchSession.Request {
         return AccountSwitchSession.Request(
             targetAccount = target,
@@ -99,19 +146,5 @@ class AccountSwitchCredentialApplierTest {
             ),
             isActive = isActive
         )
-    }
-
-    private data object NoOpSystemCredentialStore : SystemCredentialStore {
-        override fun capture(): Result<SystemCredentialSnapshot> {
-            return Result.success(SystemCredentialSnapshot.NoOp)
-        }
-
-        override fun inject(account: AccountInfo): Result<Unit> {
-            return Result.success(Unit)
-        }
-
-        override fun restore(snapshot: SystemCredentialSnapshot): Result<Unit> {
-            return Result.success(Unit)
-        }
     }
 }

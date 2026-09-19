@@ -23,7 +23,7 @@ import java.util.TimeZone
 internal class AccountSwitchCredentialApplier(
     private val accountStore: AccountStore,
     private val tokenRefresher: suspend (String) -> Result<OAuthTokens>,
-    private val systemCredentialStore: SystemCredentialStore
+    private val systemCredentialStore: SystemCredentialStore = NoOpSystemCredentialStore
 ) {
     private fun log(stage: String, message: String) {
         AppLog.i("Auth/Switch") { "[$stage] $message" }
@@ -48,17 +48,12 @@ internal class AccountSwitchCredentialApplier(
                 sharedCredentialsSnapshot = accountStore.captureOfficialCredentialsSnapshot().getOrThrow()
                 jetskiTokenSnapshot = captureFileSnapshot(resolveJetskiStandaloneTokenFile())
             }
-            val systemCredentialSnapshot = if (request.applyToAppCli) {
-                systemCredentialStore.capture().getOrThrow()
-            } else {
-                null
-            }
             OriginalState(
                 ideSnapshot = ideSnapshot,
                 appDbSnapshot = appDbSnapshot,
                 sharedCredentialsSnapshot = sharedCredentialsSnapshot,
                 jetskiTokenSnapshot = jetskiTokenSnapshot,
-                systemCredentialSnapshot = systemCredentialSnapshot
+                systemCredentialSnapshot = null
             )
         } catch (error: Exception) {
             sharedCredentialsSnapshot?.close()
@@ -145,15 +140,6 @@ internal class AccountSwitchCredentialApplier(
         changes.sharedCredentialsWritten = true
         changes.appUnavailable = !AppHostManager.isInstalled(request.appInstallationPath)
 
-        // 核心突破：注入系统级安全存储 (macOS Keychain: service=gemini, account=antigravity)
-        log("Keychain注入", "正在向系统钥匙串写入 Antigravity 认证凭据...")
-        changes.systemCredentialWriteAttempted = true
-        val keychainResult = systemCredentialStore.inject(targetAccount)
-        requireStep(
-            keychainResult.isSuccess,
-            "系统钥匙串凭据注入失败: " + keychainResult.exceptionOrNull()?.message
-        )
-
         if (appWasRunning && !request.restartApp) {
             return targetAccount
         }
@@ -175,7 +161,7 @@ internal class AccountSwitchCredentialApplier(
             )
             changes.appDbWritten = true
         }
-        log("App凭据写入完成", "所有文件与系统钥匙串已就绪")
+        log("App凭据写入完成", "所有凭据文件已就绪")
         return targetAccount
     }
 
