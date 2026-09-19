@@ -147,10 +147,10 @@ object CoreStringsEn : CoreStrings {
     override fun hostExtensionPendingUpdate(port: Int) = "Proxy port changed to $port (pending update)"
     override val hostExtensionActiveDesc = "Proxy configured; launch from Studio to connect"
     override val hostExtensionOfficialDirectDesc = "Currently using official direct mode"
-    override val hostIdeSubtitle = "Official customized standalone IDE"
-    override val hostAppSubtitle = "Desktop client & VS Code extension"
+    override val hostIdeSubtitle = "Official standalone IDE"
+    override val hostAppSubtitle = "Official desktop application"
     override val hostCliSubtitle = "Command-line & terminal automation toolkit"
-    override val hostExtensionSubtitle = "Antigravity Extension"
+    override val hostExtensionSubtitle = "Visual Studio Code extension"
 
     override val hostIdeUpdateConfirmTitle = "Update IDE Proxy Config"
     override fun hostIdeUpdateConfirmMessageRunning(endpoint: String, port: Int) =

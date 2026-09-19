@@ -146,10 +146,10 @@ object CoreStringsZh : CoreStrings {
     override fun hostExtensionPendingUpdate(port: Int) = "代理端口已变更为 $port，需更新配置"
     override val hostExtensionActiveDesc = "已接入代理，点击「打开」启动"
     override val hostExtensionOfficialDirectDesc = "未走代理，直连官方服务"
-    override val hostIdeSubtitle = "独立开发环境"
-    override val hostAppSubtitle = "桌面客户端与 VS Code 插件"
+    override val hostIdeSubtitle = "官方定制 IDE"
+    override val hostAppSubtitle = "官方桌面客户端"
     override val hostCliSubtitle = "命令行终端工具"
-    override val hostExtensionSubtitle = "Antigravity 扩展"
+    override val hostExtensionSubtitle = "VS Code 编辑器插件"
 
     override val hostIdeUpdateConfirmTitle = "更新 Antigravity IDE 代理配置"
     override fun hostIdeUpdateConfirmMessageRunning(endpoint: String, port: Int) =
