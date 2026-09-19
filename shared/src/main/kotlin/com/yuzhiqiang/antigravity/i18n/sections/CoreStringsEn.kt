@@ -90,7 +90,7 @@ object CoreStringsEn : CoreStrings {
     override val hostIdeTitle = "Antigravity IDE"
     override val hostAppTitle = "Antigravity 2.0"
     override val hostCliTitle = "Antigravity CLI"
-    override val hostExtensionTitle = "Antigravity Extensions"
+    override val hostExtensionTitle = "Antigravity for VS Code"
 
     override val hostStatusActive = "Active"
     override val hostStatusInactive = "Official Direct"
@@ -100,7 +100,7 @@ object CoreStringsEn : CoreStrings {
     override val hostStatusNeedsUpdate = "Needs Update"
 
     override val hostEnable = "Enable Proxy"
-    override val hostDisable = "Restore Official"
+    override val hostDisable = "Official Direct"
     override val hostLaunch = "Launch"
     override val hostRestart = "Restart"
     override val hostKill = "Kill Process"
@@ -124,9 +124,9 @@ object CoreStringsEn : CoreStrings {
     override val ecosystemCockpitOpenVsxBtn = "Open VSX ↗"
     override val ecosystemCockpitWebsiteBtn = "Website ↗"
 
-    override val hostAppRunning = "Antigravity App is running"
-    override val hostAppReady = "Antigravity App is installed"
-    override val hostAppNotDetected = "Antigravity App installation not detected"
+    override val hostAppRunning = "Antigravity 2.0 is running"
+    override val hostAppReady = "Antigravity 2.0 is installed"
+    override val hostAppNotDetected = "Antigravity 2.0 not detected"
     override fun hostAppPendingUpdate(port: Int) = "Proxy port changed to $port (pending update)"
     override val hostAppActiveDesc = "Proxy configured; launch from Studio to connect"
     override val hostAppOfficialDirectDesc = "Currently using official direct mode"
@@ -141,61 +141,65 @@ object CoreStringsEn : CoreStrings {
     override val hostCliLaunchCommandRequiresProxy = "Please start the local proxy before copying launch command"
     override val hostCliLaunchCommandRequiresIntegration = "Please click 'Enable Proxy' before copying launch command"
  
-    override val hostExtensionRunning = "Extension core process is running"
-    override val hostExtensionReady = "IDE Extension is installed"
-    override val hostExtensionNotDetected = "Official extension not detected"
+    override val hostExtensionRunning = "Antigravity for VS Code is running"
+    override val hostExtensionReady = "Antigravity for VS Code is installed"
+    override val hostExtensionNotDetected = "Antigravity for VS Code not detected"
     override fun hostExtensionPendingUpdate(port: Int) = "Proxy port changed to $port (pending update)"
-    override val hostExtensionActiveDesc = "Proxy configured; use in VS Code to connect"
+    override val hostExtensionActiveDesc = "Proxy configured; launch from Studio to connect"
     override val hostExtensionOfficialDirectDesc = "Currently using official direct mode"
     override val hostIdeSubtitle = "Official customized standalone IDE"
-    override val hostAppSubtitle = "Official standalone desktop application"
+    override val hostAppSubtitle = "Desktop client & VS Code extension"
     override val hostCliSubtitle = "Command-line & terminal automation toolkit"
-    override val hostExtensionSubtitle = "VS Code extension"
+    override val hostExtensionSubtitle = "Antigravity Extension"
 
     override val hostIdeUpdateConfirmTitle = "Update IDE Proxy Config"
     override fun hostIdeUpdateConfirmMessageRunning(endpoint: String, port: Int) =
-        "Proxy port changed to $port. Update configuration and restart IDE now?"
+        "Proxy port changed to $port. Restart Antigravity IDE to apply the updated configuration. Continue?"
 
     override fun hostIdeUpdateConfirmMessageStopped(endpoint: String, port: Int) =
         "Proxy port changed to $port. Update IDE configuration now?"
 
     override val hostIdeEnableConfirmTitle = "Enable IDE Proxy"
     override val hostIdeEnableConfirmMessageRunning =
-        "IDE will use models configured in Studio and restart automatically to apply. Continue?"
+        "IDE will use models configured in Studio. Running instances must be restarted to apply the proxy. Continue?"
     override val hostIdeEnableConfirmMessageStopped =
         "IDE will use models configured in Studio on next launch. Continue?"
     override val hostIdeDisableConfirmTitle = "Restore IDE Direct Mode"
     override val hostIdeDisableConfirmMessageRunning =
-        "Proxy configuration will be cleared and IDE will restart to restore direct mode. Continue?"
+        "Proxy configuration will be cleared and direct mode restored after restarting the running IDE. Continue?"
     override val hostIdeDisableConfirmMessageStopped =
         "Proxy configuration will be cleared to restore direct mode on next launch. Continue?"
-    override val hostIdeUpdatedAndRestarted = "IDE proxy config updated and restarted"
-    override val hostIdeEnabledAndRestarted = "IDE proxy mode enabled and restarted"
+    override val hostIdeUpdatedAndRestarted = "IDE proxy config updated; restart IDE to apply"
+    override val hostIdeEnabledAndRestarted = "IDE proxy enabled; restart IDE to apply"
     override val hostIdeEnabledPendingStart = "IDE proxy mode enabled; will apply on next launch"
     override val hostIdeConfigUpdatedRestartFailed = "Config updated, but failed to auto-restart IDE. Please restart manually"
     override val hostIdeEnableFailed = "Failed to configure Antigravity IDE proxy"
-    override val hostIdeRestoredAndRestarted = "Restored to official direct mode and restarted"
+    override val hostIdeRestoredAndRestarted = "Official direct mode configured; restart IDE to apply"
     override val hostIdeRestored = "Restored to official direct mode"
     override val hostIdeDisableFailed = "Failed to restore official direct mode"
 
     override val hostAppUpdateConfirmTitle = "Update App Proxy Config"
     override fun hostAppUpdateConfirmMessageRunning(endpoint: String, port: Int) =
-        "Proxy port changed to $port. Re-launch from Studio to apply without affecting current windows. Continue?"
+        "Proxy port changed to $port. Restart Antigravity 2.0 to apply the updated configuration. Continue?"
 
     override fun hostAppUpdateConfirmMessageStopped(endpoint: String, port: Int) =
         hostAppUpdateConfirmMessageRunning(endpoint, port)
 
     override val hostAppEnableConfirmTitle = "Enable App Proxy"
     override val hostAppEnableConfirmMessageRunning =
+        "Antigravity 2.0 will connect to the proxy after restart. Continue?"
+    override val hostAppEnableConfirmMessageStopped =
         "Launching from Studio will connect to the proxy without affecting existing windows or system settings. Continue?"
-    override val hostAppEnableConfirmMessageStopped = hostAppEnableConfirmMessageRunning
     override val hostAppDisableConfirmTitle = "Restore App Direct Mode"
     override val hostAppDisableConfirmMessageRunning =
+        "Proxy config will be cleared and direct mode restored after restarting Antigravity 2.0. Continue?"
+    override val hostAppDisableConfirmMessageStopped =
         "Future launches from Studio will no longer use the proxy. Continue?"
-    override val hostAppDisableConfirmMessageStopped = hostAppDisableConfirmMessageRunning
     override val hostAppEnabledPendingStart = "App proxy configured; click Launch to apply"
+    override val hostAppEnabledRunning = "Proxy configured; restart Antigravity 2.0 to apply."
     override val hostAppEnableFailed = "Failed to configure App proxy"
     override val hostAppRestored = "App restored to official direct mode"
+    override val hostAppRestoredRunning = "Official direct mode configured; restart Antigravity 2.0 to apply."
     override val hostAppDisableFailed = "Failed to restore App direct mode"
     override val hostAppNotInstalled = "Antigravity App not detected"
 
@@ -215,20 +219,36 @@ object CoreStringsEn : CoreStrings {
     override val hostCliDisableFailed = "Failed to restore CLI direct mode"
     override val hostCliNotInstalled = "agy CLI not detected"
 
-    override val hostExtensionUpdateConfirmTitle = "Update IDE Extension Proxy Config"
+    override val hostExtensionUpdateConfirmTitle = "Update Antigravity for VS Code Proxy Config"
+    override fun hostExtensionUpdateConfirmMessageRunning(endpoint: String, port: Int) =
+        "Proxy port changed to $port. Restart VS Code or reload window to take effect. Continue?"
+    override fun hostExtensionUpdateConfirmMessageStopped(endpoint: String, port: Int) =
+        hostExtensionUpdateConfirmMessageRunning(endpoint, port)
     override fun hostExtensionUpdateConfirmMessage(port: Int) =
-        "Proxy port changed to $port. Update configuration now?"
-    override val hostExtensionEnableConfirmTitle = "Enable IDE Extension Proxy"
+        "Proxy port changed to $port. Restart VS Code or reload window to take effect. Continue?"
+    override val hostExtensionEnableConfirmTitle = "Enable Antigravity for VS Code Proxy"
+    override val hostExtensionEnableConfirmMessageRunning =
+        "Requests from VS Code will route through Studio proxy. Restart VS Code or reload window to apply. Continue?"
+    override val hostExtensionEnableConfirmMessageStopped =
+        "Proxy enabled. Launch Visual Studio Code to route requests through Studio proxy. Continue?"
     override val hostExtensionEnableConfirmMessage =
-        "The official VS Code extension will route requests through Studio proxy. Continue?"
-    override val hostExtensionDisableConfirmTitle = "Restore IDE Extension Direct Mode"
+        hostExtensionEnableConfirmMessageRunning
+    override val hostExtensionDisableConfirmTitle = "Restore Antigravity for VS Code Official Direct"
+    override val hostExtensionDisableConfirmMessageRunning =
+        "Proxy configuration will be removed. Restart VS Code or reload window to apply. Continue?"
+    override val hostExtensionDisableConfirmMessageStopped =
+        "Proxy configuration removed. Launching Visual Studio Code will connect directly to official servers. Continue?"
     override val hostExtensionDisableConfirmMessage =
-        "Proxy configuration will be removed to restore direct mode. Continue?"
-    override val hostExtensionEnabledNotice = "IDE extension proxy enabled"
-    override val hostExtensionDisabledNotice = "IDE extension restored to official direct mode"
-    override val hostExtensionEnableFailed = "Failed to configure IDE extension proxy"
-    override val hostExtensionDisableFailed = "Failed to restore IDE extension direct mode"
-    override val hostExtensionNotInstalled = "Official VS Code extension not detected"
+        hostExtensionDisableConfirmMessageRunning
+    override val hostExtensionEnabledPendingStart = "Antigravity for VS Code proxy ready. Launch to connect"
+    override val hostExtensionEnabledRunning = "Proxy enabled. Restart VS Code or reload window to apply"
+    override val hostExtensionEnabledNotice = hostExtensionEnabledRunning
+    override val hostExtensionRestored = "Official direct mode restored"
+    override val hostExtensionRestoredRunning = "Configured for direct mode. Restart VS Code or reload window to apply"
+    override val hostExtensionDisabledNotice = hostExtensionRestoredRunning
+    override val hostExtensionEnableFailed = "Failed to configure Antigravity for VS Code proxy"
+    override val hostExtensionDisableFailed = "Failed to restore official direct mode"
+    override val hostExtensionNotInstalled = "Antigravity for VS Code not detected"
 
     override fun hostStartProxyFirstNotice(hostName: String) =
         "Please start the local proxy server before integrating with $hostName"

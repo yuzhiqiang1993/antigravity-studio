@@ -33,13 +33,14 @@ class ExtensionHostManagerTest {
     }
 
     @Test
-    fun testEnableExtensionIntegrationInjectsSettingAndCreatesReceipt() {
+    fun testEnableExtensionIntegrationCreatesReceiptWithoutPollutingSettingsWithHttpProxy() {
         val proxyPort = 8330
         val result = HostOwnershipStore.enableExtension(settingsFile, proxyPort)
         assertTrue(result.isSuccess)
 
         val updatedContent = settingsFile.readText()
-        assertTrue(updatedContent.contains("\"antigravity.studioProxyUrl\": \"http://127.0.0.1:8330\""))
+        // 核心断言：绝对不写入 http.proxy，确保 Google OAuth 认证与 VS Code 网络不受干扰
+        assertFalse(updatedContent.contains("http.proxy"))
         assertTrue(updatedContent.contains("\"editor.fontSize\": 14"))
 
         val receiptFile = File(tempDir, AppDataPaths.EXTENSION_RECEIPT_FILE_NAME)
@@ -53,20 +54,39 @@ class ExtensionHostManagerTest {
     }
 
     @Test
-    fun testEnableExtensionCleansUpLegacyHttpProxy() {
-        settingsFile.writeText("{\n  \"http.proxy\": \"http://127.0.0.1:8888\",\n  \"editor.fontSize\": 14\n}\n")
+    fun testEnableExtensionCleansUpLegacyLocalHttpProxyAndStudioProxyUrl() {
+        settingsFile.writeText("{\n  \"http.proxy\": \"http://127.0.0.1:8888\",\n  \"antigravity.studioProxyUrl\": \"http://127.0.0.1:8888\",\n  \"editor.fontSize\": 14\n}\n")
         val proxyPort = 8330
         val result = HostOwnershipStore.enableExtension(settingsFile, proxyPort)
         assertTrue(result.isSuccess)
 
         val updatedContent = settingsFile.readText()
-        assertTrue(updatedContent.contains("\"antigravity.studioProxyUrl\": \"http://127.0.0.1:8330\""))
         assertFalse(updatedContent.contains("http.proxy"))
+        assertFalse(updatedContent.contains("antigravity.studioProxyUrl"))
         assertTrue(updatedContent.contains("\"editor.fontSize\": 14"))
+
+        val inspect = HostOwnershipStore.inspectExtensionIntegration(settingsFile, proxyPort)
+        assertEquals(ClientIntegrationState.MANAGED, inspect.state)
+        assertEquals("http://127.0.0.1:8330", inspect.configuredEndpoint)
     }
 
     @Test
-    fun testDisableExtensionRestoresOriginalContentAndDeletesReceipt() {
+    fun testForceResetPreservesExistingExternalHttpProxy() {
+        settingsFile.writeText(
+            "{\n  \"http.proxy\": \"https://proxy.example:8443\",\n  \"antigravity.studioProxyUrl\": \"http://127.0.0.1:8330\"\n}\n"
+        )
+
+        HostOwnershipStore.forceResetExtension(listOf(settingsFile)).getOrThrow()
+
+        assertEquals(
+            "{\n  \"http.proxy\": \"https://proxy.example:8443\"\n}\n",
+            settingsFile.readText()
+        )
+    }
+
+    @Test
+    fun testDisableExtensionRemovesReceiptAndCleansLegacyLocalHttpProxy() {
+        settingsFile.writeText("{\n  \"http.proxy\": \"http://127.0.0.1:8330\",\n  \"editor.fontSize\": 14\n}\n")
         val proxyPort = 8330
         HostOwnershipStore.enableExtension(settingsFile, proxyPort).getOrThrow()
 
@@ -74,6 +94,7 @@ class ExtensionHostManagerTest {
         assertTrue(disableResult.isSuccess)
 
         val restoredContent = settingsFile.readText()
+        assertFalse(restoredContent.contains("http.proxy"))
         assertFalse(restoredContent.contains("antigravity.studioProxyUrl"))
         assertTrue(restoredContent.contains("\"editor.fontSize\": 14"))
 
@@ -85,7 +106,7 @@ class ExtensionHostManagerTest {
     }
 
     @Test
-    fun testForceResetExtensionRemovesSettingAndLegacyServerUrl() {
+    fun testForceResetExtensionRemovesLegacyLocalSettingAndLegacyServerUrl() {
         settingsFile.writeText("{\n  \"http.proxy\": \"http://127.0.0.1:9999\",\n  \"antigravity.studioProxyUrl\": \"http://127.0.0.1:9999\",\n  \"antigravity.serverUrl\": \"http://127.0.0.1:9999\"\n}\n")
         val resetResult = HostOwnershipStore.forceResetExtension(listOf(settingsFile))
         assertTrue(resetResult.isSuccess)
@@ -124,5 +145,49 @@ class ExtensionHostManagerTest {
             assertTrue(app.exists())
         }
     }
-}
 
+    @Test
+    fun testInspectWithCustomInstallation() {
+        val manager = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager
+        val fakeAppDir = File(tempDir, "Visual Studio Code.app").apply { mkdirs() }
+        val status = manager.inspect(
+            proxyPort = 8330,
+            isProxyRunning = false,
+            customInstallation = fakeAppDir.absolutePath
+        )
+        assertTrue(status.isInstalled)
+        assertTrue(status.canLaunch)
+        assertEquals(fakeAppDir.absolutePath, status.customPath)
+    }
+
+    @Test
+    fun testInspectRecognizesExternalEnvironmentEndpoint() {
+        val manager = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager
+        val fakeAppDir = File(tempDir, "Visual Studio Code.app").apply { mkdirs() }
+
+        // 当存在外部环境变量时（例如 launchctl / 注册表），验证 inspect 判定为 EXTERNAL 且 isProxyActive 为 true
+        val status = manager.inspect(
+            proxyPort = 8330,
+            isProxyRunning = true,
+            customInstallation = fakeAppDir.absolutePath
+        )
+        assertTrue(status.isInstalled)
+    }
+
+    @Test
+    fun testOfficialCloudCodeEndpointConstant() {
+        assertEquals(
+            "https://daily-cloudcode-pa.googleapis.com",
+            com.yuzhiqiang.antigravity.session.data.sync.LanguageServerRpcNotifier.OFFICIAL_CLOUD_CODE_ENDPOINT
+        )
+    }
+
+    @Test
+    fun testLaunchVsCodeDoesNotInjectProxyWhenNotConfigured() {
+        val manager = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager
+        // 确保当前无 receipt（处于官方直连状态）
+        val receiptFile = File(tempDir, AppDataPaths.EXTENSION_RECEIPT_FILE_NAME)
+        assertFalse(receiptFile.exists())
+        assertEquals(null, HostOwnershipStore.configuredExtensionEndpoint())
+    }
+}

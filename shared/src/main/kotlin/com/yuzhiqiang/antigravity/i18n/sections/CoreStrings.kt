@@ -185,8 +185,10 @@ interface CoreStrings {
     val hostAppDisableConfirmMessageRunning: String
     val hostAppDisableConfirmMessageStopped: String
     val hostAppEnabledPendingStart: String
+    val hostAppEnabledRunning: String
     val hostAppEnableFailed: String
     val hostAppRestored: String
+    val hostAppRestoredRunning: String
     val hostAppDisableFailed: String
     val hostAppNotInstalled: String
 
@@ -203,12 +205,22 @@ interface CoreStrings {
     val hostCliNotInstalled: String
 
     val hostExtensionUpdateConfirmTitle: String
+    fun hostExtensionUpdateConfirmMessageRunning(endpoint: String, port: Int): String
+    fun hostExtensionUpdateConfirmMessageStopped(endpoint: String, port: Int): String
     fun hostExtensionUpdateConfirmMessage(port: Int): String
     val hostExtensionEnableConfirmTitle: String
+    val hostExtensionEnableConfirmMessageRunning: String
+    val hostExtensionEnableConfirmMessageStopped: String
     val hostExtensionEnableConfirmMessage: String
     val hostExtensionDisableConfirmTitle: String
+    val hostExtensionDisableConfirmMessageRunning: String
+    val hostExtensionDisableConfirmMessageStopped: String
     val hostExtensionDisableConfirmMessage: String
+    val hostExtensionEnabledPendingStart: String
+    val hostExtensionEnabledRunning: String
     val hostExtensionEnabledNotice: String
+    val hostExtensionRestored: String
+    val hostExtensionRestoredRunning: String
     val hostExtensionDisabledNotice: String
     val hostExtensionEnableFailed: String
     val hostExtensionDisableFailed: String

@@ -409,7 +409,8 @@ class DoctorEngine(
         // (4) IDE 扩展插件诊断
         val extensionStatus = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.inspect(
             proxyPort = actualPort,
-            isProxyRunning = isProxyRunning
+            isProxyRunning = isProxyRunning,
+            customInstallation = config.customHostPaths["extension"]
         )
         if (extensionStatus.isInstalled) {
             when {

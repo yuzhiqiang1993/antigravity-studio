@@ -89,7 +89,7 @@ object CoreStringsZh : CoreStrings {
     override val hostIdeTitle = "Antigravity IDE"
     override val hostAppTitle = "Antigravity 2.0"
     override val hostCliTitle = "Antigravity CLI"
-    override val hostExtensionTitle = "Antigravity Extensions"
+    override val hostExtensionTitle = "Antigravity for VS Code"
 
     override val hostStatusActive = "已接入"
     override val hostStatusInactive = "官方直连"
@@ -140,59 +140,63 @@ object CoreStringsZh : CoreStrings {
     override val hostCliLaunchCommandRequiresProxy = "请先启动本地代理，再复制启动命令"
     override val hostCliLaunchCommandRequiresIntegration = "请先点击「接入代理」，再复制启动命令"
  
-    override val hostExtensionRunning = "Antigravity Extensions 正在运行"
-    override val hostExtensionReady = "Antigravity Extensions 已安装"
-    override val hostExtensionNotDetected = "未检测到 Antigravity Extensions"
+    override val hostExtensionRunning = "Antigravity for VS Code 正在运行"
+    override val hostExtensionReady = "Antigravity for VS Code 已就绪"
+    override val hostExtensionNotDetected = "未检测到 Antigravity for VS Code"
     override fun hostExtensionPendingUpdate(port: Int) = "代理端口已变更为 $port，需更新配置"
-    override val hostExtensionActiveDesc = "已接入代理，直接在 VS Code 中使用即可"
+    override val hostExtensionActiveDesc = "已接入代理，点击「打开」启动"
     override val hostExtensionOfficialDirectDesc = "未走代理，直连官方服务"
     override val hostIdeSubtitle = "独立开发环境"
-    override val hostAppSubtitle = "桌面客户端与多 Agent 控制台"
+    override val hostAppSubtitle = "桌面客户端与 VS Code 插件"
     override val hostCliSubtitle = "命令行终端工具"
-    override val hostExtensionSubtitle = "VS Code 扩展"
+    override val hostExtensionSubtitle = "Antigravity 扩展"
 
     override val hostIdeUpdateConfirmTitle = "更新 Antigravity IDE 代理配置"
     override fun hostIdeUpdateConfirmMessageRunning(endpoint: String, port: Int) =
-        "本地代理端口已变更为 $port。更新配置并重启 Antigravity IDE 生效，是否继续？"
+        "本地代理端口已变更为 $port。更新配置后请重启 Antigravity IDE 生效，是否继续？"
 
     override fun hostIdeUpdateConfirmMessageStopped(endpoint: String, port: Int) =
         "本地代理端口已变更为 $port。是否更新 Antigravity IDE 代理配置？"
 
     override val hostIdeEnableConfirmTitle = "接入 Antigravity IDE 代理"
     override val hostIdeEnableConfirmMessageRunning =
-        "接入后 Antigravity IDE 请求将经由本地代理分发。需要重启 Antigravity IDE 生效，是否立即重启？"
+        "接入后 Antigravity IDE 请求将经由本地代理分发，当前运行中的实例需重启后生效，是否继续？"
     override val hostIdeEnableConfirmMessageStopped = "接入后 Antigravity IDE 请求将经由本地代理分发，下次打开时生效。是否继续？"
     override val hostIdeDisableConfirmTitle = "恢复 Antigravity IDE 官方直连"
     override val hostIdeDisableConfirmMessageRunning =
-        "将清除代理配置并重启 Antigravity IDE，切回官方直连。是否继续？"
+        "将清除代理配置并切回官方直连，当前运行中的实例需重启后生效，是否继续？"
     override val hostIdeDisableConfirmMessageStopped = "将清除代理配置，下次打开 Antigravity IDE 时切回官方直连。是否继续？"
-    override val hostIdeUpdatedAndRestarted = "Antigravity IDE 代理配置已更新并重启"
-    override val hostIdeEnabledAndRestarted = "已接入代理并重启 Antigravity IDE"
+    override val hostIdeUpdatedAndRestarted = "Antigravity IDE 代理配置已更新，请重启 IDE 生效"
+    override val hostIdeEnabledAndRestarted = "已接入代理，请重启 Antigravity IDE 生效"
     override val hostIdeEnabledPendingStart = "已接入代理，下次打开 Antigravity IDE 生效"
     override val hostIdeConfigUpdatedRestartFailed = "配置已更新，但自动重启 Antigravity IDE 失败，请手动打开"
     override val hostIdeEnableFailed = "Antigravity IDE 代理配置失败"
-    override val hostIdeRestoredAndRestarted = "已恢复官方直连并重启 Antigravity IDE"
+    override val hostIdeRestoredAndRestarted = "已配置为官方直连，请重启 Antigravity IDE 生效"
     override val hostIdeRestored = "已恢复官方直连"
     override val hostIdeDisableFailed = "恢复官方直连失败"
 
     override val hostAppUpdateConfirmTitle = "更新 Antigravity 2.0 代理配置"
     override fun hostAppUpdateConfirmMessageRunning(endpoint: String, port: Int) =
-        "代理端口已变更为 $port。更新后重新打开 Antigravity 2.0 即可生效，不影响当前窗口。是否继续？"
+        "代理端口已变更为 $port。更新配置后请重启 Antigravity 2.0 生效，是否继续？"
 
     override fun hostAppUpdateConfirmMessageStopped(endpoint: String, port: Int) =
         hostAppUpdateConfirmMessageRunning(endpoint, port)
 
     override val hostAppEnableConfirmTitle = "接入 Antigravity 2.0 代理"
     override val hostAppEnableConfirmMessageRunning =
+        "接入后 Antigravity 2.0 请求将经由本地代理分发，当前运行中的实例需重启后生效，是否继续？"
+    override val hostAppEnableConfirmMessageStopped =
         "开启后，从 Studio 点击「打开」即可让 Antigravity 2.0 走代理，不影响系统其他程序。是否继续？"
-    override val hostAppEnableConfirmMessageStopped = hostAppEnableConfirmMessageRunning
     override val hostAppDisableConfirmTitle = "恢复 Antigravity 2.0 官方直连"
     override val hostAppDisableConfirmMessageRunning =
+        "切回官方直连后，当前运行中的实例需重启后生效，是否继续？"
+    override val hostAppDisableConfirmMessageStopped =
         "切回官方直连后，从 Studio 启动 Antigravity 2.0 将不再走代理。是否继续？"
-    override val hostAppDisableConfirmMessageStopped = hostAppDisableConfirmMessageRunning
     override val hostAppEnabledPendingStart = "Antigravity 2.0 代理已就绪，点击「打开」启动即可"
+    override val hostAppEnabledRunning = "已接入代理，请重启 Antigravity 2.0 生效"
     override val hostAppEnableFailed = "Antigravity 2.0 代理配置失败"
     override val hostAppRestored = "已恢复官方直连"
+    override val hostAppRestoredRunning = "已配置为官方直连，请重启 Antigravity 2.0 生效"
     override val hostAppDisableFailed = "恢复官方直连失败"
     override val hostAppNotInstalled = "未检测到 Antigravity 2.0 安装"
 
@@ -212,20 +216,36 @@ object CoreStringsZh : CoreStrings {
     override val hostCliDisableFailed = "恢复官方直连失败"
     override val hostCliNotInstalled = "未检测到 Antigravity CLI 安装"
 
-    override val hostExtensionUpdateConfirmTitle = "更新 Antigravity Extensions 代理配置"
+    override val hostExtensionUpdateConfirmTitle = "更新 Antigravity for VS Code 代理配置"
+    override fun hostExtensionUpdateConfirmMessageRunning(endpoint: String, port: Int) =
+        "代理端口已变更为 $port。更新配置后请重启 Visual Studio Code 或重载窗口生效，是否继续？"
+    override fun hostExtensionUpdateConfirmMessageStopped(endpoint: String, port: Int) =
+        hostExtensionUpdateConfirmMessageRunning(endpoint, port)
     override fun hostExtensionUpdateConfirmMessage(port: Int) =
-        "代理端口已变更为 $port。更新配置后生效，是否继续？"
-    override val hostExtensionEnableConfirmTitle = "接入 Antigravity Extensions 代理"
+        "代理端口已变更为 $port。更新配置后请重启 Visual Studio Code 或重载窗口生效，是否继续？"
+    override val hostExtensionEnableConfirmTitle = "接入 Antigravity for VS Code 代理"
+    override val hostExtensionEnableConfirmMessageRunning =
+        "接入后，VS Code 请求将走 Studio 本地代理；当前运行中的实例需重启 VS Code 或重载窗口生效，是否继续？"
+    override val hostExtensionEnableConfirmMessageStopped =
+        "接入后，从 Studio 点击「打开」启动 Visual Studio Code 即可走代理。是否继续？"
     override val hostExtensionEnableConfirmMessage =
-        "接入后，VS Code 内的 Antigravity Extensions 请求将走 Studio 本地代理。是否继续？"
-    override val hostExtensionDisableConfirmTitle = "恢复 Antigravity Extensions 官方直连"
+        hostExtensionEnableConfirmMessageRunning
+    override val hostExtensionDisableConfirmTitle = "恢复 Antigravity for VS Code 官方直连"
+    override val hostExtensionDisableConfirmMessageRunning =
+        "恢复官方直连后，当前运行中的实例需重启 VS Code 或重载窗口生效，是否继续？"
+    override val hostExtensionDisableConfirmMessageStopped =
+        "恢复官方直连后，启动 Visual Studio Code 将直连官方服务。是否继续？"
     override val hostExtensionDisableConfirmMessage =
-        "将清除 Antigravity Extensions 的代理配置，切回官方直连。是否继续？"
-    override val hostExtensionEnabledNotice = "Antigravity Extensions 已接入代理"
-    override val hostExtensionDisabledNotice = "Antigravity Extensions 已恢复官方直连"
-    override val hostExtensionEnableFailed = "Antigravity Extensions 代理配置失败"
+        hostExtensionDisableConfirmMessageRunning
+    override val hostExtensionEnabledPendingStart = "Antigravity for VS Code 代理已就绪，点击「打开」启动即可"
+    override val hostExtensionEnabledRunning = "已接入代理，请重启 Visual Studio Code 或重载窗口生效"
+    override val hostExtensionEnabledNotice = hostExtensionEnabledRunning
+    override val hostExtensionRestored = "已恢复官方直连"
+    override val hostExtensionRestoredRunning = "已配置为官方直连，请重启 Visual Studio Code 或重载窗口生效"
+    override val hostExtensionDisabledNotice = hostExtensionRestoredRunning
+    override val hostExtensionEnableFailed = "Antigravity for VS Code 代理配置失败"
     override val hostExtensionDisableFailed = "恢复官方直连失败"
-    override val hostExtensionNotInstalled = "未检测到 VS Code Antigravity Extensions 安装"
+    override val hostExtensionNotInstalled = "未检测到 Antigravity for VS Code 安装"
 
     override fun hostStartProxyFirstNotice(hostName: String) = "请先启动本地代理服务，再接入 $hostName"
     override fun hostForceResetConfirmTitle(hostName: String) = "强制重置 $hostName 为官方直连"

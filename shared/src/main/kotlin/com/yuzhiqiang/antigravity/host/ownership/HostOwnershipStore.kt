@@ -26,7 +26,7 @@ object HostOwnershipStore {
     private const val RECEIPT_SCHEMA_VERSION = 1
     private const val ENVIRONMENT_KEY = "CLOUD_CODE_URL"
     private const val IDE_SETTING_KEY = "jetski.cloudCodeUrl"
-    private const val EXTENSION_SETTING_KEY = "antigravity.studioProxyUrl"
+    private const val EXTENSION_STUDIO_KEY = "antigravity.studioProxyUrl"
     private const val EXTENSION_PROXY_SUPPORT_KEY = "http.proxySupport"
     private const val EXTENSION_LEGACY_KEY = "antigravity.serverUrl"
 
@@ -214,43 +214,47 @@ object HostOwnershipStore {
 
     /** 详细探测指定 VS Code 扩展 settings 的代理集成状态与端点。 */
     fun inspectExtensionIntegration(settingsFile: File?, proxyPort: Int): IntegrationInspectResult {
-        if (settingsFile == null || !settingsFile.exists()) {
+        val target = localEndpoint(proxyPort)
+        val receipt = readExtensionReceipt().getOrNull()
+        if (receipt != null) {
+            val matches = receipt.managedEndpoint == target
+            val state = if (matches) {
+                com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.MANAGED
+            } else {
+                com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.MISMATCH
+            }
             return IntegrationInspectResult(
-                com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.OFFICIAL,
-                null,
-                false,
-                false
+                state = state,
+                configuredEndpoint = receipt.managedEndpoint,
+                endpointMatches = matches,
+                canDisable = true
             )
         }
-        val target = localEndpoint(proxyPort)
-        val content = readText(settingsFile).getOrNull()
-            ?: return IntegrationInspectResult(
-                com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.OFFICIAL,
-                null,
-                false,
-                false
-            )
-        val endpoint = extractExtensionEndpoint(content)
-            ?: return IntegrationInspectResult(
-                com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.OFFICIAL,
-                null,
-                false,
-                false
-            )
-        val matches = endpoint == target
-        val receipt = readExtensionReceipt().getOrNull()
-        val isManaged = receipt?.managedEndpoint == endpoint &&
-                receipt.settingsPath == settingsFile.absoluteFile.normalize().path
-        val state = when {
-            matches && isManaged -> com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.MANAGED
-            matches -> com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.EXTERNAL
-            else -> com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.MISMATCH
+        if (settingsFile != null && settingsFile.exists()) {
+            val content = readText(settingsFile).getOrNull()
+            if (content != null) {
+                val legacyEndpoint = extractExtensionEndpoint(content)
+                if (legacyEndpoint != null) {
+                    val matches = legacyEndpoint == target
+                    val state = if (matches) {
+                        com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.EXTERNAL
+                    } else {
+                        com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.MISMATCH
+                    }
+                    return IntegrationInspectResult(
+                        state = state,
+                        configuredEndpoint = legacyEndpoint,
+                        endpointMatches = matches,
+                        canDisable = true
+                    )
+                }
+            }
         }
         return IntegrationInspectResult(
-            state = state,
-            configuredEndpoint = endpoint,
-            endpointMatches = matches,
-            canDisable = true
+            com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.OFFICIAL,
+            null,
+            false,
+            false
         )
     }
 
@@ -297,15 +301,7 @@ object HostOwnershipStore {
 
     /** 强制重置 VS Code 扩展代理配置至官方直连。 */
     fun forceResetExtension(settingsFiles: List<File>): Result<Unit> {
-        for (file in settingsFiles) {
-            if (!file.exists()) continue
-            val content = readText(file).getOrElse { error -> return Result.failure(error) }
-            val updated = removeExtensionEndpoint(content)
-            if (updated != null && updated != content) {
-                writeTextAtomically(file, updated).getOrElse { error -> return Result.failure(error) }
-            }
-        }
-        return removeExtensionReceipts()
+        return disableExtension(settingsFiles)
     }
 
     /** 强制重置共享环境变量至官方模式（彻底清除 launchctl/注册表环境变量与 receipt）。 */
@@ -347,15 +343,14 @@ object HostOwnershipStore {
                 receipt.managedEndpoint == endpoint
     }
 
-    /** 判断指定 VS Code settings 当前是否已经写入代理地址。 */
+    /** 判断指定 VS Code 当前是否处于代理接管配置。 */
     fun isExtensionConfigured(settingsFile: File, proxyPort: Int): Boolean {
-        val content = readText(settingsFile).getOrNull() ?: return false
-        val endpoint = extractExtensionEndpoint(content) ?: return false
-        if (endpoint != localEndpoint(proxyPort)) return false
         val receipt = readExtensionReceipt().getOrNull() ?: return false
-        return receipt.settingsPath == settingsFile.absoluteFile.normalize().path &&
-                receipt.managedEndpoint == endpoint
+        return receipt.managedEndpoint == localEndpoint(proxyPort)
     }
+
+    /** 读取当前配置给 VS Code 扩展的代理端点。 */
+    fun configuredExtensionEndpoint(): String? = readExtensionReceipt().getOrNull()?.managedEndpoint
 
     /** 以 App owner 身份接管共享环境变量。 */
     fun enableEnvironment(owner: EnvironmentOwner, proxyPort: Int): Result<Unit> {
@@ -494,7 +489,7 @@ object HostOwnershipStore {
         return removeIdeReceipts()
     }
 
-    /** 接管 VS Code 扩展 settings，并保留接管前的完整文件内容。 */
+    /** 接管 VS Code 扩展端点；保存 receipt 并彻底清理 settings.json 中的遗留 http.proxy，保持纯净。 */
     fun enableExtension(settingsFile: File, proxyPort: Int): Result<Unit> {
         val endpoint = localEndpoint(proxyPort)
         val currentContent = readText(settingsFile).getOrElse { error ->
@@ -504,14 +499,12 @@ object HostOwnershipStore {
                 return Result.failure(error)
             }
         }
-        val currentEndpoint = extractExtensionEndpoint(currentContent)
+        val settingsPath = settingsFile.absoluteFile.normalize().path
         val previousReceipt = readExtensionReceipt().getOrElse { error ->
             return Result.failure(error)
         }
-        val settingsPath = settingsFile.absoluteFile.normalize().path
         val originalContent = if (
-            previousReceipt?.settingsPath == settingsPath &&
-            currentEndpoint == previousReceipt.managedEndpoint
+            previousReceipt?.settingsPath == settingsPath
         ) {
             previousReceipt.originalContent
         } else {
@@ -527,36 +520,22 @@ object HostOwnershipStore {
         if (writeReceiptResult.isFailure) {
             return writeReceiptResult
         }
-        val updatedContent = updateExtensionEndpoint(currentContent, endpoint)
-            ?: run {
+        // 清理 settings.json 中遗留的本地 http.proxy 代理设置，绝不将 http.proxy 当作代理注入
+        val cleaned = removeExtensionEndpoint(currentContent)
+        if (cleaned != null && cleaned != currentContent) {
+            writeTextAtomically(settingsFile, cleaned).getOrElse { error ->
                 restoreExtensionReceipt(previousReceipt)
-                return Result.failure(IllegalStateException("无法安全修改 VS Code JSONC 配置"))
+                return Result.failure(error)
             }
-        val writeSettingsResult = writeTextAtomically(settingsFile, updatedContent)
-        if (writeSettingsResult.isSuccess) {
-            return Result.success(Unit)
         }
-        restoreExtensionReceipt(previousReceipt)
-        return writeSettingsResult
+        return Result.success(Unit)
     }
 
-    /** 释放 VS Code 扩展接入；优先恢复 receipt 保存的完整原始内容。 */
+    /** 释放 VS Code 扩展接入；移除 receipt 并清理 settings.json 中的残留 http.proxy。 */
     fun disableExtension(candidateSettingsFiles: List<File>): Result<Unit> {
-        val previousReceipt = readExtensionReceipt().getOrElse { error -> return Result.failure(error) }
-        val normalizedReceiptPath = previousReceipt?.settingsPath?.let { File(it).absoluteFile.normalize().path }
         for (file in candidateSettingsFiles) {
             if (!file.exists()) continue
             val content = readText(file).getOrElse { error -> return Result.failure(error) }
-            val settingsPath = file.absoluteFile.normalize().path
-            if (previousReceipt != null &&
-                settingsPath == normalizedReceiptPath &&
-                !previousReceipt.originalContent.contains("127.0.0.1") &&
-                extractExtensionEndpoint(previousReceipt.originalContent) == null
-            ) {
-                writeTextAtomically(file, previousReceipt.originalContent)
-                    .getOrElse { error -> return Result.failure(error) }
-                continue
-            }
             val updated = removeExtensionEndpoint(content)
             if (updated != null && updated != content) {
                 writeTextAtomically(file, updated).getOrElse { error -> return Result.failure(error) }
@@ -822,11 +801,11 @@ object HostOwnershipStore {
         "(?m)^[ \\t]*\\\"$IDE_SETTING_KEY\\\"\\s*:\\s*\\\"[^\\\"]*\\\"\\s*,?[ \\t]*\\r?\\n?"
     )
 
-    private val EXTENSION_ENDPOINT_REGEX = Regex(
-        "\\\"$EXTENSION_SETTING_KEY\\\"\\s*:\\s*\\\"([^\\\"]*)\\\""
+    private val EXTENSION_STUDIO_REGEX = Regex(
+        "\\\"$EXTENSION_STUDIO_KEY\\\"\\s*:\\s*\\\"([^\\\"]*)\\\""
     )
-    private val EXTENSION_LINE_REGEX = Regex(
-        "(?m)^[ \\t]*\\\"$EXTENSION_SETTING_KEY\\\"\\s*:\\s*\\\"[^\\\"]*\\\"\\s*,?[ \\t]*\\r?\\n?"
+    private val EXTENSION_STUDIO_LINE_REGEX = Regex(
+        "(?m)^[ \\t]*\\\"$EXTENSION_STUDIO_KEY\\\"\\s*:\\s*\\\"[^\\\"]*\\\"\\s*,?[ \\t]*\\r?\\n?"
     )
     private val EXTENSION_PROXY_SUPPORT_LINE_REGEX = Regex(
         "(?m)^[ \\t]*\\\"$EXTENSION_PROXY_SUPPORT_KEY\\\"\\s*:\\s*\\\"[^\\\"]*\\\"\\s*,?[ \\t]*\\r?\\n?"
@@ -834,45 +813,20 @@ object HostOwnershipStore {
     private val EXTENSION_LEGACY_LINE_REGEX = Regex(
         "(?m)^[ \\t]*\\\"$EXTENSION_LEGACY_KEY\\\"\\s*:\\s*\\\"[^\\\"]*\\\"\\s*,?[ \\t]*\\r?\\n?"
     )
-    private val EXTENSION_LEGACY_HTTP_PROXY_LINE_REGEX = Regex(
+    private val EXTENSION_HTTP_PROXY_REGEX = Regex(
+        "\\\"http\\.proxy\\\"\\s*:\\s*\\\"([^\\\"]*)\\\""
+    )
+    private val EXTENSION_LOCAL_HTTP_PROXY_LINE_REGEX = Regex(
         "(?m)^[ \\t]*\\\"http\\.proxy\\\"\\s*:\\s*\\\"http://(?:127\\.0\\.0\\.1|localhost):[^\\\"]*\\\"\\s*,?[ \\t]*\\r?\\n?"
     )
-    private val EXTENSION_LEGACY_HTTP_PROXY_REGEX = Regex(
-        "\\\"http\\.proxy\\\"\\s*:\\s*\\\"(http://(?:127\\.0\\.0\\.1|localhost):[^\\\"]*)\\\""
-    )
-
     private fun extractExtensionEndpoint(content: String): String? {
-        return EXTENSION_ENDPOINT_REGEX.find(content)?.groupValues?.getOrNull(1)
-            ?: EXTENSION_LEGACY_HTTP_PROXY_REGEX.find(content)?.groupValues?.getOrNull(1)
-    }
-
-    private fun updateExtensionEndpoint(content: String, endpoint: String): String? {
-        var cleaned = EXTENSION_LEGACY_LINE_REGEX.replace(content, "")
-        cleaned = EXTENSION_LEGACY_HTTP_PROXY_LINE_REGEX.replace(cleaned, "")
-        cleaned = EXTENSION_PROXY_SUPPORT_LINE_REGEX.replace(cleaned, "")
-        val existing = EXTENSION_ENDPOINT_REGEX.find(cleaned)
-        if (existing != null) {
-            val valueGroup = existing.groups[1] ?: return null
-            return cleaned.replaceRange(valueGroup.range, endpoint)
-        }
-        val closingBrace = cleaned.lastIndexOf('}')
-        if (closingBrace < 0) {
-            return null
-        }
-        val prefix = cleaned.substring(0, closingBrace)
-        val suffix = cleaned.substring(closingBrace)
-        val trimmedPrefix = prefix.trimEnd()
-        val separator = if (trimmedPrefix.endsWith('{') || trimmedPrefix.endsWith(',')) {
-            "\n"
-        } else {
-            ",\n"
-        }
-        return prefix + separator + "  \"$EXTENSION_SETTING_KEY\": \"$endpoint\"\n" + suffix
+        return EXTENSION_HTTP_PROXY_REGEX.find(content)?.groupValues?.getOrNull(1)
+            ?: EXTENSION_STUDIO_REGEX.find(content)?.groupValues?.getOrNull(1)
     }
 
     private fun removeExtensionEndpoint(content: String): String? {
-        var updated = EXTENSION_LINE_REGEX.replace(content, "")
-        updated = EXTENSION_LEGACY_HTTP_PROXY_LINE_REGEX.replace(updated, "")
+        var updated = EXTENSION_LOCAL_HTTP_PROXY_LINE_REGEX.replace(content, "")
+        updated = EXTENSION_STUDIO_LINE_REGEX.replace(updated, "")
         updated = EXTENSION_PROXY_SUPPORT_LINE_REGEX.replace(updated, "")
         updated = EXTENSION_LEGACY_LINE_REGEX.replace(updated, "")
         val trailingCommaRegex = Regex(""",(\s*\})""")

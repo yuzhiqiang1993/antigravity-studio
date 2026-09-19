@@ -659,6 +659,39 @@ class AppViewModel(
     }
     fun killApp() = hostDelegate.killApp(actualProxyPort.value)
 
+    fun requestRestartOrLaunchExtension(isExtensionRunning: Boolean) {
+        if (isExtensionRunning) {
+            showConfirmDialog(
+                ConfirmDialogState(
+                    title = s.hostRestartConfirmTitle(s.hostExtensionTitle),
+                    message = s.hostRestartConfirmMessage(s.hostExtensionTitle),
+                    confirmLabel = s.hostRestart,
+                    cancelLabel = s.commonCancel,
+                    isDestructive = false,
+                    onConfirm = { hostDelegate.restartExtension(actualProxyPort.value) }
+                )
+            )
+        } else {
+            hostDelegate.launchExtension(actualProxyPort.value)
+        }
+    }
+
+    fun restartExtension() = hostDelegate.restartExtension(actualProxyPort.value)
+    fun launchExtension() = hostDelegate.launchExtension(actualProxyPort.value)
+    fun requestKillExtension() {
+        showConfirmDialog(
+            ConfirmDialogState(
+                title = s.hostKillConfirmTitle(s.hostExtensionTitle),
+                message = s.hostKillConfirmMessage(s.hostExtensionTitle),
+                confirmLabel = s.hostKill,
+                cancelLabel = s.commonCancel,
+                isDestructive = true,
+                onConfirm = { hostDelegate.killExtension(actualProxyPort.value) }
+            )
+        )
+    }
+    fun killExtension() = hostDelegate.killExtension(actualProxyPort.value)
+
 
     fun toggleOfficialModel(modelId: String) = providerModelDelegate.toggleOfficialModel(modelId)
 

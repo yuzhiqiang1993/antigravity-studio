@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.session.data.sync
 
+import com.yuzhiqiang.antigravity.host.model.HostType
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelChildren
@@ -21,14 +22,16 @@ data class ActiveLsEndpoint(
     val protocol: String,
     val csrfToken: String,
     val appDataDir: String = "",
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val hostType: HostType = HostType.APP
 )
 
 data class LsProcessCandidate(
     val pid: String,
     val csrfToken: String,
     val appDataDir: String = "",
-    val isGlobal: Boolean = true
+    val isGlobal: Boolean = true,
+    val hostType: HostType = HostType.APP
 )
 
 object LanguageServerRpcNotifier {
@@ -42,6 +45,21 @@ object LanguageServerRpcNotifier {
     private val APP_DATA_DIR_REGEX = Regex("""--app_data_dir(?:=|\s+)([A-Za-z0-9\-_]+)""")
     private val LISTEN_PORT_REGEX = Regex(""":(\d+)\s+\(LISTEN\)""")
     private val HTML_CSRF_TOKEN_REGEX = Regex("""["']csrfToken["']\s*:\s*["']([A-Za-z0-9\-_]+)["']""")
+    private val AGY_PROCESS_REGEX = Regex("""(?:^|[\s/\\])agy(?:\.exe)?(?:[\s]|$)""")
+
+    internal fun classifyProcessLine(processLine: String): HostType {
+        val line = processLine.lowercase()
+        return when {
+            line.contains("antigravity ide") ||
+                    line.contains("antigravity-ide") -> HostType.IDE
+            line.contains("antigravity.app") ||
+                    line.contains("antigravity app") -> HostType.APP
+            AGY_PROCESS_REGEX.containsMatchIn(line) ||
+                    line.contains("--hub-port") ||
+                    line.contains("google.google-antigravity") -> HostType.EXTENSION
+            else -> HostType.APP
+        }
+    }
 
     private val trustAllSslContext: javax.net.ssl.SSLContext by lazy {
         val trustAllCerts = arrayOf<javax.net.ssl.TrustManager>(object : javax.net.ssl.X509TrustManager {
@@ -62,7 +80,6 @@ object LanguageServerRpcNotifier {
             val process = ProcessBuilder(command)
                 .redirectErrorStream(true)
                 .start()
-
             val lines = java.util.Collections.synchronizedList(mutableListOf<String>())
             val readerThread = Thread {
                 try {
@@ -102,8 +119,17 @@ object LanguageServerRpcNotifier {
                         val csrf = CSRF_TOKEN_REGEX.find(line)?.groupValues?.get(1).orEmpty()
                         val appData = APP_DATA_DIR_REGEX.find(line)?.groupValues?.get(1).orEmpty()
                         val isGlobal = !line.contains("--workspace_id")
+                        val hostType = classifyProcessLine(line)
                         if (pid.isNotBlank()) {
-                            results.add(LsProcessCandidate(pid = pid, csrfToken = csrf, appDataDir = appData, isGlobal = isGlobal))
+                            results.add(
+                                LsProcessCandidate(
+                                    pid = pid,
+                                    csrfToken = csrf,
+                                    appDataDir = appData,
+                                    isGlobal = isGlobal,
+                                    hostType = hostType
+                                )
+                            )
                         }
                     }
                 }
@@ -207,15 +233,18 @@ object LanguageServerRpcNotifier {
         }
     }
 
+    const val OFFICIAL_CLOUD_CODE_ENDPOINT = "https://daily-cloudcode-pa.googleapis.com"
+
     /**
      * 运行时端点重定向广播：向所有运行中的 Language Server 发送 SetCloudCodeURL，
-     * 动态将客户端发往 Google 云端的 API 请求重定向至 Studio 本地代理（或清空恢复官方）。
+     * 动态将客户端发往 Google 云端的 API 请求重定向至 Studio 本地代理（或恢复官方默认直连）。
      *
      * @param endpoint 目标代理地址，例如 "http://127.0.0.1:8332"，传入空字符串表示重置为官方默认
      * @return 成功更新的 Language Server 实例数量
      */
-    suspend fun broadcastCloudCodeUrl(endpoint: String): Int {
-        val payload = """{"url":"$endpoint"}"""
+    suspend fun broadcastCloudCodeUrl(endpoint: String, targetHost: HostType? = null): Int {
+        val effectiveUrl = if (endpoint.isBlank()) OFFICIAL_CLOUD_CODE_ENDPOINT else endpoint
+        val payload = """{"url":"$effectiveUrl"}"""
         var successCount = 0
 
         // 1. 优先快通道：已缓存的活跃端点
@@ -223,28 +252,34 @@ object LanguageServerRpcNotifier {
         endpointCache.entries.removeIf { now - it.value.timestamp >= ENDPOINT_CACHE_TTL_MS }
         val cachedList = endpointCache.values.toList()
         for (ep in cachedList) {
+            if (targetHost != null && ep.hostType != targetHost) {
+                continue
+            }
             val ok = trySendRpc(ep.protocol, ep.port, ep.csrfToken, "SetCloudCodeURL", payload)
             if (ok) {
                 successCount++
-                AppLog.d(TAG) { "通过缓存的 LS 端点 (port=${ep.port}) 成功注入 CloudCodeURL: $endpoint" }
+                AppLog.d(TAG) { "通过缓存的 LS 端点 (port=${ep.port}, host=${ep.hostType}) 成功注入 CloudCodeURL: $effectiveUrl" }
             }
         }
 
         // 2. 慢通道：探测运行中的所有候选 Language Server 进程
         val candidates = discoverRunningLanguageServers()
         for (cand in candidates) {
+            if (targetHost != null && cand.hostType != targetHost) {
+                continue
+            }
             if (cachedList.any { it.pid == cand.pid }) {
                 continue
             }
             val activeEndpoint = findActiveRpcPort(cand)?.let { (port, proto, token) ->
-                ActiveLsEndpoint(cand.pid, port, proto, token, cand.appDataDir)
+                ActiveLsEndpoint(cand.pid, port, proto, token, cand.appDataDir, hostType = cand.hostType)
             }
             if (activeEndpoint != null) {
                 endpointCache[cand.pid] = activeEndpoint
                 val ok = trySendRpc(activeEndpoint.protocol, activeEndpoint.port, activeEndpoint.csrfToken, "SetCloudCodeURL", payload)
                 if (ok) {
                     successCount++
-                    AppLog.i(TAG) { "成功向 LS (pid=${cand.pid}, port=${activeEndpoint.port}) 注入 CloudCodeURL: $endpoint" }
+                    AppLog.i(TAG) { "成功向 LS (pid=${cand.pid}, port=${activeEndpoint.port}, host=${cand.hostType}) 注入 CloudCodeURL: $effectiveUrl" }
                 }
             }
         }
@@ -393,4 +428,3 @@ object LanguageServerRpcNotifier {
         }
     }
 }
-

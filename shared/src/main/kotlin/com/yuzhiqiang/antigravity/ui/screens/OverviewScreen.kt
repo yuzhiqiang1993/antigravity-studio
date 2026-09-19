@@ -144,6 +144,7 @@ fun OverviewScreen(
             val ideVer = hostVersions["ide"]
             val appVer = hostVersions["app"]
             val cliVer = hostVersions["cli"]
+            val extVer = hostVersions["extension"]
             listOf(
                 // 1. Antigravity 2.0 (App)
                 HostCardData(
@@ -190,94 +191,7 @@ fun OverviewScreen(
                     customPath = config.customHostPaths["app"],
                     isLoading = "app" in operatingHostKeys
                 ),
-                // 2. Antigravity CLI
-                HostCardData(
-                    title = s.hostCliTitle,
-                    subtitle = s.hostCliSubtitle,
-                    hostType = com.yuzhiqiang.antigravity.host.model.HostType.CLI,
-                    statusLabel = when {
-                        cliDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
-                        isCliActive -> s.hostStatusActive
-                        isCliInstalled -> s.hostStatusInstalled
-                        else -> s.hostStatusNotInstalled
-                    },
-                    statusTone = when {
-                        cliDetailedStatus.needsUpdate -> BadgeTone.WARNING
-                        isCliActive -> BadgeTone.SUCCESS
-                        isCliInstalled -> BadgeTone.INFO
-                        else -> BadgeTone.NEUTRAL
-                    },
-                    desc = when {
-                        isCliInstalled -> s.hostCliInstalledDesc
-                        else -> s.hostCliNotDetected
-                    },
-                    isProxyActive = isCliActive,
-                    needsUpdate = cliDetailedStatus.needsUpdate,
-                    version = cliDetailedStatus.version,
-                    latestVersion = cliVer?.latestVersion,
-                    hasVersionUpdate = cliVer?.hasUpdate == true,
-                    versionUpdateUrl = cliVer?.releaseUrl,
-                    configuredEndpoint = cliDetailedStatus.configuredEndpoint,
-                    targetEndpoint = cliDetailedStatus.targetEndpoint,
-                    integrationDetail = when {
-                        cliDetailedStatus.needsUpdate -> s.hostCliPendingUpdate(actualPort)
-                        isCliActive -> s.hostCliActiveDesc
-                        else -> s.hostCliOfficialDirectDesc
-                    },
-                    onToggle = { viewModel.toggleCliHost() },
-                    actionLabel = s.hostCopyCliLaunchCommand,
-                    onAction = { viewModel.copyCliLaunchCommand() },
-                    onRefresh = { viewModel.refreshHostStatus(forceVersionCheck = true) },
-                    onConfigurePath = { viewModel.openHostPathDialog("cli", s.hostCliTitle) },
-                    customPath = config.customHostPaths["cli"],
-                    isLoading = "cli" in operatingHostKeys
-                ),
-                // 3. Antigravity Extensions
-                HostCardData(
-                    title = s.hostExtensionTitle,
-                    subtitle = s.hostExtensionSubtitle,
-                    hostType = com.yuzhiqiang.antigravity.host.model.HostType.EXTENSION,
-                    statusLabel = when {
-                        extensionDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
-                        isExtensionRunning -> s.hostStatusRunning
-                        isExtensionInstalled -> s.hostStatusInstalled
-                        else -> s.hostStatusNotInstalled
-                    },
-                    statusTone = when {
-                        extensionDetailedStatus.needsUpdate -> BadgeTone.WARNING
-                        isExtensionRunning -> BadgeTone.SUCCESS
-                        isExtensionInstalled -> BadgeTone.INFO
-                        else -> BadgeTone.NEUTRAL
-                    },
-                    desc = when {
-                        isExtensionRunning -> s.hostExtensionRunning
-                        isExtensionInstalled -> s.hostExtensionReady
-                        else -> s.hostExtensionNotDetected
-                    },
-                    isProxyActive = isExtensionActive,
-                    needsUpdate = extensionDetailedStatus.needsUpdate,
-                    version = extensionDetailedStatus.version,
-                    latestVersion = null,
-                    hasVersionUpdate = false,
-                    versionUpdateUrl = null,
-                    configuredEndpoint = extensionDetailedStatus.configuredEndpoint,
-                    targetEndpoint = extensionDetailedStatus.targetEndpoint,
-                    integrationDetail = when {
-                        extensionDetailedStatus.needsUpdate -> s.hostExtensionPendingUpdate(actualPort)
-                        isExtensionActive -> s.hostExtensionActiveDesc
-                        else -> s.hostExtensionOfficialDirectDesc
-                    },
-                    onToggle = { viewModel.toggleExtensionHost() },
-                    actionLabel = null,
-                    onAction = null,
-                    onKill = null,
-                    killLabel = null,
-                    onRefresh = { viewModel.refreshHostStatus(forceVersionCheck = true) },
-                    onConfigurePath = null,
-                    customPath = null,
-                    isLoading = "extension" in operatingHostKeys
-                ),
-                // 4. Antigravity IDE
+                // 2. Antigravity IDE
                 HostCardData(
                     title = s.hostIdeTitle,
                     subtitle = s.hostIdeSubtitle,
@@ -321,25 +235,112 @@ fun OverviewScreen(
                     onConfigurePath = { viewModel.openHostPathDialog("ide", s.hostIdeTitle) },
                     customPath = config.customHostPaths["ide"],
                     isLoading = "ide" in operatingHostKeys
+                ),
+                // 3. Antigravity for VS Code
+                HostCardData(
+                    title = s.hostExtensionTitle,
+                    subtitle = s.hostExtensionSubtitle,
+                    hostType = com.yuzhiqiang.antigravity.host.model.HostType.EXTENSION,
+                    statusLabel = when {
+                        extensionDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
+                        isExtensionRunning -> s.hostStatusRunning
+                        isExtensionInstalled -> s.hostStatusInstalled
+                        else -> s.hostStatusNotInstalled
+                    },
+                    statusTone = when {
+                        extensionDetailedStatus.needsUpdate -> BadgeTone.WARNING
+                        isExtensionRunning -> BadgeTone.SUCCESS
+                        isExtensionInstalled -> BadgeTone.INFO
+                        else -> BadgeTone.NEUTRAL
+                    },
+                    desc = when {
+                        isExtensionRunning -> s.hostExtensionRunning
+                        isExtensionInstalled -> s.hostExtensionReady
+                        else -> s.hostExtensionNotDetected
+                    },
+                    isProxyActive = isExtensionActive,
+                    needsUpdate = extensionDetailedStatus.needsUpdate,
+                    version = extensionDetailedStatus.version,
+                    latestVersion = extVer?.latestVersion,
+                    hasVersionUpdate = extVer?.hasUpdate == true,
+                    versionUpdateUrl = extVer?.releaseUrl,
+                    configuredEndpoint = extensionDetailedStatus.configuredEndpoint,
+                    targetEndpoint = extensionDetailedStatus.targetEndpoint,
+                    integrationDetail = when {
+                        extensionDetailedStatus.needsUpdate -> s.hostExtensionPendingUpdate(actualPort)
+                        isExtensionActive -> s.hostExtensionActiveDesc
+                        else -> s.hostExtensionOfficialDirectDesc
+                    },
+                    onToggle = { viewModel.toggleExtensionHost() },
+                    actionLabel = if (isExtensionRunning) s.hostRestart else if (isExtensionInstalled) s.hostLaunch else null,
+                    onAction = if (isExtensionInstalled) ({ viewModel.requestRestartOrLaunchExtension(isExtensionRunning) }) else null,
+                    onKill = if (isExtensionRunning) ({ viewModel.requestKillExtension() }) else null,
+                    killLabel = s.hostKill,
+                    onRefresh = { viewModel.refreshHostStatus(forceVersionCheck = true) },
+                    onConfigurePath = { viewModel.openHostPathDialog("extension", s.hostExtensionTitle) },
+                    customPath = config.customHostPaths["extension"],
+                    isLoading = "extension" in operatingHostKeys
+                ),
+                // 4. Antigravity CLI
+                HostCardData(
+                    title = s.hostCliTitle,
+                    subtitle = s.hostCliSubtitle,
+                    hostType = com.yuzhiqiang.antigravity.host.model.HostType.CLI,
+                    statusLabel = when {
+                        cliDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
+                        isCliActive -> s.hostStatusActive
+                        isCliInstalled -> s.hostStatusInstalled
+                        else -> s.hostStatusNotInstalled
+                    },
+                    statusTone = when {
+                        cliDetailedStatus.needsUpdate -> BadgeTone.WARNING
+                        isCliActive -> BadgeTone.SUCCESS
+                        isCliInstalled -> BadgeTone.INFO
+                        else -> BadgeTone.NEUTRAL
+                    },
+                    desc = when {
+                        isCliInstalled -> s.hostCliInstalledDesc
+                        else -> s.hostCliNotDetected
+                    },
+                    isProxyActive = isCliActive,
+                    needsUpdate = cliDetailedStatus.needsUpdate,
+                    version = cliDetailedStatus.version,
+                    latestVersion = cliVer?.latestVersion,
+                    hasVersionUpdate = cliVer?.hasUpdate == true,
+                    versionUpdateUrl = cliVer?.releaseUrl,
+                    configuredEndpoint = cliDetailedStatus.configuredEndpoint,
+                    targetEndpoint = cliDetailedStatus.targetEndpoint,
+                    integrationDetail = when {
+                        cliDetailedStatus.needsUpdate -> s.hostCliPendingUpdate(actualPort)
+                        isCliActive -> s.hostCliActiveDesc
+                        else -> s.hostCliOfficialDirectDesc
+                    },
+                    onToggle = { viewModel.toggleCliHost() },
+                    actionLabel = s.hostCopyCliLaunchCommand,
+                    onAction = { viewModel.copyCliLaunchCommand() },
+                    onRefresh = { viewModel.refreshHostStatus(forceVersionCheck = true) },
+                    onConfigurePath = { viewModel.openHostPathDialog("cli", s.hostCliTitle) },
+                    customPath = config.customHostPaths["cli"],
+                    isLoading = "cli" in operatingHostKeys
                 )
             )
         }
 
-        // 宿主环境卡片网格 (响应式：>= 1240dp 时平铺 4 列，< 1240dp 时自适应 2x2 网格，彻底消除宽度挤压与文字截断)
-        BoxWithConstraints(
+        // 宿主环境卡片网格 (固定 2 列网格布局，严格保持与此前一致的卡片宽度)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .tourAnchor(TourStep.OVERVIEW_HOST_GRID, tourManager)
+                .tourAnchor(TourStep.OVERVIEW_HOST_GRID, tourManager),
+            verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
         ) {
-            val isWideScreen = maxWidth >= 1240.dp
-            if (isWideScreen) {
+            hostCardItems.chunked(2).forEach { rowItems ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(IntrinsicSize.Max),
                     horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
                 ) {
-                    hostCardItems.forEach { item ->
+                    rowItems.forEach { item ->
                         key(item.title) {
                             HostCardItem(
                                 data = item,
@@ -349,39 +350,18 @@ fun OverviewScreen(
                             )
                         }
                     }
-                }
-            } else {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
-                ) {
-                    hostCardItems.chunked(2).forEach { rowItems ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Max),
-                            horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
-                        ) {
-                            rowItems.forEach { item ->
-                                key(item.title) {
-                                    HostCardItem(
-                                        data = item,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
-                                    )
-                                }
-                            }
-                            if (rowItems.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
+                    if (rowItems.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
         }
 
-        listOfNotNull(appDetailedStatus.externalEndpoint, cliDetailedStatus.externalEndpoint).distinct().forEach { endpoint ->
+        listOfNotNull(
+            appDetailedStatus.externalEndpoint,
+            cliDetailedStatus.externalEndpoint,
+            extensionDetailedStatus.externalEndpoint
+        ).distinct().forEach { endpoint ->
             ExternalEnvironmentNoticeBanner(
                 endpoint = endpoint,
                 onMigrate = { viewModel.migrateSharedHostEnvironment() }
