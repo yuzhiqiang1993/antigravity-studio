@@ -8,6 +8,13 @@ import com.yuzhiqiang.antigravity.proxy.activity.db.MIGRATION_4_5
 import com.yuzhiqiang.antigravity.proxy.activity.db.MIGRATION_5_6
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import androidx.sqlite.SQLiteConnection
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.useReaderConnection
+import androidx.room.useWriterConnection
+import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityRoomDatabase
+import com.yuzhiqiang.antigravity.proxy.activity.db.createActivityRoomDatabase
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import java.io.File
@@ -455,6 +462,42 @@ class ActivityDatabaseManagerTest {
         v6QueryStmt.close()
 
         connection.close()
+    }
+
+    @Test
+    fun testPragmaWalAndBusyTimeout() = runBlocking {
+        ActivityDatabaseManager.getTotalLogCount()
+
+        val dbFile = File(tempDir, "activity_logs.db")
+        // 1. 验证持久化的 journal_mode 为 wal
+        val driver = BundledSQLiteDriver()
+        val rawConn = driver.open(dbFile.absolutePath)
+        try {
+            val journalStmt = rawConn.prepare("PRAGMA journal_mode;")
+            assertTrue(journalStmt.step(), "必须能查询 journal_mode")
+            assertEquals("wal", journalStmt.getText(0).lowercase(), "journal_mode 必须为 wal")
+            journalStmt.close()
+        } finally {
+            rawConn.close()
+        }
+
+        // 2. 直接对 createActivityRoomDatabase 构建的实际数据库实例验证 busy_timeout 为 3000ms
+        val prodDbFile = File(tempDir, "prod_created.db")
+        val prodDb = createActivityRoomDatabase(prodDbFile)
+        val writerTimeout = prodDb.useWriterConnection { connection ->
+            connection.usePrepared("PRAGMA busy_timeout;") { stmt ->
+                if (stmt.step()) stmt.getInt(0) else -1
+            }
+        }
+        val readerTimeout = prodDb.useReaderConnection { connection ->
+            connection.usePrepared("PRAGMA busy_timeout;") { stmt ->
+                if (stmt.step()) stmt.getInt(0) else -1
+            }
+        }
+        prodDb.close()
+
+        assertEquals(3000, writerTimeout, "createActivityRoomDatabase 写入连接的 busy_timeout 必须为 3000ms")
+        assertEquals(3000, readerTimeout, "createActivityRoomDatabase 读取连接的 busy_timeout 必须为 3000ms")
     }
 }
 

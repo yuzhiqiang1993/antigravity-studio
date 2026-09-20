@@ -48,6 +48,14 @@ fun createActivityRoomDatabase(dbFile: File): ActivityRoomDatabase {
     )
         .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
         .setDriver(BundledSQLiteDriver())
+        .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+        .addCallback(object : RoomDatabase.Callback() {
+            override fun onOpen(connection: SQLiteConnection) {
+                super.onOpen(connection)
+                connection.execSQL("PRAGMA journal_mode = WAL;")
+                connection.execSQL("PRAGMA busy_timeout = 3000;")
+            }
+        })
         .setQueryCoroutineContext(Dispatchers.IO)
         .fallbackToDestructiveMigration(dropAllTables = true)
         .build()
