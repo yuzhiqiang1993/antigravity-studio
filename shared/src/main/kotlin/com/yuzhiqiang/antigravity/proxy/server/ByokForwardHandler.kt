@@ -76,6 +76,17 @@ class ByokForwardHandler(
             requestBody = if (isDebug) rawBody else null
         )
 
+        val remotePort = runCatching { call.request.local.remotePort }.getOrNull()
+        if (remotePort != null && remotePort > 0) {
+            val localPort = runCatching { call.request.local.localPort }.getOrNull()
+            com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.registerAsyncPortResolution(
+                remotePort = remotePort,
+                sessionId = sessionId,
+                logId = logId,
+                proxyPort = localPort ?: configStore.currentConfig.proxyPort
+            )
+        }
+
         if (!stream) {
             try {
                 forwardNonStreaming(call, route, cloudCode, timing, logId, isDebug)

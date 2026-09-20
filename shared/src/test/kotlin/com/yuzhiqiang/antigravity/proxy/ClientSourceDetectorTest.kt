@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.proxy
 import com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class ClientSourceDetectorTest {
 
@@ -249,6 +250,101 @@ class ClientSourceDetectorTest {
             remotePort = 0
         )
         assertEquals(ClientSourceDetector.CLIENT_VSCODE, subsequentResult, "同一会话后续请求即使无端口反查，也必须稳固保持 VS Code 宿主来源")
+    }
+
+    @Test
+    fun ambiguousHubFallbackDoesNotPoisonSessionCacheBeforePortScan() {
+        ClientSourceDetector.clearSessionCache()
+        com.yuzhiqiang.antigravity.proxy.activity.PortHostTracker.clearCache()
+        val testSessionId = "unresolved-session-888"
+
+        // 初次请求：端口尚未反查（缓存中无端口信息），命中歧义 UA
+        val initialResult = ClientSourceDetector.detect(
+            explicitClient = null,
+            userAgent = "antigravity/hub/2.15.0 (aidev_client; os_type=darwin; arch=arm64)",
+            sessionId = testSessionId,
+            remotePort = 59999
+        )
+        // 兜底返回 CLIENT_APP，但不能污染 sessionSourceCache！
+        assertEquals(ClientSourceDetector.CLIENT_APP, initialResult)
+        assertNull(ClientSourceDetector.getSessionSource(testSessionId), "歧义 UA 兜底推断不应提前固化写入 session 缓存")
+
+        // 端口反查完成后注册实际客户端
+        com.yuzhiqiang.antigravity.proxy.activity.PortHostTracker.registerPort(59999, ClientSourceDetector.CLIENT_VSCODE)
+
+        // 后续调用：端口命中，并且会写入 session 缓存
+        val resolvedResult = ClientSourceDetector.detect(
+            explicitClient = null,
+            userAgent = "antigravity/hub/2.15.0 (aidev_client; os_type=darwin; arch=arm64)",
+            sessionId = testSessionId,
+            remotePort = 59999
+        )
+        assertEquals(ClientSourceDetector.CLIENT_VSCODE, resolvedResult)
+        assertEquals(ClientSourceDetector.CLIENT_VSCODE, ClientSourceDetector.getSessionSource(testSessionId))
+    }
+
+    @Test
+    fun registerAsyncPortResolutionUpdatesLogAndSessionInPlace() {
+        ClientSourceDetector.clearSessionCache()
+        com.yuzhiqiang.antigravity.proxy.activity.PortHostTracker.clearCache()
+        val testSessionId = "async-update-session-999"
+
+        val logId = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.startActivity(
+            method = "POST",
+            path = "/v1internal:streamGenerateContent",
+            clientSource = ClientSourceDetector.CLIENT_APP,
+            providerName = "test",
+            isOfficialPassthrough = true,
+            sessionId = testSessionId
+        )
+
+        // 注册待反查端口
+        ClientSourceDetector.registerAsyncPortResolution(
+            remotePort = 58888,
+            sessionId = testSessionId,
+            logId = logId
+        )
+
+        // 模拟后台反查出真实进程并登记
+        com.yuzhiqiang.antigravity.proxy.activity.PortHostTracker.registerPort(58888, ClientSourceDetector.CLIENT_VSCODE)
+
+        // 验证 session 缓存与 ActivityLog 均被原位更新为 VS Code
+        assertEquals(ClientSourceDetector.CLIENT_VSCODE, ClientSourceDetector.getSessionSource(testSessionId))
+        val updatedLog = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.logs.value.first { it.id == logId }
+        assertEquals(ClientSourceDetector.CLIENT_VSCODE, updatedLog.clientSource)
+    }
+
+    @Test
+    fun caseInsensitiveAmbiguousHubFallbackDoesNotPoisonSessionCache() {
+        ClientSourceDetector.clearSessionCache()
+        com.yuzhiqiang.antigravity.proxy.activity.PortHostTracker.clearCache()
+        val testSessionId = "case-insensitive-session-123"
+
+        // 大小写混合的 Hub UA
+        val initialResult = ClientSourceDetector.detect(
+            explicitClient = null,
+            userAgent = "Antigravity/Hub/2.15.0 (aidev_client; os_type=darwin; arch=arm64)",
+            sessionId = testSessionId,
+            remotePort = 59998
+        )
+        assertEquals(ClientSourceDetector.CLIENT_APP, initialResult)
+        assertNull(ClientSourceDetector.getSessionSource(testSessionId), "大小写混合的 Hub UA 兜底推断绝不能提前污染 session 缓存")
+    }
+
+    @Test
+    fun antigravityappUaDoesNotPoisonSessionCache() {
+        ClientSourceDetector.clearSessionCache()
+        com.yuzhiqiang.antigravity.proxy.activity.PortHostTracker.clearCache()
+        val testSessionId = "antigravityapp-session-456"
+
+        val initialResult = ClientSourceDetector.detect(
+            explicitClient = null,
+            userAgent = "antigravityapp/2.0 (aidev_client)",
+            sessionId = testSessionId,
+            remotePort = 59997
+        )
+        assertEquals(ClientSourceDetector.CLIENT_APP, initialResult)
+        assertNull(ClientSourceDetector.getSessionSource(testSessionId), "antigravityapp UA 兜底推断绝不能提前污染 session 缓存")
     }
 }
 

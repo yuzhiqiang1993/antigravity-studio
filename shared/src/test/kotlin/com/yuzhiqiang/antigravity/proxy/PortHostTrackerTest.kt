@@ -97,5 +97,118 @@ class PortHostTrackerTest {
         val resolved = PortHostTracker.resolveClient(63722, proxyPort = 8331)
         assertEquals(ClientSourceDetector.CLIENT_VSCODE, resolved)
     }
+
+    @Test
+    fun parsesWindowsNetstatOutputCorrectly() {
+        val netstatLines = listOf(
+            "Active Connections",
+            "  Proto  Local Address          Foreign Address        State           PID",
+            "  TCP    127.0.0.1:63722        127.0.0.1:8331         ESTABLISHED     96717",
+            "  TCP    127.0.0.1:63679        127.0.0.1:8331         ESTABLISHED     96130",
+            "  TCP    127.0.0.1:8331         127.0.0.1:63722        ESTABLISHED     8888"
+        )
+        val parsed = PortHostTracker.parseWindowsNetstatOutput(netstatLines, proxyPort = 8331)
+        assertEquals(2, parsed.size)
+        assertEquals("netstat" to "96717", parsed[63722])
+        assertEquals("netstat" to "96130", parsed[63679])
+    }
+
+    @Test
+    fun classifiesWindowsProcessNamesAccurately() {
+        assertEquals(ClientSourceDetector.CLIENT_VSCODE, PortHostTracker.classifyProcess("Code.exe", "Code.exe"))
+        assertEquals(ClientSourceDetector.CLIENT_APP, PortHostTracker.classifyProcess("C:\\Users\\test\\AppData\\Local\\Programs\\Antigravity\\antigravity.exe", "antigravity.exe"))
+        assertEquals(ClientSourceDetector.CLIENT_JETBRAINS, PortHostTracker.classifyProcess("idea64.exe", "idea64.exe"))
+        assertEquals(ClientSourceDetector.CLIENT_ZED, PortHostTracker.classifyProcess("zed.exe", "zed.exe"))
+        assertEquals(ClientSourceDetector.CLIENT_CLI, PortHostTracker.classifyProcess("agy.exe", "agy.exe"))
+    }
+
+    @Test
+    fun notifiesPortListenerOnResolution() {
+        var notifiedClient: String? = null
+        PortHostTracker.registerPortListener(55555) { client ->
+            notifiedClient = client
+        }
+        assertNull(notifiedClient)
+
+        // 显式注册端口触发通知
+        PortHostTracker.registerPort(55555, ClientSourceDetector.CLIENT_VSCODE, "12345")
+        assertEquals(ClientSourceDetector.CLIENT_VSCODE, notifiedClient)
+    }
+
+    @Test
+    fun cachesUnknownPortToPreventScanStorm() {
+        var lsofCount = 0
+        PortHostTracker.commandRunner = { cmd ->
+            if (cmd.any { it.contains("-iTCP:8331") || it.contains("netstat") }) {
+                lsofCount++
+                listOf(
+                    "COMMAND     PID       USER   FD   TYPE   DEVICE SIZE/OFF NODE NAME",
+                    "unknown_proc 99999 test  216u  IPv4  0x...  0t0  TCP 127.0.0.1:44444->127.0.0.1:8331 (ESTABLISHED)"
+                )
+            } else emptyList()
+        }
+
+        // 第一次扫描：未命中，执行系统端口查询命令
+        val first = PortHostTracker.resolveClient(44444, proxyPort = 8331, synchronous = true)
+        assertEquals(ClientSourceDetector.CLIENT_UNKNOWN, first)
+        assertEquals(1, lsofCount)
+
+        // 第二次请求：命中 UNKNOWN 缓存，不应重复触发扫描命令
+        val second = PortHostTracker.resolveClient(44444, proxyPort = 8331, synchronous = true)
+        assertEquals(ClientSourceDetector.CLIENT_UNKNOWN, second)
+        assertEquals(1, lsofCount, "命中了 UNKNOWN 缓存后不应重复调用底层端口扫描命令")
+    }
+
+    @Test
+    fun dynamicProxyPortDefaultsTo8321AndTracksRunningServer() {
+        PortHostTracker.clearCache()
+        assertEquals(8321, PortHostTracker.currentProxyPort)
+
+        var requestedPort = 0
+        PortHostTracker.commandRunner = { cmd ->
+            val lsofPart = cmd.firstOrNull { it.startsWith("-iTCP:") }
+            if (lsofPart != null) {
+                requestedPort = lsofPart.removePrefix("-iTCP:").toInt()
+            }
+            emptyList()
+        }
+
+        try {
+            PortHostTracker.currentProxyPort = 24321
+            PortHostTracker.resolveClient(51111, synchronous = true)
+            assertEquals(24321, requestedPort, "PortHostTracker 应使用当前动态配置的代理端口")
+        } finally {
+            PortHostTracker.currentProxyPort = 8321
+            PortHostTracker.commandRunner = null
+        }
+    }
+
+    @Test
+    fun portListenersCleansUpOnUnknownToPreventMemoryLeak() {
+        PortHostTracker.clearCache()
+        PortHostTracker.commandRunner = { cmd ->
+            if (cmd.any { it.contains("lsof") || it.contains("netstat") }) {
+                listOf(
+                    "COMMAND     PID       USER   FD   TYPE   DEVICE SIZE/OFF NODE NAME",
+                    "unknown_proc 88888 test  216u  IPv4  0x...  0t0  TCP 127.0.0.1:45555->127.0.0.1:8321 (ESTABLISHED)"
+                )
+            } else emptyList()
+        }
+
+        var callbackInvoked = false
+        PortHostTracker.registerPortListener(45555) {
+            callbackInvoked = true
+        }
+
+        // 执行扫描
+        PortHostTracker.scanAndRefreshPorts(proxyPort = 8321)
+
+        // 未知客户端不触发回调，但必须从 portListeners 中被清除，防止内存泄漏
+        assertEquals(false, callbackInvoked)
+        // 验证 registerPort 时该端口对应的监听器已不存在
+        PortHostTracker.registerPort(45555, ClientSourceDetector.CLIENT_VSCODE)
+        assertEquals(false, callbackInvoked, "未知客户端扫描后监听器必须已被清理移除，不再残留触发")
+    }
 }
+
 

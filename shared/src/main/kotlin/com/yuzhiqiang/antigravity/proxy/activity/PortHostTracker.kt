@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.proxy.activity
 import com.yuzhiqiang.antigravity.logging.AppLog
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -18,27 +19,62 @@ object PortHostTracker {
     const val PORT_CACHE_TTL_MS = 30_000L
     const val PID_CACHE_TTL_MS = 60_000L
 
+    @Volatile
+    var currentProxyPort: Int = 8321
+
     data class HostClientInfo(
         val clientName: String,
         val pid: String? = null,
         val timestamp: Long = System.currentTimeMillis()
     )
 
+    data class PendingPortListener(
+        val timestamp: Long = System.currentTimeMillis(),
+        val callback: (String) -> Unit
+    )
+
     private val portCache = ConcurrentHashMap<Int, HostClientInfo>()
     private val pidInfoCache = ConcurrentHashMap<String, Pair<String, Long>>()
     private val scanLock = java.util.concurrent.locks.ReentrantLock()
+    private val isScanning = AtomicBoolean(false)
+    private val scanPending = AtomicBoolean(false)
+    private val portListeners = ConcurrentHashMap<Int, CopyOnWriteArrayList<PendingPortListener>>()
+
+    // 静态预编译正则，避免热路径重复编译
+    private val LSOF_TCP_ESTABLISHED_REGEX = Regex(
+        """^(\S+)\s+(\d+)\s+.*[:.](\d+)->.*[:.](\d+)\s+\(ESTABLISHED\)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val NETSTAT_TCP_ESTABLISHED_REGEX = Regex(
+        """^\s*TCP\s+\S+:(\d+)\s+\S+:(\d+)\s+ESTABLISHED\s+(\d+)""",
+        RegexOption.IGNORE_CASE
+    )
 
     /** 允许单元测试注入模拟命令执行器 */
     @Volatile
     internal var commandRunner: ((List<String>) -> List<String>)? = null
 
     /**
+     * 极速内存快查（0ms），只读有效缓存，不触发任何形式的阻塞或系统进程调用。
+     */
+    fun getClientFast(remotePort: Int): String? {
+        if (remotePort <= 0) return null
+        val now = System.currentTimeMillis()
+        return portCache[remotePort]?.takeIf { now - it.timestamp < PORT_CACHE_TTL_MS }?.clientName
+    }
+
+    /**
      * 根据客户端临时端口反查所属宿主客户端名称。
      * @param remotePort 客户端发起请求时的 Socket 临时端口 (call.request.local.remotePort)
-     * @param proxyPort 本地代理监听端口 (默认 8331)
+     * @param proxyPort 本地代理监听端口 (默认 currentProxyPort)
+     * @param synchronous 是否同步扫描（仅测试或离线诊断时为 true；在 HTTP 转发热路径默认使用非阻塞异步扫描）
      * @return 识别出的有效宿主标识 (如 "VS Code", "Antigravity 2.0", "JetBrains" 等)，未命中或反查失败时返回 null
      */
-    fun resolveClient(remotePort: Int, proxyPort: Int = 8331): String? {
+    fun resolveClient(
+        remotePort: Int,
+        proxyPort: Int = currentProxyPort,
+        synchronous: Boolean = commandRunner != null
+    ): String? {
         if (remotePort <= 0) return null
 
         val now = System.currentTimeMillis()
@@ -52,11 +88,59 @@ object PortHostTracker {
             }
         }
 
-        // 2. 未命中时触发并发快照扫描（允许并发请求短暂停留等待复用扫描结果）
-        triggerPortScan(proxyPort, remotePort)
+        // 2. 若强制同步（单元测试环境）
+        if (synchronous) {
+            triggerPortScan(proxyPort, remotePort)
+            return portCache[remotePort]?.takeIf { now - it.timestamp < PORT_CACHE_TTL_MS }?.clientName
+        }
 
-        // 3. 扫描后再次检查缓存
-        return portCache[remotePort]?.takeIf { now - it.timestamp < PORT_CACHE_TTL_MS }?.clientName
+        // 3. 生产热路径：异步后台触发快照扫描，不阻塞当前请求转发链路
+        scheduleAsyncPortScan(proxyPort)
+        return null
+    }
+
+    /**
+     * 注册端口解析结果监听器。若已存在有效结果立即触发，否则在后台异步扫描完成后触发。
+     */
+    fun registerPortListener(remotePort: Int, listener: (String) -> Unit) {
+        if (remotePort <= 0) return
+        val existing = getClientFast(remotePort)
+        if (existing != null && existing != ClientSourceDetector.CLIENT_UNKNOWN) {
+            listener(existing)
+            return
+        }
+        portListeners.compute(remotePort) { _, list ->
+            val l = list ?: CopyOnWriteArrayList()
+            l.add(PendingPortListener(callback = listener))
+            l
+        }
+    }
+
+    /**
+     * 后台异步触发端口反查扫描，完全解耦代理主请求链路。
+     * 采用 scanPending 状态标记循环机制，杜绝扫描并发中新到达请求被静默丢弃的问题。
+     */
+    fun scheduleAsyncPortScan(proxyPort: Int = currentProxyPort) {
+        scanPending.set(true)
+        if (isScanning.compareAndSet(false, true)) {
+            Thread({
+                try {
+                    while (scanPending.compareAndSet(true, false)) {
+                        scanAndRefreshPorts(proxyPort)
+                    }
+                } catch (e: Throwable) {
+                    AppLog.d(TAG) { "异步端口反查扫描异常: ${e.message}" }
+                } finally {
+                    isScanning.set(false)
+                    if (scanPending.get() && isScanning.compareAndSet(false, true)) {
+                        scheduleAsyncPortScan(proxyPort)
+                    }
+                }
+            }, "port-host-tracker-scan").apply {
+                isDaemon = true
+                start()
+            }
+        }
     }
 
     /**
@@ -64,6 +148,10 @@ object PortHostTracker {
      */
     fun registerPort(port: Int, clientName: String, pid: String? = null) {
         portCache[port] = HostClientInfo(clientName = clientName, pid = pid)
+        val listeners = portListeners.remove(port)
+        if (clientName != ClientSourceDetector.CLIENT_UNKNOWN && listeners != null) {
+            listeners.forEach { runCatching { it.callback(clientName) } }
+        }
     }
 
     /**
@@ -72,10 +160,11 @@ object PortHostTracker {
     fun clearCache() {
         portCache.clear()
         pidInfoCache.clear()
+        portListeners.clear()
     }
 
     /**
-     * 触发端口反查扫描（利用带超时的锁协同，避免并发风暴并确保并发请求能够获取最新快照）
+     * 同步触发端口反查扫描（利用带超时的锁协同，避免并发风暴）
      */
     private fun triggerPortScan(proxyPort: Int, remotePort: Int) {
         val now = System.currentTimeMillis()
@@ -91,7 +180,6 @@ object PortHostTracker {
 
         if (acquired) {
             try {
-                // 获取锁后进行双重检查
                 if (portCache[remotePort]?.let { System.currentTimeMillis() - it.timestamp < PORT_CACHE_TTL_MS } == true) {
                     return
                 }
@@ -146,12 +234,30 @@ object PortHostTracker {
             val (comm, pid) = commAndPid
             val cachedName = pidInfoCache[pid]?.first
             val clientName = cachedName ?: classifyProcess(commandLine = comm, commandName = comm)
-            if (clientName != ClientSourceDetector.CLIENT_UNKNOWN) {
-                portCache[clientPort] = HostClientInfo(
-                    clientName = clientName,
-                    pid = pid,
-                    timestamp = now
-                )
+
+            // 无论已知还是未知，都必须写入 portCache 并刷新时间戳，彻底消除 Windows 等平台上因未知端口未缓存引发的每请求循环 netstat 风暴
+            portCache[clientPort] = HostClientInfo(
+                clientName = clientName,
+                pid = pid,
+                timestamp = now
+            )
+
+            val listeners = portListeners.remove(clientPort)
+            if (clientName != ClientSourceDetector.CLIENT_UNKNOWN && listeners != null) {
+                listeners.forEach { listener ->
+                    runCatching { listener.callback(clientName) }
+                }
+            }
+        }
+
+        // 清理超期未命中的孤儿监听器，杜绝短连接关闭引发的内存泄漏
+        val staleCutoff = now - 15_000L
+        val iterator = portListeners.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            entry.value.removeIf { it.timestamp < staleCutoff }
+            if (entry.value.isEmpty()) {
+                iterator.remove()
             }
         }
     }
@@ -161,11 +267,11 @@ object PortHostTracker {
      */
     private fun resolvePidsBatch(pids: List<String>) {
         if (pids.isEmpty()) return
+        val now = System.currentTimeMillis()
         try {
             val osName = System.getProperty("os.name", "").lowercase()
             if (osName.contains("mac") || osName.contains("linux")) {
                 val lines = runCommand(listOf("ps", "-p", pids.joinToString(","), "-o", "pid=,command="))
-                val now = System.currentTimeMillis()
                 for (line in lines) {
                     val trimmed = line.trim()
                     val splitIdx = trimmed.indexOfFirst { it.isWhitespace() }
@@ -174,6 +280,66 @@ object PortHostTracker {
                         val cmdLine = trimmed.substring(splitIdx).trim()
                         val clientName = classifyProcess(commandLine = cmdLine)
                         pidInfoCache[pid] = clientName to now
+                    }
+                }
+            } else if (osName.contains("win")) {
+                // 1. 优先使用 Java 9+ ProcessHandle 快速解析（无需生成额外子进程）
+                val unresolvedPids = mutableListOf<String>()
+                for (pid in pids) {
+                    val pidLong = pid.toLongOrNull()
+                    var resolved = false
+                    if (pidLong != null) {
+                        val handleOpt = runCatching { ProcessHandle.of(pidLong) }.getOrNull()
+                        if (handleOpt != null && handleOpt.isPresent) {
+                            val info = handleOpt.get().info()
+                            val cmdLine = info.commandLine().orElse(null)
+                            val cmd = info.command().orElse(null)
+                            val fullCmd = when {
+                                !cmdLine.isNullOrBlank() -> cmdLine
+                                !cmd.isNullOrBlank() -> cmd
+                                else -> null
+                            }
+                            if (fullCmd != null) {
+                                val clientName = classifyProcess(commandLine = fullCmd, commandName = cmd ?: "")
+                                if (clientName != ClientSourceDetector.CLIENT_UNKNOWN) {
+                                    pidInfoCache[pid] = clientName to now
+                                    resolved = true
+                                }
+                            }
+                        }
+                    }
+                    if (!resolved) {
+                        unresolvedPids.add(pid)
+                    }
+                }
+
+                // 2. 对于权限受限无法直接读取命令行的 Windows 进程，调用 tasklist 获取映像名称 (如 Code.exe, Antigravity.exe)
+                if (unresolvedPids.isNotEmpty()) {
+                    val pidSet = unresolvedPids.toSet()
+                    val lines = if (unresolvedPids.size == 1) {
+                        runCommand(listOf("tasklist", "/FO", "CSV", "/NH", "/FI", "PID eq ${unresolvedPids.first()}"))
+                    } else {
+                        runCommand(listOf("tasklist", "/FO", "CSV", "/NH"))
+                    }
+                    val resolvedFromTasklist = mutableSetOf<String>()
+                    for (line in lines) {
+                        // 典型输出："Code.exe","96717","Console","1","100,000 K"
+                        val parts = line.split(",")
+                        if (parts.size >= 2) {
+                            val imageName = parts[0].trim().trim('"')
+                            val pid = parts[1].trim().trim('"')
+                            if (pid in pidSet) {
+                                val clientName = classifyProcess(commandLine = imageName, commandName = imageName)
+                                pidInfoCache[pid] = clientName to now
+                                resolvedFromTasklist.add(pid)
+                            }
+                        }
+                    }
+                    for (pid in unresolvedPids) {
+                        if (pid !in resolvedFromTasklist) {
+                            // 缓存为 UNKNOWN，防止同一未识别进程反复触发 tasklist
+                            pidInfoCache[pid] = ClientSourceDetector.CLIENT_UNKNOWN to now
+                        }
                     }
                 }
             }
@@ -189,16 +355,14 @@ object PortHostTracker {
      */
     internal fun parseLsofOutput(lines: List<String>, proxyPort: Int): Map<Int, Pair<String, String>> {
         val result = mutableMapOf<Int, Pair<String, String>>()
-        val destSuffix = ":$proxyPort"
-        val regex = Regex("""^(\S+)\s+(\d+)\s+.*[:.](\d+)->.*$destSuffix\s+\(ESTABLISHED\)""", RegexOption.IGNORE_CASE)
-
         for (line in lines) {
-            val match = regex.find(line.trim())
+            val match = LSOF_TCP_ESTABLISHED_REGEX.find(line.trim())
             if (match != null) {
                 val comm = match.groupValues[1]
                 val pid = match.groupValues[2]
                 val clientPort = match.groupValues[3].toIntOrNull()
-                if (clientPort != null && clientPort != proxyPort) {
+                val destPort = match.groupValues[4].toIntOrNull()
+                if (destPort == proxyPort && clientPort != null && clientPort != proxyPort) {
                     result[clientPort] = comm to pid
                 }
             }
@@ -214,15 +378,13 @@ object PortHostTracker {
      */
     internal fun parseWindowsNetstatOutput(lines: List<String>, proxyPort: Int): Map<Int, Pair<String, String>> {
         val result = mutableMapOf<Int, Pair<String, String>>()
-        val destSuffix = ":$proxyPort"
-        val regex = Regex("""^\s*TCP\s+\S+:(\d+)\s+\S+$destSuffix\s+ESTABLISHED\s+(\d+)""", RegexOption.IGNORE_CASE)
-
         for (line in lines) {
-            val match = regex.find(line.trim())
+            val match = NETSTAT_TCP_ESTABLISHED_REGEX.find(line.trim())
             if (match != null) {
                 val clientPort = match.groupValues[1].toIntOrNull()
-                val pid = match.groupValues[2]
-                if (clientPort != null && clientPort != proxyPort) {
+                val destPort = match.groupValues[2].toIntOrNull()
+                val pid = match.groupValues[3]
+                if (destPort == proxyPort && clientPort != null && clientPort != proxyPort) {
                     result[clientPort] = "netstat" to pid
                 }
             }
@@ -244,12 +406,16 @@ object PortHostTracker {
 
             // 2. Antigravity 2.0 (独立桌面端应用)
             lowerCmd.contains("antigravity.app") ||
-                    lowerCmd.contains("antigravity app") -> ClientSourceDetector.CLIENT_APP
+                    lowerCmd.contains("antigravity app") ||
+                    lowerName == "antigravity.exe" ||
+                    lowerCmd.endsWith("antigravity.exe") -> ClientSourceDetector.CLIENT_APP
 
             // 3. VS Code 扩展 (通过 agy --hub 启动，带有 --hub-port 或在 Code 进程树下)
             lowerCmd.contains("--hub-port") ||
                     lowerCmd.contains("google.google-antigravity") ||
-                    (lowerName == "agy" && (lowerCmd.contains("--hub") || lowerCmd.contains("code helper") || lowerCmd.contains("vscode"))) -> ClientSourceDetector.CLIENT_VSCODE
+                    lowerName == "code.exe" ||
+                    lowerCmd.contains("code.exe") ||
+                    ((lowerName == "agy" || lowerName == "agy.exe") && (lowerCmd.contains("--hub") || lowerCmd.contains("code helper") || lowerCmd.contains("vscode"))) -> ClientSourceDetector.CLIENT_VSCODE
 
             // 4. JetBrains 系列 (IntelliJ IDEA, PyCharm, WebStorm, Android Studio, CLion, Rider, GoLand, RustRover 等)
             lowerCmd.contains("intellij") ||
@@ -263,12 +429,14 @@ object PortHostTracker {
                     lowerCmd.contains("rustrover") ||
                     lowerCmd.contains("acp-agents") ||
                     lowerName.contains("idea") ||
+                    lowerName.contains("pycharm") ||
                     lowerName.contains("studio") -> ClientSourceDetector.CLIENT_JETBRAINS
 
             // 5. Zed 编辑器
             lowerCmd.contains("zed.app") ||
                     lowerCmd.contains("/zed") ||
-                    lowerName == "zed" -> ClientSourceDetector.CLIENT_ZED
+                    lowerName == "zed" ||
+                    lowerName == "zed.exe" -> ClientSourceDetector.CLIENT_ZED
 
             // 6. Xcode
             lowerCmd.contains("xcode.app") ||
@@ -276,7 +444,7 @@ object PortHostTracker {
                     lowerName == "xcode" -> ClientSourceDetector.CLIENT_XCODE
 
             // 7. CLI (独立 agy 终端调用)
-            lowerName == "agy" || lowerCmd.contains("/bin/agy") -> ClientSourceDetector.CLIENT_CLI
+            lowerName == "agy" || lowerName == "agy.exe" || lowerCmd.contains("/bin/agy") || lowerCmd.contains("\\bin\\agy") -> ClientSourceDetector.CLIENT_CLI
 
             // 8. 官方 language_server 默认保底为 2.0 桌面端
             lowerName.contains("language_server") || lowerCmd.contains("language_server") -> ClientSourceDetector.CLIENT_APP
@@ -294,13 +462,13 @@ object PortHostTracker {
                 .redirectErrorStream(true)
                 .start()
             val lines = java.util.Collections.synchronizedList(mutableListOf<String>())
-            val readerThread = Thread {
+            val readerThread = Thread({
                 try {
                     process.inputStream.bufferedReader(Charsets.UTF_8).useLines { seq ->
                         seq.forEach { lines.add(it) }
                     }
                 } catch (_: Throwable) {}
-            }.apply {
+            }, "port-host-tracker-cmd").apply {
                 isDaemon = true
                 start()
             }
@@ -319,4 +487,3 @@ object PortHostTracker {
         }
     }
 }
-

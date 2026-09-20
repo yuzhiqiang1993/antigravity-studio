@@ -20,12 +20,17 @@ object ClientSourceDetector {
             ?: call.request.header("X-Client-Type")
             ?: call.request.header("X-Client-Name")
         val effectivePort = remotePort ?: runCatching { call.request.local.remotePort }.getOrNull()
+        val localPort = runCatching { call.request.local.localPort }.getOrNull()
+        if (localPort != null && localPort > 0) {
+            PortHostTracker.currentProxyPort = localPort
+        }
         return detect(
             explicitClient = explicitClient,
             userAgent = call.request.header("User-Agent"),
             hasCodeiumCsrfToken = call.request.header("x-codeium-csrf-token") != null,
             sessionId = sessionId,
-            remotePort = effectivePort
+            remotePort = effectivePort,
+            proxyPort = localPort ?: PortHostTracker.currentProxyPort
         )
     }
 
@@ -46,21 +51,69 @@ object ClientSourceDetector {
         sessionSourceCache.clear()
     }
 
+    /**
+     * 为处于待定状态的请求注册异步端口反查回调。
+     * 当后台端口扫描完成确定发起端真实身份后，原位更新 ActivityLog 并回填 sessionSourceCache。
+     */
+    fun registerAsyncPortResolution(
+        remotePort: Int,
+        sessionId: String?,
+        logId: String?,
+        proxyPort: Int = PortHostTracker.currentProxyPort
+    ) {
+        if (remotePort <= 0) return
+        val cached = PortHostTracker.getClientFast(remotePort)
+        if (cached != null && cached != CLIENT_UNKNOWN) {
+            if (!sessionId.isNullOrBlank()) {
+                rememberSessionSource(sessionId, cached)
+            }
+            if (!logId.isNullOrBlank()) {
+                ActivityRecorder.updateClientSource(logId, cached)
+            }
+            return
+        }
+        PortHostTracker.registerPortListener(remotePort) { resolvedClient ->
+            if (resolvedClient.isNotBlank() && resolvedClient != CLIENT_UNKNOWN) {
+                if (!sessionId.isNullOrBlank()) {
+                    rememberSessionSource(sessionId, resolvedClient)
+                }
+                if (!logId.isNullOrBlank()) {
+                    ActivityRecorder.updateClientSource(logId, resolvedClient)
+                }
+            }
+        }
+        // 确保后台端口扫描处于排队调度中，避免时序或短连接丢弃导致监听挂起
+        PortHostTracker.scheduleAsyncPortScan(proxyPort)
+    }
+
     internal fun detect(
         explicitClient: String?,
         userAgent: String?,
         hasCodeiumCsrfToken: Boolean = false,
         sessionId: String? = null,
-        remotePort: Int? = null
+        remotePort: Int? = null,
+        proxyPort: Int = PortHostTracker.currentProxyPort
     ): String {
         val result = detectInternal(
             explicitClient = explicitClient,
             userAgent = userAgent,
             hasCodeiumCsrfToken = hasCodeiumCsrfToken,
             sessionId = sessionId,
-            remotePort = remotePort
+            remotePort = remotePort,
+            proxyPort = proxyPort
         )
-        if (!sessionId.isNullOrBlank() && result != CLIENT_UNKNOWN) {
+        val lowerUserAgent = userAgent?.trim()?.lowercase().orEmpty()
+        val isHubOrAppUa = lowerUserAgent.contains("antigravity/hub/") ||
+                lowerUserAgent.contains("antigravity-app") ||
+                lowerUserAgent.contains("antigravityapp")
+
+        // 关键防护：如果推断结果仅仅是因为端口正在后台异步扫描而回退到 CLIENT_APP 的歧义 UA，
+        // 绝不可提前固化污染 sessionSourceCache，防止锁超时导致 VS Code 被误记为 Antigravity 2.0
+        val isAmbiguousHubFallback = (result == CLIENT_APP) &&
+                isHubOrAppUa &&
+                (remotePort == null || PortHostTracker.getClientFast(remotePort) == null)
+
+        if (!sessionId.isNullOrBlank() && result != CLIENT_UNKNOWN && !isAmbiguousHubFallback) {
             rememberSessionSource(sessionId, result)
         }
         return result
@@ -71,7 +124,8 @@ object ClientSourceDetector {
         userAgent: String?,
         hasCodeiumCsrfToken: Boolean = false,
         sessionId: String? = null,
-        remotePort: Int? = null
+        remotePort: Int? = null,
+        proxyPort: Int = PortHostTracker.currentProxyPort
     ): String {
         // 1. 显式客户端声明（最高优先级）
         explicitClient?.trim()?.takeIf { it.isNotEmpty() }?.let { client ->
@@ -115,7 +169,7 @@ object ClientSourceDetector {
                 lowerUserAgent.contains("antigravityapp")
 
         if (remotePort != null && remotePort > 0) {
-            val resolvedFromPort = PortHostTracker.resolveClient(remotePort)
+            val resolvedFromPort = PortHostTracker.resolveClient(remotePort, proxyPort = proxyPort)
             if (!resolvedFromPort.isNullOrBlank() && resolvedFromPort != CLIENT_UNKNOWN) {
                 return resolvedFromPort
             }

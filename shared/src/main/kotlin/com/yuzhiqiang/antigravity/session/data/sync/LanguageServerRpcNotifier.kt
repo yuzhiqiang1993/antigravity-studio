@@ -46,6 +46,7 @@ object LanguageServerRpcNotifier {
     private val LISTEN_PORT_REGEX = Regex(""":(\d+)\s+\(LISTEN\)""")
     private val HTML_CSRF_TOKEN_REGEX = Regex("""["']csrfToken["']\s*:\s*["']([A-Za-z0-9\-_]+)["']""")
     private val AGY_PROCESS_REGEX = Regex("""(?:^|[\s/\\])agy(?:\.exe)?(?:[\s]|$)""")
+    private val WIN_NETSTAT_LISTEN_REGEX = Regex("""^\s*TCP\s+\S+:(\d+)\s+\S+\s+LISTENING\s+(\d+)\s*$""", RegexOption.IGNORE_CASE)
 
     internal fun classifyProcessLine(processLine: String): HostType {
         val line = processLine.lowercase()
@@ -136,6 +137,74 @@ object LanguageServerRpcNotifier {
             } catch (e: Throwable) {
                 AppLog.d(TAG) { "探测 LS 进程异常: ${e.message}" }
             }
+        } else if (osName.contains("win")) {
+            try {
+                // 1. 优先使用 Java 9+ ProcessHandle 快速探测
+                ProcessHandle.allProcesses().forEach { handle ->
+                    val info = handle.info()
+                    val cmdLine = info.commandLine().orElse(null)
+                    val cmd = info.command().orElse(null)
+                    val fullLine = "${cmdLine.orEmpty()} ${cmd.orEmpty()}".trim()
+                    val isLs = (fullLine.contains("language_server") && fullLine.contains("--csrf_token")) ||
+                            (fullLine.contains("agy") && (fullLine.contains("--hub") || fullLine.contains("--app_data_dir")))
+                    if (isLs && !fullLine.contains("LanguageServerRpcNotifier")) {
+                        val pid = handle.pid().toString()
+                        val csrf = CSRF_TOKEN_REGEX.find(fullLine)?.groupValues?.get(1).orEmpty()
+                        val appData = APP_DATA_DIR_REGEX.find(fullLine)?.groupValues?.get(1).orEmpty()
+                        val isGlobal = !fullLine.contains("--workspace_id")
+                        val hostType = classifyProcessLine(fullLine)
+                        if (pid.isNotBlank() && results.none { it.pid == pid }) {
+                            results.add(
+                                LsProcessCandidate(
+                                    pid = pid,
+                                    csrfToken = csrf,
+                                    appDataDir = appData,
+                                    isGlobal = isGlobal,
+                                    hostType = hostType
+                                )
+                            )
+                        }
+                    }
+                }
+            } catch (_: Throwable) {}
+
+            // 2. 如果 ProcessHandle 权限受限，回退到 wmic
+            if (results.isEmpty()) {
+                try {
+                    val lines = runProcessWithTimeout(
+                        listOf("cmd.exe", "/c", "wmic process where \"name like '%language_server%' or name like '%agy%'\" get ProcessId,CommandLine /format:csv"),
+                        timeoutMs = 3000L
+                    )
+                    for (line in lines) {
+                        val isLs = (line.contains("language_server") && line.contains("--csrf_token")) ||
+                                (line.contains("agy") && (line.contains("--hub") || line.contains("--app_data_dir")))
+                        if (isLs && !line.contains("LanguageServerRpcNotifier")) {
+                            val parts = line.split(",")
+                            if (parts.size >= 3) {
+                                val cmdLine = parts[1]
+                                val pid = parts[2].trim()
+                                val csrf = CSRF_TOKEN_REGEX.find(cmdLine)?.groupValues?.get(1).orEmpty()
+                                val appData = APP_DATA_DIR_REGEX.find(cmdLine)?.groupValues?.get(1).orEmpty()
+                                val isGlobal = !cmdLine.contains("--workspace_id")
+                                val hostType = classifyProcessLine(cmdLine)
+                                if (pid.isNotBlank() && results.none { it.pid == pid }) {
+                                    results.add(
+                                        LsProcessCandidate(
+                                            pid = pid,
+                                            csrfToken = csrf,
+                                            appDataDir = appData,
+                                            isGlobal = isGlobal,
+                                            hostType = hostType
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } catch (e: Throwable) {
+                    AppLog.d(TAG) { "探测 Windows LS 进程异常: ${e.message}" }
+                }
+            }
         }
         return results
     }
@@ -158,6 +227,24 @@ object LanguageServerRpcNotifier {
                 }
             } catch (e: Throwable) {
                 AppLog.d(TAG) { "查询 PID $pid 端口异常: ${e.message}" }
+            }
+        } else if (osName.contains("win")) {
+            try {
+                val lines = runProcessWithTimeout(
+                    listOf("cmd.exe", "/c", "netstat -ano -p tcp | findstr $pid"),
+                    timeoutMs = 3000L
+                )
+                for (line in lines) {
+                    val match = WIN_NETSTAT_LISTEN_REGEX.find(line.trim())
+                    if (match != null && match.groupValues[2] == pid) {
+                        val p = match.groupValues[1].toIntOrNull()
+                        if (p != null && p !in ports) {
+                            ports.add(p)
+                        }
+                    }
+                }
+            } catch (e: Throwable) {
+                AppLog.d(TAG) { "查询 Windows PID $pid 端口异常: ${e.message}" }
             }
         }
         return ports

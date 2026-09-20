@@ -140,6 +140,21 @@ object ActivityRecorder {
     }
 
     /**
+     * 异步端口反查完成后，原位更新日志的客户端来源标识。
+     * 若日志已完成流式并落库，同步更新 SQLite 数据库。
+     */
+    fun updateClientSource(id: String, clientSource: String) {
+        val updated = updateLogById(id) { log ->
+            log.copy(clientSource = clientSource)
+        }
+        updated?.let {
+            if (!it.isPending) {
+                ActivityDatabaseManager.enqueue(it)
+            }
+        }
+    }
+
+    /**
      * 请求完成或异常中断时，原位更新该条日志为完成态
      */
     fun finishActivity(
@@ -170,7 +185,8 @@ object ActivityRecorder {
         isStreaming: Boolean = true,
         toolCallName: String? = null,
         responseHeaders: Map<String, String>? = null,
-        responseBody: String? = null
+        responseBody: String? = null,
+        persistToDatabase: Boolean = true
     ) {
         val finishedLog = updateLogById(id) { log ->
             val resolvedFirstTokenMs = firstTokenMs ?: log.firstTokenMs
@@ -232,7 +248,9 @@ object ActivityRecorder {
                 isPending = false
             )
         }
-        finishedLog?.let { ActivityDatabaseManager.enqueue(it) }
+        if (persistToDatabase) {
+            finishedLog?.let { ActivityDatabaseManager.enqueue(it) }
+        }
     }
 
     /** 转发已结束；缓冲区所有权交给后台任务，此后调用方不得继续追加。 */

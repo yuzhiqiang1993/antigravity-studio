@@ -104,6 +104,17 @@ internal class OfficialPassthroughForwarder(
         } else {
             null
         }
+        if (logId != null) {
+            val remotePort = runCatching { call.request.local.remotePort }.getOrNull()
+            if (remotePort != null && remotePort > 0) {
+                com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.registerAsyncPortResolution(
+                    remotePort = remotePort,
+                    sessionId = sessionId,
+                    logId = logId,
+                    proxyPort = actualPortProvider()
+                )
+            }
+        }
         val officialUrlResult = OfficialPassthroughRouting.officialUrl(
             path,
             call.request.queryString(),

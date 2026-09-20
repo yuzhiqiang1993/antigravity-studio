@@ -84,6 +84,7 @@ class LocalProxyServer(
                 serverEngine = server
                 _isRunning.value = true
                 _actualPort.value = candidatePort
+                com.yuzhiqiang.antigravity.proxy.activity.PortHostTracker.currentProxyPort = candidatePort
                 // 启动成功后异步预热底层官方网关 HTTP/2 连接池，消除首包冷启动 TLS 延迟
                 com.yuzhiqiang.antigravity.network.StudioHttpClientFactory.prewarmGatewayConnection()
                 return Result.success(candidatePort)
