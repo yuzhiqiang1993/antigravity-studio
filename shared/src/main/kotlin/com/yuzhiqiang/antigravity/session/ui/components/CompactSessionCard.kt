@@ -297,7 +297,6 @@ fun CompactSessionCard(
                                     SessionSourceType.XCODE -> Pair(Icons.Outlined.Code, Color(0xFF147EFB))
                                     SessionSourceType.JETBRAINS -> Pair(Icons.Outlined.Terminal, Color(0xFFFE2857))
                                     SessionSourceType.ZED -> Pair(Icons.Outlined.EditNote, Color(0xFF4A90E2))
-                                    SessionSourceType.ACP -> Pair(Icons.Outlined.Hub, MaterialTheme.colorScheme.outline)
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(AppTokens.Radius.xs),

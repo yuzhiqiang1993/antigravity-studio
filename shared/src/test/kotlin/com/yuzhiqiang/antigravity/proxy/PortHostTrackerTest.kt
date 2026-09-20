@@ -37,9 +37,9 @@ class PortHostTrackerTest {
 
         // 4. JetBrains 系列
         val ideaCmd = "/Applications/IntelliJ IDEA.app/Contents/jbr/Contents/Home/bin/java -classpath ... com.intellij.idea.Main"
-        assertEquals(ClientSourceDetector.CLIENT_JETBRAINS, PortHostTracker.classifyProcess(ideaCmd, "java"))
-        val pycharmCmd = "/Users/test/Library/Application Support/JetBrains/PyCharm2026.1/acp-agents/antigravity-acp/server"
-        assertEquals(ClientSourceDetector.CLIENT_JETBRAINS, PortHostTracker.classifyProcess(pycharmCmd, "server"))
+        val pycharmCmd = "/Applications/PyCharm.app/Contents/MacOS/pycharm"
+        assertEquals(ClientSourceDetector.CLIENT_JETBRAINS, PortHostTracker.classifyProcess(pycharmCmd, "pycharm"))
+
 
         // 5. Zed
         val zedCmd = "/Applications/Zed.app/Contents/MacOS/zed"

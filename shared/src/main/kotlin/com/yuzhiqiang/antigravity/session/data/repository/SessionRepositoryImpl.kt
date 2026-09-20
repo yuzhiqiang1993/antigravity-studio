@@ -60,10 +60,6 @@ class SessionRepositoryImpl(
         SessionDataSource(
             sourceType = SessionSourceType.CLI,
             rootDir = File(userHome, ".gemini/antigravity-cli")
-        ),
-        SessionDataSource(
-            sourceType = SessionSourceType.ACP,
-            rootDir = File(userHome, ".gemini/antigravity-acp")
         )
     )
 
@@ -72,12 +68,6 @@ class SessionRepositoryImpl(
             SessionSourceType.VSCODE,
             @Suppress("DEPRECATION")
             SessionSourceType.VSCODE_EXTENSION -> SessionSourceType.STANDALONE_APP
-            SessionSourceType.INTELLIJ_IDEA,
-            SessionSourceType.ANDROID_STUDIO,
-            SessionSourceType.XCODE,
-            SessionSourceType.JETBRAINS,
-            SessionSourceType.ZED,
-            SessionSourceType.ACP -> SessionSourceType.ACP
             else -> sourceType
         }
         return dataSources.find { it.sourceType == targetType }

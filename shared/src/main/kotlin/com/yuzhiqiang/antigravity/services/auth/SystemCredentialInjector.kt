@@ -79,9 +79,7 @@ internal sealed interface SystemCredentialSnapshot : AutoCloseable {
     companion object {
         internal const val CREDENTIAL_SERVICE = "gemini"
         internal const val CREDENTIAL_ACCOUNT = "antigravity"
-        internal const val CREDENTIAL_ACCOUNT_ACP = "antigravity-acp"
         internal const val CREDENTIAL_TARGET_KEYRING = "gemini:antigravity"
-        internal const val CREDENTIAL_TARGET_KEYRING_ACP = "gemini:antigravity-acp"
         internal const val WINDOWS_PERSIST_LOCAL_MACHINE = 2
     }
 }
@@ -109,9 +107,7 @@ internal object SystemCredentialInjector : SystemCredentialStore {
     private const val TAG = "Auth/Keychain"
     private const val CREDENTIAL_SERVICE = "gemini"
     private const val CREDENTIAL_ACCOUNT = "antigravity"
-    private const val CREDENTIAL_ACCOUNT_ACP = "antigravity-acp"
     private const val CREDENTIAL_TARGET_KEYRING = "gemini:antigravity"
-    private const val CREDENTIAL_TARGET_KEYRING_ACP = "gemini:antigravity-acp"
     private const val COMMAND_TIMEOUT_MILLIS = 10_000L
     private const val MAC_ITEM_NOT_FOUND_EXIT_CODE = 44
     private const val WIN32_NOT_FOUND_CODE = 1168
@@ -123,16 +119,8 @@ internal object SystemCredentialInjector : SystemCredentialStore {
     override fun capture(): Result<SystemCredentialSnapshot> {
         return runCatching {
             when {
-                isMac -> {
-                    val defaultSnap = captureMacKeychain(CREDENTIAL_ACCOUNT)
-                    val acpSnap = captureMacKeychain(CREDENTIAL_ACCOUNT_ACP)
-                    SystemCredentialSnapshot.Composite(listOf(defaultSnap, acpSnap))
-                }
-                isWindows -> {
-                    val defaultSnap = captureWindowsCredentialManager(CREDENTIAL_TARGET_KEYRING, CREDENTIAL_ACCOUNT)
-                    val acpSnap = captureWindowsCredentialManager(CREDENTIAL_TARGET_KEYRING_ACP, CREDENTIAL_ACCOUNT_ACP)
-                    SystemCredentialSnapshot.Composite(listOf(defaultSnap, acpSnap))
-                }
+                isMac -> captureMacKeychain(CREDENTIAL_ACCOUNT)
+                isWindows -> captureWindowsCredentialManager(CREDENTIAL_TARGET_KEYRING, CREDENTIAL_ACCOUNT)
                 else -> SystemCredentialSnapshot.NoOp
             }
         }
@@ -143,7 +131,6 @@ internal object SystemCredentialInjector : SystemCredentialStore {
             when {
                 isMac -> withCredentialPayload(account) { secret ->
                     writeMacKeychain(secret, CREDENTIAL_ACCOUNT)
-                    writeMacKeychain(secret, CREDENTIAL_ACCOUNT_ACP)
                 }
 
                 isWindows -> withCredentialPayload(account) { secret ->
@@ -152,12 +139,6 @@ internal object SystemCredentialInjector : SystemCredentialStore {
                         userName = CREDENTIAL_ACCOUNT,
                         persist = SystemCredentialSnapshot.WINDOWS_PERSIST_LOCAL_MACHINE,
                         targetName = CREDENTIAL_TARGET_KEYRING
-                    )
-                    writeWindowsCredential(
-                        secret = secret,
-                        userName = CREDENTIAL_ACCOUNT_ACP,
-                        persist = SystemCredentialSnapshot.WINDOWS_PERSIST_LOCAL_MACHINE,
-                        targetName = CREDENTIAL_TARGET_KEYRING_ACP
                     )
                 }
 

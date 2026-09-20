@@ -110,7 +110,6 @@ internal fun SessionFacetFilterBar(
                 state.xcodeCount,
                 state.zedCount,
                 state.jetbrainsCount,
-                state.acpCount,
                 s
             ) {
                 val list = mutableListOf<StudioTabItem<SessionSourceType?>>()
@@ -142,9 +141,6 @@ internal fun SessionFacetFilterBar(
                 }
                 if (state.jetbrainsCount > 0) {
                     list.add(StudioTabItem(key = SessionSourceType.JETBRAINS, title = SessionSourceType.JETBRAINS.displayName(), badge = state.jetbrainsCount.toString()))
-                }
-                if (state.acpCount > 0) {
-                    list.add(StudioTabItem(key = SessionSourceType.ACP, title = SessionSourceType.ACP.displayName(), badge = state.acpCount.toString()))
                 }
                 list
             }

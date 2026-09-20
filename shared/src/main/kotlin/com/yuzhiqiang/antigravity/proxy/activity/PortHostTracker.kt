@@ -427,7 +427,6 @@ object PortHostTracker {
                     lowerCmd.contains("rider") ||
                     lowerCmd.contains("goland") ||
                     lowerCmd.contains("rustrover") ||
-                    lowerCmd.contains("acp-agents") ||
                     lowerName.contains("idea") ||
                     lowerName.contains("pycharm") ||
                     lowerName.contains("studio") -> ClientSourceDetector.CLIENT_JETBRAINS

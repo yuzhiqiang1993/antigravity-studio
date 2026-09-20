@@ -63,8 +63,7 @@ fun SessionScreen(
         state.androidStudioCount,
         state.xcodeCount,
         state.zedCount,
-        state.jetbrainsCount,
-        state.acpCount
+        state.jetbrainsCount
     ) {
         val currentSourceCount = state.countForSource(state.activeSourceTab)
         if (state.filteredSessions.size != currentSourceCount) {

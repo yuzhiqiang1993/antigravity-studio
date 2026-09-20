@@ -61,7 +61,6 @@ class SessionDelegate(
                     val xcodeCount = rawSessions.count { it.sourceType == SessionSourceType.XCODE }
                     val zedCount = rawSessions.count { it.sourceType == SessionSourceType.ZED }
                     val jetbrainsCount = rawSessions.count { it.sourceType == SessionSourceType.JETBRAINS }
-                    val acpCount = rawSessions.count { it.sourceType == SessionSourceType.ACP }
 
                     val filtered = applyFilterAndSort(rawSessions, state.activeSourceTab, state.currentFilter)
                     val isSearching = state.currentFilter.query.isNotBlank()
@@ -91,7 +90,6 @@ class SessionDelegate(
                         xcodeCount = xcodeCount,
                         jetbrainsCount = jetbrainsCount,
                         zedCount = zedCount,
-                        acpCount = acpCount,
                         extensionCount = vscodeCount,
                         sessions = rawSessions,
                         filteredSessions = filtered,

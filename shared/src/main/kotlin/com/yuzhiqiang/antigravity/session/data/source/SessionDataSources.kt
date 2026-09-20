@@ -11,7 +11,8 @@ import kotlinx.serialization.json.*
 import java.io.File
 
 /**
- * 单个客户端来源（IDE、App、CLI、ACP）的底层会话探测器与数据适配器
+ * 会话物理存储数据源抽象层。
+ * 单个客户端来源（IDE、App、CLI、VS Code）的底层会话探测器与数据适配器
  */
 class SessionDataSource(
     val sourceType: SessionSourceType,
@@ -108,14 +109,6 @@ class SessionDataSource(
             vsCodeMap.keys.ifEmpty { IdeSessionStorageHelper.loadVsCodeExtensionSessionIds() }
         } else emptySet()
 
-        val zedMap = if (sourceType == SessionSourceType.ACP) {
-            IdeSessionStorageHelper.loadZedSessionMap()
-        } else emptyMap()
-
-        val jetBrainsMap = if (sourceType == SessionSourceType.ACP) {
-            IdeSessionStorageHelper.loadJetBrainsSessionMap()
-        } else emptyMap()
-
         // 3. 逐个解析聚合为真实 SessionSummary，并彻底过滤掉所有子代理会话（只保留顶级主会话）
         val allSummaries = sessionIds.mapNotNull { id ->
             resolveSessionSummary(
@@ -125,9 +118,7 @@ class SessionDataSource(
                 cliFallback = cliHistories[id],
                 deletedSessionIds = deletedSessionIds,
                 vsCodeSessionIds = vsCodeSessionIds,
-                vsCodeMap = vsCodeMap,
-                zedMap = zedMap,
-                jetBrainsMap = jetBrainsMap
+                vsCodeMap = vsCodeMap
             )
         }
         return allSummaries.filterNot { it.isSubagent }
@@ -140,9 +131,7 @@ class SessionDataSource(
         cliFallback: CliConversationHistory?,
         deletedSessionIds: Set<String> = emptySet(),
         vsCodeSessionIds: Set<String> = emptySet(),
-        vsCodeMap: Map<String, String> = emptyMap(),
-        zedMap: Map<String, String> = emptyMap(),
-        jetBrainsMap: Map<String, String> = emptyMap()
+        vsCodeMap: Map<String, String> = emptyMap()
     ): SessionSummary? {
         // 若已被标记删除，直接过滤
         if (sessionId in deletedSessionIds) {
@@ -304,19 +293,6 @@ class SessionDataSource(
             workspacePath = IdeSessionStorageHelper.readWorkspaceFromDb(dbFile)
         }
 
-        // 如果是 ACP 会话，检查同名 .meta 文件的 cwd 字段
-        if (workspacePath.isBlank()) {
-            val metaFile = File(conversationsDir, "$sessionId.meta")
-            if (metaFile.exists()) {
-                val cwd = runCatching {
-                    val content = metaFile.readText()
-                    Regex(""""cwd"\s*:\s*"([^"]+)"""").find(content)?.groupValues?.get(1)
-                }.getOrNull()
-                if (!cwd.isNullOrBlank()) {
-                    workspacePath = WorkspacePathUtils.sanitizeWorkspacePath(cwd)
-                }
-            }
-        }
         workspacePath = WorkspacePathUtils.sanitizeWorkspacePath(workspacePath)
 
         // 汇总会话涉及的所有工作区路径（支持多工程关联）
@@ -353,8 +329,6 @@ class SessionDataSource(
         // 四级梯次识别流水线 (The 4-Tier Resolution Pipeline)
         val cleanSessionId = sessionId.lowercase()
         val vsCodeDetail = vsCodeMap[cleanSessionId]
-        val zedDetail = zedMap[cleanSessionId]
-        val jetBrainsDetail = jetBrainsMap[cleanSessionId]
         val proxyDetected = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.getSessionSource(sessionId)
 
         var effectiveSourceType = sourceType
@@ -363,17 +337,7 @@ class SessionDataSource(
         when {
             // Tier 1: custom-meta.json 粘性固化
             !customHostClient.isNullOrBlank() -> {
-                var parsed = runCatching { SessionSourceType.fromStringOrNull(customHostClient) }.getOrNull()
-                // 若为 JETBRAINS 或 ACP，进一步根据 customHostDetail 细化为真实宿主
-                if (parsed == SessionSourceType.JETBRAINS || parsed == SessionSourceType.ACP) {
-                    val detail = customHostDetail?.lowercase() ?: ""
-                    when {
-                        detail.contains("android studio") || detail.contains("androidstudio") -> parsed = SessionSourceType.ANDROID_STUDIO
-                        detail.contains("intellij") || detail.contains("idea") -> parsed = SessionSourceType.INTELLIJ_IDEA
-                        detail.contains("xcode") -> parsed = SessionSourceType.XCODE
-                        detail.contains("zed") -> parsed = SessionSourceType.ZED
-                    }
-                }
+                val parsed = runCatching { SessionSourceType.fromStringOrNull(customHostClient) }.getOrNull()
                 if (parsed != null && parsed.isCompatibleWith(sourceType)) {
                     effectiveSourceType = parsed
                     resolvedHostDetail = customHostDetail?.ifBlank { null }
@@ -416,41 +380,12 @@ class SessionDataSource(
                 resolvedHostDetail = vsCodeDetail
                 persistHostToCustomMetaAsync(sessionId, "VSCODE", vsCodeDetail)
             }
-            sourceType == SessionSourceType.ACP && zedDetail != null -> {
-                effectiveSourceType = SessionSourceType.ZED
-                resolvedHostDetail = zedDetail
-                persistHostToCustomMetaAsync(sessionId, "ZED", zedDetail)
-            }
-            sourceType == SessionSourceType.ACP && jetBrainsDetail != null -> {
-                val detailLower = jetBrainsDetail.lowercase()
-                when {
-                    detailLower.contains("android studio") || detailLower.contains("androidstudio") -> {
-                        effectiveSourceType = SessionSourceType.ANDROID_STUDIO
-                        resolvedHostDetail = "Android Studio"
-                        persistHostToCustomMetaAsync(sessionId, "ANDROID_STUDIO", "Android Studio")
-                    }
-                    detailLower.contains("intellij") || detailLower.contains("idea") -> {
-                        effectiveSourceType = SessionSourceType.INTELLIJ_IDEA
-                        resolvedHostDetail = "IntelliJ IDEA"
-                        persistHostToCustomMetaAsync(sessionId, "INTELLIJ_IDEA", "IntelliJ IDEA")
-                    }
-                    else -> {
-                        effectiveSourceType = SessionSourceType.JETBRAINS
-                        resolvedHostDetail = jetBrainsDetail
-                        persistHostToCustomMetaAsync(sessionId, "JETBRAINS", jetBrainsDetail)
-                    }
-                }
-            }
             sourceType == SessionSourceType.STANDALONE_APP && vsCodeSessionIds.contains(cleanSessionId) -> {
                 effectiveSourceType = SessionSourceType.VSCODE
                 resolvedHostDetail = "VS Code"
                 persistHostToCustomMetaAsync(sessionId, "VSCODE", "VS Code")
             }
             // Tier 4: 物理存储目录隔离兜底
-            sourceType == SessionSourceType.ACP -> {
-                effectiveSourceType = SessionSourceType.ACP
-                resolvedHostDetail = customHostDetail?.takeIf { it.isNotBlank() && it != "ACP" } ?: "ACP"
-            }
             sourceType == SessionSourceType.STANDALONE_APP -> {
                 effectiveSourceType = SessionSourceType.STANDALONE_APP
                 resolvedHostDetail = "Antigravity 2.0"
@@ -693,15 +628,6 @@ class SessionDataSource(
             IdeSessionStorageHelper.updateWorkspaceInDb(dbFile, cleanPath)
         }
 
-        // 同步原位更新 ACP .meta 文件的 cwd 字段
-        val metaFile = File(conversationsDir, "$sessionId.meta")
-        if (metaFile.exists()) {
-            runCatching {
-                val old = metaFile.readText()
-                val updated = old.replace(Regex(""""cwd"\s*:\s*"[^"]*""""), """"cwd": "$cleanPath"""")
-                AtomicFileWriter.writeText(metaFile, updated)
-            }
-        }
 
         // 全宿主物理同步（App pb / IDE state.vscdb / CLI history）
         val hostOk = runCatching {
@@ -772,8 +698,7 @@ class SessionDataSource(
             val allGeminiRoots = listOf(
                 File(userHome, ".gemini/antigravity"),
                 File(userHome, ".gemini/antigravity-ide"),
-                File(userHome, ".gemini/antigravity-cli"),
-                File(userHome, ".gemini/antigravity-acp")
+                File(userHome, ".gemini/antigravity-cli")
             )
             for (gRoot in allGeminiRoots) {
                 if (gRoot.exists() && gRoot != rootDir) {

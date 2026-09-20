@@ -208,8 +208,6 @@ class SessionUiComponentsTest {
         assertEquals("IntelliJ IDEA 2026.1", SessionSourceType.JETBRAINS.displayName("IntelliJ IDEA 2026.1"))
         assertEquals("JetBrains", SessionSourceType.JETBRAINS.displayName("jetbrains"))
         assertEquals("JetBrains", SessionSourceType.JETBRAINS.displayName("   "))
-        assertEquals("ACP", SessionSourceType.ACP.displayName())
-        assertEquals("ACP", SessionSourceType.ACP.displayName("acp"))
     }
 
     @Test
@@ -239,7 +237,6 @@ class SessionUiComponentsTest {
         assertEquals(SessionSourceType.VSCODE, SessionSourceType.fromStringOrNull("VSCODE_EXTENSION"))
         assertEquals(SessionSourceType.JETBRAINS, SessionSourceType.fromStringOrNull("JETBRAINS"))
         assertEquals(SessionSourceType.ZED, SessionSourceType.fromStringOrNull("ZED"))
-        assertEquals(SessionSourceType.ACP, SessionSourceType.fromStringOrNull("ACP"))
 
         // 3. 常见客户端别名与缩写
         assertEquals(SessionSourceType.STANDALONE_APP, SessionSourceType.fromStringOrNull("app"))
@@ -259,7 +256,6 @@ class SessionUiComponentsTest {
         assertEquals(SessionSourceType.JETBRAINS, SessionSourceType.fromStringOrNull("rustrover"))
         assertEquals(SessionSourceType.JETBRAINS, SessionSourceType.fromStringOrNull("datagrip"))
         assertEquals(SessionSourceType.ZED, SessionSourceType.fromStringOrNull("zed editor"))
-        assertEquals(SessionSourceType.ACP, SessionSourceType.fromStringOrNull("acp_agents"))
 
         // 4. 空值与未知字符串
         assertNull(SessionSourceType.fromStringOrNull(null))
@@ -284,7 +280,6 @@ class SessionUiComponentsTest {
         assertTrue(SessionSourceType.VSCODE_EXTENSION.isCompatibleWith(SessionSourceType.STANDALONE_APP))
         assertFalse(SessionSourceType.IDE.isCompatibleWith(SessionSourceType.STANDALONE_APP))
         assertFalse(SessionSourceType.CLI.isCompatibleWith(SessionSourceType.STANDALONE_APP))
-        assertFalse(SessionSourceType.ACP.isCompatibleWith(SessionSourceType.STANDALONE_APP))
         assertFalse(SessionSourceType.JETBRAINS.isCompatibleWith(SessionSourceType.STANDALONE_APP))
         assertFalse(SessionSourceType.ZED.isCompatibleWith(SessionSourceType.STANDALONE_APP))
 
@@ -298,14 +293,6 @@ class SessionUiComponentsTest {
         assertTrue(SessionSourceType.IDE.isCompatibleWith(SessionSourceType.IDE))
         assertFalse(SessionSourceType.STANDALONE_APP.isCompatibleWith(SessionSourceType.IDE))
         assertFalse(SessionSourceType.CLI.isCompatibleWith(SessionSourceType.IDE))
-
-        // ACP 物理目录兼容 ACP, ZED, JETBRAINS
-        assertTrue(SessionSourceType.ACP.isCompatibleWith(SessionSourceType.ACP))
-        assertTrue(SessionSourceType.ZED.isCompatibleWith(SessionSourceType.ACP))
-        assertTrue(SessionSourceType.JETBRAINS.isCompatibleWith(SessionSourceType.ACP))
-        assertFalse(SessionSourceType.IDE.isCompatibleWith(SessionSourceType.ACP))
-        assertFalse(SessionSourceType.STANDALONE_APP.isCompatibleWith(SessionSourceType.ACP))
-        assertFalse(SessionSourceType.CLI.isCompatibleWith(SessionSourceType.ACP))
     }
 }
 

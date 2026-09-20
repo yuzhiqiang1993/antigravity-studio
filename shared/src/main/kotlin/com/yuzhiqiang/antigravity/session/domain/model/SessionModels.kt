@@ -14,7 +14,6 @@ enum class SessionSourceType {
     XCODE,
     ZED,
     JETBRAINS,
-    ACP,
     @Deprecated("Use VSCODE instead")
     VSCODE_EXTENSION;
 
@@ -62,9 +61,6 @@ enum class SessionSourceType {
                 "clion", "goland", "rider", "rubymine", "appcode", "fleet",
                 "rustrover", "rust_rover", "datagrip", "data_grip", "phpstorm", "php_storm", "aqua" -> JETBRAINS
 
-                // ACP
-                "acp", "acp_agent", "acp_agents" -> ACP
-
                 else -> null
             }
         }
@@ -79,20 +75,13 @@ enum class SessionSourceType {
  * 例如：
  * - 物理存储在 STANDALONE_APP (~/.gemini/antigravity) 的会话只能是 STANDALONE_APP 或 VSCODE/VSCODE_EXTENSION；
  * - 物理存储在 CLI (~/.gemini/antigravity-cli) 的会话只能是 CLI；
- * - 物理存储在 IDE (~/.gemini/antigravity-ide) 的会话只能是 IDE；
- * - 物理存储在 ACP (~/.gemini/antigravity-acp) 的会话是 ACP 宿主系列：INTELLIJ_IDEA, ANDROID_STUDIO, XCODE, ZED, JETBRAINS, ACP。
+ * - 物理存储在 IDE (~/.gemini/antigravity-ide) 的会话只能是 IDE。
  */
 @Suppress("DEPRECATION")
 fun SessionSourceType.isCompatibleWith(physicalSourceType: SessionSourceType): Boolean {
     val mappedPhysical = when (this) {
         SessionSourceType.VSCODE,
         SessionSourceType.VSCODE_EXTENSION -> SessionSourceType.STANDALONE_APP
-        SessionSourceType.INTELLIJ_IDEA,
-        SessionSourceType.ANDROID_STUDIO,
-        SessionSourceType.XCODE,
-        SessionSourceType.JETBRAINS,
-        SessionSourceType.ZED,
-        SessionSourceType.ACP -> SessionSourceType.ACP
         else -> this
     }
     return mappedPhysical == physicalSourceType
@@ -111,8 +100,7 @@ fun SessionSourceType.displayName(hostDetail: String? = null): String {
         "android_studio", "androidstudio",
         "xcode", "xcode_app",
         "jetbrains", "jet_brains",
-        "zed", "zed_editor",
-        "acp" -> true
+        "zed", "zed_editor" -> true
         else -> false
     }
 
@@ -130,7 +118,6 @@ fun SessionSourceType.displayName(hostDetail: String? = null): String {
         SessionSourceType.XCODE -> "Xcode"
         SessionSourceType.ZED -> "Zed"
         SessionSourceType.JETBRAINS -> "JetBrains"
-        SessionSourceType.ACP -> "ACP"
     }
 }
 

@@ -70,8 +70,7 @@ object SessionHostSyncService {
             SessionSourceType.ANDROID_STUDIO,
             SessionSourceType.XCODE,
             SessionSourceType.JETBRAINS,
-            SessionSourceType.ZED,
-            SessionSourceType.ACP -> {
+            SessionSourceType.ZED -> {
                 overallSuccess = true
             }
         }
@@ -119,8 +118,7 @@ object SessionHostSyncService {
             SessionSourceType.ANDROID_STUDIO,
             SessionSourceType.XCODE,
             SessionSourceType.JETBRAINS,
-            SessionSourceType.ZED,
-            SessionSourceType.ACP -> {
+            SessionSourceType.ZED -> {
                 overallSuccess = true
             }
         }
