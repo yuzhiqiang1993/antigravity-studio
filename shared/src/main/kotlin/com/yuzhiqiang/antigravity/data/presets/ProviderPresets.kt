@@ -18,6 +18,28 @@ enum class PresetTagType {
     CUSTOM
 }
 
+object ProviderPresetColors {
+    val Blue = Color(0xFF2563EB)
+    val BlueAlt = Color(0xFF3B82F6)
+    val Sky = Color(0xFF0284C7)
+    val Cyan = Color(0xFF0891B2)
+    val Indigo = Color(0xFF4F46E5)
+    val IndigoLight = Color(0xFF6366F1)
+    val Purple = Color(0xFF9333EA)
+    val PurpleDark = Color(0xFF7C3AED)
+    val Violet = Color(0xFF8B5CF6)
+    val Amber = Color(0xFFD97706)
+    val AmberLight = Color(0xFFF59E0B)
+    val Orange = Color(0xFFEA580C)
+    val Rose = Color(0xFFE11D48)
+    val Red = Color(0xFFDC2626)
+    val Emerald = Color(0xFF059669)
+    val EmeraldLight = Color(0xFF10B981)
+    val Teal = Color(0xFF0D9488)
+    val Slate = Color(0xFF475569)
+    val DarkSlate = Color(0xFF0F172A)
+}
+
 data class PresetProviderTemplate(
     val id: String,
     val name: String,
@@ -31,8 +53,8 @@ data class PresetProviderTemplate(
     val iconName: String = "model",
     val iconChar: String = name.take(1),
     val iconCharEn: String = nameEn.take(1),
-    val iconColor: Color = Color(0xFF2563EB),
-    val iconBgColor: Color = Color(0x1F2563EB),
+    val iconColor: Color = ProviderPresetColors.Blue,
+    val iconBgColor: Color = iconColor.copy(alpha = 0.12f),
     val tagText: String = "厂商",
     val tagType: PresetTagType = PresetTagType.OFFICIAL,
     val isCustomCard: Boolean = false
@@ -54,8 +76,7 @@ object ProviderPresets {
             descriptionEn = "Manually configure any OpenAI-compatible, Anthropic or Gemini service",
             iconChar = "+",
             iconCharEn = "+",
-            iconColor = Color(0xFF9333EA),
-            iconBgColor = Color(0x1F9333EA),
+            iconColor = ProviderPresetColors.Purple,
             tagText = "自由配置",
             tagType = PresetTagType.CUSTOM,
             isCustomCard = true
@@ -69,8 +90,7 @@ object ProviderPresets {
             description = "本地 CLIProxyAPI 聚合网关",
             descriptionEn = "Local CLIProxyAPI Gateway",
             iconChar = "C",
-            iconColor = Color(0xFF4F46E5),
-            iconBgColor = Color(0x1F4F46E5),
+            iconColor = ProviderPresetColors.Indigo,
             tagText = "网关",
             tagType = PresetTagType.AGGREGATOR
         ),
@@ -83,8 +103,7 @@ object ProviderPresets {
             description = "本地 Sub2API 聚合网关",
             descriptionEn = "Local Sub2API Gateway",
             iconChar = "S",
-            iconColor = Color(0xFF6366F1),
-            iconBgColor = Color(0x1F6366F1),
+            iconColor = ProviderPresetColors.IndigoLight,
             tagText = "网关",
             tagType = PresetTagType.AGGREGATOR
         ),
@@ -97,8 +116,7 @@ object ProviderPresets {
             description = "全球 AI 模型聚合网关，支持数百款模型",
             descriptionEn = "Global AI model aggregation gateway supporting hundreds of models",
             iconChar = "O",
-            iconColor = Color(0xFF0891B2),
-            iconBgColor = Color(0x1F0891B2),
+            iconColor = ProviderPresetColors.Cyan,
             tagText = "网关",
             tagType = PresetTagType.AGGREGATOR
         ),
@@ -111,8 +129,7 @@ object ProviderPresets {
             description = "ModelGate 聚合服务",
             descriptionEn = "ModelGate Aggregation Service",
             iconChar = "M",
-            iconColor = Color(0xFF0284C7),
-            iconBgColor = Color(0x1F0284C7),
+            iconColor = ProviderPresetColors.Sky,
             tagText = "网关",
             tagType = PresetTagType.AGGREGATOR
         ),
@@ -126,8 +143,7 @@ object ProviderPresets {
             description = "Anthropic Messages API",
             descriptionEn = "Anthropic Messages API",
             iconChar = "C",
-            iconColor = Color(0xFFD97706),
-            iconBgColor = Color(0x1FD97706),
+            iconColor = ProviderPresetColors.Amber,
             tagText = "厂商",
             tagType = PresetTagType.OFFICIAL
         ),
@@ -141,8 +157,7 @@ object ProviderPresets {
             description = "OpenAI Chat Completions API",
             descriptionEn = "OpenAI Chat Completions API",
             iconChar = "O",
-            iconColor = Color(0xFF059669),
-            iconBgColor = Color(0x1F059669),
+            iconColor = ProviderPresetColors.Emerald,
             tagText = "厂商",
             tagType = PresetTagType.OFFICIAL
         ),
@@ -156,8 +171,7 @@ object ProviderPresets {
             description = "Google Gemini 原生 GenerateContent API",
             descriptionEn = "Google Gemini Native GenerateContent API",
             iconChar = "G",
-            iconColor = Color(0xFF2563EB),
-            iconBgColor = Color(0x1F2563EB),
+            iconColor = ProviderPresetColors.Blue,
             tagText = "厂商",
             tagType = PresetTagType.OFFICIAL
         ),
@@ -170,8 +184,7 @@ object ProviderPresets {
             description = "DeepSeek 官方 OpenAI 兼容接口",
             descriptionEn = "DeepSeek Official OpenAI-compatible API",
             iconChar = "D",
-            iconColor = Color(0xFF3B82F6),
-            iconBgColor = Color(0x1F3B82F6),
+            iconColor = ProviderPresetColors.BlueAlt,
             tagText = "厂商",
             tagType = PresetTagType.OFFICIAL
         ),
@@ -185,8 +198,7 @@ object ProviderPresets {
             descriptionEn = "Local LLM Runner",
             placeholderKey = "ollama",
             iconChar = "O",
-            iconColor = Color(0xFF10B981),
-            iconBgColor = Color(0x1F10B981),
+            iconColor = ProviderPresetColors.EmeraldLight,
             tagText = "本地",
             tagType = PresetTagType.LOCAL
         ),
@@ -201,8 +213,7 @@ object ProviderPresets {
             descriptionEn = "Model Aggregation & Acceleration Platform",
             iconChar = "硅",
             iconCharEn = "S",
-            iconColor = Color(0xFF2563EB),
-            iconBgColor = Color(0x1F2563EB),
+            iconColor = ProviderPresetColors.Blue,
             tagText = "厂商",
             tagType = PresetTagType.OFFICIAL
         ),
@@ -217,8 +228,7 @@ object ProviderPresets {
             descriptionEn = "Alibaba Cloud Model Studio OpenAI Compatible API",
             iconChar = "百",
             iconCharEn = "A",
-            iconColor = Color(0xFFEA580C),
-            iconBgColor = Color(0x1FEA580C),
+            iconColor = ProviderPresetColors.Orange,
             tagText = "厂商",
             tagType = PresetTagType.OFFICIAL
         ),
@@ -231,8 +241,7 @@ object ProviderPresets {
             description = "Moonshot AI 开放平台",
             descriptionEn = "Moonshot AI Platform",
             iconChar = "K",
-            iconColor = Color(0xFFE11D48),
-            iconBgColor = Color(0x1FE11D48),
+            iconColor = ProviderPresetColors.Rose,
             tagText = "厂商",
             tagType = PresetTagType.OFFICIAL
         ),
@@ -247,8 +256,7 @@ object ProviderPresets {
             descriptionEn = "Zhipu AI Open Platform",
             iconChar = "智",
             iconCharEn = "Z",
-            iconColor = Color(0xFF3B82F6),
-            iconBgColor = Color(0x1F3B82F6),
+            iconColor = ProviderPresetColors.BlueAlt,
             tagText = "厂商",
             tagType = PresetTagType.OFFICIAL
         ),
@@ -261,8 +269,7 @@ object ProviderPresets {
             description = "MiniMax 官方 API",
             descriptionEn = "MiniMax API",
             iconChar = "M",
-            iconColor = Color(0xFF8B5CF6),
-            iconBgColor = Color(0x1F8B5CF6),
+            iconColor = ProviderPresetColors.Violet,
             tagText = "厂商",
             tagType = PresetTagType.OFFICIAL
         ),
@@ -277,8 +284,7 @@ object ProviderPresets {
             descriptionEn = "Tencent Hunyuan OpenAI Compatible API",
             iconChar = "混",
             iconCharEn = "T",
-            iconColor = Color(0xFF0284C7),
-            iconBgColor = Color(0x1F0284C7),
+            iconColor = ProviderPresetColors.Sky,
             tagText = "厂商",
             tagType = PresetTagType.OFFICIAL
         ),
@@ -293,8 +299,7 @@ object ProviderPresets {
             descriptionEn = "Volcengine Ark Model Service",
             iconChar = "火",
             iconCharEn = "V",
-            iconColor = Color(0xFFDC2626),
-            iconBgColor = Color(0x1FDC2626),
+            iconColor = ProviderPresetColors.Red,
             tagText = "厂商",
             tagType = PresetTagType.OFFICIAL
         ),
@@ -309,8 +314,7 @@ object ProviderPresets {
             descriptionEn = "Baidu Qianfan Model Service",
             iconChar = "千",
             iconCharEn = "B",
-            iconColor = Color(0xFF2563EB),
-            iconBgColor = Color(0x1F2563EB),
+            iconColor = ProviderPresetColors.Blue,
             tagText = "厂商",
             tagType = PresetTagType.OFFICIAL
         ),
@@ -325,8 +329,7 @@ object ProviderPresets {
             descriptionEn = "Baichuan AI API",
             iconChar = "百",
             iconCharEn = "B",
-            iconColor = Color(0xFFF59E0B),
-            iconBgColor = Color(0x1FF59E0B),
+            iconColor = ProviderPresetColors.AmberLight,
             tagText = "厂商",
             tagType = PresetTagType.OFFICIAL
         ),
@@ -341,8 +344,7 @@ object ProviderPresets {
             descriptionEn = "01.AI Yi Series Models",
             iconChar = "零",
             iconCharEn = "0",
-            iconColor = Color(0xFF10B981),
-            iconBgColor = Color(0x1F10B981),
+            iconColor = ProviderPresetColors.EmeraldLight,
             tagText = "厂商",
             tagType = PresetTagType.OFFICIAL
         ),
@@ -357,8 +359,7 @@ object ProviderPresets {
             descriptionEn = "iFLYTEK Spark OpenAI Compatible API",
             iconChar = "星",
             iconCharEn = "S",
-            iconColor = Color(0xFF0284C7),
-            iconBgColor = Color(0x1F0284C7),
+            iconColor = ProviderPresetColors.Sky,
             tagText = "厂商",
             tagType = PresetTagType.OFFICIAL
         ),
@@ -373,8 +374,7 @@ object ProviderPresets {
             descriptionEn = "StepFun API",
             iconChar = "阶",
             iconCharEn = "S",
-            iconColor = Color(0xFF7C3AED),
-            iconBgColor = Color(0x1F7C3AED),
+            iconColor = ProviderPresetColors.PurpleDark,
             tagText = "厂商",
             tagType = PresetTagType.OFFICIAL
         ),
@@ -387,8 +387,7 @@ object ProviderPresets {
             description = "Groq 高速推理 API",
             descriptionEn = "Groq Ultra-fast Inference API",
             iconChar = "G",
-            iconColor = Color(0xFFEA580C),
-            iconBgColor = Color(0x1FEA580C),
+            iconColor = ProviderPresetColors.Orange,
             tagText = "网关",
             tagType = PresetTagType.AGGREGATOR
         ),
@@ -401,8 +400,7 @@ object ProviderPresets {
             description = "GitHub Models 推理接口",
             descriptionEn = "GitHub Models Inference API",
             iconChar = "G",
-            iconColor = Color(0xFF475569),
-            iconBgColor = Color(0x1F475569),
+            iconColor = ProviderPresetColors.Slate,
             tagText = "网关",
             tagType = PresetTagType.AGGREGATOR
         ),
@@ -415,8 +413,7 @@ object ProviderPresets {
             description = "Mistral 官方 API",
             descriptionEn = "Mistral API",
             iconChar = "M",
-            iconColor = Color(0xFFEA580C),
-            iconBgColor = Color(0x1FEA580C),
+            iconColor = ProviderPresetColors.Orange,
             tagText = "厂商",
             tagType = PresetTagType.OFFICIAL
         ),
@@ -429,8 +426,7 @@ object ProviderPresets {
             description = "xAI Grok API",
             descriptionEn = "xAI Grok API",
             iconChar = "X",
-            iconColor = Color(0xFF0F172A),
-            iconBgColor = Color(0x1F0F172A),
+            iconColor = ProviderPresetColors.DarkSlate,
             tagText = "厂商",
             tagType = PresetTagType.OFFICIAL
         ),
@@ -443,8 +439,7 @@ object ProviderPresets {
             description = "Perplexity API",
             descriptionEn = "Perplexity API",
             iconChar = "P",
-            iconColor = Color(0xFF0D9488),
-            iconBgColor = Color(0x1F0D9488),
+            iconColor = ProviderPresetColors.Teal,
             tagText = "厂商",
             tagType = PresetTagType.OFFICIAL
         ),
@@ -457,8 +452,7 @@ object ProviderPresets {
             description = "Together AI 模型聚合服务",
             descriptionEn = "Together AI Aggregation Service",
             iconChar = "T",
-            iconColor = Color(0xFF2563EB),
-            iconBgColor = Color(0x1F2563EB),
+            iconColor = ProviderPresetColors.Blue,
             tagText = "网关",
             tagType = PresetTagType.AGGREGATOR
         ),
@@ -471,8 +465,7 @@ object ProviderPresets {
             description = "Fireworks AI 推理服务",
             descriptionEn = "Fireworks AI Inference Service",
             iconChar = "F",
-            iconColor = Color(0xFFE11D48),
-            iconBgColor = Color(0x1FE11D48),
+            iconColor = ProviderPresetColors.Rose,
             tagText = "网关",
             tagType = PresetTagType.AGGREGATOR
         ),
@@ -485,8 +478,7 @@ object ProviderPresets {
             description = "Cerebras 高速推理 API",
             descriptionEn = "Cerebras Ultra-fast Inference API",
             iconChar = "C",
-            iconColor = Color(0xFF4F46E5),
-            iconBgColor = Color(0x1F4F46E5),
+            iconColor = ProviderPresetColors.Indigo,
             tagText = "网关",
             tagType = PresetTagType.AGGREGATOR
         ),
@@ -499,8 +491,7 @@ object ProviderPresets {
             description = "SambaNova 推理服务",
             descriptionEn = "SambaNova Inference Service",
             iconChar = "S",
-            iconColor = Color(0xFF7C3AED),
-            iconBgColor = Color(0x1F7C3AED),
+            iconColor = ProviderPresetColors.PurpleDark,
             tagText = "网关",
             tagType = PresetTagType.AGGREGATOR
         ),
@@ -513,8 +504,7 @@ object ProviderPresets {
             description = "DeepInfra 模型推理服务",
             descriptionEn = "DeepInfra Inference Service",
             iconChar = "D",
-            iconColor = Color(0xFF0284C7),
-            iconBgColor = Color(0x1F0284C7),
+            iconColor = ProviderPresetColors.Sky,
             tagText = "网关",
             tagType = PresetTagType.AGGREGATOR
         ),
@@ -527,8 +517,7 @@ object ProviderPresets {
             description = "Hugging Face Inference Providers",
             descriptionEn = "Hugging Face Inference Providers",
             iconChar = "H",
-            iconColor = Color(0xFFD97706),
-            iconBgColor = Color(0x1FD97706),
+            iconColor = ProviderPresetColors.Amber,
             tagText = "网关",
             tagType = PresetTagType.AGGREGATOR
         ),
@@ -541,8 +530,7 @@ object ProviderPresets {
             description = "Novita AI 推理服务",
             descriptionEn = "Novita AI Inference Service",
             iconChar = "N",
-            iconColor = Color(0xFF9333EA),
-            iconBgColor = Color(0x1F9333EA),
+            iconColor = ProviderPresetColors.Purple,
             tagText = "网关",
             tagType = PresetTagType.AGGREGATOR
         )

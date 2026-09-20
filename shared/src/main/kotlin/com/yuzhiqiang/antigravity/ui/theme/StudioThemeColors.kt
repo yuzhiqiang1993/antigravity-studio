@@ -243,6 +243,31 @@ object StudioThemeColors {
 
     val BorderCardLight = Color(0xFFE2E8F0)
     val BorderSubtleLight = Color(0xFFEEF2F6)
+    val BorderOutlineLight = Color(0xFFCBD5E1) // Slate-300 通用浅色细微轮廓边框
+
+    // 通用微容器与胶囊背景色
+    val ContainerPillLight = Color(0xFFF1F3F5)       // 微型切换胶囊浅色底
+    val ContainerInputLight = Color(0xFFF8FAFC)      // 输入框浅底 Slate-50
+    val ContainerInputHoverLight = Color(0xFFF1F5F9) // 输入框悬停浅灰底 Slate-100
+    val ContainerInputDark = Color(0xFF0F172A)       // 输入框暗底 Slate-900
+
+    // 中性灰度边框与状态 (待命候补、次级悬停边框等)
+    val NeutralBorderLight = Color(0xFF6B7280) // Gray-500
+    val NeutralBorderDark = Color(0xFF9CA3AF)  // Gray-400
+
+    // 导览遮罩卡片文本色彩 (纯白卡片上的高对比度深色文本)
+    val TourTextPrimary = Color(0xFF111827)   // Gray-900
+    val TourTextSecondary = Color(0xFF4B5563) // Gray-600
+    val TourTextMuted = Color(0xFF6B7280)     // Gray-500
+
+    // 悬浮气泡 Tooltip 专用色彩与高亮令牌
+    val TooltipDarkBg = Color(0xFF18181B)          // Zinc-900 悬浮窗深黑底
+    val HighlightGreen = Color(0xFF10B981)         // Emerald-500 暗翡翠绿高亮 (Token 统计等)
+    val HighlightViolet = Color(0xFF8B5CF6)        // Violet-500 经典紫色高亮 (图表切片、扩展宿主)
+    val HighlightVioletLight = Color(0xFFA78BFA)   // Violet-400 柔和浅紫高亮 (花费金额高亮)
+
+    // 宿主扩展类型品牌色快捷别名 (对齐 AppTokens.Brand.extension)
+    val HostExtension = AppTokens.Brand.extension
 
     val ActiveBorder = Color(0xFF0284C7)
     val ActiveBgLight = Color(0xFFFFFFFF)
@@ -275,6 +300,7 @@ object StudioThemeColors {
 
     val ActionIconDefault = Color(0xFF334155) // Slate-700 (高对比度操作图标，杜绝假禁用态)
     val ActionIconDelete = Color(0xFFB91C1C)  // Red-700 (沉稳绯红删除图标)
+    val IconMuted = Color(0xFF64748B)         // Slate-500 (次要/禁用状态图标与未选中态)
 
     /**
      * 根据百分比与明暗模式计算健康的配额颜色 (独立暗色调体系)

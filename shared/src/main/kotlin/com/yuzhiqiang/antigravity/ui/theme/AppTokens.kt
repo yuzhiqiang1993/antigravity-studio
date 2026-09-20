@@ -254,6 +254,14 @@ object AppTokens {
         val deepSeek = Colors(Color(0xFF0369A1), Color(0xFF0284C7), Color(0xFF0369A1))
         val qwen = Colors(Color(0xFF6B21A8), Color(0xFF7C3AED), Color(0xFF6B21A8))
         val custom = Colors(Color(0xFF2563EB), Color(0xFF3B82F6), Color(0xFF2563EB))
+
+        // 宿主与开发工具品牌色彩 (IDE & Host Tools)
+        val vsCode = Color(0xFF007ACC)
+        val intelliJ = Color(0xFFFE2857)
+        val androidStudio = Color(0xFF3DDC84)
+        val xcode = Color(0xFF147EFB)
+        val zed = Color(0xFF4A90E2)
+        val extension = Color(0xFF8B5CF6)
     }
 }
 
