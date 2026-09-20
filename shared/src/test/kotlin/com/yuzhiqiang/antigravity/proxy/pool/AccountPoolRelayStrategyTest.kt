@@ -216,6 +216,7 @@ class AccountPoolRelayStrategyTest {
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
                     strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+                    enablePreemptiveRelay = true,
                     preemptiveThresholdPercent = 5,
                     candidateMinPercent = 15
                 )
@@ -257,6 +258,7 @@ class AccountPoolRelayStrategyTest {
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
                     strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+                    enablePreemptiveRelay = true,
                     preemptiveThresholdPercent = 5
                 )
             )
@@ -290,6 +292,7 @@ class AccountPoolRelayStrategyTest {
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
                     strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+                    enablePreemptiveRelay = true,
                     preemptiveThresholdPercent = 5
                 )
             )
@@ -322,6 +325,7 @@ class AccountPoolRelayStrategyTest {
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
                     strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+                    enablePreemptiveRelay = true,
                     preemptiveThresholdPercent = 5
                 )
             )
@@ -355,6 +359,7 @@ class AccountPoolRelayStrategyTest {
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
                     strategy = AccountPoolRelayStrategy.ROUND_ROBIN,
+                    enablePreemptiveRelay = true,
                     preemptiveThresholdPercent = 5
                 )
             )

@@ -159,5 +159,23 @@ class AccountRelayPriorityAndRefreshTest {
         assertEquals("acc_app", sortedList[1].id, "第 2 位应为 App 正在登录账号")
         assertEquals("acc_relay", sortedList[2].id, "第 3 位应为最高接力账号")
         assertEquals("acc_idle", sortedList[3].id, "第 4 位应为下一个待命接力账号")
+
+        // 验证 AccountDisplaySorter 生产排序逻辑与预期严格一致
+        val displaySorted = com.yuzhiqiang.antigravity.ui.presentation.AccountDisplaySorter.calculateDisplayAccounts(
+            accounts = allList,
+            searchQuery = "",
+            sortMode = com.yuzhiqiang.antigravity.ui.screens.AccountsSortMode.DEFAULT,
+            quotas = emptyMap(),
+            effectiveHostAccount = accountApp,
+            ideActiveEmail = ideActiveEmail,
+            appCliActiveEmail = appCliActiveEmail,
+            isRelayEnabled = true,
+            topRelayAccounts = listOf(nextRelayAccount),
+            servingAccountIds = setOf(currentRelayAccount.id)
+        )
+        assertEquals("acc_ide", displaySorted[0].id, "DisplaySorter 第 1 位应为 IDE 正在登录账号")
+        assertEquals("acc_app", displaySorted[1].id, "DisplaySorter 第 2 位应为 App 正在登录账号")
+        assertEquals("acc_relay", displaySorted[2].id, "DisplaySorter 第 3 位应为正在执行接力的账号")
+        assertEquals("acc_idle", displaySorted[3].id, "DisplaySorter 第 4 位应为下一个待命接力账号")
     }
 }

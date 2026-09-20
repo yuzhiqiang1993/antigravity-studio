@@ -5,7 +5,9 @@ import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
+import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
+import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
@@ -73,6 +75,7 @@ class AccountPoolManagerTest {
         )
 
         poolManager = AccountPoolManager(accountStore, configStore)
+        poolManager.testCooldownMsOverride = 0L
     }
 
     @After
@@ -113,7 +116,7 @@ class AccountPoolManagerTest {
             original.copy(fetchedAt = 101, isError = true),
             original.copy(fetchedAt = 101, isForbidden = true),
             original.copy(fetchedAt = 101, models = emptyList()),
-            quota(accountA, 101, 0.03)
+            quota(accountA, 101, 0.0)
         )) {
             quotas[accountA.id] = snapshot
             assertEquals(accountB.id, poolManager.getOrSelectServingAccount(accountA)?.id)
@@ -206,7 +209,7 @@ class AccountPoolManagerTest {
             poolManager.resetToHostActive()
             poolManager.quotasProvider = {
                 listOf(accountA, accountB, accountC).associate { account ->
-                    account.id to quota(account, 100, if (account.id == lowHost) 0.03 else 0.9)
+                    account.id to quota(account, 100, if (account.id == lowHost) 0.0 else 0.9)
                 }
             }
             assertEquals(accountC.id, poolManager.getOrSelectServingAccount(clientSource = lowSource)?.id)
@@ -227,8 +230,8 @@ class AccountPoolManagerTest {
         poolManager.ideActiveEmailProvider = { accountA.email }
         poolManager.appCliActiveEmailProvider = { accountB.email }
         val quotas = mutableMapOf(
-            accountA.id to quota(accountA, 100, 0.03),
-            accountB.id to quota(accountB, 100, 0.03),
+            accountA.id to quota(accountA, 100, 0.0),
+            accountB.id to quota(accountB, 100, 0.0),
             accountC.id to quota(accountC, 100, 0.9),
             accountD.id to quota(accountD, 100, 0.8)
         )
@@ -253,7 +256,7 @@ class AccountPoolManagerTest {
         poolManager.ideActiveEmailProvider = { accountA.email }
         poolManager.appCliActiveEmailProvider = { accountB.email }
         poolManager.quotasProvider = {
-            mapOf(accountA.id to quota(accountA, 100, 0.03), accountB.id to quota(accountB, 100, 0.03))
+            mapOf(accountA.id to quota(accountA, 100, 0.0), accountB.id to quota(accountB, 100, 0.0))
         }
         for (disableRelay in listOf(false, true)) {
             assertEquals(accountC.id, poolManager.getOrSelectServingAccount(clientSource = "Antigravity IDE")?.id)
@@ -413,8 +416,35 @@ class AccountPoolManagerTest {
     fun testDefaultConfigurationIsDisabled() {
         val defaultConfig = AccountPoolRelayConfig()
         assertFalse(defaultConfig.enabled, "自动接力总开关默认应为关闭")
-        assertTrue(defaultConfig.enablePreemptiveRelay, "去 429 化后，接力模式默认直接绑定阈值接力")
-        assertEquals(5, defaultConfig.preemptiveThresholdPercent, "默认触发阈值应为 5%")
+        assertFalse(defaultConfig.enablePreemptiveRelay, "全自动榨干模式下默认不抢先换号")
+        assertEquals(0, defaultConfig.preemptiveThresholdPercent, "默认触发阈值应为 0%（彻底耗尽归零时接力）")
+    }
+
+    @Test
+    fun testHostAccountWithSmallQuotaBetween1And5PercentDoesNotRelay() {
+        // 开启自动接力（全自动榨干默认配置，阈值为 0%）
+        configStore.saveConfig(
+            configStore.currentConfig.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+                    enablePreemptiveRelay = false,
+                    preemptiveThresholdPercent = 0
+                )
+            )
+        )
+
+        // 主账号配额仅剩 3%（低于 5%，但大于 0%），备用号 100%
+        val mockQuotas = mutableMapOf(
+            accountA.id to quota(accountA, 100, 0.03),
+            accountB.id to quota(accountB, 100, 1.0)
+        )
+        poolManager.quotasProvider = { mockQuotas }
+
+        // 验证：3% 的额度不会触发接力，继续由主账号原生服务直到彻底耗尽！
+        val serving = poolManager.getOrSelectServingAccount(accountA)
+        assertEquals(accountA.id, serving?.id, "全自动榨干模式下，主账号额度为 3% 时仍应由主账号自身服务，绝不提前接力")
+        assertNull(poolManager.servingAccountId.value, "接力状态应保持待命而非接力中")
     }
 
     @Test
@@ -1203,5 +1233,518 @@ class AccountPoolManagerTest {
         assertTrue(multiHostCandidates.none { it.id == accountA.id }, "IDE 活跃号 A 必须被隔离")
         assertTrue(multiHostCandidates.none { it.id == accountB.id }, "App/CLI 活跃号 B 必须被隔离")
         assertTrue(multiHostCandidates.any { it.id == accountC.id }, "仅备用账号 C 参与接力候选")
+    }
+
+    @Test
+    fun testClaudeAvailableSchedulingPriority() = runBlocking {
+        // 主账号 A: 未检测 (UNTESTED)
+        // 备用账号 B: 未检测 (UNTESTED)
+        // 备用账号 C: 标记为 AVAILABLE
+        val claudeAccountC = accountC.copy(claudeStatus = ClaudeStatus.AVAILABLE)
+        accountStore.upsertAccount(claudeAccountC)
+
+        // 三个账号均有充裕的 Claude 配额
+        val fullClaudeQuota = { acc: AccountInfo ->
+            AccountQuotaSnapshot(
+                accountId = acc.id,
+                email = acc.email,
+                groups = listOf(
+                    QuotaGroup(
+                        family = "claude",
+                        label = "Claude",
+                        displayName = "Claude",
+                        buckets = listOf(
+                            ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 1.0, percentage = 100),
+                            ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100)
+                        )
+                    )
+                )
+            )
+        }
+        poolManager.quotasProvider = {
+            mapOf(
+                accountA.id to fullClaudeQuota(accountA),
+                accountB.id to fullClaudeQuota(accountB),
+                claudeAccountC.id to fullClaudeQuota(claudeAccountC)
+            )
+        }
+
+        // 1. 发起 Claude 会话请求：由于主账号 A 未标记为可用，应优先调度已标记为可用的账号 C！
+        val serving = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
+        assertNotNull(serving)
+        assertEquals(claudeAccountC.id, serving.id, "Claude 会话必须优先调度标记为可用 (AVAILABLE) 的账号 C")
+
+        // 2. 检查备用候选排序：标记为可用的账号 C 必须排在首位
+        val ranked = poolManager.getRankedBackupCandidates(hostAccountId = accountA.id, modelId = "claude-3-7-sonnet")
+        assertEquals(claudeAccountC.id, ranked.first().id, "Claude 可用账号在 Claude 请求的备用候选排序中必须置顶")
+    }
+
+    @Test
+    fun testClaudeQuotaPenetrationDefectFixed() = runBlocking {
+        // 账号 A: 仅有 Gemini 充裕配额，完全无任何 Claude 配额槽位（例如未开通 Claude 的免费账号）
+        val geminiOnlyQuota = AccountQuotaSnapshot(
+            accountId = accountA.id,
+            email = accountA.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini",
+                    buckets = listOf(
+                        ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 1.0, percentage = 100),
+                        ModelQuotaInfo("gemini-weekly", "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100)
+                    )
+                )
+            )
+        )
+        poolManager.quotasProvider = { mapOf(accountA.id to geminiOnlyQuota) }
+
+        // 验证 Claude 额度判定修复：严禁穿透回退到 Gemini 判定为健康！
+        assertTrue(poolManager.isAccountBelowThreshold(accountA.id, modelId = "claude-3-7-sonnet"), "无 Claude 配额的账号必须被判定为低于阈值/不可用")
+        assertEquals(0.0, poolManager.getWeeklyFraction(accountA.id, "claude"), 0.001, "无 Claude 配额的账号周额度比例必须为 0.0，严禁穿透到 Gemini")
+        assertEquals(0.0, poolManager.getFiveHourFraction(accountA.id, "claude"), 0.001, "无 Claude 配额的账号5小时额度比例必须为 0.0，严禁穿透到 Gemini")
+        assertFalse(poolManager.hasFiveHourQuotaRemaining(accountA.id, "claude"), "无 Claude 配额的账号不得被判定为有 5 小时余量")
+    }
+
+    @Test
+    fun test403ForbiddenRelaySwitchesAccount() = runBlocking {
+        val quotaA = AccountQuotaSnapshot(
+            accountId = accountA.id,
+            email = accountA.email,
+            groups = listOf(
+                QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 1.0, percentage = 100)))
+            )
+        )
+        val quotaB = AccountQuotaSnapshot(
+            accountId = accountB.id,
+            email = accountB.email,
+            groups = listOf(
+                QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 1.0, percentage = 100)))
+            )
+        )
+        poolManager.quotasProvider = { mapOf(accountA.id to quotaA, accountB.id to quotaB) }
+
+        // 遇到 403 权限不足，触发换号接力
+        val next = poolManager.handle429AndSelectNext(
+            failedAccountId = accountA.id,
+            hostAccountId = accountA.id,
+            reason = "权限受限（403）",
+            modelId = "claude-3-7-sonnet"
+        )
+        assertNotNull(next)
+        assertEquals(accountB.id, next.id, "遭遇 403 权限受限时应正确接力至下一个健康账号")
+    }
+
+    @Test
+    fun testLastGaspFallbackPrioritizesClaudeAvailableBackup() = runBlocking {
+        val claudeAccountC = AccountInfo(
+            id = "acc_c",
+            profile = AccountProfile("c@test.com", "User C"),
+            tokens = OAuthTokens("c-acc", "c-ref", System.currentTimeMillis() / 1000 + 3600),
+            claudeStatus = ClaudeStatus.AVAILABLE
+        )
+        accountStore.upsertAccount(claudeAccountC)
+
+        // accountA (宿主) 未标记为可用 (UNTESTED)，但仍有 3% 的 5小时额度（低于 5% 健康阈值，处于榨干边缘）
+        val quotaA = AccountQuotaSnapshot(
+            accountId = accountA.id,
+            email = accountA.email,
+            groups = listOf(
+                QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 0.03, percentage = 3)))
+            )
+        )
+        // claudeAccountC (备用号) 标记为 AVAILABLE，同样有 3% 的 5小时额度
+        val quotaC = AccountQuotaSnapshot(
+            accountId = claudeAccountC.id,
+            email = claudeAccountC.email,
+            groups = listOf(
+                QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 0.03, percentage = 3)))
+            )
+        )
+        poolManager.quotasProvider = { mapOf(accountA.id to quotaA, claudeAccountC.id to quotaC) }
+
+        // 在榨干模式下，针对 Claude 请求，应优先选用标记为 AVAILABLE 的备用账号 C 保底，而非未标记为可用的宿主主号 A
+        val fallback = poolManager.selectLastGaspFallbackAccount(accountA, "claude", "claude-3-7-sonnet")
+        assertNotNull(fallback)
+        assertEquals(claudeAccountC.id, fallback.id, "榨干模式下针对 Claude 会话必须优先选择 AVAILABLE 备用账号保底")
+    }
+
+    @Test
+    fun testClaudeRequestPrioritizesClaudeAvailableAccountOverUntestedHost() = runBlocking {
+        // 配置开启主备接力
+        configStore.saveConfig(configStore.currentConfig.copy(
+            accountPoolRelayConfig = AccountPoolRelayConfig(
+                enabled = true,
+                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+                enablePreemptiveRelay = true,
+                preemptiveThresholdPercent = 5
+            )
+        ))
+
+        // accountA (宿主) claudeStatus 为 UNTESTED
+        accountStore.updateClaudeStatus(accountA.id, ClaudeStatus.UNTESTED)
+        // accountB (备用) claudeStatus 为 AVAILABLE
+        accountStore.updateClaudeStatus(accountB.id, ClaudeStatus.AVAILABLE)
+        // accountC (备用) claudeStatus 为 UNTESTED
+        accountStore.updateClaudeStatus(accountC.id, ClaudeStatus.UNTESTED)
+
+        val dualQuota = { acc: AccountInfo ->
+            AccountQuotaSnapshot(
+                accountId = acc.id,
+                email = acc.email,
+                groups = listOf(
+                    QuotaGroup(
+                        family = "gemini",
+                        label = "Gemini",
+                        displayName = "Gemini",
+                        buckets = listOf(
+                            ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = 1.0, percentage = 100),
+                            ModelQuotaInfo("gemini-weekly", "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100)
+                        )
+                    ),
+                    QuotaGroup(
+                        family = "claude",
+                        label = "Claude",
+                        displayName = "Claude",
+                        buckets = listOf(
+                            ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 1.0, percentage = 100),
+                            ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100)
+                        )
+                    )
+                )
+            )
+        }
+
+        val quotas = mapOf(
+            accountA.id to dualQuota(accountA),
+            accountB.id to dualQuota(accountB),
+            accountC.id to dualQuota(accountC)
+        )
+        poolManager.quotasProvider = { quotas }
+
+        // 针对 Claude 请求，由于宿主 accountA 未标记为 AVAILABLE，而备用账号 accountB 标记为 AVAILABLE，应优先调度 accountB
+        val claudeServing = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
+        assertEquals(accountB.id, claudeServing?.id, "Claude 会话应优先调度标记为可用 (AVAILABLE) 的备用账号")
+
+        // 针对 Gemini 请求，宿主 accountA 健康，应继续由宿主 accountA 原生承载
+        val geminiServing = poolManager.getOrSelectServingAccount(accountA, modelId = "gemini-2.5-pro")
+        assertEquals(accountA.id, geminiServing?.id, "Gemini 会话不受影响，依然直连健康宿主主号")
+
+        // 若将宿主 accountA 也标记为 AVAILABLE，则 Claude 请求恢复由宿主承载
+        accountStore.updateClaudeStatus(accountA.id, ClaudeStatus.AVAILABLE)
+        val claudeServingHost = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
+        assertEquals(accountA.id, claudeServingHost?.id, "宿主主号标记为 AVAILABLE 且健康时，Claude 会话恢复由宿主承载")
+    }
+
+    @Test
+    fun testHostAccountPromptlyRestoresToStandbyWhenQuotaRestored() = runBlocking {
+        // 配置开启主备接力
+        configStore.saveConfig(configStore.currentConfig.copy(
+            accountPoolRelayConfig = AccountPoolRelayConfig(
+                enabled = true,
+                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+                enablePreemptiveRelay = true,
+                preemptiveThresholdPercent = 5
+            )
+        ))
+
+        // 初始状态：宿主账号 A 额度不足 (0%)，备用账号 B 充裕 (90%)
+        val quotas = mutableMapOf(
+            accountA.id to quota(accountA, 100, 0.0),
+            accountB.id to quota(accountB, 100, 0.9)
+        )
+        poolManager.quotasProvider = { quotas }
+
+        // 发起请求，触发接力代跑，接力出口落在 accountB
+        val serving = poolManager.getOrSelectServingAccount(accountA)
+        assertEquals(accountB.id, serving?.id, "主号额度耗尽时应由备用账号接力代跑")
+        assertEquals(accountB.id, poolManager.servingAccountId.value, "接力状态应处于接力中")
+        assertEquals(mapOf(accountA.id to accountB.id), poolManager.hostServingAccounts.value)
+
+        // 此时即使不发起任何请求，只要主账号 A 配额拉取更新并恢复额度 (98%)
+        quotas[accountA.id] = quota(accountA, 101, 0.98)
+
+        // 模拟配额更新触发 checkAndRestoreHostRelay
+        poolManager.checkAndRestoreHostRelay()
+
+        // 验证：接力映射被立即清除，接力状态及时调整为待命中 (servingAccountId 为 null)
+        assertNull(poolManager.servingAccountId.value, "主账号额度恢复后，接力状态应及时调整为待命中")
+        assertTrue(poolManager.hostServingAccounts.value.isEmpty(), "主账号接力映射应被自动清除")
+
+        // 验证：候补备用账号列表中不再包含接力代跑，而是选举出待命账号 B
+        val topRelay = poolManager.getTopRelayBackupAccounts(accountA.id)
+        assertEquals(1, topRelay.size)
+        assertEquals(accountB.id, topRelay.first().id, "备用账号 B 应恢复为首选待命账号")
+    }
+
+    @Test
+    fun testClaudeBackupRankingPrefersAvailableThenUntestedThenRestricted() = runBlocking {
+        // 配置开启主备接力
+        configStore.saveConfig(configStore.currentConfig.copy(
+            accountPoolRelayConfig = AccountPoolRelayConfig(
+                enabled = true,
+                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+                enablePreemptiveRelay = true,
+                preemptiveThresholdPercent = 5
+            )
+        ))
+
+        // accountA (宿主)
+        // accountB (备用 1): RESTRICTED，额度 100%
+        accountStore.updateClaudeStatus(accountB.id, ClaudeStatus.RESTRICTED)
+        // accountC (备用 2): UNTESTED，额度 60%
+        accountStore.updateClaudeStatus(accountC.id, ClaudeStatus.UNTESTED)
+        // accountD (备用 3): AVAILABLE，额度 40%
+        val accountD = AccountInfo(
+            id = "acc_d",
+            profile = AccountProfile(name = "User D", email = "d@example.com"),
+            tokens = OAuthTokens(accessToken = "token_d", refreshToken = "refresh_d", expiryTimestamp = 9999999999L),
+            claudeStatus = ClaudeStatus.AVAILABLE
+        )
+        accountStore.upsertAccount(accountD)
+
+        fun makeQuota(acc: AccountInfo, pct: Int) = AccountQuotaSnapshot(
+            accountId = acc.id,
+            email = acc.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "claude",
+                    label = "Claude",
+                    displayName = "Claude",
+                    buckets = listOf(
+                        ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = pct / 100.0, percentage = pct),
+                        ModelQuotaInfo("claude-5h", "五小时", family = "claude", window = QuotaWindow.FIVE_HOUR, remainingFraction = pct / 100.0, percentage = pct)
+                    )
+                )
+            )
+        )
+
+        poolManager.quotasProvider = {
+            mapOf(
+                accountA.id to makeQuota(accountA, 100),
+                accountB.id to makeQuota(accountB, 100),
+                accountC.id to makeQuota(accountC, 60),
+                accountD.id to makeQuota(accountD, 40)
+            )
+        }
+
+        val candidates = poolManager.getRankedBackupCandidates(accountA.id, modelId = "claude-3-7-sonnet")
+        assertEquals(3, candidates.size)
+        // 验证三级优先级：AVAILABLE (acc_d: 40%) > UNTESTED (acc_c: 60%) > RESTRICTED (acc_b: 100%)
+        assertEquals(accountD.id, candidates[0].id, "首选必须是 AVAILABLE 账号，即使其额度相对较低")
+        assertEquals(accountC.id, candidates[1].id, "次选必须是 UNTESTED 账号，优于已知受限的账号")
+        assertEquals(accountB.id, candidates[2].id, "末选才是 RESTRICTED 账号")
+    }
+
+    @Test
+    fun testClaudeFailoverPrefersUntestedBackupOverRestrictedHost() = runBlocking {
+        configStore.saveConfig(configStore.currentConfig.copy(
+            accountPoolRelayConfig = AccountPoolRelayConfig(
+                enabled = true,
+                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+                enablePreemptiveRelay = true,
+                preemptiveThresholdPercent = 5
+            )
+        ))
+
+        // 宿主 A 已明确受限 RESTRICTED，但自身额度 100%
+        accountStore.updateClaudeStatus(accountA.id, ClaudeStatus.RESTRICTED)
+        // 备用 B 未检测 UNTESTED，额度 90%
+        accountStore.updateClaudeStatus(accountB.id, ClaudeStatus.UNTESTED)
+
+        fun makeQuota(acc: AccountInfo, pct: Int) = AccountQuotaSnapshot(
+            accountId = acc.id,
+            email = acc.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "claude",
+                    label = "Claude",
+                    displayName = "Claude",
+                    buckets = listOf(
+                        ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = pct / 100.0, percentage = pct),
+                        ModelQuotaInfo("claude-5h", "五小时", family = "claude", window = QuotaWindow.FIVE_HOUR, remainingFraction = pct / 100.0, percentage = pct)
+                    )
+                )
+            )
+        )
+
+        poolManager.quotasProvider = {
+            mapOf(
+                accountA.id to makeQuota(accountA, 100),
+                accountB.id to makeQuota(accountB, 90)
+            )
+        }
+
+        // 针对 Claude 请求，宿主主号已知受限，必须避障调度未受限的备用账号 B
+        val serving = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
+        assertEquals(accountB.id, serving?.id, "宿主主号 Claude 受限时，必须优先调度未受限的备用账号")
+    }
+
+    @Test
+    fun testClaudeHealthyRoutingPoolExcludesRestrictedWhenUntestedPresent() = runBlocking {
+        // accountA: UNTESTED, accountB: RESTRICTED
+        accountStore.updateClaudeStatus(accountA.id, ClaudeStatus.UNTESTED)
+        accountStore.updateClaudeStatus(accountB.id, ClaudeStatus.RESTRICTED)
+
+        fun makeQuota(acc: AccountInfo) = AccountQuotaSnapshot(
+            accountId = acc.id,
+            email = acc.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "claude",
+                    label = "Claude",
+                    displayName = "Claude",
+                    buckets = listOf(
+                        ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = 1.0, percentage = 100),
+                        ModelQuotaInfo("claude-5h", "五小时", family = "claude", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100)
+                    )
+                )
+            )
+        )
+
+        poolManager.quotasProvider = {
+            mapOf(
+                accountA.id to makeQuota(accountA),
+                accountB.id to makeQuota(accountB)
+            )
+        }
+
+        val pool = poolManager.getHealthyRoutingPool(null, modelId = "claude-3-7-sonnet")
+        assertTrue(pool.any { it.id == accountA.id }, "健康池应包含 UNTESTED 账号")
+        assertFalse(pool.any { it.id == accountB.id }, "健康池在有未受限账号时不应包含 RESTRICTED 账号")
+    }
+
+    @Test
+    fun testHandle429With403ReasonMarksClaudeRestrictedAcrossLanguages() = runBlocking {
+        accountStore.updateClaudeStatus(accountB.id, ClaudeStatus.UNTESTED)
+
+        // 模拟英文报错 reason: "Account Forbidden (403)"
+        poolManager.handle429AndSelectNext(
+            failedAccountId = accountB.id,
+            hostAccountId = accountA.id,
+            reason = "Account Forbidden (403)",
+            modelId = "claude-3-7-sonnet"
+        )
+
+        // 等待协程写入
+        kotlinx.coroutines.delay(100L)
+
+        val updated = accountStore.currentAccounts().first { it.id == accountB.id }
+        assertEquals(ClaudeStatus.RESTRICTED, updated.claudeStatus, "英文 403 reason 应成功将账号标记为受限")
+    }
+
+    @Test
+    fun test429CooldownPreservesRelayEvenWhenQuotasRefreshedHealthy() = runBlocking {
+        poolManager.testCooldownMsOverride = 60_000L
+        fun makeClaudeQuota(acc: AccountInfo, version: Long, percent: Int = 100) = AccountQuotaSnapshot(
+            accountId = acc.id,
+            email = acc.email,
+            fetchedAt = version,
+            groups = listOf(
+                QuotaGroup(
+                    family = "claude",
+                    label = "Claude",
+                    displayName = "Claude",
+                    buckets = listOf(
+                        ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = percent / 100.0, percentage = percent),
+                        ModelQuotaInfo("claude-5h", "五小时", family = "claude", window = QuotaWindow.FIVE_HOUR, remainingFraction = percent / 100.0, percentage = percent)
+                    )
+                )
+            )
+        )
+
+        val quotas = mutableMapOf(
+            accountA.id to makeClaudeQuota(accountA, 100L),
+            accountB.id to makeClaudeQuota(accountB, 100L)
+        )
+        poolManager.quotasProvider = { quotas }
+
+        // 账号 A 在 Claude 模型上遭遇 429 限流，接力给 B
+        val next = poolManager.handle429AndSelectNext(
+            failedAccountId = accountA.id,
+            hostAccountId = accountA.id,
+            modelId = "claude-3-7-sonnet"
+        )
+        assertEquals(accountB.id, next?.id)
+        assertEquals(accountB.id, poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")?.id)
+
+        // 后台配额轮询立即拉取到新快照 (虽然额度依然健康 80%，且 fetchedAt > 100L)
+        quotas[accountA.id] = makeClaudeQuota(accountA, 101L, percent = 80)
+
+        // 触发恢复检测：由于处于 60s 限流冷静期，严禁解除接力！
+        poolManager.checkAndRestoreHostRelay()
+
+        // 账号 A 应继续由 B 接力服务，接力状态不得丢失
+        assertEquals(accountB.id, poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")?.id, "冷却期内即使配额快照刷新健康也不得提前解除接力")
+        assertEquals(accountB.id, poolManager.hostServingAccounts.value[accountA.id], "接力映射必须持续保持")
+
+        // 冷却期过后 (将冷却时间覆盖为 0L 模拟冷静期结束)
+        poolManager.testCooldownMsOverride = 0L
+        poolManager.checkAndRestoreHostRelay()
+
+        // 此时主账号恢复原生服务
+        assertEquals(accountA.id, poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")?.id, "冷却期过后且配额健康时应正常恢复主账号服务")
+        assertNull(poolManager.hostServingAccounts.value[accountA.id], "接力映射应被平滑解除")
+    }
+
+    @Test
+    fun testResolveRelayReasonAccuratelyDistinguishesRateLimitAndThreshold() = runBlocking {
+        configStore.saveConfig(
+            configStore.currentConfig.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    enablePreemptiveRelay = true,
+                    preemptiveThresholdPercent = 10
+                )
+            )
+        )
+
+        // 1. 账号遭遇 429 限流
+        poolManager.testCooldownMsOverride = 60_000L
+        poolManager.handle429AndSelectNext(accountA.id, accountA.id, modelId = "claude-3-7-sonnet")
+        val rateLimitReason = poolManager.resolveRelayReason(accountA.id, "claude", "claude-3-7-sonnet")
+        assertEquals("遇到限流（429）", rateLimitReason, "429 限流状态必须返回遇到限流原因")
+
+        // 2. 配额彻底耗尽 (0%)
+        poolManager.testCooldownMsOverride = 0L
+        poolManager.resetToHostActive()
+        val exhaustedQuota = AccountQuotaSnapshot(
+            accountId = accountA.id,
+            email = accountA.email,
+            fetchedAt = 100L,
+            groups = listOf(
+                QuotaGroup(
+                    family = "claude",
+                    label = "Claude",
+                    displayName = "Claude 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "claude-5h", displayName = "五小时额度", family = "claude", window = QuotaWindow.FIVE_HOUR, remainingFraction = 0.0, percentage = 0, isExhausted = true)
+                    )
+                )
+            )
+        )
+        poolManager.quotasProvider = { mapOf(accountA.id to exhaustedQuota) }
+        val zeroQuotaReason = poolManager.resolveRelayReason(accountA.id, "claude", "claude-3-7-sonnet")
+        assertEquals("模型配额已耗尽", zeroQuotaReason, "0% 配额耗尽时必须返回模型配额已耗尽")
+
+        // 3. 配额低于阈值 (例如 5% <= 10%)
+        val lowQuota = AccountQuotaSnapshot(
+            accountId = accountA.id,
+            email = accountA.email,
+            fetchedAt = 100L,
+            groups = listOf(
+                QuotaGroup(
+                    family = "claude",
+                    label = "Claude",
+                    displayName = "Claude 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "claude-5h", displayName = "五小时额度", family = "claude", window = QuotaWindow.FIVE_HOUR, remainingFraction = 0.05, percentage = 5)
+                    )
+                )
+            )
+        )
+        poolManager.quotasProvider = { mapOf(accountA.id to lowQuota) }
+        val thresholdReason = poolManager.resolveRelayReason(accountA.id, "claude", "claude-3-7-sonnet")
+        assertEquals("模型配额达到接力阈值（≤10%）", thresholdReason, "低配额时必须正确返回达到阈值原因")
     }
 }

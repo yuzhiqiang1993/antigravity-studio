@@ -40,11 +40,14 @@ data class AccountPoolRelayConfig(
     val notifyOnRelay: Boolean = true,
 
     @SerialName("enable_preemptive_relay")
-    val enablePreemptiveRelay: Boolean = true,
+    val enablePreemptiveRelay: Boolean = false,
 
     @SerialName("preemptive_threshold_percent")
-    val preemptiveThresholdPercent: Int = 5,
+    val preemptiveThresholdPercent: Int = 0,
 
     @SerialName("candidate_min_percent")
-    val candidateMinPercent: Int = 5
+    val candidateMinPercent: Int = 0,
+
+    @SerialName("rate_limit_cooldown_seconds")
+    val rateLimitCooldownSeconds: Int = 60
 )

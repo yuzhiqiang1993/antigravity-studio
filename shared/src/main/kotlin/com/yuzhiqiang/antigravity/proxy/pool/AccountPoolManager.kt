@@ -3,11 +3,13 @@ package com.yuzhiqiang.antigravity.proxy.pool
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -124,6 +126,14 @@ class AccountPoolManager(
     // 记录遭遇 429 时的配额版本；key 格式为 "$accountId:$family" 或 "$accountId:default"，确保 Gemini 与 Claude 耗尽严格隔离
     private val exhaustedQuotaVersions = ConcurrentHashMap<String, Long>()
 
+    // 记录账号遭遇 429 限流的冷却截止时间戳 ("$accountId:$family" -> expiresAtMs)
+    private val rateLimitExpirations = ConcurrentHashMap<String, Long>()
+
+    // 单元测试中可临时覆盖冷却时间 (为 0L 时即时响应配额版本恢复)
+    var testCooldownMsOverride: Long? = null
+    val effectiveCooldownMs: Long
+        get() = testCooldownMsOverride ?: (configStore.currentConfig.accountPoolRelayConfig.rateLimitCooldownSeconds * 1000L)
+
     // Token 刷新并发互斥锁池 (accountId -> Mutex)
     private val refreshLocks = ConcurrentHashMap<String, Mutex>()
 
@@ -151,13 +161,92 @@ class AccountPoolManager(
     val isRelayEnabled: Boolean
         get() = configStore.currentConfig.accountPoolRelayConfig.enabled && accountStore.currentAccounts().size >= 2
 
-    private fun restoreRecoveredAccounts() {
-        val quotas = quotasProvider()
+    /**
+     * 判断账号是否正处于 429 限流冷静期内或标记为 429 耗尽。
+     */
+    fun isAccountRateLimited(accountId: String, family: String?): Boolean {
+        val cooldownMs = effectiveCooldownMs
+        if (cooldownMs > 0L) {
+            val now = System.currentTimeMillis()
+            val targetFamily = family ?: "default"
+            val expFamily = rateLimitExpirations["$accountId:$targetFamily"] ?: 0L
+            if (expFamily > now) return true
+            val expDefault = rateLimitExpirations["$accountId:default"] ?: 0L
+            if (expDefault > now) return true
+            val expGlobal = rateLimitExpirations[accountId] ?: 0L
+            if (expGlobal > now) return true
+        }
+
+        return if (family != null) {
+            exhaustedQuotaVersions.containsKey("$accountId:$family") ||
+                    exhaustedQuotaVersions.containsKey("$accountId:default") ||
+                    exhaustedQuotaVersions.containsKey(accountId)
+        } else {
+            exhaustedQuotaVersions.keys.any { it.startsWith("$accountId:") || it == accountId }
+        }
+    }
+
+    /**
+     * 准确解析账号发生接力时的原因描述（精准区分 429 限流、配额彻底耗尽、配额触达接力阈值及 Claude 权限异常）。
+     */
+    fun resolveRelayReason(accountId: String, family: String?, modelId: String? = null): String {
+        if (isAccountRateLimited(accountId, family)) {
+            return s.accountsRelayReasonRateLimit
+        }
+        val threshold = configStore.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent
+        val lowQuota = quotasProvider()[accountId]?.findBelowThresholdQuota(
+            thresholdPercent = threshold,
+            targetFamily = family,
+            specificModelId = modelId
+        )
+        if (lowQuota != null) {
+            if (lowQuota.isExhausted || lowQuota.percentage <= 0 || lowQuota.remainingFraction <= 0.0) {
+                return s.accountsRelayReasonThreshold(0)
+            }
+            return s.accountsRelayReasonThreshold(threshold)
+        }
+        if (family == "claude") {
+            val acc = accountStore.currentAccounts().firstOrNull { it.id == accountId }
+            if (acc?.claudeStatus == ClaudeStatus.RESTRICTED) {
+                return "Claude 会话避障调度 (账号受限)"
+            }
+        }
+        return s.accountsRelayReasonThreshold(threshold)
+    }
+
+    /**
+     * 检查并自动恢复已恢复健康的账号：
+     * 1. 恢复处于 429 耗尽记录但已拉取到健康新配额且冷却期已过的账号；
+     * 2. 针对主备接力模式（FAILOVER_RELAY）：检查所有当前正在被接力代跑的宿主主账号。
+     *    若主账号冷却期已过且配额已恢复高于阈值，立即自动解除接力映射，接力状态及时调整为待命中。
+     */
+    fun checkAndRestoreHostRelay() {
         val config = configStore.currentConfig.accountPoolRelayConfig
-        val thresholdFraction = config.preemptiveThresholdPercent / 100.0
+        if (!config.enabled) return
+
+        val quotas = quotasProvider()
+        val thresholdFraction = if (config.enablePreemptiveRelay && config.preemptiveThresholdPercent > 0) {
+            config.preemptiveThresholdPercent / 100.0
+        } else {
+            0.0
+        }
+        val thresholdPercent = (thresholdFraction * 100).toInt()
+        val now = System.currentTimeMillis()
+
+        // 1. 检查并清理所有账号的 429 耗尽记录（冷却期内坚决不清除）
         exhaustedQuotaVersions.forEach { (exhaustedKey, failedVersion) ->
             val accountId = exhaustedKey.substringBefore(":")
             val targetFamily = exhaustedKey.substringAfter(":", "default")
+
+            // 若仍在 429 冷却期内，严禁过早清除
+            val cooldownMs = effectiveCooldownMs
+            if (cooldownMs > 0L) {
+                val expiration = rateLimitExpirations[exhaustedKey] ?: 0L
+                if (now < expiration) {
+                    return@forEach
+                }
+            }
+
             val snapshot = quotas[accountId] ?: return@forEach
             if (failedVersion <= 0 || snapshot.fetchedAt <= failedVersion || snapshot.isError || snapshot.isForbidden) {
                 return@forEach
@@ -168,29 +257,60 @@ class AccountPoolManager(
                 snapshot.relayCheckQuotas()
             }
             val isHealthy = checkQuotas.isNotEmpty() && checkQuotas.all {
-                !it.isExhausted && it.remainingFraction > thresholdFraction && it.percentage > config.preemptiveThresholdPercent
+                !it.isExhausted && it.remainingFraction > thresholdFraction && it.percentage > thresholdPercent
             }
             if (isHealthy && exhaustedQuotaVersions.remove(exhaustedKey, failedVersion)) {
-                AppLog.i(logTag) { "账号 $accountId 针对模型族 [$targetFamily] 配额已恢复健康，自动解除耗尽状态" }
+                rateLimitExpirations.remove(exhaustedKey)
+                AppLog.i(logTag) { "账号 $accountId 针对模型族 [$targetFamily] 配额已恢复健康且冷却期已满，自动解除耗尽标记" }
             }
         }
+
+        // 2. 针对主备接力模式：检查所有正在被接力代跑的宿主主账号
+        if (config.strategy == AccountPoolRelayStrategy.FAILOVER_RELAY) {
+            val allAccounts = accountStore.currentAccounts()
+            val currentEntries = hostServingAccountsByFamily.entries.toList()
+            for (entry in currentEntries) {
+                val hostKey = entry.key
+                val hostId = hostKey.substringBefore(":")
+                val targetFamily = hostKey.substringAfter(":", "default")
+                val hostAccount = allAccounts.firstOrNull { it.id == hostId } ?: continue
+
+                // 若该宿主仍在 429 冷却期或限流耗尽记录中，坚决不解除接力
+                if (isAccountRateLimited(hostId, targetFamily)) continue
+
+                val snapshot = quotas[hostId]
+                if (snapshot == null || snapshot.isError || snapshot.isForbidden) continue
+
+                val checkQuotas = if (targetFamily != "default") {
+                    snapshot.relevantQuotasForFamily(targetFamily, null)
+                } else {
+                    snapshot.relayCheckQuotas()
+                }
+                val isHealthy = checkQuotas.isNotEmpty() && checkQuotas.all {
+                    !it.isExhausted && it.remainingFraction > thresholdFraction && it.percentage > thresholdPercent
+                }
+
+                if (isHealthy) {
+                    val familyArg = if (targetFamily == "default") null else targetFamily
+                    setHostServingAccount(hostId, null, familyArg)
+                    AppLog.i(logTag) { "宿主主账号 ${hostAccount.email} 配额已恢复健康 (余量高于阈值)，自动解除接力代跑，接力状态调整为待命中" }
+                }
+            }
+        }
+    }
+
+    private fun restoreRecoveredAccounts() {
+        checkAndRestoreHostRelay()
     }
 
     /**
      * 判断账号是否已耗尽或低于用户设置的临界值（按会话模型池动态仲裁，严格“先周额度，后 5 小时额度”），不修改恢复状态。
      */
     fun isAccountBelowThreshold(accountId: String, modelId: String? = null): Boolean {
-        val config = configStore.currentConfig.accountPoolRelayConfig
         val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
-        val isExhausted = if (family != null) {
-            exhaustedQuotaVersions.containsKey("$accountId:$family") ||
-                    exhaustedQuotaVersions.containsKey("$accountId:default") ||
-                    exhaustedQuotaVersions.containsKey(accountId)
-        } else {
-            exhaustedQuotaVersions.keys.any { it.startsWith("$accountId:") || it == accountId }
-        }
-        if (isExhausted) return true
+        if (isAccountRateLimited(accountId, family)) return true
 
+        val config = configStore.currentConfig.accountPoolRelayConfig
         val quotas = quotasProvider()
         val snapshot = quotas[accountId] ?: return false
         val threshold = if (config.enablePreemptiveRelay && config.preemptiveThresholdPercent > 0) {
@@ -237,8 +357,10 @@ class AccountPoolManager(
         hintAccount: AccountInfo? = null,
         clientSource: String? = null
     ): AccountInfo? {
-        if (hintAccount != null) return hintAccount
         val allAccounts = accountStore.currentAccounts()
+        if (hintAccount != null) {
+            return allAccounts.firstOrNull { it.id == hintAccount.id } ?: hintAccount
+        }
 
         // 1. 若指明了客户端来源，精准定位对应宿主绑定的活跃账号
         if (!clientSource.isNullOrBlank()) {
@@ -286,6 +408,8 @@ class AccountPoolManager(
             if (weekly != null) {
                 return if (weekly.isExhausted) 0.0 else weekly.remainingFraction
             }
+            // 若该快照中未配置独立的周额度槽位，则退回取当前该模型族的配额比例；严禁跨模型族穿透
+            return getFiveHourFraction(accountId, targetFamily)
         }
         val allWeekly = snapshot.weeklyQuotas()
         if (allWeekly.isNotEmpty()) {
@@ -309,6 +433,10 @@ class AccountPoolManager(
         }
         if (checkQuotas.isNotEmpty()) {
             return checkQuotas.map { if (it.isExhausted) 0.0 else it.remainingFraction }.minOrNull() ?: 0.0
+        }
+        if (targetFamily != null) {
+            // 指定了特定模型族（如 claude）但该族无任何 5 小时配额槽位，严禁穿透回退到 Gemini 配额！
+            return 0.0
         }
         val primary = snapshot.primaryQuotas()
         if (primary.isNotEmpty()) {
@@ -371,6 +499,10 @@ class AccountPoolManager(
         if (checkQuotas.isNotEmpty()) {
             return checkQuotas.any { !it.isExhausted && (it.percentage > 0 || it.remainingFraction > 0.0) }
         }
+        if (targetFamily != null) {
+            // 指定了模型族但无任何该族配额，返回 false，严禁穿透回退到 Gemini！
+            return false
+        }
         val primary = snapshot.primaryQuotas()
         if (primary.isNotEmpty()) {
             return primary.any { !it.isExhausted && (it.percentage > 0 || it.remainingFraction > 0.0) }
@@ -384,7 +516,7 @@ class AccountPoolManager(
     /**
      * 榨干模式兜底选择：当全池没有任何账号满足策略健康阈值（>5%）时触发。
      * 1. 优先使用主账号（只要主账号 5 小时额度 > 0 且未 429）；
-     * 2. 若主账号已无 5 小时额度或已 429，则从备用账号池中选取 5 小时额度 > 0 的账号（按 5 小时余量降序）；
+     * 2. 若主账号已无 5 小时额度或已 429，则从备用账号池中选取 5 小时额度 > 0 的账号（按 5 小时余量降序，Claude 模型优先选用 claude 分组账号）；
      * 3. 实在没有则返回 null，由调度层做终极决策。
      */
     fun selectLastGaspFallbackAccount(
@@ -396,7 +528,39 @@ class AccountPoolManager(
         val config = configStore.currentConfig.accountPoolRelayConfig
         val excludedIds = config.excludedAccountIds.toSet()
 
-        // 1. 优先检查主账号是否有 5 小时可用额度
+        // 1. 若为 Claude 会话且宿主主号未标记为可用，优先检查是否有标记为可用且有 5 小时额度的备用号
+        if (family == "claude" && effectiveHost != null && effectiveHost.claudeStatus != ClaudeStatus.AVAILABLE) {
+            val claudeBackups = allAccounts.filter { acc ->
+                acc.id != effectiveHost.id &&
+                        !excludedIds.contains(acc.id) &&
+                        acc.tokens.refreshToken.isNotBlank() &&
+                        acc.claudeStatus == ClaudeStatus.AVAILABLE &&
+                        hasFiveHourQuotaRemaining(acc.id, family, modelId)
+            }
+            val bestClaudeBackup = claudeBackups.maxByOrNull { getFiveHourFraction(it.id, family, modelId) }
+            if (bestClaudeBackup != null) {
+                AppLog.i(logTag) { "⚡️ [榨干模式] Claude 会话优先选用标记为可用的备用账号 ${bestClaudeBackup.email} 保底服务" }
+                return bestClaudeBackup
+            }
+
+            // 若宿主为 RESTRICTED，优先寻找 UNTESTED 备用号，避免使用已知受限的宿主
+            if (effectiveHost.claudeStatus == ClaudeStatus.RESTRICTED) {
+                val untestedBackups = allAccounts.filter { acc ->
+                    acc.id != effectiveHost.id &&
+                            !excludedIds.contains(acc.id) &&
+                            acc.tokens.refreshToken.isNotBlank() &&
+                            acc.claudeStatus == ClaudeStatus.UNTESTED &&
+                            hasFiveHourQuotaRemaining(acc.id, family, modelId)
+                }
+                val bestUntested = untestedBackups.maxByOrNull { getFiveHourFraction(it.id, family, modelId) }
+                if (bestUntested != null) {
+                    AppLog.i(logTag) { "⚡️ [榨干模式] 宿主主号 Claude 受限，优先选用未检测备用账号 ${bestUntested.email} 保底服务" }
+                    return bestUntested
+                }
+            }
+        }
+
+        // 2. 检查主账号是否有 5 小时可用额度 (非 Claude 会话，或主号 Claude 可用，或无可用的 Claude 备用号)
         if (effectiveHost != null && !excludedIds.contains(effectiveHost.id)) {
             if (hasFiveHourQuotaRemaining(effectiveHost.id, family, modelId)) {
                 AppLog.i(logTag) { "⚡️ [榨干模式] 全池已无健康账号，优先使用宿主主号 ${effectiveHost.email} 剩余 5 小时额度保底服务" }
@@ -404,7 +568,7 @@ class AccountPoolManager(
             }
         }
 
-        // 2. 主号不可用，检查勾选的备用账号中是否有 5 小时额度 > 0 的账号
+        // 3. 主号不可用，检查勾选的备用账号中是否有 5 小时额度 > 0 的账号 (Claude 会话优先选用 AVAILABLE > UNTESTED > RESTRICTED)
         val availableBackups = allAccounts.filter { acc ->
             acc.id != effectiveHost?.id &&
                     !excludedIds.contains(acc.id) &&
@@ -412,7 +576,17 @@ class AccountPoolManager(
                     hasFiveHourQuotaRemaining(acc.id, family, modelId)
         }
         if (availableBackups.isNotEmpty()) {
-            val fallback = availableBackups.maxByOrNull { getFiveHourFraction(it.id, family, modelId) }
+            val fallback = if (family == "claude") {
+                availableBackups.filter { it.claudeStatus == ClaudeStatus.AVAILABLE }
+                    .maxByOrNull { getFiveHourFraction(it.id, family, modelId) }
+                    ?: availableBackups.filter { it.claudeStatus == ClaudeStatus.RATE_LIMITED }
+                        .maxByOrNull { getFiveHourFraction(it.id, family, modelId) }
+                    ?: availableBackups.filter { it.claudeStatus == ClaudeStatus.UNTESTED }
+                        .maxByOrNull { getFiveHourFraction(it.id, family, modelId) }
+                    ?: availableBackups.maxByOrNull { getFiveHourFraction(it.id, family, modelId) }
+            } else {
+                availableBackups.maxByOrNull { getFiveHourFraction(it.id, family, modelId) }
+            }
             if (fallback != null) {
                 AppLog.i(logTag) { "⚡️ [榨干模式] 宿主主号已耗尽，调度备用账号 ${fallback.email} (5小时额度仍有剩余) 顶上保底" }
                 return fallback
@@ -426,6 +600,7 @@ class AccountPoolManager(
     /**
      * 获取参与平滑路由（负载均衡与会话隔离）的可用健康账号列表。
      * 包括健康的宿主主号（未排除且高于最低安全红线）与已勾选备用号。
+     * 若为 Claude 会话且存在健康的 claude 分组账号，优先只在该分组内轮询。
      */
     fun getHealthyRoutingPool(
         effectiveHost: AccountInfo?,
@@ -463,6 +638,22 @@ class AccountPoolManager(
 
         val backups = allAccounts.filter { !activeHostIds.contains(it.id) && isAccountUsableAndHealthy(it) }
         pool.addAll(backups)
+
+        val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
+        if (family == "claude") {
+            val availableClaudeAccounts = pool.filter { it.claudeStatus == ClaudeStatus.AVAILABLE }
+            if (availableClaudeAccounts.isNotEmpty()) {
+                return availableClaudeAccounts
+            }
+            val rateLimitedAccounts = pool.filter { it.claudeStatus == ClaudeStatus.RATE_LIMITED }
+            if (rateLimitedAccounts.isNotEmpty()) {
+                return rateLimitedAccounts
+            }
+            val nonRestricted = pool.filter { it.claudeStatus != ClaudeStatus.RESTRICTED }
+            if (nonRestricted.isNotEmpty()) {
+                return nonRestricted
+            }
+        }
 
         return pool
     }
@@ -566,9 +757,52 @@ class AccountPoolManager(
                 }
 
                 val isHostBelowThreshold = isAccountBelowThreshold(effectiveHost.id, modelId = modelId)
+                val prefersClaude = family == "claude"
+                val hostClaudeAvailable = effectiveHost.claudeStatus == ClaudeStatus.AVAILABLE
 
-                // 1. 当前宿主主账号针对该模型状态健康 (额度高于临界阈值)：恢复由主账号服务
-                if (!isHostBelowThreshold) {
+                // 1. 如果请求是 Claude 模型，且主账号未标记为可用，优先使用标记为可用的健康备用账号
+                if (prefersClaude && !hostClaudeAvailable) {
+                    val currentRelayId = getHostServingAccount(effectiveHost.id, family)
+                    if (currentRelayId != null && currentRelayId != effectiveHost.id) {
+                        val currentRelay = allAccounts.firstOrNull { it.id == currentRelayId }
+                        val isExcluded = configStore.currentConfig.accountPoolRelayConfig.excludedAccountIds.contains(currentRelayId)
+                        val currentRelayValid = currentRelay != null && !isExcluded &&
+                                !isAccountBelowThreshold(currentRelay.id, modelId = modelId) &&
+                                (currentRelay.claudeStatus == ClaudeStatus.AVAILABLE ||
+                                        (effectiveHost.claudeStatus == ClaudeStatus.RESTRICTED && currentRelay.claudeStatus != ClaudeStatus.RESTRICTED))
+                        if (currentRelayValid) {
+                            return currentRelay
+                        }
+                    }
+                    val bestCandidate = selectCandidate(failedAccountId = currentRelayId, hostAccountId = effectiveHost.id, modelId = modelId)
+                    val shouldRelayToCandidate = bestCandidate != null && (
+                            bestCandidate.claudeStatus == ClaudeStatus.AVAILABLE ||
+                                    (effectiveHost.claudeStatus == ClaudeStatus.RESTRICTED && bestCandidate.claudeStatus != ClaudeStatus.RESTRICTED)
+                            )
+                    if (shouldRelayToCandidate && bestCandidate != null) {
+                        setHostServingAccount(effectiveHost.id, bestCandidate.id, family)
+                        val reasonText = if (bestCandidate.claudeStatus == ClaudeStatus.AVAILABLE) {
+                            "Claude 会话优先调度 (Claude 可用账号)"
+                        } else {
+                            "Claude 会话避障调度 (宿主主号受限)"
+                        }
+                        AppLog.i(logTag) { "⚡️ Claude 会话调度：宿主主号 ${effectiveHost.email} (${effectiveHost.claudeStatus})，换由备用账号 ${bestCandidate.email} (${bestCandidate.claudeStatus}) 承载服务" }
+                        _relayEvents.tryEmit(
+                            AccountRelayEvent(
+                                fromAccount = effectiveHost,
+                                toAccount = bestCandidate,
+                                reason = reasonText
+                            )
+                        )
+                        return bestCandidate
+                    }
+                    // 若主账号自身健康且非 RESTRICTED（即为 UNTESTED），则由主账号服务
+                    if (!isHostBelowThreshold && effectiveHost.claudeStatus != ClaudeStatus.RESTRICTED) {
+                        setHostServingAccount(effectiveHost.id, null, family)
+                        return effectiveHost
+                    }
+                } else if (!isHostBelowThreshold) {
+                    // 当前宿主主账号针对该模型状态健康 (主账号 Claude 可用或非 Claude 模型)：恢复由主账号服务
                     val currentRelayForFamily = getHostServingAccount(effectiveHost.id, family)
                     if (currentRelayForFamily != null) {
                         setHostServingAccount(effectiveHost.id, null, family)
@@ -587,12 +821,12 @@ class AccountPoolManager(
                             val next = selectCandidate(failedAccountId = currentRelay.id, hostAccountId = effectiveHost.id, modelId = modelId)
                             if (next != null && next.id != currentRelay.id) {
                                 setHostServingAccount(effectiveHost.id, next.id, family)
-                                val threshold = configStore.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent
+                                val reason = resolveRelayReason(currentRelay.id, family, modelId)
                                 _relayEvents.tryEmit(
                                     AccountRelayEvent(
                                         fromAccount = currentRelay,
                                         toAccount = next,
-                                        reason = s.accountsRelayReasonThreshold(threshold)
+                                        reason = reason
                                     )
                                 )
                                 return next
@@ -610,8 +844,8 @@ class AccountPoolManager(
                 val candidate = selectCandidate(failedAccountId = effectiveHost.id, hostAccountId = effectiveHost.id, modelId = modelId)
                 if (candidate != null) {
                     setHostServingAccount(effectiveHost.id, candidate.id, family)
+                    val reason = resolveRelayReason(effectiveHost.id, family, modelId)
                     val threshold = configStore.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent
-                    val reason = s.accountsRelayReasonThreshold(threshold)
                     val lowQuota = quotasProvider()[effectiveHost.id]?.findBelowThresholdQuota(
                         thresholdPercent = threshold,
                         targetFamily = family,
@@ -660,7 +894,22 @@ class AccountPoolManager(
     ): AccountInfo? {
         val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
         val targetFamily = family ?: "default"
+        val now = System.currentTimeMillis()
+        val cooldown = effectiveCooldownMs
+        if (cooldown > 0L) {
+            rateLimitExpirations["$failedAccountId:$targetFamily"] = now + cooldown
+        }
         exhaustedQuotaVersions["$failedAccountId:$targetFamily"] = quotasProvider()[failedAccountId]?.fetchedAt ?: 0L
+
+        val isForbidden = reason.contains("403") ||
+                reason.contains("Forbidden", ignoreCase = true) ||
+                reason == s.accountsRelayReasonForbidden
+
+        if (family == "claude" && isForbidden) {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                accountStore.updateClaudeStatus(failedAccountId, ClaudeStatus.RESTRICTED)
+            }
+        }
 
         // 清除会话隔离中所有绑定到该失败账号的会话记录
         sessionServingAccounts.entries.removeIf { it.value == failedAccountId }
@@ -705,7 +954,7 @@ class AccountPoolManager(
     }
 
     /**
-     * 获取当前按优先级排序的可用备用账号队列（自动排除宿主主账号与已排除账号，周额度优先，5小时额度次之）
+     * 获取当前按优先级排序的可用备用账号队列（自动排除宿主主账号与已排除账号，Claude模型优先使用claude分组，周额度优先，5小时额度次之）
      */
     fun getRankedBackupCandidates(
         hostAccountId: String? = null,
@@ -731,11 +980,9 @@ class AccountPoolManager(
         val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
         val candidates = allAccounts.filter { account ->
             val isExhaustedForFamily = if (family != null) {
-                exhaustedQuotaVersions.containsKey("${account.id}:$family") ||
-                        exhaustedQuotaVersions.containsKey("${account.id}:default") ||
-                        exhaustedQuotaVersions.containsKey(account.id)
+                isAccountRateLimited(account.id, family)
             } else {
-                exhaustedQuotaVersions.keys.any { it.startsWith("${account.id}:") || it == account.id }
+                isAccountRateLimited(account.id, "default")
             }
             !activeHostIds.contains(account.id) &&
                     !excludedIds.contains(account.id) &&
@@ -754,10 +1001,21 @@ class AccountPoolManager(
             candidates
         }
 
-        // 优选规则：周额度最多优先，周额度相同时根据 5 小时额度最多筛选
-        return qualified.sortedWith { a, b ->
-            compareAccountsByWeeklyThenFiveHour(a, b, family, modelId)
-        }
+        // 优选规则：当模型族为 claude 时，优先使用标记为 Claude 可用的账号，其次为未检测账号，最后才考虑受限账号；同等状态下按周额度最多优先，5小时额度次之
+        return qualified.sortedWith(
+            compareByDescending<AccountInfo> {
+                if (family == "claude") {
+                    when (it.claudeStatus) {
+                        ClaudeStatus.AVAILABLE -> 3
+                        ClaudeStatus.RATE_LIMITED -> 2
+                        ClaudeStatus.UNTESTED -> 1
+                        ClaudeStatus.RESTRICTED -> 0
+                    }
+                } else 0
+            }.thenComparator { a, b ->
+                compareAccountsByWeeklyThenFiveHour(a, b, family, modelId)
+            }
+        )
     }
 
     /**
@@ -771,6 +1029,8 @@ class AccountPoolManager(
     ): List<AccountInfo> {
         val config = configStore.currentConfig.accountPoolRelayConfig
         if (!config.enabled) return emptyList()
+
+        checkAndRestoreHostRelay()
 
         val candidates = getRankedBackupCandidates(hostAccountId, modelId)
         val servingId = if (hostAccountId != null) hostServingMap[hostAccountId] else hostServingMap.values.firstOrNull()
@@ -854,13 +1114,15 @@ class AccountPoolManager(
      */
     fun resetToHostActive() {
         exhaustedQuotaVersions.clear()
+        rateLimitExpirations.clear()
         hostServingAccountsByFamily.clear()
         _hostServingAccounts.value = emptyMap()
         sessionServingAccounts.clear()
         AppLog.i(logTag) { "已重置代理层出口，恢复由主账号原生服务" }
     }
 
-    private companion object {
-        val JWT_EMAIL_REGEX = Regex(""""email"\s*:\s*"([^"]+)"""")
+    companion object {
+        const val RATE_LIMIT_COOLDOWN_MS = 60_000L
+        private val JWT_EMAIL_REGEX = Regex(""""email"\s*:\s*"([^"]+)"""")
     }
 }
