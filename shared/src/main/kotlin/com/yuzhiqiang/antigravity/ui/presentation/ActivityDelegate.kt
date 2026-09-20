@@ -6,6 +6,7 @@ import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -22,7 +23,14 @@ class ActivityDelegate(
     private val _pageSize = MutableStateFlow(50)
     val pageSize: StateFlow<Int> = _pageSize.asStateFlow()
 
-    private val _historicalLogs = MutableStateFlow<List<ActivityLog>>(emptyList())
+    private data class PagedHistoricalLogs(
+        val page: Int,
+        val pageSize: Int,
+        val logs: List<ActivityLog>
+    )
+
+    private val _historicalLogs = MutableStateFlow<PagedHistoricalLogs?>(null)
+    private var loadJob: Job? = null
 
     val totalCount: StateFlow<Int> = ActivityDatabaseManager.observeTotalCount()
         .catch { emit(0) }
@@ -33,17 +41,52 @@ class ActivityDelegate(
         _currentPage,
         _pageSize,
         _historicalLogs
-    ) { liveLogs, page, pageSize, histLogs ->
+    ) { liveLogs, page, pageSize, pagedHist ->
         if (page == 1) {
-            liveLogs.take(pageSize)
+            if (pageSize > ActivityRecorder.MAX_LOGS) {
+                if (pagedHist != null && pagedHist.page == 1 && pagedHist.pageSize == pageSize) {
+                    val liveIds = liveLogs.map { it.id }.toSet()
+                    val merged = ArrayList<ActivityLog>(pageSize)
+                    merged.addAll(liveLogs.take(pageSize))
+                    for (log in pagedHist.logs) {
+                        if (log.id !in liveIds) {
+                            merged.add(log)
+                            if (merged.size >= pageSize) break
+                        }
+                    }
+                    merged
+                } else {
+                    liveLogs.take(pageSize)
+                }
+            } else {
+                liveLogs.take(pageSize)
+            }
         } else {
-            histLogs
+            if (pagedHist != null && pagedHist.page == page && pagedHist.pageSize == pageSize) {
+                pagedHist.logs
+            } else {
+                emptyList()
+            }
         }
     }.stateIn(
         scope = scope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
     )
+
+    init {
+        if (_pageSize.value > ActivityRecorder.MAX_LOGS) {
+            loadHistoricalLogs(1, _pageSize.value)
+        }
+        scope.launch {
+            @OptIn(kotlinx.coroutines.FlowPreview::class)
+            totalCount.drop(1).debounce(300L).collect {
+                if (_currentPage.value == 1 && _pageSize.value > ActivityRecorder.MAX_LOGS) {
+                    loadHistoricalLogs(1, _pageSize.value)
+                }
+            }
+        }
+    }
 
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     val proxySummaryMetrics: StateFlow<ProxySummaryMetrics> = ActivityRecorder.logs
@@ -80,7 +123,7 @@ class ActivityDelegate(
     fun setPage(page: Int) {
         val newPage = page.coerceAtLeast(1)
         _currentPage.value = newPage
-        if (newPage > 1) {
+        if (newPage > 1 || _pageSize.value > ActivityRecorder.MAX_LOGS) {
             loadHistoricalLogs(newPage, _pageSize.value)
         }
     }
@@ -89,26 +132,34 @@ class ActivityDelegate(
         val newSize = size.coerceIn(1, 200)
         _pageSize.value = newSize
         _currentPage.value = 1
+        if (newSize > ActivityRecorder.MAX_LOGS) {
+            loadHistoricalLogs(1, newSize)
+        }
     }
 
     fun jumpToLatestPage() {
         _currentPage.value = 1
+        if (_pageSize.value > ActivityRecorder.MAX_LOGS) {
+            loadHistoricalLogs(1, _pageSize.value)
+        }
     }
 
     private fun loadHistoricalLogs(page: Int, pageSize: Int) {
-        scope.launch(Dispatchers.IO) {
+        loadJob?.cancel()
+        loadJob = scope.launch(Dispatchers.IO) {
             ActivityDatabaseManager.flush()
             val logs = ActivityDatabaseManager.getLogsPage(page, pageSize)
-            _historicalLogs.value = logs
+            _historicalLogs.value = PagedHistoricalLogs(page, pageSize, logs)
         }
     }
 
     fun clearLogs() {
         scope.launch(Dispatchers.IO) {
+            loadJob?.cancel()
             ActivityRecorder.clear()
             ActivityDatabaseManager.flush()
             ActivityDatabaseManager.clearAll()
-            _historicalLogs.value = emptyList()
+            _historicalLogs.value = null
             _currentPage.value = 1
         }
     }
