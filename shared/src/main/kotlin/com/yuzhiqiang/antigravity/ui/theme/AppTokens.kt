@@ -149,22 +149,22 @@ object AppTokens {
     )
 
     val darkStatusColors = StatusColors(
-        success = Color(0xFF10B981),        // 沉稳暗质感绿
+        success = Color(0xFF10B981),        // 沉稳暗质感绿 (Emerald-500)
         onSuccess = Color(0xFF022C22),
         successContainer = Color(0xFF064E3B),
-        onSuccessContainer = Color(0xFFA7F3D0),
-        warning = Color(0xFFF59E0B),        // 柔和暗金黄
+        onSuccessContainer = Color(0xFF6EE7B7), // Emerald-300 (柔和沉稳，消除泛白)
+        warning = Color(0xFFF59E0B),        // 柔和暗金黄 (Amber-500)
         onWarning = Color(0xFF451A03),
         warningContainer = Color(0xFF78350F),
-        onWarningContainer = Color(0xFFFDE68A),
-        info = Color(0xFF38BDF8),           // 柔和天蓝
+        onWarningContainer = Color(0xFFFCD34D), // Amber-300 (深邃黑金文本)
+        info = Color(0xFF0EA5E9),           // 沉稳午夜天蓝 (Sky-500)
         onInfo = Color(0xFF082F49),
         infoContainer = Color(0xFF0C4A6E),
-        onInfoContainer = Color(0xFFBAE6FD),
-        error = Color(0xFFEF4444),          // 沉稳暗红宝石
+        onInfoContainer = Color(0xFF7DD3FC), // Sky-300 (舒适清爽不刺眼)
+        error = Color(0xFFEF4444),          // 沉稳暗红宝石 (Red-500)
         onError = Color(0xFF450A0A),
         errorContainer = Color(0xFF7F1D1D),
-        onErrorContainer = Color(0xFFFECACA)
+        onErrorContainer = Color(0xFFFCA5A5)  // Red-300 (温润暗绯红文本)
     )
 
     // =========================================================================
@@ -212,22 +212,22 @@ object AppTokens {
 
     val darkFeatureColors = FeatureColors(
         vision = FeatureStyle(
-            foreground = Color(0xFF7DD3FC),     // 柔和冰川蓝 (Sky-300)
+            foreground = Color(0xFF38BDF8),     // 沉稳冰川蓝 (Sky-400，消除 300 级泛白)
             container = Color(0xFF0F1E36),      // 深邃暗蓝底
             border = Color(0xFF1E3A8A)          // 暗蓝边框
         ),
         tools = FeatureStyle(
-            foreground = Color(0xFF5EEAD4),     // 柔和暗薄荷青 (Teal-300)
+            foreground = Color(0xFF2DD4BF),     // 沉稳暗薄荷青 (Teal-400，消除荧光感)
             container = Color(0xFF042F2E),      // 深邃暗青底
             border = Color(0xFF134E4A)
         ),
         reasoning = FeatureStyle(
-            foreground = Color(0xFFD8B4FE),     // 柔和暗琉璃紫 (Purple-300)
+            foreground = Color(0xFFC084FC),     // 沉稳暗琉璃紫 (Purple-400，高贵不刺目)
             container = Color(0xFF220D3D),      // 深邃暗紫底
             border = Color(0xFF4C1D95)
         ),
         info = FeatureStyle(
-            foreground = Color(0xFFCBD5E1),     // 浅石板灰 (Slate-300)
+            foreground = Color(0xFF94A3B8),     // 沉稳石板灰 (Slate-400)
             container = Color(0xFF1E293B),      // 深石板灰底
             border = Color(0xFF334155)
         )
