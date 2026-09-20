@@ -363,13 +363,42 @@ class SessionDataSource(
         when {
             // Tier 1: custom-meta.json 粘性固化
             !customHostClient.isNullOrBlank() -> {
-                effectiveSourceType = SessionSourceType.fromString(customHostClient)
-                resolvedHostDetail = customHostDetail ?: customHostClient
+                val parsed = runCatching { SessionSourceType.fromStringOrNull(customHostClient) }.getOrNull()
+                if (parsed != null && parsed.isCompatibleWith(sourceType)) {
+                    effectiveSourceType = parsed
+                    resolvedHostDetail = customHostDetail?.ifBlank { null }
+                        ?: parsed.displayName()
+                } else {
+                    // 物理冲突自愈防线：custom-meta 声明与当前物理存储相悖或非法时，坚决回退到物理数据源类型
+                    effectiveSourceType = sourceType
+                    resolvedHostDetail = if (parsed != null) {
+                        // 逻辑类型与物理严重冲突（如在 App 目录中声明了 IDE），丢弃冲突标签，重置为物理规范展示名
+                        sourceType.displayName()
+                    } else {
+                        // 无法识别的元数据客户端，保留自定义 detail（若有）或物理规范展示名
+                        customHostDetail?.ifBlank { null } ?: sourceType.displayName()
+                    }
+                }
             }
             // Tier 2: 活跃代理端口反查
             !proxyDetected.isNullOrBlank() -> {
-                effectiveSourceType = SessionSourceType.fromString(proxyDetected)
-                resolvedHostDetail = proxyDetected
+                val detectedType = runCatching { SessionSourceType.fromStringOrNull(proxyDetected) }.getOrNull()
+                if (detectedType != null && detectedType.isCompatibleWith(sourceType)) {
+                    effectiveSourceType = detectedType
+                    resolvedHostDetail = proxyDetected
+                } else if (detectedType == null) {
+                    // 未识别的外部请求客户端（如 curl/8.7 等独立工具），保留物理来源类型并将请求特征作为 hostDetail 呈现
+                    effectiveSourceType = sourceType
+                    resolvedHostDetail = if (proxyDetected != com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.CLIENT_UNKNOWN) {
+                        proxyDetected
+                    } else {
+                        sourceType.displayName()
+                    }
+                } else {
+                    // 代理层侦测出的宿主与物理存储严重冲突（例如在 CLI/App 目录中侦测到 IDE 请求），坚决捍卫物理隔离防线
+                    effectiveSourceType = sourceType
+                    resolvedHostDetail = sourceType.displayName()
+                }
             }
             // Tier 3: 宿主本地静态指纹
             sourceType == SessionSourceType.STANDALONE_APP && vsCodeDetail != null -> {

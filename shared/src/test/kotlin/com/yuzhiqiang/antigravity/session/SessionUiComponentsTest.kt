@@ -184,16 +184,128 @@ class SessionUiComponentsTest {
     @Test
     fun testSessionSourceTypeDisplayName() {
         assertEquals("Antigravity 2.0", SessionSourceType.STANDALONE_APP.displayName())
+        assertEquals("Custom 2.0", SessionSourceType.STANDALONE_APP.displayName("Custom 2.0"))
+        assertEquals("Antigravity 2.0", SessionSourceType.STANDALONE_APP.displayName("standalone_app"))
+        assertEquals("Antigravity 2.0", SessionSourceType.STANDALONE_APP.displayName("app"))
+        assertEquals("Antigravity 2.0", SessionSourceType.STANDALONE_APP.displayName("antigravity"))
         assertEquals("Antigravity IDE", SessionSourceType.IDE.displayName())
+        assertEquals("Cockpit Plugin", SessionSourceType.IDE.displayName("Cockpit Plugin"))
+        assertEquals("Antigravity IDE", SessionSourceType.IDE.displayName(""))
+        assertEquals("Antigravity IDE", SessionSourceType.IDE.displayName("   "))
+        assertEquals("Antigravity IDE", SessionSourceType.IDE.displayName("ide"))
         assertEquals("Antigravity CLI", SessionSourceType.CLI.displayName())
+        assertEquals("Custom CLI", SessionSourceType.CLI.displayName("Custom CLI"))
+        assertEquals("Antigravity CLI", SessionSourceType.CLI.displayName("cli"))
         assertEquals("Zed", SessionSourceType.ZED.displayName())
+        assertEquals("Zed Editor", SessionSourceType.ZED.displayName("Zed Editor"))
+        assertEquals("Zed", SessionSourceType.ZED.displayName("zed"))
         assertEquals("VS Code", SessionSourceType.VSCODE.displayName())
         assertEquals("Cursor", SessionSourceType.VSCODE.displayName("Cursor"))
+        assertEquals("Windsurf", SessionSourceType.VSCODE.displayName("Windsurf"))
         assertEquals("VS Code", SessionSourceType.VSCODE.displayName(""))
+        assertEquals("VS Code", SessionSourceType.VSCODE.displayName("vscode"))
         assertEquals("JetBrains", SessionSourceType.JETBRAINS.displayName())
         assertEquals("IntelliJ IDEA 2026.1", SessionSourceType.JETBRAINS.displayName("IntelliJ IDEA 2026.1"))
+        assertEquals("JetBrains", SessionSourceType.JETBRAINS.displayName("jetbrains"))
         assertEquals("JetBrains", SessionSourceType.JETBRAINS.displayName("   "))
         assertEquals("ACP", SessionSourceType.ACP.displayName())
+        assertEquals("ACP", SessionSourceType.ACP.displayName("acp"))
+    }
+
+    @Test
+    fun testSessionSourceTypeFromStringAndFromStringOrNull() {
+        // 1. ClientSourceDetector 常量与品牌全称
+        assertEquals(SessionSourceType.STANDALONE_APP, SessionSourceType.fromStringOrNull("Antigravity 2.0"))
+        assertEquals(SessionSourceType.STANDALONE_APP, SessionSourceType.fromStringOrNull("Antigravity  2.0"))
+        assertEquals(SessionSourceType.STANDALONE_APP, SessionSourceType.fromStringOrNull("Antigravity App"))
+        assertEquals(SessionSourceType.STANDALONE_APP, SessionSourceType.fromStringOrNull("Antigravity"))
+        assertEquals(SessionSourceType.STANDALONE_APP, SessionSourceType.fromStringOrNull("antigravity2"))
+        assertEquals(SessionSourceType.STANDALONE_APP, SessionSourceType.fromStringOrNull("antigravity-2-0"))
+        assertEquals(SessionSourceType.CLI, SessionSourceType.fromStringOrNull("Antigravity CLI"))
+        assertEquals(SessionSourceType.IDE, SessionSourceType.fromStringOrNull("Antigravity IDE"))
+        assertEquals(SessionSourceType.IDE, SessionSourceType.fromStringOrNull("Cockpit Plugin"))
+        assertEquals(SessionSourceType.VSCODE, SessionSourceType.fromStringOrNull("VS Code"))
+        assertEquals(SessionSourceType.JETBRAINS, SessionSourceType.fromStringOrNull("JetBrains"))
+        assertEquals(SessionSourceType.ZED, SessionSourceType.fromStringOrNull("Zed"))
+
+        // 2. 枚举名及大小写变体
+        assertEquals(SessionSourceType.STANDALONE_APP, SessionSourceType.fromStringOrNull("STANDALONE_APP"))
+        assertEquals(SessionSourceType.STANDALONE_APP, SessionSourceType.fromStringOrNull("standalone_app"))
+        assertEquals(SessionSourceType.CLI, SessionSourceType.fromStringOrNull("CLI"))
+        assertEquals(SessionSourceType.CLI, SessionSourceType.fromStringOrNull("cli"))
+        assertEquals(SessionSourceType.IDE, SessionSourceType.fromStringOrNull("IDE"))
+        assertEquals(SessionSourceType.IDE, SessionSourceType.fromStringOrNull("ide"))
+        assertEquals(SessionSourceType.VSCODE, SessionSourceType.fromStringOrNull("VSCODE"))
+        assertEquals(SessionSourceType.VSCODE, SessionSourceType.fromStringOrNull("VSCODE_EXTENSION"))
+        assertEquals(SessionSourceType.JETBRAINS, SessionSourceType.fromStringOrNull("JETBRAINS"))
+        assertEquals(SessionSourceType.ZED, SessionSourceType.fromStringOrNull("ZED"))
+        assertEquals(SessionSourceType.ACP, SessionSourceType.fromStringOrNull("ACP"))
+
+        // 3. 常见客户端别名与缩写
+        assertEquals(SessionSourceType.STANDALONE_APP, SessionSourceType.fromStringOrNull("app"))
+        assertEquals(SessionSourceType.STANDALONE_APP, SessionSourceType.fromStringOrNull("standalone"))
+        assertEquals(SessionSourceType.STANDALONE_APP, SessionSourceType.fromStringOrNull("agyhub"))
+        assertEquals(SessionSourceType.CLI, SessionSourceType.fromStringOrNull("agy"))
+        assertEquals(SessionSourceType.CLI, SessionSourceType.fromStringOrNull("terminal"))
+        assertEquals(SessionSourceType.IDE, SessionSourceType.fromStringOrNull("cockpit"))
+        assertEquals(SessionSourceType.IDE, SessionSourceType.fromStringOrNull("plugin"))
+        assertEquals(SessionSourceType.VSCODE, SessionSourceType.fromStringOrNull("cursor"))
+        assertEquals(SessionSourceType.VSCODE, SessionSourceType.fromStringOrNull("windsurf"))
+        assertEquals(SessionSourceType.VSCODE, SessionSourceType.fromStringOrNull("code"))
+        assertEquals(SessionSourceType.VSCODE, SessionSourceType.fromStringOrNull("visual_studio_code"))
+        assertEquals(SessionSourceType.JETBRAINS, SessionSourceType.fromStringOrNull("idea"))
+        assertEquals(SessionSourceType.JETBRAINS, SessionSourceType.fromStringOrNull("intellij"))
+        assertEquals(SessionSourceType.JETBRAINS, SessionSourceType.fromStringOrNull("pycharm"))
+        assertEquals(SessionSourceType.JETBRAINS, SessionSourceType.fromStringOrNull("rustrover"))
+        assertEquals(SessionSourceType.JETBRAINS, SessionSourceType.fromStringOrNull("datagrip"))
+        assertEquals(SessionSourceType.ZED, SessionSourceType.fromStringOrNull("zed editor"))
+        assertEquals(SessionSourceType.ACP, SessionSourceType.fromStringOrNull("acp_agents"))
+
+        // 4. 空值与未知字符串
+        assertNull(SessionSourceType.fromStringOrNull(null))
+        assertNull(SessionSourceType.fromStringOrNull(""))
+        assertNull(SessionSourceType.fromStringOrNull("   "))
+        assertNull(SessionSourceType.fromStringOrNull("Unknown Client"))
+        assertNull(SessionSourceType.fromStringOrNull("some_random_source"))
+
+        // 5. fromString 默认与自定义 fallback 行为
+        assertEquals(SessionSourceType.IDE, SessionSourceType.fromString("unknown_xyz"))
+        assertEquals(SessionSourceType.STANDALONE_APP, SessionSourceType.fromString("unknown_xyz", fallback = SessionSourceType.STANDALONE_APP))
+        assertEquals(SessionSourceType.CLI, SessionSourceType.fromString(null, fallback = SessionSourceType.CLI))
+        assertEquals(SessionSourceType.STANDALONE_APP, SessionSourceType.fromString("Antigravity 2.0", fallback = SessionSourceType.IDE))
+    }
+
+    @Test
+    fun testSessionSourceTypePhysicalCompatibility() {
+        // STANDALONE_APP 物理目录仅兼容 STANDALONE_APP 与 VSCODE 系列
+        assertTrue(SessionSourceType.STANDALONE_APP.isCompatibleWith(SessionSourceType.STANDALONE_APP))
+        assertTrue(SessionSourceType.VSCODE.isCompatibleWith(SessionSourceType.STANDALONE_APP))
+        @Suppress("DEPRECATION")
+        assertTrue(SessionSourceType.VSCODE_EXTENSION.isCompatibleWith(SessionSourceType.STANDALONE_APP))
+        assertFalse(SessionSourceType.IDE.isCompatibleWith(SessionSourceType.STANDALONE_APP))
+        assertFalse(SessionSourceType.CLI.isCompatibleWith(SessionSourceType.STANDALONE_APP))
+        assertFalse(SessionSourceType.ACP.isCompatibleWith(SessionSourceType.STANDALONE_APP))
+        assertFalse(SessionSourceType.JETBRAINS.isCompatibleWith(SessionSourceType.STANDALONE_APP))
+        assertFalse(SessionSourceType.ZED.isCompatibleWith(SessionSourceType.STANDALONE_APP))
+
+        // CLI 物理目录仅兼容 CLI
+        assertTrue(SessionSourceType.CLI.isCompatibleWith(SessionSourceType.CLI))
+        assertFalse(SessionSourceType.IDE.isCompatibleWith(SessionSourceType.CLI))
+        assertFalse(SessionSourceType.STANDALONE_APP.isCompatibleWith(SessionSourceType.CLI))
+        assertFalse(SessionSourceType.VSCODE.isCompatibleWith(SessionSourceType.CLI))
+
+        // IDE 物理目录仅兼容 IDE
+        assertTrue(SessionSourceType.IDE.isCompatibleWith(SessionSourceType.IDE))
+        assertFalse(SessionSourceType.STANDALONE_APP.isCompatibleWith(SessionSourceType.IDE))
+        assertFalse(SessionSourceType.CLI.isCompatibleWith(SessionSourceType.IDE))
+
+        // ACP 物理目录兼容 ACP, ZED, JETBRAINS
+        assertTrue(SessionSourceType.ACP.isCompatibleWith(SessionSourceType.ACP))
+        assertTrue(SessionSourceType.ZED.isCompatibleWith(SessionSourceType.ACP))
+        assertTrue(SessionSourceType.JETBRAINS.isCompatibleWith(SessionSourceType.ACP))
+        assertFalse(SessionSourceType.IDE.isCompatibleWith(SessionSourceType.ACP))
+        assertFalse(SessionSourceType.STANDALONE_APP.isCompatibleWith(SessionSourceType.ACP))
+        assertFalse(SessionSourceType.CLI.isCompatibleWith(SessionSourceType.ACP))
     }
 }
 

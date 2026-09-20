@@ -5,6 +5,8 @@ import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.session.data.source.CliHistoryReader
 import com.yuzhiqiang.antigravity.session.data.source.SessionTitleGenerator
 import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
+import com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector
+import com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType
 import com.yuzhiqiang.antigravity.session.domain.model.displayName
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
@@ -729,8 +731,127 @@ class SessionRepositoryTest {
         // 验证：VS Code 会话正常纳管
         val vsCodeSession = sessions.find { it.id == vsCodeSessionId }
         assertNotNull(vsCodeSession, "VS Code 会话应正常纳管")
-        assertEquals(com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType.VSCODE, vsCodeSession.sourceType)
+        assertEquals(SessionSourceType.VSCODE, vsCodeSession.sourceType)
         assertEquals("VS Code", vsCodeSession.sourceType.displayName(vsCodeSession.hostDetail))
+    }
+
+    @Test
+    fun testClientSourceDetectionAndFallback() = runBlocking {
+        try {
+            // 1. Antigravity 2.0 (App) 会话，代理层识别为 "Antigravity 2.0"
+            val appDir = File(tempUserHome, ".gemini/antigravity")
+            val appConvoDir = File(appDir, "conversations").apply { mkdirs() }
+            val appBrainDir = File(appDir, "brain").apply { mkdirs() }
+
+            val appSessionId = "app-session-1111"
+            File(appConvoDir, "$appSessionId.db").writeText("app db")
+            val appBrain = File(appBrainDir, appSessionId).apply { mkdirs() }
+            File(appBrain, "task.md").writeText("# App 任务")
+            ClientSourceDetector.rememberSessionSource(appSessionId, "Antigravity 2.0")
+
+            // 2. CLI 会话，代理层识别为 "Antigravity CLI"
+            val cliDir = File(tempUserHome, ".gemini/antigravity-cli")
+            val cliConvoDir = File(cliDir, "conversations").apply { mkdirs() }
+            val cliBrainDir = File(cliDir, "brain").apply { mkdirs() }
+
+            val cliSessionId = "cli-session-2222"
+            File(cliConvoDir, "$cliSessionId.db").writeText("cli db")
+            val cliBrain = File(cliBrainDir, cliSessionId).apply { mkdirs() }
+            File(cliBrain, "task.md").writeText("# CLI 任务")
+            val cliHistoryFile = File(cliDir, "history.jsonl")
+            cliHistoryFile.writeText("""{"conversationId":"$cliSessionId","display":"CLI 任务","type":"user_input","timestamp":${System.currentTimeMillis()}}""" + "\n")
+            ClientSourceDetector.rememberSessionSource(cliSessionId, "Antigravity CLI")
+
+            // 3. App 会话，代理识别出未知客户端，安全回退到物理 STANDALONE_APP
+            val fallbackAppSessionId = "app-session-3333"
+            File(appConvoDir, "$fallbackAppSessionId.db").writeText("fallback app db")
+            val fallbackAppBrain = File(appBrainDir, fallbackAppSessionId).apply { mkdirs() }
+            File(fallbackAppBrain, "task.md").writeText("# Fallback App 任务")
+            ClientSourceDetector.rememberSessionSource(fallbackAppSessionId, "Unknown Client")
+
+            // 4. App 会话，custom-meta 包含非法或异常 hostClient，安全回退到物理 STANDALONE_APP
+            val corruptedMetaSessionId = "app-session-4444"
+            File(appConvoDir, "$corruptedMetaSessionId.db").writeText("corrupted meta db")
+            val corruptedMetaBrain = File(appBrainDir, corruptedMetaSessionId).apply { mkdirs() }
+            File(corruptedMetaBrain, "task.md").writeText("# Corrupted Meta 任务")
+            File(corruptedMetaBrain, "custom-meta.json").writeText("""{"hostClient": "invalid_corrupted_type"}""")
+
+            // 5. 物理冲突自愈场景：App 会话中 custom-meta 遗留了错误的 hostClient="IDE"，自愈纠偏回 STANDALONE_APP
+            val conflictingMetaSessionId = "app-session-5555"
+            File(appConvoDir, "$conflictingMetaSessionId.db").writeText("conflicting meta db")
+            val conflictingMetaBrain = File(appBrainDir, conflictingMetaSessionId).apply { mkdirs() }
+            File(conflictingMetaBrain, "task.md").writeText("# Conflicting Meta 任务")
+            File(conflictingMetaBrain, "custom-meta.json").writeText("""{"hostClient": "IDE", "hostDetail": "Antigravity IDE"}""")
+
+            // 6. 物理边界防御场景：CLI 会话代理层偶发误报为 "Antigravity IDE"，坚决捍卫物理隔离防线保留 CLI
+            val conflictingProxyCliSessionId = "cli-session-6666"
+            File(cliConvoDir, "$conflictingProxyCliSessionId.db").writeText("conflicting proxy cli db")
+            val conflictingProxyCliBrain = File(cliBrainDir, conflictingProxyCliSessionId).apply { mkdirs() }
+            File(conflictingProxyCliBrain, "task.md").writeText("# Conflicting Proxy CLI 任务")
+            val now = System.currentTimeMillis()
+            cliHistoryFile.appendText("""{"conversationId":"$conflictingProxyCliSessionId","display":"CLI 任务 6","type":"user_input","timestamp":$now}""" + "\n")
+            ClientSourceDetector.rememberSessionSource(conflictingProxyCliSessionId, "Antigravity IDE")
+
+            // 7. 物理边界防御场景：App 会话代理层误报为 "Antigravity IDE"，坚决捍卫物理隔离防线保留 STANDALONE_APP
+            val conflictingProxyAppSessionId = "app-session-7777"
+            File(appConvoDir, "$conflictingProxyAppSessionId.db").writeText("conflicting proxy app db")
+            val conflictingProxyAppBrain = File(appBrainDir, conflictingProxyAppSessionId).apply { mkdirs() }
+            File(conflictingProxyAppBrain, "task.md").writeText("# Conflicting Proxy App 任务")
+            ClientSourceDetector.rememberSessionSource(conflictingProxyAppSessionId, "Antigravity IDE")
+
+            val repository = SessionRepositoryImpl(
+                dispatchers = DefaultAppDispatchers(),
+                customUserHome = tempUserHome
+            )
+
+            val syncResult = repository.syncSessions(force = true)
+            assertTrue(syncResult.isSuccess)
+
+            val sessions = repository.sessionsFlow.first()
+
+            // 验证 1: Antigravity 2.0 准确识别为 STANDALONE_APP，绝不误判为 IDE
+            val appSession = sessions.find { it.id == appSessionId }
+            assertNotNull(appSession, "App 会话应被正确识别")
+            assertEquals(SessionSourceType.STANDALONE_APP, appSession.sourceType)
+            assertEquals("Antigravity 2.0", appSession.sourceType.displayName(appSession.hostDetail))
+
+            // 验证 2: Antigravity CLI 准确识别为 CLI，绝不误判为 IDE
+            val cliSession = sessions.find { it.id == cliSessionId }
+            assertNotNull(cliSession, "CLI 会话应被正确识别")
+            assertEquals(SessionSourceType.CLI, cliSession.sourceType)
+            assertEquals("Antigravity CLI", cliSession.sourceType.displayName(cliSession.hostDetail))
+
+            // 验证 3: 未知代理客户端识别安全回退到物理数据源类型 STANDALONE_APP，而非 IDE
+            val fallbackAppSession = sessions.find { it.id == fallbackAppSessionId }
+            assertNotNull(fallbackAppSession, "Fallback App 会话应被正确识别")
+            assertEquals(SessionSourceType.STANDALONE_APP, fallbackAppSession.sourceType)
+            assertEquals("Antigravity 2.0", fallbackAppSession.sourceType.displayName(fallbackAppSession.hostDetail))
+
+            // 验证 4: custom-meta 非法 hostClient 安全回退到物理数据源类型 STANDALONE_APP，而非 IDE
+            val corruptedMetaSession = sessions.find { it.id == corruptedMetaSessionId }
+            assertNotNull(corruptedMetaSession, "Corrupted Meta 会话应被正确识别")
+            assertEquals(SessionSourceType.STANDALONE_APP, corruptedMetaSession.sourceType)
+
+            // 验证 5: custom-meta 与物理目录严重冲突 (App 声明为 IDE) 自愈回退到 STANDALONE_APP，且展示名纠正为 Antigravity 2.0
+            val conflictingMetaSession = sessions.find { it.id == conflictingMetaSessionId }
+            assertNotNull(conflictingMetaSession, "Conflicting Meta 会话应被正确识别")
+            assertEquals(SessionSourceType.STANDALONE_APP, conflictingMetaSession.sourceType)
+            assertEquals("Antigravity 2.0", conflictingMetaSession.sourceType.displayName(conflictingMetaSession.hostDetail))
+
+            // 验证 6: CLI 会话即便代理层出现 "Antigravity IDE" 信号，物理隔离防线坚决判定为 CLI，展示为 Antigravity CLI
+            val conflictingCliSession = sessions.find { it.id == conflictingProxyCliSessionId }
+            assertNotNull(conflictingCliSession, "Conflicting Proxy CLI 会话应被正确识别")
+            assertEquals(SessionSourceType.CLI, conflictingCliSession.sourceType)
+            assertEquals("Antigravity CLI", conflictingCliSession.sourceType.displayName(conflictingCliSession.hostDetail))
+
+            // 验证 7: App 会话即便代理层出现 "Antigravity IDE" 信号，物理隔离防线坚决判定为 STANDALONE_APP
+            val conflictingAppSession = sessions.find { it.id == conflictingProxyAppSessionId }
+            assertNotNull(conflictingAppSession, "Conflicting Proxy App 会话应被正确识别")
+            assertEquals(SessionSourceType.STANDALONE_APP, conflictingAppSession.sourceType)
+            assertEquals("Antigravity 2.0", conflictingAppSession.sourceType.displayName(conflictingAppSession.hostDetail))
+        } finally {
+            ClientSourceDetector.clearSessionCache()
+        }
     }
 }
 

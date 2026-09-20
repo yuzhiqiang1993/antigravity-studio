@@ -16,28 +16,101 @@ enum class SessionSourceType {
     VSCODE_EXTENSION;
 
     companion object {
-        fun fromString(value: String): SessionSourceType = when (value.lowercase()) {
-            "app", "standalone" -> STANDALONE_APP
-            "cli" -> CLI
-            "extension", "vscode_extension", "vscode", "vs code" -> VSCODE
-            "jetbrains", "idea", "webstorm", "pycharm", "androidstudio" -> JETBRAINS
-            "zed" -> ZED
-            "acp" -> ACP
-            else -> IDE
+        fun fromStringOrNull(value: String?): SessionSourceType? {
+            if (value.isNullOrBlank()) return null
+            val normalized = value.trim().lowercase()
+                .replace(Regex("""[\s\-_]+"""), "_")
+
+            return when (normalized) {
+                // STANDALONE_APP (Antigravity 2.0 / App / AgyHub)
+                "standalone_app", "standalone", "app",
+                "antigravity", "antigravity_2.0", "antigravity2.0", "antigravity_2", "antigravity2", "antigravity_2_0",
+                "antigravity_app", "antigravityapp",
+                "agyhub", "agy_hub", "hub" -> STANDALONE_APP
+
+                // CLI
+                "cli", "antigravity_cli", "antigravitycli",
+                "agy", "terminal" -> CLI
+
+                // IDE
+                "ide", "antigravity_ide", "antigravityide",
+                "cockpit", "cockpit_plugin", "plugin" -> IDE
+
+                // VSCODE
+                "vscode", "vs_code", "visual_studio_code", "visual_studio", "visualstudio",
+                "extension", "vscode_extension",
+                "cursor", "windsurf", "vscodium", "codium", "code" -> VSCODE
+
+                // JETBRAINS
+                "jetbrains", "jet_brains", "idea", "intellij",
+                "webstorm", "pycharm", "androidstudio", "android_studio",
+                "clion", "goland", "rider", "rubymine", "appcode", "fleet",
+                "rustrover", "rust_rover", "datagrip", "data_grip", "phpstorm", "php_storm", "aqua" -> JETBRAINS
+
+                // ZED
+                "zed", "zed_editor", "zededitor" -> ZED
+
+                // ACP
+                "acp", "acp_agent", "acp_agents" -> ACP
+
+                else -> null
+            }
         }
+
+        fun fromString(value: String?, fallback: SessionSourceType = IDE): SessionSourceType =
+            fromStringOrNull(value) ?: fallback
     }
+}
+
+/**
+ * 校验逻辑会话来源与物理存储数据源类型的物理兼容性。
+ * 例如：
+ * - 物理存储在 STANDALONE_APP (~/.gemini/antigravity) 的会话只能是 STANDALONE_APP 或 VSCODE/VSCODE_EXTENSION；
+ * - 物理存储在 CLI (~/.gemini/antigravity-cli) 的会话只能是 CLI；
+ * - 物理存储在 IDE (~/.gemini/antigravity-ide) 的会话只能是 IDE；
+ * - 物理存储在 ACP (~/.gemini/antigravity-acp) 的会话只能是 ACP, ZED, JETBRAINS。
+ */
+@Suppress("DEPRECATION")
+fun SessionSourceType.isCompatibleWith(physicalSourceType: SessionSourceType): Boolean {
+    val mappedPhysical = when (this) {
+        SessionSourceType.VSCODE,
+        SessionSourceType.VSCODE_EXTENSION -> SessionSourceType.STANDALONE_APP
+        SessionSourceType.JETBRAINS,
+        SessionSourceType.ZED,
+        SessionSourceType.ACP -> SessionSourceType.ACP
+        else -> this
+    }
+    return mappedPhysical == physicalSourceType
 }
 
 /** 统一宿主客户端对外的品牌名称规范 */
 @Suppress("DEPRECATION")
-fun SessionSourceType.displayName(hostDetail: String? = null): String = when (this) {
-    SessionSourceType.STANDALONE_APP -> "Antigravity 2.0"
-    SessionSourceType.IDE -> "Antigravity IDE"
-    SessionSourceType.CLI -> "Antigravity CLI"
-    SessionSourceType.VSCODE, SessionSourceType.VSCODE_EXTENSION -> hostDetail?.ifBlank { null } ?: "VS Code"
-    SessionSourceType.JETBRAINS -> hostDetail?.ifBlank { null } ?: "JetBrains"
-    SessionSourceType.ZED -> "Zed"
-    SessionSourceType.ACP -> "ACP"
+fun SessionSourceType.displayName(hostDetail: String? = null): String {
+    val cleanDetail = hostDetail?.trim()?.takeIf { it.isNotBlank() }
+    val isGenericTypeAlias = cleanDetail != null && when (cleanDetail.lowercase().replace(Regex("""[\s\-_]+"""), "_")) {
+        "standalone_app", "standalone", "app", "antigravity_app", "antigravity",
+        "cli", "antigravity_cli", "agy", "terminal",
+        "ide", "antigravity_ide", "cockpit",
+        "vscode", "vs_code", "extension", "vscode_extension",
+        "jetbrains", "jet_brains",
+        "zed",
+        "acp" -> true
+        else -> false
+    }
+
+    if (cleanDetail != null && !isGenericTypeAlias) {
+        return cleanDetail
+    }
+
+    return when (this) {
+        SessionSourceType.STANDALONE_APP -> "Antigravity 2.0"
+        SessionSourceType.IDE -> "Antigravity IDE"
+        SessionSourceType.CLI -> "Antigravity CLI"
+        SessionSourceType.VSCODE, SessionSourceType.VSCODE_EXTENSION -> "VS Code"
+        SessionSourceType.JETBRAINS -> "JetBrains"
+        SessionSourceType.ZED -> "Zed"
+        SessionSourceType.ACP -> "ACP"
+    }
 }
 
 /** 排序规则模式（最近更新 / 交互最多 / 按标题） */
