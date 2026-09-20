@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
 
+import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 
 class AppViewModel(
@@ -362,15 +363,21 @@ class AppViewModel(
         accountPoolManager.appCliActiveEmailProvider = { _appCliActiveEmail.value }
         viewModelScope.launch {
             accountPoolManager.relayEvents.collect { event ->
-                showNotice(
-                    s.accountsRelayNotice(event.fromAccount.email, event.toAccount.email, event.reason),
-                    NoticeKind.WARNING
-                )
+                if (configStore.currentConfig.accountPoolRelayConfig.notifyOnRelay) {
+                    val fromEmail = if (isPrivacyMode.value) AppLog.maskEmail(event.fromAccount.email) else event.fromAccount.email
+                    val toEmail = if (isPrivacyMode.value) AppLog.maskEmail(event.toAccount.email) else event.toAccount.email
+                    showNotice(
+                        s.accountsRelayNotice(fromEmail, toEmail, event.reason),
+                        NoticeKind.WARNING
+                    )
+                }
                 // 正在使用的备用号发生切换时，立即对新备用号与活跃账号刷新一次配额！
                 quotaPoller.refreshActiveAccountsNow()
             }
         }
     }
+
+    fun currentHostActiveAccounts(): List<AccountInfo> = accountDelegate.currentHostActiveAccounts()
 
     val hostServingAccounts: StateFlow<Map<String, String>> = accountPoolManager.hostServingAccounts
 

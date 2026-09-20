@@ -60,6 +60,42 @@ interface CoreStrings {
     val relayDialogAllowedAccountsLabel: String
     val relayDialogResetDefault: String
 
+    // Account Pool Relay Config Dialog Refactoring (G1 - G7)
+    val relayDialogMasterSwitchLabel: String
+    val relayDialogStatusEnabled: String
+    val relayDialogStatusDisabled: String
+    val relayDialogStatusRelaying: String
+    val relayDialogHostSectionTitle: String
+    val relayDialogHostSectionSubtitle: String
+    val relayDialogHostStatusDirect: String
+    val relayDialogHostStatusRelayed: String
+    val relayDialogHostEmpty: String
+    val relayDialogHostRoleIde: String
+    val relayDialogHostRoleAppCli: String
+    val relayDialogHostRoleDual: String
+    val relayDialogHostRoleDefault: String
+    val relayDialogStrategyLabel: String
+    val relayDialogStrategyFailover: String
+    val relayDialogStrategySticky: String
+    val relayDialogStrategyRoundRobin: String
+    val relayDialogNotifyLabel: String
+    val relayDialogNotifyDesc: String
+    val relayDialogCandidateSectionTitle: String
+    fun relayDialogCandidateCount(selected: Int, total: Int): String
+    val relayDialogSelectAll: String
+    val relayDialogDeselectAll: String
+    val relayDialogSelectSufficient: String
+    val relayDialogSearchPlaceholder: String
+    val relayDialogCandidateEmptySearch: String
+    val relayDialogCandidateEmptyList: String
+    val relayDialogEmptyCandidateWarning: String
+    val relayDialogStandbyPrimary: String
+    val relayDialogStandbySecondary: String
+    val relayDialogStandbyNormal: String
+    val relayDialogStandbyLowQuota: String
+    val relayDialogStandbyInvalidToken: String
+    val relayDialogStandbyExcluded: String
+
     // Tray Dynamic Status
     fun trayTooltipRelaying(servingEmail: String, hostEmail: String): String
     fun trayTooltipNormal(hostEmail: String): String

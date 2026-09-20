@@ -1168,4 +1168,40 @@ class AccountPoolManagerTest {
         val claudeServing = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
         assertEquals(accountB.id, claudeServing?.id, "Claude 接力状态不受 Gemini 影响，继续由 B 接力")
     }
+
+    @Test
+    fun testRelayConfigNotifyOnRelayAndHostAccountIsolation() = runBlocking {
+        // 1. 验证默认配置下 notifyOnRelay 为 true
+        val defaultConfig = AccountPoolRelayConfig()
+        assertTrue(defaultConfig.notifyOnRelay, "默认配置下换号通知应当开启")
+        assertEquals(com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY, defaultConfig.strategy)
+
+        // 2. 验证配置持久化与策略变更
+        val newConfig = defaultConfig.copy(
+            notifyOnRelay = false,
+            strategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN,
+            preemptiveThresholdPercent = 10,
+            candidateMinPercent = 20
+        )
+        configStore.saveConfig(configStore.currentConfig.copy(accountPoolRelayConfig = newConfig))
+        val persisted = configStore.currentConfig.accountPoolRelayConfig
+        assertFalse(persisted.notifyOnRelay)
+        assertEquals(com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN, persisted.strategy)
+        assertEquals(10, persisted.preemptiveThresholdPercent)
+        assertEquals(20, persisted.candidateMinPercent)
+
+        // 3. 验证候选列表彻底隔离活跃宿主账号 (包括 activeHostAccounts 与 ideActiveEmail)
+        poolManager.ideActiveEmailProvider = { accountA.email }
+        val candidates = poolManager.getRankedBackupCandidates(hostAccountId = accountA.id)
+        assertTrue(candidates.none { it.id == accountA.id }, "宿主主账号 A 必须被彻底排除出备用候选列表")
+        assertTrue(candidates.any { it.id == accountB.id }, "备用账号 B 应当在候选列表中")
+        assertTrue(candidates.any { it.id == accountC.id }, "备用账号 C 应当在候选列表中")
+
+        // 4. 验证多宿主环境（IDE 宿主 A + App/CLI 宿主 B）同时被彻底隔离，候选池仅剩 C
+        poolManager.activeHostAccountsProvider = { listOf(accountA, accountB) }
+        val multiHostCandidates = poolManager.getRankedBackupCandidates()
+        assertTrue(multiHostCandidates.none { it.id == accountA.id }, "IDE 活跃号 A 必须被隔离")
+        assertTrue(multiHostCandidates.none { it.id == accountB.id }, "App/CLI 活跃号 B 必须被隔离")
+        assertTrue(multiHostCandidates.any { it.id == accountC.id }, "仅备用账号 C 参与接力候选")
+    }
 }

@@ -131,6 +131,24 @@ fun AccountsScreen(
     // 自动换号运行态状态与候选排序
     val isRelayEnabled = config.accountPoolRelayConfig.enabled
     val effectiveHostAccount = activeAccount ?: accounts.firstOrNull()
+    val hostAccounts = remember(accounts, ideActiveEmail, appCliActiveEmail, activeAccount) {
+        val list = mutableListOf<AccountInfo>()
+        if (!ideActiveEmail.isNullOrBlank()) {
+            accounts.firstOrNull { it.email.equals(ideActiveEmail, ignoreCase = true) }?.let { list.add(it) }
+        }
+        val appCliAccount = if (!appCliActiveEmail.isNullOrBlank()) {
+            accounts.firstOrNull { it.email.equals(appCliActiveEmail, ignoreCase = true) }
+        } else {
+            activeAccount
+        }
+        if (appCliAccount != null) {
+            list.add(appCliAccount)
+        }
+        if (list.isEmpty() && accounts.isNotEmpty()) {
+            list.add(accounts.first())
+        }
+        list.distinctBy { it.id }
+    }
     // 看板展示一组实际接力，卡片仍按各自宿主映射独立判断。
     val dashboardHostAccount = accounts.firstOrNull { it.id in hostServingAccounts } ?: effectiveHostAccount
     val servingAccountId = hostServingAccounts[dashboardHostAccount?.id]
@@ -393,6 +411,13 @@ fun AccountsScreen(
         AccountPoolRelayConfigDialog(
             config = config.accountPoolRelayConfig,
             accounts = accounts,
+            hostAccounts = hostAccounts,
+            servingAccountId = servingAccountId,
+            hostServingAccounts = hostServingAccounts,
+            ideActiveEmail = ideActiveEmail,
+            appCliActiveEmail = appCliActiveEmail,
+            quotas = quotas,
+            isPrivacyMode = isPrivacyMode,
             onSave = { newConfig ->
                 viewModel.saveAccountPoolRelayConfig(newConfig)
             },

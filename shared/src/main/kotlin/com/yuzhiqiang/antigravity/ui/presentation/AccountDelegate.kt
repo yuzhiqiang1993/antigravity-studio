@@ -495,11 +495,16 @@ class AccountDelegate(
         if (!ideEmail.isNullOrBlank()) {
             allAccounts.firstOrNull { it.email.equals(ideEmail, ignoreCase = true) }?.let { list.add(it) }
         }
-        if (!appCliEmail.isNullOrBlank()) {
-            allAccounts.firstOrNull { it.email.equals(appCliEmail, ignoreCase = true) }?.let { list.add(it) }
+        val appCliAccount = if (!appCliEmail.isNullOrBlank()) {
+            allAccounts.firstOrNull { it.email.equals(appCliEmail, ignoreCase = true) }
+        } else {
+            defaultActive
         }
-        if (list.isEmpty() && defaultActive != null) {
-            list.add(defaultActive)
+        if (appCliAccount != null) {
+            list.add(appCliAccount)
+        }
+        if (list.isEmpty() && allAccounts.isNotEmpty()) {
+            list.add(allAccounts.first())
         }
         return list.distinctBy { it.id }
     }
