@@ -496,7 +496,7 @@ fun AccountPoolDashboard(
                             Icon(
                                 imageVector = Icons.Outlined.PowerSettingsNew,
                                 contentDescription = null,
-                                tint = if (isDark) Color(0xFFF87171).copy(alpha = 0.85f) else Color(0xFFDC2626).copy(alpha = 0.85f),
+                                tint = if (isDark) Color(0xFFEF4444).copy(alpha = 0.85f) else Color(0xFFDC2626).copy(alpha = 0.85f),
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
@@ -505,7 +505,7 @@ fun AccountPoolDashboard(
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 softWrap = false,
-                                color = if (isDark) Color(0xFFF87171).copy(alpha = 0.85f) else Color(0xFFDC2626).copy(alpha = 0.85f)
+                                color = if (isDark) Color(0xFFEF4444).copy(alpha = 0.85f) else Color(0xFFDC2626).copy(alpha = 0.85f)
                             )
                         }
                     }
@@ -571,7 +571,7 @@ private fun RelayAccountPill(
                     maxLines = 1,
                     softWrap = false,
                     color = if (isActive) {
-                        if (isDark) Color(0xFF34D399) else Color(0xFF047857)
+                        if (isDark) Color(0xFF10B981) else Color(0xFF047857)
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
@@ -607,7 +607,7 @@ private fun RelayAccountPill(
                     maxLines = 1,
                     color = if (quotaPercent > 20) {
                         if (isActive) {
-                            if (isDark) Color(0xFF34D399) else Color(0xFF047857)
+                            if (isDark) Color(0xFF10B981) else Color(0xFF047857)
                         } else MaterialTheme.colorScheme.onSurfaceVariant
                     } else {
                         MaterialTheme.colorScheme.error

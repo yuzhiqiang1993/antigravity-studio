@@ -568,19 +568,19 @@ private fun CandidateAccountRow(
                 standbyRank == StandbyRank.PRIMARY -> Quadruple(
                     s.relayDialogStandbyPrimary,
                     if (isDark) Color(0xFF10B981).copy(alpha = 0.20f) else Color(0xFFD1FAE5),
-                    if (isDark) Color(0xFF34D399) else Color(0xFF047857),
+                    if (isDark) Color(0xFF10B981) else Color(0xFF047857),
                     Color(0xFF10B981).copy(alpha = 0.45f)
                 )
                 standbyRank == StandbyRank.SECONDARY -> Quadruple(
                     s.relayDialogStandbySecondary,
                     if (isDark) Color(0xFF0D9488).copy(alpha = 0.20f) else Color(0xFFCCFBF1),
-                    if (isDark) Color(0xFF5EEAD4) else Color(0xFF0F766E),
+                    if (isDark) Color(0xFF2DD4BF) else Color(0xFF0F766E),
                     if (isDark) Color(0xFF0D9488).copy(alpha = 0.45f) else Color(0xFF99F6E4)
                 )
                 standbyRank == StandbyRank.LOW_QUOTA -> Quadruple(
                     s.relayDialogStandbyLowQuota,
                     if (isDark) Color(0xFFF59E0B).copy(alpha = 0.16f) else Color(0xFFFFFBEB),
-                    if (isDark) Color(0xFFFCD34D) else Color(0xFFB45309),
+                    if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309),
                     Color(0xFFF59E0B).copy(alpha = 0.40f)
                 )
                 else -> Quadruple(
@@ -1036,7 +1036,7 @@ internal fun AccountPoolRelayPanel(
                                     text = s.relayDialogEmptyCandidateWarning,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = if (isDark) Color(0xFFFDE68A) else Color(0xFF92400E)
+                                    color = if (isDark) Color(0xFFFCD34D) else Color(0xFF92400E)
                                 )
                             }
                         }

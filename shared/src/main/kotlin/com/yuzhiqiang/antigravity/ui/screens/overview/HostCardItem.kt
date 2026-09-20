@@ -419,7 +419,7 @@ fun HostCardItem(
                             fontWeight = if (data.needsUpdate) FontWeight.SemiBold else FontWeight.Normal
                         ),
                         color = if (data.needsUpdate) {
-                            if (isDark) Color(0xFFFDE68A) else Color(0xFF92400E) // Amber-800 扎实深琥珀色 (对比度 6.2:1)
+                            if (isDark) Color(0xFFFCD34D) else Color(0xFF92400E) // 沉稳琥珀金 (消除发白泛光)
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },

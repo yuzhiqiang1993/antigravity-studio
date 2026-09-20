@@ -144,7 +144,7 @@ fun StudioAccountCard(
                 Color(0xFFF59E0B).copy(alpha = if (isCardHovered) 0.60f else 0.35f)
             } else {
                 if (isDark) {
-                    if (isCardHovered) Color(0xFF34D399) else Color(0xFF059669).copy(alpha = 0.75f)
+                    if (isCardHovered) Color(0xFF10B981) else Color(0xFF059669).copy(alpha = 0.75f)
                 } else {
                     if (isCardHovered) Color(0xFF059669) else Color(0xFF047857).copy(alpha = 0.65f)
                 }
