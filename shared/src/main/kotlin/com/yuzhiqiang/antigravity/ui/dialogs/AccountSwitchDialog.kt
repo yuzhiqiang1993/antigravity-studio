@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import com.yuzhiqiang.antigravity.ui.theme.statusColors
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -324,7 +325,7 @@ fun AccountSwitchDialog(
                             },
                             statusColor = when {
                                 !isIdeInstalled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                                isIdeRunning -> if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
+                                isIdeRunning -> MaterialTheme.statusColors.success
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                             },
                             checked = applyToIde && isIdeInstalled,
@@ -354,7 +355,7 @@ fun AccountSwitchDialog(
                         }
 
                         val sharedCardStatusColor = when {
-                            isAppRunning || isExtensionRunning -> if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
+                            isAppRunning || isExtensionRunning -> MaterialTheme.statusColors.success
                             isAppInstalled || isCliInstalled || isExtensionInstalled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                             else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                         }

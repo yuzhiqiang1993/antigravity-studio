@@ -249,7 +249,7 @@ fun HostCardItem(
                                                 modifier = Modifier
                                                     .size(5.dp)
                                                     .clip(CircleShape)
-                                                    .background(Color(0xFFEF4444))
+                                                    .background(AppStatusColors.error)
                                             )
                                         }
                                     }
@@ -283,17 +283,10 @@ fun HostCardItem(
                 val updateInteractionSource = remember { MutableInteractionSource() }
                 val isUpdateHovered by updateInteractionSource.collectIsHoveredAsState()
 
-                val bannerBg = if (isDark) {
-                    if (isUpdateHovered) Color(0xFF451A1A).copy(alpha = 0.85f) else Color(0xFF3B1E1E).copy(alpha = 0.60f)
-                } else {
-                    if (isUpdateHovered) Color(0xFFFEE2E2) else Color(0xFFFEF2F2)
-                }
-                val bannerBorderColor = if (isDark) {
-                    if (isUpdateHovered) Color(0xFFEF4444).copy(alpha = 0.65f) else Color(0xFFEF4444).copy(alpha = 0.35f)
-                } else {
-                    if (isUpdateHovered) Color(0xFFF87171) else Color(0xFFFECACA)
-                }
-                val bannerTextColor = if (isDark) Color(0xFFFCA5A5) else Color(0xFF991B1B)
+                val status = AppStatusColors
+                val bannerBg = if (isUpdateHovered) status.errorContainer.copy(alpha = if (isDark) 0.85f else 0.85f) else status.errorContainer.copy(alpha = if (isDark) 0.60f else 0.50f)
+                val bannerBorderColor = if (isUpdateHovered) status.error.copy(alpha = 0.65f) else status.error.copy(alpha = 0.35f)
+                val bannerTextColor = status.onErrorContainer
 
                 Surface(
                     shape = RoundedCornerShape(AppTokens.Radius.small),
@@ -324,7 +317,7 @@ fun HostCardItem(
                             modifier = Modifier
                                 .size(7.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFFEF4444)),
+                                .background(status.error),
                             contentAlignment = Alignment.Center
                         ) {
                             Box(
@@ -419,7 +412,7 @@ fun HostCardItem(
                             fontWeight = if (data.needsUpdate) FontWeight.SemiBold else FontWeight.Normal
                         ),
                         color = if (data.needsUpdate) {
-                            if (isDark) Color(0xFFFCD34D) else Color(0xFF92400E) // 沉稳琥珀金 (消除发白泛光)
+                            AppStatusColors.warning
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },

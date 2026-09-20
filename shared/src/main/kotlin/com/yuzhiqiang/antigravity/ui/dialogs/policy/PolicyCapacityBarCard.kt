@@ -130,7 +130,7 @@ fun PolicyCapacityBarCard(
                     text = "0",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 11.sp,
-                        color = Color(0xFF64748B)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 )
                 Text(
@@ -138,7 +138,7 @@ fun PolicyCapacityBarCard(
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFFD97706)
+                        color = MaterialTheme.statusColors.warning
                     )
                 )
                 Text(
@@ -146,14 +146,14 @@ fun PolicyCapacityBarCard(
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF2563EB)
+                        color = MaterialTheme.statusColors.info
                     )
                 )
                 Text(
                     text = formatTokenDisplay(capacity),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 11.sp,
-                        color = Color(0xFF64748B)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 )
             }
@@ -178,7 +178,7 @@ fun PolicyLegendDot(color: Color, label: String) {
             style = MaterialTheme.typography.labelSmall.copy(
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
-                color = Color(0xFF64748B)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         )
     }

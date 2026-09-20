@@ -617,7 +617,7 @@ private fun ExternalEnvironmentNoticeBanner(
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold
                     ),
-                    color = if (isDark) Color(0xFFFCD34D) else Color(0xFF92400E)
+                    color = warningColor
                 )
             }
         }

@@ -32,6 +32,7 @@ import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.logging.AppLog
 
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
+import com.yuzhiqiang.antigravity.ui.theme.statusColors
 
 /**
  * 账号池调度紧凑看板（AccountPoolDashboard）
@@ -496,7 +497,7 @@ fun AccountPoolDashboard(
                             Icon(
                                 imageVector = Icons.Outlined.PowerSettingsNew,
                                 contentDescription = null,
-                                tint = if (isDark) Color(0xFFEF4444).copy(alpha = 0.85f) else Color(0xFFDC2626).copy(alpha = 0.85f),
+                                tint = MaterialTheme.statusColors.error.copy(alpha = 0.85f),
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
@@ -505,7 +506,7 @@ fun AccountPoolDashboard(
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 softWrap = false,
-                                color = if (isDark) Color(0xFFEF4444).copy(alpha = 0.85f) else Color(0xFFDC2626).copy(alpha = 0.85f)
+                                color = MaterialTheme.statusColors.error.copy(alpha = 0.85f)
                             )
                         }
                     }
@@ -541,13 +542,14 @@ private fun RelayAccountPill(
     isActive: Boolean = false,
     isDark: Boolean
 ) {
+    val status = MaterialTheme.statusColors
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = if (isActive) Color(0xFF10B981).copy(alpha = if (isDark) 0.22f else 0.12f)
+        color = if (isActive) status.successContainer.copy(alpha = if (isDark) 0.55f else 0.70f)
         else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.45f),
         border = BorderStroke(
             1.dp,
-            if (isActive) Color(0xFF10B981).copy(alpha = 0.50f)
+            if (isActive) status.success.copy(alpha = if (isDark) 0.45f else 0.35f)
             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
         )
     ) {
@@ -559,7 +561,7 @@ private fun RelayAccountPill(
             // 角色微徽标
             Surface(
                 shape = RoundedCornerShape(4.dp),
-                color = if (isActive) Color(0xFF10B981).copy(alpha = if (isDark) 0.28f else 0.16f)
+                color = if (isActive) status.success.copy(alpha = if (isDark) 0.28f else 0.16f)
                 else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
             ) {
                 Text(
@@ -570,11 +572,7 @@ private fun RelayAccountPill(
                     ),
                     maxLines = 1,
                     softWrap = false,
-                    color = if (isActive) {
-                        if (isDark) Color(0xFF10B981) else Color(0xFF047857)
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    color = if (isActive) status.onSuccessContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                 )
             }
@@ -606,11 +604,9 @@ private fun RelayAccountPill(
                     softWrap = false,
                     maxLines = 1,
                     color = if (quotaPercent > 20) {
-                        if (isActive) {
-                            if (isDark) Color(0xFF10B981) else Color(0xFF047857)
-                        } else MaterialTheme.colorScheme.onSurfaceVariant
+                        if (isActive) status.success else MaterialTheme.colorScheme.onSurfaceVariant
                     } else {
-                        MaterialTheme.colorScheme.error
+                        status.error
                     }
                 )
             }

@@ -43,6 +43,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import com.yuzhiqiang.antigravity.i18n.strings
+import com.yuzhiqiang.antigravity.ui.theme.statusColors
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.ui.components.StudioCheckbox
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
@@ -214,7 +215,7 @@ private fun RelayPresetChip(
                         text = "★",
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (selected) MaterialTheme.colorScheme.primary else if (isDark) Color(0xFF34D399) else Color(0xFF059669)
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.statusColors.success
                     )
                 }
             }
@@ -246,11 +247,12 @@ private fun RelayModelQuotaCapsule(
         "$modelName: $percent%"
     }
 
+    val status = MaterialTheme.statusColors
     val textColor = when {
         !isSupported || percent == null -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-        percent > 20 -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
-        percent in 1..20 -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
-        else -> MaterialTheme.colorScheme.error
+        percent > 20 -> status.success
+        percent in 1..20 -> status.warning
+        else -> status.error
     }
 
     val bg = if (isDark) Color.White.copy(alpha = 0.05f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
@@ -546,48 +548,49 @@ private fun CandidateAccountRow(
             )
 
             // Standby Rank / State Badge（自适应宽度，避免死硬定宽造成的空洞）
+            val status = MaterialTheme.statusColors
             val (badgeLabel, badgeBg, badgeText, badgeBorder) = when {
                 isTokenInvalid -> Quadruple(
                     s.relayDialogStandbyInvalidToken,
-                    if (isDark) Color(0xFFEF4444).copy(alpha = 0.18f) else Color(0xFFFEE2E2),
-                    if (isDark) Color(0xFFF87171) else Color(0xFFDC2626),
-                    if (isDark) Color(0xFFEF4444).copy(alpha = 0.40f) else Color(0xFFFCA5A5)
+                    status.errorContainer.copy(alpha = if (isDark) 0.55f else 0.70f),
+                    status.onErrorContainer,
+                    status.error.copy(alpha = if (isDark) 0.45f else 0.35f)
                 )
                 isCurrentServing -> Quadruple(
                     s.relayDialogStatusRelaying,
-                    if (isDark) Color(0xFF10B981).copy(alpha = 0.22f) else Color(0xFFECFDF5),
-                    if (isDark) Color(0xFF34D399) else Color(0xFF047857),
-                    Color(0xFF10B981).copy(alpha = 0.45f)
+                    status.successContainer.copy(alpha = if (isDark) 0.55f else 0.70f),
+                    status.onSuccessContainer,
+                    status.success.copy(alpha = if (isDark) 0.45f else 0.35f)
                 )
                 !isIncluded -> Quadruple(
                     s.relayDialogStandbyExcluded,
-                    if (isDark) Color.White.copy(alpha = 0.05f) else Color(0xFFF3F4F6),
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.25f else 0.40f),
                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                    if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFFE5E7EB)
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.20f else 0.35f)
                 )
                 standbyRank == StandbyRank.PRIMARY -> Quadruple(
                     s.relayDialogStandbyPrimary,
-                    if (isDark) Color(0xFF10B981).copy(alpha = 0.20f) else Color(0xFFD1FAE5),
-                    if (isDark) Color(0xFF10B981) else Color(0xFF047857),
-                    Color(0xFF10B981).copy(alpha = 0.45f)
+                    status.successContainer.copy(alpha = if (isDark) 0.50f else 0.65f),
+                    status.onSuccessContainer,
+                    status.success.copy(alpha = if (isDark) 0.40f else 0.30f)
                 )
                 standbyRank == StandbyRank.SECONDARY -> Quadruple(
                     s.relayDialogStandbySecondary,
-                    if (isDark) Color(0xFF0D9488).copy(alpha = 0.20f) else Color(0xFFCCFBF1),
-                    if (isDark) Color(0xFF2DD4BF) else Color(0xFF0F766E),
-                    if (isDark) Color(0xFF0D9488).copy(alpha = 0.45f) else Color(0xFF99F6E4)
+                    status.infoContainer.copy(alpha = if (isDark) 0.50f else 0.65f),
+                    status.onInfoContainer,
+                    status.info.copy(alpha = if (isDark) 0.40f else 0.30f)
                 )
                 standbyRank == StandbyRank.LOW_QUOTA -> Quadruple(
                     s.relayDialogStandbyLowQuota,
-                    if (isDark) Color(0xFFF59E0B).copy(alpha = 0.16f) else Color(0xFFFFFBEB),
-                    if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309),
-                    Color(0xFFF59E0B).copy(alpha = 0.40f)
+                    status.warningContainer.copy(alpha = if (isDark) 0.50f else 0.70f),
+                    status.onWarningContainer,
+                    status.warning.copy(alpha = if (isDark) 0.45f else 0.35f)
                 )
                 else -> Quadruple(
                     s.relayDialogStandbyNormal,
-                    if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFFF3F4F6),
-                    if (isDark) Color(0xFFD1D5DB) else Color(0xFF4B5563),
-                    if (isDark) Color.White.copy(alpha = 0.18f) else Color(0xFFD1D5DB).copy(alpha = 0.60f)
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.40f else 0.60f),
+                    MaterialTheme.colorScheme.onSurfaceVariant,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.50f)
                 )
             }
 
@@ -1015,10 +1018,11 @@ internal fun AccountPoolRelayPanel(
 
                     // 空候选安全防御警示 (G7)
                     if (config.enabled && selectedCandidateCount == 0) {
+                        val status = MaterialTheme.statusColors
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (isDark) Color(0xFF78350F).copy(alpha = 0.35f) else Color(0xFFFEF3C7),
-                            border = BorderStroke(1.dp, if (isDark) Color(0xFFF59E0B).copy(alpha = 0.5f) else Color(0xFFFCD34D)),
+                            color = status.warningContainer.copy(alpha = if (isDark) 0.50f else 0.70f),
+                            border = BorderStroke(1.dp, status.warning.copy(alpha = if (isDark) 0.5f else 0.4f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -1029,14 +1033,14 @@ internal fun AccountPoolRelayPanel(
                                 Icon(
                                     imageVector = Icons.Outlined.WarningAmber,
                                     contentDescription = null,
-                                    tint = if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706),
+                                    tint = status.warning,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
                                     text = s.relayDialogEmptyCandidateWarning,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = if (isDark) Color(0xFFFCD34D) else Color(0xFF92400E)
+                                    color = status.onWarningContainer
                                 )
                             }
                         }

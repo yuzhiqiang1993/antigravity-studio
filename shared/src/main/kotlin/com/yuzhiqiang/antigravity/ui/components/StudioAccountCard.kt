@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
+import com.yuzhiqiang.antigravity.ui.theme.statusColors
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -129,8 +130,9 @@ fun StudioAccountCard(
         animationSpec = androidx.compose.animation.core.tween(150)
     )
 
+    val status = MaterialTheme.statusColors
     val targetBorderColor = when {
-        isRelayServing -> Color(0xFF10B981).copy(alpha = if (isCardHovered) 0.85f else 0.55f) // 接力中: 绿色高亮边框
+        isRelayServing -> status.success.copy(alpha = if (isCardHovered) 0.85f else 0.55f) // 接力中: 绿色高亮边框
         relayStandbyLabel != null -> {
             // 待命候补账号: 优雅灰色边框
             if (isDark) {
@@ -141,18 +143,14 @@ fun StudioAccountCard(
         }
         isDualActive -> {
             if (isHostSuspended) {
-                Color(0xFFF59E0B).copy(alpha = if (isCardHovered) 0.60f else 0.35f)
+                status.warning.copy(alpha = if (isCardHovered) 0.60f else 0.35f)
             } else {
-                if (isDark) {
-                    if (isCardHovered) Color(0xFF10B981) else Color(0xFF059669).copy(alpha = 0.75f)
-                } else {
-                    if (isCardHovered) Color(0xFF059669) else Color(0xFF047857).copy(alpha = 0.65f)
-                }
+                if (isCardHovered) status.success else status.success.copy(alpha = if (isDark) 0.75f else 0.65f)
             }
         }
         isAnyActive -> {
             if (isHostSuspended) {
-                Color(0xFFF59E0B).copy(alpha = if (isCardHovered) 0.60f else 0.35f)
+                status.warning.copy(alpha = if (isCardHovered) 0.60f else 0.35f)
             } else {
                 if (isDark) {
                     if (isCardHovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.80f)
