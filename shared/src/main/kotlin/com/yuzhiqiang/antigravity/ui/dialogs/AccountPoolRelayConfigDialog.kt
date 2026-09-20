@@ -669,7 +669,6 @@ internal fun AccountPoolRelayPanel(
     val s = strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
-    var relayEnabled by remember { mutableStateOf(config.enabled) }
     var strategy by remember { mutableStateOf(config.strategy) }
     var notifyOnRelay by remember { mutableStateOf(config.notifyOnRelay) }
     var excludedIds by remember { mutableStateOf(config.excludedAccountIds.toSet()) }
@@ -711,10 +710,6 @@ internal fun AccountPoolRelayPanel(
         set
     }
 
-    val isCurrentlyRelaying = relayEnabled && (
-        hostServingAccounts.values.any { sid -> effectiveHostAccounts.none { it.id == sid } } ||
-        (servingAccountId != null && effectiveHostAccounts.none { it.id == servingAccountId })
-    )
 
     // 搜索过滤
     val filteredCandidates = remember(candidateAccounts, searchQuery) {
@@ -762,8 +757,8 @@ internal fun AccountPoolRelayPanel(
 
     StudioDialogSurface(
             modifier = Modifier
-                .widthIn(min = 720.dp, max = 800.dp)
-                .heightIn(min = 600.dp, max = 820.dp)
+                .widthIn(min = 780.dp, max = 920.dp)
+                .heightIn(min = 600.dp, max = 840.dp)
                 .fillMaxWidth(0.92f)
                 .fillMaxHeight(0.88f)
                 .padding(16.dp),
@@ -783,7 +778,10 @@ internal fun AccountPoolRelayPanel(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(end = 16.dp)
                     ) {
                         Box(
                             modifier = Modifier
@@ -799,13 +797,18 @@ internal fun AccountPoolRelayPanel(
                                 modifier = Modifier.size(19.dp)
                             )
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.weight(1f, fill = false)
+                        ) {
                             Text(
                                 text = s.relayDialogTitle,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 17.sp
-                                )
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = s.relayDialogSubtitle,
@@ -817,52 +820,14 @@ internal fun AccountPoolRelayPanel(
                         }
                     }
 
-                    // 右侧：运行状态微标签 + 总开关 + 关闭按钮（同一行，不额外占用纵向空间）
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (!relayEnabled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                        else if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary
-                                        else Color(0xFF10B981)
-                                    )
-                            )
-                            Text(
-                                text = if (!relayEnabled) s.relayDialogStatusDisabled
-                                else if (isCurrentlyRelaying) s.relayDialogStatusRelaying
-                                else s.relayDialogStatusEnabled,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false,
-                                color = if (!relayEnabled) MaterialTheme.colorScheme.onSurfaceVariant
-                                else if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary
-                                else if (isDark) Color(0xFF34D399) else Color(0xFF059669)
-                            )
-                        }
-
-                        StudioSwitch(
-                            checked = relayEnabled,
-                            onCheckedChange = { relayEnabled = it }
+                    // 右侧：关闭按钮
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = s.commonClose,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
                         )
-
-                        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = s.commonClose,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
                     }
                 }
 
@@ -882,8 +847,6 @@ internal fun AccountPoolRelayPanel(
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                            val labelWidth = 92.dp
-
                             // 行 1: 调度策略胶囊组（左）+ 换号桌面通知开关（右）
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -892,15 +855,17 @@ internal fun AccountPoolRelayPanel(
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .padding(end = 12.dp)
                                 ) {
                                     Text(
                                         text = s.relayDialogStrategyLabel,
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp
-                                        ),
-                                        modifier = Modifier.width(labelWidth)
+                                        )
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         listOf(
@@ -1049,7 +1014,7 @@ internal fun AccountPoolRelayPanel(
                     }
 
                     // 空候选安全防御警示 (G7)
-                    if (relayEnabled && selectedCandidateCount == 0) {
+                    if (config.enabled && selectedCandidateCount == 0) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = if (isDark) Color(0xFF78350F).copy(alpha = 0.35f) else Color(0xFFFEF3C7),
@@ -1164,56 +1129,35 @@ internal fun AccountPoolRelayPanel(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
 
-                // 5. 底部固定操作栏 (恢复默认保持开关状态不变 G6)
+                // 5. 底部固定操作栏
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(
-                        onClick = {
-                            strategy = AccountPoolRelayStrategy.FAILOVER_RELAY
-                            notifyOnRelay = true
-                            excludedIds = emptySet()
-                            // relayEnabled 保持当前用户的状态不变
-                        }
-                    ) {
-                        Text(
-                            text = s.relayDialogResetDefault,
-                            fontSize = 12.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    TextButton(onClick = onDismiss) {
+                        Text(s.commonCancel, fontSize = 12.5.sp)
                     }
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(onClick = onDismiss) {
-                            Text(s.commonCancel, fontSize = 12.5.sp)
-                        }
-
-                        Button(
-                            onClick = {
-                                onSave(
-                                    config.copy(
-                                        enabled = relayEnabled,
-                                        strategy = strategy,
-                                        enablePreemptiveRelay = true,
-                                        preemptiveThresholdPercent = 5,
-                                        candidateMinPercent = 5,
-                                        excludedAccountIds = excludedIds.toList(),
-                                        notifyOnRelay = notifyOnRelay
-                                    )
+                    Button(
+                        onClick = {
+                            onSave(
+                                config.copy(
+                                    strategy = strategy,
+                                    enablePreemptiveRelay = true,
+                                    preemptiveThresholdPercent = 5,
+                                    candidateMinPercent = 5,
+                                    excludedAccountIds = excludedIds.toList(),
+                                    notifyOnRelay = notifyOnRelay
                                 )
-                                onDismiss()
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
-                            modifier = Modifier.height(34.dp)
-                        ) {
-                            Text(s.commonSave, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                        }
+                            )
+                            onDismiss()
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Text(s.commonSave, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

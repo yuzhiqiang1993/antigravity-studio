@@ -86,7 +86,7 @@ object CoreStringsEn : CoreStrings {
     override val relayDialogStrategyFailoverDesc = "Host account first; auto-failovers to top standby account when quota is exhausted or rate-limited"
     override val relayDialogStrategyStickyDesc = "Effective immediately; dedicated accounts per session to avoid crosstalk"
     override val relayDialogStrategyRoundRobinDesc = "Effective immediately; round-robin requests across healthy accounts to prevent 429"
-    override val relayDialogNotifyLabel = "Desktop Notification on Relay"
+    override val relayDialogNotifyLabel = "Desktop Notification"
     override val relayDialogNotifyDesc = "Show desktop notification when accounts are switched during relay"
     override val relayDialogCandidateSectionTitle = "Account Pool"
     override fun relayDialogCandidateCount(selected: Int, total: Int) = "Selected $selected / $total accounts"

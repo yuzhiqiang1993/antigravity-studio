@@ -45,25 +45,42 @@ class RelayDialogSnapshotTest {
         render("round_robin", AccountPoolRelayStrategy.ROUND_ROBIN)
     }
 
-    private fun render(themeMode: String, strategy: AccountPoolRelayStrategy = AccountPoolRelayStrategy.FAILOVER_RELAY) {
+    @Test
+    fun renderPanelSnapshotEn() {
+        render("en_light", AccountPoolRelayStrategy.FAILOVER_RELAY, com.yuzhiqiang.antigravity.i18n.AppLanguage.EN_US)
+    }
+
+    @Test
+    fun renderPanelSnapshotEnDark() {
+        render("en_dark", AccountPoolRelayStrategy.FAILOVER_RELAY, com.yuzhiqiang.antigravity.i18n.AppLanguage.EN_US)
+    }
+
+    private fun render(
+        themeMode: String,
+        strategy: AccountPoolRelayStrategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+        language: com.yuzhiqiang.antigravity.i18n.AppLanguage = com.yuzhiqiang.antigravity.i18n.AppLanguage.ZH_CN
+    ) {
         val accounts = mockAccounts()
         val scene = ImageComposeScene(
             width = 1600,
             height = 1180,
             density = Density(2f)
         ) {
-            val isDarkTheme = themeMode == "dark"
+            val isDarkTheme = themeMode.contains("dark")
             AntigravityTheme(themeMode = if (isDarkTheme) "dark" else "light") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.yuzhiqiang.antigravity.i18n.LocalStrings provides (if (language == com.yuzhiqiang.antigravity.i18n.AppLanguage.EN_US) com.yuzhiqiang.antigravity.i18n.StringsEn else com.yuzhiqiang.antigravity.i18n.StringsZh)
                 ) {
-                    AccountPoolRelayPanel(
-                        config = AccountPoolRelayConfig(
-                            enabled = true,
-                            strategy = strategy
-                        ),
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        AccountPoolRelayPanel(
+                            config = AccountPoolRelayConfig(
+                                enabled = true,
+                                strategy = strategy
+                            ),
                         accounts = accounts,
                         hostAccounts = listOf(accounts.first()),
                         hostServingAccounts = emptyMap(),
@@ -74,6 +91,7 @@ class RelayDialogSnapshotTest {
                 }
             }
         }
+    }
         try {
             val image = scene.render()
             val data = image.encodeToData(EncodedImageFormat.PNG) ?: error("PNG 编码失败")
