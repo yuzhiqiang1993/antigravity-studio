@@ -25,5 +25,5 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Run Quality Gate Tests
-        run: ./gradlew :shared:test :desktopApp:compileKotlin -PbuildType=release
+      - name: Run Quality Gate & Tests
+        run: ./gradlew checkUnused :shared:test :desktopApp:compileKotlin -PbuildType=release --stacktrace --warning-mode all
