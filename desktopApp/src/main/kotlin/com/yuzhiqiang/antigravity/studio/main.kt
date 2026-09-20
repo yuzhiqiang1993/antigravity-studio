@@ -33,7 +33,7 @@ private object AppIconCache {
             val stream = Thread.currentThread().contextClassLoader.getResourceAsStream("drawable/app-icon.png")
                 ?: Thread.currentThread().contextClassLoader.getResourceAsStream("app-icon.png")
                 ?: Thread.currentThread().contextClassLoader.getResourceAsStream("icon.png")
-            if (stream != null) ImageIO.read(stream) else null
+            stream?.use { ImageIO.read(it) }
         } catch (_: Exception) {
             null
         }
@@ -44,9 +44,7 @@ private object AppIconCache {
             val stream = Thread.currentThread().contextClassLoader.getResourceAsStream("drawable/app-icon.png")
                 ?: Thread.currentThread().contextClassLoader.getResourceAsStream("app-icon.png")
                 ?: Thread.currentThread().contextClassLoader.getResourceAsStream("icon.png")
-            if (stream != null) {
-                BitmapPainter(loadImageBitmap(stream))
-            } else null
+            stream?.use { BitmapPainter(loadImageBitmap(it)) }
         } catch (_: Exception) {
             null
         }
@@ -60,9 +58,7 @@ private object AppIconCache {
                 ?: Thread.currentThread().contextClassLoader.getResourceAsStream(resName)
                 ?: Thread.currentThread().contextClassLoader.getResourceAsStream("drawable/app-icon.png")
                 ?: Thread.currentThread().contextClassLoader.getResourceAsStream("app-icon.png")
-            if (stream != null) {
-                BitmapPainter(loadImageBitmap(stream))
-            } else appIconPainter
+            stream?.use { BitmapPainter(loadImageBitmap(it)) } ?: appIconPainter
         } catch (_: Exception) {
             appIconPainter
         }

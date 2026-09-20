@@ -15,10 +15,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -152,24 +153,18 @@ internal fun ActivityLogRow(
             }
         )
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min),
-            verticalAlignment = Alignment.CenterVertically
+                .drawBehind {
+                    drawRect(
+                        color = statusColor,
+                        size = Size(3.5.dp.toPx(), size.height)
+                    )
+                }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .width(3.5.dp)
-                    .fillMaxHeight()
-                    .background(statusColor)
-            )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
                 val modelLabel = log.modelIdentity?.detailedDisplayName ?: log.modelIdentity?.displayName ?: log.modelIdentity?.primaryModelId
                 val subtitleText = when {
                     modelLabel != null && !log.isOfficialPassthrough ->
@@ -585,7 +580,6 @@ internal fun ActivityLogRow(
             }
         }
     }
-}
 
 @Composable
 private fun ActionTypeBadge(

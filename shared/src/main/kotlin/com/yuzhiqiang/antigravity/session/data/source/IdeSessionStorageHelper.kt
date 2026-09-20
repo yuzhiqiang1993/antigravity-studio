@@ -262,6 +262,8 @@ internal object IdeSessionStorageHelper {
     @Volatile
     private var cachedVsCodeSessionIds: Set<String> = emptySet()
 
+    private val UUID_REGEX = Regex("""[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}""", RegexOption.IGNORE_CASE)
+
     fun loadVsCodeExtensionSessionIds(stateDbFile: File? = getVsCodeStateDbFile()): Set<String> {
         val dbFile = stateDbFile ?: return emptySet()
         if (!dbFile.exists()) return emptySet()
@@ -280,8 +282,7 @@ internal object IdeSessionStorageHelper {
                         if (rs.next()) {
                             val jsonVal = rs.getString("value")
                             if (!jsonVal.isNullOrBlank()) {
-                                val uuidRegex = Regex("""[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}""", RegexOption.IGNORE_CASE)
-                                uuidRegex.findAll(jsonVal).forEach { match ->
+                                UUID_REGEX.findAll(jsonVal).forEach { match ->
                                     result.add(match.value.lowercase())
                                 }
                             }
