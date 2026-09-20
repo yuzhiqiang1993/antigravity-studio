@@ -29,6 +29,10 @@ object SessionHostSyncService {
 
     private val broadcastScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
+    fun close() {
+        broadcastScope.cancel()
+    }
+
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true

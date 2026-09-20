@@ -35,6 +35,8 @@ object AccountHttpClientRegistry {
 
     private val apiClientCache = ConcurrentHashMap<String, HttpClient>()
     private val gatewayClientCache = ConcurrentHashMap<String, HttpClient>()
+    private val connectionPools = java.util.concurrent.CopyOnWriteArrayList<ConnectionPool>()
+    private val dispatchers = java.util.concurrent.CopyOnWriteArrayList<Dispatcher>()
 
     fun getApiClient(account: AccountInfo?): HttpClient {
         val proxyConfig = account?.proxyConfig
@@ -88,6 +90,8 @@ object AccountHttpClientRegistry {
             maxRequests = 32
             maxRequestsPerHost = 16
         }
+        connectionPools.add(connectionPool)
+        dispatchers.add(dispatcher)
 
         return HttpClient(OkHttp) {
             engine {
@@ -132,5 +136,9 @@ object AccountHttpClientRegistry {
         gatewayClientCache.values.forEach { runCatching { it.close() } }
         apiClientCache.clear()
         gatewayClientCache.clear()
+        dispatchers.forEach { runCatching { it.executorService.shutdown() } }
+        dispatchers.clear()
+        connectionPools.forEach { runCatching { it.evictAll() } }
+        connectionPools.clear()
     }
 }

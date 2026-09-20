@@ -74,6 +74,11 @@ object AppLifecycle {
         safeRun("StudioHttpClientFactory") { StudioHttpClientFactory.closeAll() }
         safeRun("AccountHttpClientRegistry") { AccountHttpClientRegistry.closeAll() }
 
+        // 7. 关闭跨宿主会话同步广播作用域
+        safeRun("SessionHostSyncService") {
+            com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService.close()
+        }
+
         AppLog.i(TAG) { "全局资源清理完成" }
     }
 
@@ -83,14 +88,19 @@ object AppLifecycle {
                 val thread = Thread({
                     try {
                         action()
+                    } catch (_: InterruptedException) {
+                        AppLog.d(TAG) { "[$stepName] 清理线程被中断" }
                     } catch (t: Throwable) {
                         AppLog.w(TAG, t) { "[$stepName] 清理发生异常" }
                     }
-                }, "lifecycle-cleanup-$stepName")
+                }, "lifecycle-cleanup-$stepName").apply {
+                    isDaemon = true
+                }
                 thread.start()
                 thread.join(timeoutMs)
                 if (thread.isAlive) {
-                    AppLog.w(TAG) { "[$stepName] 清理超时 (${timeoutMs}ms)，强制跳过" }
+                    thread.interrupt()
+                    AppLog.w(TAG) { "[$stepName] 清理超时 (${timeoutMs}ms)，已尝试中断并强制跳过" }
                 }
             } else {
                 action()
