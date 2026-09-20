@@ -4,7 +4,7 @@ import androidx.compose.runtime.Immutable
 import com.yuzhiqiang.antigravity.session.domain.model.*
 
 /**
- * UI 响应式状态机模型（Single Immutable State）
+ * Antigravity Studio 统一会话模块 UI 状态契约 (UI State)
  */
 @Immutable
 data class SessionUiState(
@@ -17,8 +17,11 @@ data class SessionUiState(
     val appCount: Int = 0,
     val cliCount: Int = 0,
     val vscodeCount: Int = 0,
-    val jetbrainsCount: Int = 0,
+    val intellijCount: Int = 0,
+    val androidStudioCount: Int = 0,
+    val xcodeCount: Int = 0,
     val zedCount: Int = 0,
+    val jetbrainsCount: Int = 0,
     val acpCount: Int = 0,
     @Deprecated("Use vscodeCount instead")
     val extensionCount: Int = 0,
@@ -35,10 +38,10 @@ data class SessionUiState(
     val currentFilter: SessionFilter = SessionFilter(),
     val searchMatches: List<SearchMatch> = emptyList(),
     val isSearchingContent: Boolean = false,
-   val isFixing: Boolean = false,
-   val isGeneratingTitleId: String? = null,
-   val generatingTitleSessionIds: Set<String> = emptySet(),
-   val suggestedTitles: Map<String, String> = emptyMap(),
+    val isFixing: Boolean = false,
+    val isGeneratingTitleId: String? = null,
+    val generatingTitleSessionIds: Set<String> = emptySet(),
+    val suggestedTitles: Map<String, String> = emptyMap(),
     val autoRefreshIntervalSeconds: Int = 60,
     val currentTimeEpochMillis: Long = 0L,
     val errorMessage: String? = null
@@ -47,11 +50,14 @@ data class SessionUiState(
         null -> sessions.size
         SessionSourceType.STANDALONE_APP -> appCount
         SessionSourceType.VSCODE -> vscodeCount
+        SessionSourceType.INTELLIJ_IDEA -> intellijCount
+        SessionSourceType.ANDROID_STUDIO -> androidStudioCount
+        SessionSourceType.XCODE -> xcodeCount
+        SessionSourceType.ZED -> zedCount
         SessionSourceType.JETBRAINS -> jetbrainsCount
-        SessionSourceType.ZED -> 0
         SessionSourceType.CLI -> cliCount
         SessionSourceType.IDE -> ideCount
-        SessionSourceType.ACP -> 0
+        SessionSourceType.ACP -> acpCount
         @Suppress("DEPRECATION")
         SessionSourceType.VSCODE_EXTENSION -> vscodeCount
     }

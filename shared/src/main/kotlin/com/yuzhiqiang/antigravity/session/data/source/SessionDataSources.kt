@@ -11,7 +11,7 @@ import kotlinx.serialization.json.*
 import java.io.File
 
 /**
- * 单个客户端来源（IDE、App、CLI）的底层会话探测器与数据适配器
+ * 单个客户端来源（IDE、App、CLI、ACP）的底层会话探测器与数据适配器
  */
 class SessionDataSource(
     val sourceType: SessionSourceType,
@@ -363,7 +363,17 @@ class SessionDataSource(
         when {
             // Tier 1: custom-meta.json 粘性固化
             !customHostClient.isNullOrBlank() -> {
-                val parsed = runCatching { SessionSourceType.fromStringOrNull(customHostClient) }.getOrNull()
+                var parsed = runCatching { SessionSourceType.fromStringOrNull(customHostClient) }.getOrNull()
+                // 若为 JETBRAINS 或 ACP，进一步根据 customHostDetail 细化为真实宿主
+                if (parsed == SessionSourceType.JETBRAINS || parsed == SessionSourceType.ACP) {
+                    val detail = customHostDetail?.lowercase() ?: ""
+                    when {
+                        detail.contains("android studio") || detail.contains("androidstudio") -> parsed = SessionSourceType.ANDROID_STUDIO
+                        detail.contains("intellij") || detail.contains("idea") -> parsed = SessionSourceType.INTELLIJ_IDEA
+                        detail.contains("xcode") -> parsed = SessionSourceType.XCODE
+                        detail.contains("zed") -> parsed = SessionSourceType.ZED
+                    }
+                }
                 if (parsed != null && parsed.isCompatibleWith(sourceType)) {
                     effectiveSourceType = parsed
                     resolvedHostDetail = customHostDetail?.ifBlank { null }
@@ -412,9 +422,24 @@ class SessionDataSource(
                 persistHostToCustomMetaAsync(sessionId, "ZED", zedDetail)
             }
             sourceType == SessionSourceType.ACP && jetBrainsDetail != null -> {
-                effectiveSourceType = SessionSourceType.JETBRAINS
-                resolvedHostDetail = jetBrainsDetail
-                persistHostToCustomMetaAsync(sessionId, "JETBRAINS", jetBrainsDetail)
+                val detailLower = jetBrainsDetail.lowercase()
+                when {
+                    detailLower.contains("android studio") || detailLower.contains("androidstudio") -> {
+                        effectiveSourceType = SessionSourceType.ANDROID_STUDIO
+                        resolvedHostDetail = "Android Studio"
+                        persistHostToCustomMetaAsync(sessionId, "ANDROID_STUDIO", "Android Studio")
+                    }
+                    detailLower.contains("intellij") || detailLower.contains("idea") -> {
+                        effectiveSourceType = SessionSourceType.INTELLIJ_IDEA
+                        resolvedHostDetail = "IntelliJ IDEA"
+                        persistHostToCustomMetaAsync(sessionId, "INTELLIJ_IDEA", "IntelliJ IDEA")
+                    }
+                    else -> {
+                        effectiveSourceType = SessionSourceType.JETBRAINS
+                        resolvedHostDetail = jetBrainsDetail
+                        persistHostToCustomMetaAsync(sessionId, "JETBRAINS", jetBrainsDetail)
+                    }
+                }
             }
             sourceType == SessionSourceType.STANDALONE_APP && vsCodeSessionIds.contains(cleanSessionId) -> {
                 effectiveSourceType = SessionSourceType.VSCODE
@@ -424,7 +449,7 @@ class SessionDataSource(
             // Tier 4: 物理存储目录隔离兜底
             sourceType == SessionSourceType.ACP -> {
                 effectiveSourceType = SessionSourceType.ACP
-                resolvedHostDetail = "ACP"
+                resolvedHostDetail = customHostDetail?.takeIf { it.isNotBlank() && it != "ACP" } ?: "ACP"
             }
             sourceType == SessionSourceType.STANDALONE_APP -> {
                 effectiveSourceType = SessionSourceType.STANDALONE_APP
@@ -442,11 +467,6 @@ class SessionDataSource(
                 effectiveSourceType = sourceType
                 resolvedHostDetail = sourceType.displayName()
             }
-        }
-
-        // 针对尚未进行完整回写与生命周期处理的 Zed 与 ACP 协议会话暂不向用户呈现
-        if (effectiveSourceType == SessionSourceType.ACP || effectiveSourceType == SessionSourceType.ZED) {
-            return null
         }
 
         // 接力判断：如果物理位于 STANDALONE_APP (2.0) 库，并且被 VS Code 访问过或来源判定为 VS Code
@@ -568,7 +588,7 @@ class SessionDataSource(
                             val thinkingText = json["thinking"]?.jsonPrimitive?.contentOrNull
 
                             val isZh = I18nManager.currentLanguage == AppLanguage.ZH_CN
-                            val thinkingHeader = if (isZh) "💭 [思考过程]" else "💭 [Thinking Process]"
+                            val thinkingHeader = if (isZh) "\uD83D\uDCAD [思考过程]" else "\uD83D\uDCAD [Thinking Process]"
                             val fullContent = when {
                                 !thinkingText.isNullOrBlank() && contentText.isNotBlank() ->
                                     "$thinkingHeader\n$thinkingText\n\n$contentText"
@@ -586,15 +606,15 @@ class SessionDataSource(
                             }
 
                             val label = when (stepType) {
-                                StepType.USER_INPUT -> if (isZh) "💬 提问" else "💬 Question"
-                                StepType.PLANNER_RESPONSE -> if (isZh) "🤖 助手回答" else "🤖 Response"
-                                StepType.RUN_COMMAND -> if (isZh) "▶ 终端命令" else "▶ Command"
-                                StepType.CODE_ACTION -> if (isZh) "✏️ 代码修改" else "✏️ Code Edit"
-                                StepType.VIEW_FILE -> if (isZh) "📄 查看文件" else "📄 View File"
-                                StepType.GREP_SEARCH -> if (isZh) "🔍 检索代码" else "🔍 Search Code"
-                                StepType.CHECKPOINT -> if (isZh) "📌 检查点" else "📌 Checkpoint"
-                                StepType.ERROR_MESSAGE -> if (isZh) "⚠️ 异常" else "⚠️ Error"
-                                else -> "📋 ${stepType.name}"
+                                StepType.USER_INPUT -> if (isZh) "\uD83D\uDCAC 提问" else "\uD83D\uDCAC Question"
+                                StepType.PLANNER_RESPONSE -> if (isZh) "\uD83E\uDD16 助手回答" else "\uD83E\uDD16 Response"
+                                StepType.RUN_COMMAND -> if (isZh) "\u25B6 终端命令" else "\u25B6 Command"
+                                StepType.CODE_ACTION -> if (isZh) "\u270F\uFE0F 代码修改" else "\u270F\uFE0F Code Edit"
+                                StepType.VIEW_FILE -> if (isZh) "\uD83D\uDCC4 查看文件" else "\uD83D\uDCC4 View File"
+                                StepType.GREP_SEARCH -> if (isZh) "\uD83D\uDD0D 检索代码" else "\uD83D\uDD0D Search Code"
+                                StepType.CHECKPOINT -> if (isZh) "\uD83D\uDCCC 检查点" else "\uD83D\uDCCC Checkpoint"
+                                StepType.ERROR_MESSAGE -> if (isZh) "\u26A0\uFE0F 异常" else "\u26A0\uFE0F Error"
+                                else -> "\uD83D\uDCCB ${stepType.name}"
                             }
 
                             val timestamp = json["created_at"]?.jsonPrimitive?.contentOrNull?.let {

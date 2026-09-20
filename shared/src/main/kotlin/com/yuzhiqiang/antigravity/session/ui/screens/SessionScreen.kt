@@ -24,13 +24,7 @@ import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 
 /**
- * Antigravity Studio 桌面端原生会话管理主屏 (SessionScreen):
- * - 采用生产级经典双栏 Master-Detail 桌面原生架构 (R1)
- * - 左侧 Master 导航列表 (360dp~420dp 弹性拖拽分栏): 来源切换、紧凑检索、工程过滤、桌面紧凑卡片、键盘导航 (R1, R3)
- * - 右侧 Detail 沉浸式主舞台: 常驻元数据 Header、关键指标看板、流式时序时间线、空状态插画 (R1)
- * - 鼠标右键在光标处唤起桌面端专属上下文菜单 (R2)
- * - 键盘方向键 (↑ / ↓) 毫秒级极速巡检与零闪烁视图同步 (R3)
- * - 继承并稳固子代理过滤与跨端物理同步链路 (R4)
+ * Antigravity Studio 桌面端原生态会话管理主屏 (SessionScreen)
  */
 @Composable
 fun SessionScreen(
@@ -65,8 +59,12 @@ fun SessionScreen(
         state.appCount,
         state.cliCount,
         state.vscodeCount,
+        state.intellijCount,
+        state.androidStudioCount,
+        state.xcodeCount,
+        state.zedCount,
         state.jetbrainsCount,
-        state.zedCount
+        state.acpCount
     ) {
         val currentSourceCount = state.countForSource(state.activeSourceTab)
         if (state.filteredSessions.size != currentSourceCount) {

@@ -66,6 +66,9 @@ object SessionHostSyncService {
             SessionSourceType.CLI -> {
                 overallSuccess = syncCliHistoryTitle(sessionId, newTitle, userHome)
             }
+            SessionSourceType.INTELLIJ_IDEA,
+            SessionSourceType.ANDROID_STUDIO,
+            SessionSourceType.XCODE,
             SessionSourceType.JETBRAINS,
             SessionSourceType.ZED,
             SessionSourceType.ACP -> {
@@ -112,6 +115,9 @@ object SessionHostSyncService {
             SessionSourceType.CLI -> {
                 overallSuccess = syncCliHistoryWorkspace(sessionId, newWorkspacePath, userHome)
             }
+            SessionSourceType.INTELLIJ_IDEA,
+            SessionSourceType.ANDROID_STUDIO,
+            SessionSourceType.XCODE,
             SessionSourceType.JETBRAINS,
             SessionSourceType.ZED,
             SessionSourceType.ACP -> {

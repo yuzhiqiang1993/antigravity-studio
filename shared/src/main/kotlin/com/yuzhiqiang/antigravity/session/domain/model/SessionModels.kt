@@ -9,8 +9,11 @@ enum class SessionSourceType {
     STANDALONE_APP,
     CLI,
     VSCODE,
-    JETBRAINS,
+    INTELLIJ_IDEA,
+    ANDROID_STUDIO,
+    XCODE,
     ZED,
+    JETBRAINS,
     ACP,
     @Deprecated("Use VSCODE instead")
     VSCODE_EXTENSION;
@@ -41,14 +44,23 @@ enum class SessionSourceType {
                 "extension", "vscode_extension",
                 "cursor", "windsurf", "vscodium", "codium", "code" -> VSCODE
 
-                // JETBRAINS
-                "jetbrains", "jet_brains", "idea", "intellij",
-                "webstorm", "pycharm", "androidstudio", "android_studio",
-                "clion", "goland", "rider", "rubymine", "appcode", "fleet",
-                "rustrover", "rust_rover", "datagrip", "data_grip", "phpstorm", "php_storm", "aqua" -> JETBRAINS
+                // ANDROID STUDIO
+                "android_studio", "androidstudio", "android-studio", "as" -> ANDROID_STUDIO
+
+                // INTELLIJ IDEA
+                "intellij", "idea", "intellij_idea", "intellijidea" -> INTELLIJ_IDEA
+
+                // XCODE
+                "xcode", "xcode_app", "xcodeapp" -> XCODE
 
                 // ZED
                 "zed", "zed_editor", "zededitor" -> ZED
+
+                // JETBRAINS (通用 / 其他 JetBrains IDE)
+                "jetbrains", "jet_brains",
+                "webstorm", "pycharm",
+                "clion", "goland", "rider", "rubymine", "appcode", "fleet",
+                "rustrover", "rust_rover", "datagrip", "data_grip", "phpstorm", "php_storm", "aqua" -> JETBRAINS
 
                 // ACP
                 "acp", "acp_agent", "acp_agents" -> ACP
@@ -68,13 +80,16 @@ enum class SessionSourceType {
  * - 物理存储在 STANDALONE_APP (~/.gemini/antigravity) 的会话只能是 STANDALONE_APP 或 VSCODE/VSCODE_EXTENSION；
  * - 物理存储在 CLI (~/.gemini/antigravity-cli) 的会话只能是 CLI；
  * - 物理存储在 IDE (~/.gemini/antigravity-ide) 的会话只能是 IDE；
- * - 物理存储在 ACP (~/.gemini/antigravity-acp) 的会话只能是 ACP, ZED, JETBRAINS。
+ * - 物理存储在 ACP (~/.gemini/antigravity-acp) 的会话是 ACP 宿主系列：INTELLIJ_IDEA, ANDROID_STUDIO, XCODE, ZED, JETBRAINS, ACP。
  */
 @Suppress("DEPRECATION")
 fun SessionSourceType.isCompatibleWith(physicalSourceType: SessionSourceType): Boolean {
     val mappedPhysical = when (this) {
         SessionSourceType.VSCODE,
         SessionSourceType.VSCODE_EXTENSION -> SessionSourceType.STANDALONE_APP
+        SessionSourceType.INTELLIJ_IDEA,
+        SessionSourceType.ANDROID_STUDIO,
+        SessionSourceType.XCODE,
         SessionSourceType.JETBRAINS,
         SessionSourceType.ZED,
         SessionSourceType.ACP -> SessionSourceType.ACP
@@ -92,8 +107,11 @@ fun SessionSourceType.displayName(hostDetail: String? = null): String {
         "cli", "antigravity_cli", "agy", "terminal",
         "ide", "antigravity_ide", "cockpit",
         "vscode", "vs_code", "extension", "vscode_extension",
+        "intellij", "idea", "intellij_idea", "intellijidea",
+        "android_studio", "androidstudio",
+        "xcode", "xcode_app",
         "jetbrains", "jet_brains",
-        "zed",
+        "zed", "zed_editor",
         "acp" -> true
         else -> false
     }
@@ -107,8 +125,11 @@ fun SessionSourceType.displayName(hostDetail: String? = null): String {
         SessionSourceType.IDE -> "Antigravity IDE"
         SessionSourceType.CLI -> "Antigravity CLI"
         SessionSourceType.VSCODE, SessionSourceType.VSCODE_EXTENSION -> "VS Code"
-        SessionSourceType.JETBRAINS -> "JetBrains"
+        SessionSourceType.INTELLIJ_IDEA -> "IntelliJ IDEA"
+        SessionSourceType.ANDROID_STUDIO -> "Android Studio"
+        SessionSourceType.XCODE -> "Xcode"
         SessionSourceType.ZED -> "Zed"
+        SessionSourceType.JETBRAINS -> "JetBrains"
         SessionSourceType.ACP -> "ACP"
     }
 }

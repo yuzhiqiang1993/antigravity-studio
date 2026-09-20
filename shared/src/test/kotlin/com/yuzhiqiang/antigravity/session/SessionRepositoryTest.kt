@@ -687,7 +687,7 @@ class SessionRepositoryTest {
     }
 
     @Test
-    fun testAcpAndZedSessionsFilteredTemporarily() = runBlocking {
+    fun testAcpAndZedSessionsRecognizedAndDisplayed() = runBlocking {
         val acpDir = File(tempUserHome, ".gemini/antigravity-acp")
         val convoDir = File(acpDir, "conversations").apply { mkdirs() }
         val brainDir = File(acpDir, "brain").apply { mkdirs() }
@@ -698,18 +698,32 @@ class SessionRepositoryTest {
         val rawBrain = File(brainDir, rawAcpId).apply { mkdirs() }
         File(rawBrain, "task.md").writeText("# 裸 ACP 会话")
 
-        // 2. Zed 会话（即使在 custom-meta.json 中标记了 hostClient = ZED）
+        // 2. Zed 会话（在 custom-meta.json 中标记了 hostClient = ZED）
         val zedSessionId = "acp-zed-session-2222"
         File(convoDir, "$zedSessionId.db").writeText("zed acp db")
         val zedBrain = File(brainDir, zedSessionId).apply { mkdirs() }
         File(zedBrain, "task.md").writeText("# Zed 研发任务")
         File(zedBrain, "custom-meta.json").writeText("""{"hostClient": "ZED", "hostDetail": "Zed"}""")
 
-        // 3. VS Code 正常会话
+        // 3. Android Studio 会话（在 custom-meta.json 中标记 hostClient = JETBRAINS, hostDetail = Android Studio）
+        val asSessionId = "acp-as-session-3333"
+        File(convoDir, "$asSessionId.db").writeText("as db")
+        val asBrain = File(brainDir, asSessionId).apply { mkdirs() }
+        File(asBrain, "task.md").writeText("# AS 研发任务")
+        File(asBrain, "custom-meta.json").writeText("""{"hostClient": "JETBRAINS", "hostDetail": "Android Studio Ladybug"}""")
+
+        // 4. IntelliJ IDEA 会话
+        val ideaSessionId = "acp-idea-session-4444"
+        File(convoDir, "$ideaSessionId.db").writeText("idea db")
+        val ideaBrain = File(brainDir, ideaSessionId).apply { mkdirs() }
+        File(ideaBrain, "task.md").writeText("# IDEA 研发任务")
+        File(ideaBrain, "custom-meta.json").writeText("""{"hostClient": "JETBRAINS", "hostDetail": "IntelliJ IDEA Ultimate"}""")
+
+        // 5. VS Code 正常会话
         val appDir = File(tempUserHome, ".gemini/antigravity")
         val appConvoDir = File(appDir, "conversations").apply { mkdirs() }
         val appBrainDir = File(appDir, "brain").apply { mkdirs() }
-        val vsCodeSessionId = "vscode-session-3333"
+        val vsCodeSessionId = "vscode-session-5555"
         File(appConvoDir, "$vsCodeSessionId.db").writeText("vscode db")
         val vsCodeBrain = File(appBrainDir, vsCodeSessionId).apply { mkdirs() }
         File(vsCodeBrain, "task.md").writeText("# VS Code 任务")
@@ -724,10 +738,24 @@ class SessionRepositoryTest {
         assertTrue(syncResult.isSuccess)
 
         val sessions = repository.sessionsFlow.first()
-        // 验证：未识别的裸 ACP 会话必须被过滤，不呈现在列表中
-        assertNull(sessions.find { it.id == rawAcpId }, "未识别具体宿主的裸 ACP 会话暂时不显示")
-        // 验证：Zed 会话也已暂时过滤移除
-        assertNull(sessions.find { it.id == zedSessionId }, "Zed 会话目前暂时不显示")
+        // 验证：Zed 会话正常显示为 ZED 类型且名称为 Zed
+        val zedSession = sessions.find { it.id == zedSessionId }
+        assertNotNull(zedSession, "Zed 会话应正常纳入管理并显示")
+        assertEquals(SessionSourceType.ZED, zedSession.sourceType)
+        assertEquals("Zed", zedSession.sourceType.displayName(zedSession.hostDetail))
+
+        // 验证：Android Studio 会话细化显示为 ANDROID_STUDIO
+        val asSession = sessions.find { it.id == asSessionId }
+        assertNotNull(asSession, "Android Studio 会话应正常识别")
+        assertEquals(SessionSourceType.ANDROID_STUDIO, asSession.sourceType)
+        assertEquals("Android Studio Ladybug", asSession.sourceType.displayName(asSession.hostDetail))
+
+        // 验证：IntelliJ IDEA 会话细化显示为 INTELLIJ_IDEA
+        val ideaSession = sessions.find { it.id == ideaSessionId }
+        assertNotNull(ideaSession, "IntelliJ IDEA 会话应正常识别")
+        assertEquals(SessionSourceType.INTELLIJ_IDEA, ideaSession.sourceType)
+        assertEquals("IntelliJ IDEA Ultimate", ideaSession.sourceType.displayName(ideaSession.hostDetail))
+
         // 验证：VS Code 会话正常纳管
         val vsCodeSession = sessions.find { it.id == vsCodeSessionId }
         assertNotNull(vsCodeSession, "VS Code 会话应正常纳管")

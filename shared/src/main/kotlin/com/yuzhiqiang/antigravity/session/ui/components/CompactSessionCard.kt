@@ -292,6 +292,9 @@ fun CompactSessionCard(
                                     SessionSourceType.VSCODE,
                                     @Suppress("DEPRECATION")
                                     SessionSourceType.VSCODE_EXTENSION -> Pair(Icons.Outlined.Code, Color(0xFF007ACC))
+                                    SessionSourceType.INTELLIJ_IDEA -> Pair(Icons.Outlined.Terminal, Color(0xFFFE2857))
+                                    SessionSourceType.ANDROID_STUDIO -> Pair(Icons.Outlined.Android, Color(0xFF3DDC84))
+                                    SessionSourceType.XCODE -> Pair(Icons.Outlined.Code, Color(0xFF147EFB))
                                     SessionSourceType.JETBRAINS -> Pair(Icons.Outlined.Terminal, Color(0xFFFE2857))
                                     SessionSourceType.ZED -> Pair(Icons.Outlined.EditNote, Color(0xFF4A90E2))
                                     SessionSourceType.ACP -> Pair(Icons.Outlined.Hub, MaterialTheme.colorScheme.outline)

@@ -70,7 +70,11 @@ class SessionRepositoryImpl(
     private fun getDataSourceFor(sourceType: SessionSourceType): SessionDataSource? {
         val targetType = when (sourceType) {
             SessionSourceType.VSCODE,
+            @Suppress("DEPRECATION")
             SessionSourceType.VSCODE_EXTENSION -> SessionSourceType.STANDALONE_APP
+            SessionSourceType.INTELLIJ_IDEA,
+            SessionSourceType.ANDROID_STUDIO,
+            SessionSourceType.XCODE,
             SessionSourceType.JETBRAINS,
             SessionSourceType.ZED,
             SessionSourceType.ACP -> SessionSourceType.ACP

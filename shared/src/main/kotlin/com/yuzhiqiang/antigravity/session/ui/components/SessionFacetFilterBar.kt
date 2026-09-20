@@ -105,7 +105,12 @@ internal fun SessionFacetFilterBar(
                 state.ideCount,
                 state.cliCount,
                 state.vscodeCount,
+                state.intellijCount,
+                state.androidStudioCount,
+                state.xcodeCount,
+                state.zedCount,
                 state.jetbrainsCount,
+                state.acpCount,
                 s
             ) {
                 val list = mutableListOf<StudioTabItem<SessionSourceType?>>()
@@ -123,8 +128,23 @@ internal fun SessionFacetFilterBar(
                 if (state.vscodeCount > 0) {
                     list.add(StudioTabItem(key = SessionSourceType.VSCODE, title = SessionSourceType.VSCODE.displayName(), badge = state.vscodeCount.toString()))
                 }
+                if (state.intellijCount > 0) {
+                    list.add(StudioTabItem(key = SessionSourceType.INTELLIJ_IDEA, title = SessionSourceType.INTELLIJ_IDEA.displayName(), badge = state.intellijCount.toString()))
+                }
+                if (state.androidStudioCount > 0) {
+                    list.add(StudioTabItem(key = SessionSourceType.ANDROID_STUDIO, title = SessionSourceType.ANDROID_STUDIO.displayName(), badge = state.androidStudioCount.toString()))
+                }
+                if (state.xcodeCount > 0) {
+                    list.add(StudioTabItem(key = SessionSourceType.XCODE, title = SessionSourceType.XCODE.displayName(), badge = state.xcodeCount.toString()))
+                }
+                if (state.zedCount > 0) {
+                    list.add(StudioTabItem(key = SessionSourceType.ZED, title = SessionSourceType.ZED.displayName(), badge = state.zedCount.toString()))
+                }
                 if (state.jetbrainsCount > 0) {
                     list.add(StudioTabItem(key = SessionSourceType.JETBRAINS, title = SessionSourceType.JETBRAINS.displayName(), badge = state.jetbrainsCount.toString()))
+                }
+                if (state.acpCount > 0) {
+                    list.add(StudioTabItem(key = SessionSourceType.ACP, title = SessionSourceType.ACP.displayName(), badge = state.acpCount.toString()))
                 }
                 list
             }

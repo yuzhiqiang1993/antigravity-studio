@@ -56,8 +56,11 @@ class SessionDelegate(
                     val vscodeCount = rawSessions.count {
                         it.sourceType == SessionSourceType.VSCODE || @Suppress("DEPRECATION") (it.sourceType == SessionSourceType.VSCODE_EXTENSION)
                     }
-                    val jetbrainsCount = rawSessions.count { it.sourceType == SessionSourceType.JETBRAINS }
+                    val intellijCount = rawSessions.count { it.sourceType == SessionSourceType.INTELLIJ_IDEA }
+                    val androidStudioCount = rawSessions.count { it.sourceType == SessionSourceType.ANDROID_STUDIO }
+                    val xcodeCount = rawSessions.count { it.sourceType == SessionSourceType.XCODE }
                     val zedCount = rawSessions.count { it.sourceType == SessionSourceType.ZED }
+                    val jetbrainsCount = rawSessions.count { it.sourceType == SessionSourceType.JETBRAINS }
                     val acpCount = rawSessions.count { it.sourceType == SessionSourceType.ACP }
 
                     val filtered = applyFilterAndSort(rawSessions, state.activeSourceTab, state.currentFilter)
@@ -83,6 +86,9 @@ class SessionDelegate(
                         appCount = appCount,
                         cliCount = cliCount,
                         vscodeCount = vscodeCount,
+                        intellijCount = intellijCount,
+                        androidStudioCount = androidStudioCount,
+                        xcodeCount = xcodeCount,
                         jetbrainsCount = jetbrainsCount,
                         zedCount = zedCount,
                         acpCount = acpCount,
@@ -741,7 +747,14 @@ class SessionDelegate(
 
         val filtered = sessions.filter { session ->
             // 1. 来源分栏过滤 (null 代表全部)
-            if (activeSource != null && session.sourceType != activeSource) return@filter false
+            if (activeSource != null) {
+                val matchesSource = if (activeSource == SessionSourceType.VSCODE) {
+                    session.sourceType == SessionSourceType.VSCODE || @Suppress("DEPRECATION") (session.sourceType == SessionSourceType.VSCODE_EXTENSION)
+                } else {
+                    session.sourceType == activeSource
+                }
+                if (!matchesSource) return@filter false
+            }
 
             // 2. 指定工作区过滤
             if (cleanFilterWs != null) {
