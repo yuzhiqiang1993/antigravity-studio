@@ -10,12 +10,13 @@ object UsageStringsZh : UsageStrings {
     override val usageTimeRangeCustom: String = "日期选择"
 
     override val usageSourceAll: String = "全部来源"
-    override val usageSourceIde: String = "IDE"
-    override val usageSourceApp: String = "App"
-    override val usageSourceCli: String = "CLI"
+    override val usageSourceApp: String = "Antigravity 2.0"
+    override val usageSourceIde: String = "Antigravity IDE"
+    override val usageSourceCli: String = "Antigravity CLI"
+    override val usageSourceVsCode: String = "VS Code"
     override val usageModelAll: String = "全部模型"
     override val usageFilterModelTooltip: String = "按调用的 AI 模型筛选用量"
-    override val usageFilterSourceTooltip: String = "按客户端来源筛选用量（IDE / App / CLI）"
+    override val usageFilterSourceTooltip: String = "按客户端来源筛选用量（Antigravity 2.0 / Antigravity IDE / Antigravity CLI / VS Code）"
     override val usageAutoRefreshTooltip: String = "设置用量大盘自动刷新频率"
     override val usageDateRangeTooltip: String = "自定义用量统计起止日期区间"
 

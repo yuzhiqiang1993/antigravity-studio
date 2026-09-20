@@ -185,6 +185,18 @@ class UsageAggregatorTest {
         )
         assertEquals(200_000L, appAliasStats.totalInput)
         assertEquals("standalone", appAliasStats.sourceBuckets.single().appSource)
+        assertEquals("Antigravity 2.0", appAliasStats.sourceBuckets.single().displayName)
+
+        val vsCodeStats = UsageAggregator.aggregate(
+            conversations = listOf(convo1, convo2.copy(appSource = "vscode")),
+            pricingService = pricing,
+            timeRange = UsageTimeRange.ALL_TIME,
+            selectedSources = setOf("vscode"),
+            zoneId = ZoneId.of("UTC")
+        )
+        assertEquals(200_000L, vsCodeStats.totalInput)
+        assertEquals("vscode", vsCodeStats.sourceBuckets.single().appSource)
+        assertEquals("VS Code", vsCodeStats.sourceBuckets.single().displayName)
     }
 
     @Test

@@ -14,6 +14,7 @@ interface UsageStrings {
     val usageSourceIde: String
     val usageSourceApp: String
     val usageSourceCli: String
+    val usageSourceVsCode: String
     val usageModelAll: String
     val usageFilterModelTooltip: String
     val usageFilterSourceTooltip: String

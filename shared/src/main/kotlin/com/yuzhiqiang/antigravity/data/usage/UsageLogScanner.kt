@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.data.usage
 import com.yuzhiqiang.antigravity.domain.model.usage.ConversationUsageData
 import com.yuzhiqiang.antigravity.domain.model.usage.TokenEntry
 import com.yuzhiqiang.antigravity.logging.AppLog
+import com.yuzhiqiang.antigravity.session.data.source.IdeSessionStorageHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -65,6 +66,16 @@ class UsageLogScanner(
         val seenKeys = mutableSetOf<String>()
         val incompleteSources = mutableSetOf<String>()
 
+        val vsCodeSessionMap = if (customRootDir == null) {
+            try {
+                IdeSessionStorageHelper.loadVsCodeSessionMap()
+            } catch (_: Throwable) {
+                emptyMap()
+            }
+        } else {
+            emptyMap()
+        }
+
         val roots = if (customRootDir != null) {
             listOf(customRootDir to "ide")
         } else {
@@ -79,21 +90,27 @@ class UsageLogScanner(
         for ((root, appSource) in roots) {
             if (root.exists() && !root.isDirectory) {
                 incompleteSources += appSource
+                if (appSource == "standalone") incompleteSources += "vscode"
                 continue
             }
             val conversationsComplete = scanConversationsDirectory(
                 conversationsDir = File(root, "conversations"),
                 appSource = appSource,
                 out = targets,
-                seenKeys = seenKeys
+                seenKeys = seenKeys,
+                vsCodeSessionMap = vsCodeSessionMap
             )
             val brainComplete = scanBrainDirectory(
                 brainDir = File(root, "brain"),
                 appSource = appSource,
                 out = targets,
-                seenKeys = seenKeys
+                seenKeys = seenKeys,
+                vsCodeSessionMap = vsCodeSessionMap
             )
-            if (!conversationsComplete || !brainComplete) incompleteSources += appSource
+            if (!conversationsComplete || !brainComplete) {
+                incompleteSources += appSource
+                if (appSource == "standalone") incompleteSources += "vscode"
+            }
         }
 
         return UsageScanSnapshot(
@@ -266,7 +283,8 @@ class UsageLogScanner(
         conversationsDir: File,
         appSource: String,
         out: MutableList<ScannedConversationTarget>,
-        seenKeys: MutableSet<String>
+        seenKeys: MutableSet<String>,
+        vsCodeSessionMap: Map<String, String> = emptyMap()
     ): Boolean {
         if (!conversationsDir.exists()) return true
         if (!conversationsDir.isDirectory) return false
@@ -277,13 +295,14 @@ class UsageLogScanner(
             val id = file.name.substringBeforeLast(".db")
             if (!USAGE_UUID_REGEX.matches(id)) continue
 
-            val key = sourceKey(appSource, id)
+            val resolvedAppSource = resolveEffectiveAppSource(appSource, id, conversationsDir, vsCodeSessionMap)
+            val key = sourceKey(resolvedAppSource, id)
             if (!seenKeys.add(key)) continue
             val fallbackTranscript = conversationsDir.parentFile
                 ?.let { root -> findTranscriptFile(File(root, "brain/$id")) }
             out += ScannedConversationTarget(
                 conversationId = id,
-                appSource = appSource,
+                appSource = resolvedAppSource,
                 targetFile = file,
                 isDatabase = true,
                 lastModified = databaseChangeSignature(file, fallbackTranscript),
@@ -297,7 +316,8 @@ class UsageLogScanner(
         brainDir: File,
         appSource: String,
         out: MutableList<ScannedConversationTarget>,
-        seenKeys: MutableSet<String>
+        seenKeys: MutableSet<String>,
+        vsCodeSessionMap: Map<String, String> = emptyMap()
     ): Boolean {
         if (!brainDir.exists()) return true
         if (!brainDir.isDirectory) return false
@@ -309,7 +329,8 @@ class UsageLogScanner(
             val id = directory.name
             if (!USAGE_UUID_REGEX.matches(id)) continue
 
-            val key = sourceKey(appSource, id)
+            val resolvedAppSource = resolveEffectiveAppSource(appSource, id, brainDir, vsCodeSessionMap)
+            val key = sourceKey(resolvedAppSource, id)
             if (seenKeys.contains(key)) continue // .db 是更完整的来源
 
             val logFile = findTranscriptFile(directory)
@@ -323,13 +344,41 @@ class UsageLogScanner(
             seenKeys += key
             out += ScannedConversationTarget(
                 conversationId = id,
-                appSource = appSource,
+                appSource = resolvedAppSource,
                 targetFile = logFile,
                 isDatabase = false,
                 lastModified = combineFileSignatures(listOf(logFile, directory))
             )
         }
         return complete
+    }
+
+    private fun resolveEffectiveAppSource(
+        appSource: String,
+        conversationId: String,
+        directory: File,
+        vsCodeSessionMap: Map<String, String>
+    ): String {
+        if (appSource != "standalone") return appSource
+        val cleanId = conversationId.lowercase()
+        if (vsCodeSessionMap.containsKey(cleanId)) {
+            return "vscode"
+        }
+        val root = directory.parentFile
+        if (root != null) {
+            val customMeta = File(root, "brain/$conversationId/custom-meta.json")
+            if (customMeta.exists()) {
+                try {
+                    val text = customMeta.readText()
+                    if (text.contains("\"hostClient\": \"VSCODE\"", ignoreCase = true) ||
+                        text.contains("\"hostClient\":\"VSCODE\"", ignoreCase = true) ||
+                        text.contains("\"hostClient\": \"vscode\"", ignoreCase = true)) {
+                        return "vscode"
+                    }
+                } catch (_: Throwable) {}
+            }
+        }
+        return "standalone"
     }
 
     private fun readFallbackTranscript(target: ScannedConversationTarget): List<TokenEntry>? {

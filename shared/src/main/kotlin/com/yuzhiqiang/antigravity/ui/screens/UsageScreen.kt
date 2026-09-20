@@ -200,9 +200,10 @@ fun UsageScreen(
                 val currentSourceLabel = when {
                     selectedSources.contains("all") || selectedSources.isEmpty() -> s.usageSourceAll
                     selectedSources.size == 1 -> when (selectedSources.first()) {
-                        "ide" -> s.usageSourceIde
                         "standalone" -> s.usageSourceApp
+                        "ide" -> s.usageSourceIde
                         "cli" -> s.usageSourceCli
+                        "vscode" -> s.usageSourceVsCode
                         else -> selectedSources.first().uppercase()
                     }
                     else -> "${s.usageSourceAll} (${selectedSources.size})"
@@ -231,14 +232,6 @@ fun UsageScreen(
                             }
                         )
                         com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem(
-                            text = s.usageSourceIde,
-                            isSelected = selectedSources.contains("ide") && !selectedSources.contains("all"),
-                            onClick = {
-                                viewModel.toggleUsageSource("ide")
-                                showSourceDropdown = false
-                            }
-                        )
-                        com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem(
                             text = s.usageSourceApp,
                             isSelected = selectedSources.contains("standalone") && !selectedSources.contains("all"),
                             onClick = {
@@ -247,10 +240,26 @@ fun UsageScreen(
                             }
                         )
                         com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem(
+                            text = s.usageSourceIde,
+                            isSelected = selectedSources.contains("ide") && !selectedSources.contains("all"),
+                            onClick = {
+                                viewModel.toggleUsageSource("ide")
+                                showSourceDropdown = false
+                            }
+                        )
+                        com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem(
                             text = s.usageSourceCli,
                             isSelected = selectedSources.contains("cli") && !selectedSources.contains("all"),
                             onClick = {
                                 viewModel.toggleUsageSource("cli")
+                                showSourceDropdown = false
+                            }
+                        )
+                        com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem(
+                            text = s.usageSourceVsCode,
+                            isSelected = selectedSources.contains("vscode") && !selectedSources.contains("all"),
+                            onClick = {
+                                viewModel.toggleUsageSource("vscode")
                                 showSourceDropdown = false
                             }
                         )

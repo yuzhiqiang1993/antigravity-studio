@@ -411,15 +411,16 @@ object UsageAggregator {
 
     private fun normalizeSource(source: String): String = when (source.trim().lowercase()) {
         "app" -> "standalone"
-        "ide", "standalone", "cli" -> source.trim().lowercase()
+        "ide", "standalone", "cli", "vscode" -> source.trim().lowercase()
         else -> source.trim().lowercase().ifBlank { "ide" }
     }
 
     private fun formatAppSourceDisplayName(source: String): String {
         return when (source.lowercase()) {
             "ide" -> "Antigravity IDE"
-            "standalone", "app" -> "Antigravity App"
+            "standalone", "app" -> "Antigravity 2.0"
             "cli" -> "Antigravity CLI"
+            "vscode" -> "VS Code"
             else -> source
         }
     }

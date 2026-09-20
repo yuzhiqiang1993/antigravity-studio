@@ -10,12 +10,13 @@ object UsageStringsEn : UsageStrings {
     override val usageTimeRangeCustom: String = "Date Selection"
 
     override val usageSourceAll: String = "All Sources"
-    override val usageSourceIde: String = "IDE"
-    override val usageSourceApp: String = "App"
-    override val usageSourceCli: String = "CLI"
+    override val usageSourceApp: String = "Antigravity 2.0"
+    override val usageSourceIde: String = "Antigravity IDE"
+    override val usageSourceCli: String = "Antigravity CLI"
+    override val usageSourceVsCode: String = "VS Code"
     override val usageModelAll: String = "All Models"
     override val usageFilterModelTooltip: String = "Filter usage by AI model"
-    override val usageFilterSourceTooltip: String = "Filter usage by client source (IDE / App / CLI)"
+    override val usageFilterSourceTooltip: String = "Filter usage by client source (Antigravity 2.0 / Antigravity IDE / Antigravity CLI / VS Code)"
     override val usageAutoRefreshTooltip: String = "Set usage dashboard auto-refresh interval"
     override val usageDateRangeTooltip: String = "Select custom date range for usage stats"
 
