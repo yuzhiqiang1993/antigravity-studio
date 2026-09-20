@@ -208,7 +208,10 @@ fun AccountsScreen(
                 badge = accountsBadge
             )
 
-            // 2. 现代毛玻璃浮岛顶栏操作栏
+            // 只有账号数量不少于 2 个时才允许展示调度看板；单账号时调度策略自动关闭且不显示
+            val shouldShowRelayDashboard = accounts.size >= 2
+
+            // 2. 现代毛玻璃浮岛顶栏操作栏 (两行一体化合并：上行检索工具，下行账号调度，零卡片缝隙)
             AccountsTopBar(
                 searchQuery = searchQuery,
                 onSearchQueryChange = { searchQuery = it },
@@ -223,25 +226,25 @@ fun AccountsScreen(
                 onTogglePrivacyMode = { viewModel.togglePrivacyMode() },
                 viewModel = viewModel,
                 s = s,
-                tourManager = tourManager
+                tourManager = tourManager,
+                poolRelayContent = if (shouldShowRelayDashboard) {
+                    {
+                        AccountPoolDashboard(
+                            accounts = accounts,
+                            quotas = quotas,
+                            relayConfig = config.accountPoolRelayConfig,
+                            hostAccount = dashboardHostAccount,
+                            servingAccount = accounts.firstOrNull { it.id == servingAccountId },
+                            standbyAccounts = topRelayAccounts,
+                            isRelaying = isCurrentlyRelaying,
+                            isPrivacyMode = isPrivacyMode,
+                            onOpenSettings = { showAccountPoolRelayConfigDialog = true },
+                            onToggleEnabled = { viewModel.toggleAccountPoolRelay(it) },
+                            wrapInCard = false
+                        )
+                    }
+                } else null
             )
-
-            // 账号池接力一体化紧凑看板 (账号数不少于2个时默认常驻展示，支持点击配置开启)
-            val shouldShowRelayDashboard = accounts.size >= 2 || isRelayEnabled
-            if (shouldShowRelayDashboard) {
-                AccountPoolDashboard(
-                    accounts = accounts,
-                    quotas = quotas,
-                    relayConfig = config.accountPoolRelayConfig,
-                    hostAccount = dashboardHostAccount,
-                    servingAccount = accounts.firstOrNull { it.id == servingAccountId },
-                    standbyAccounts = topRelayAccounts,
-                    isRelaying = isCurrentlyRelaying,
-                    isPrivacyMode = isPrivacyMode,
-                    onOpenSettings = { showAccountPoolRelayConfigDialog = true },
-                    onToggleEnabled = { viewModel.toggleAccountPoolRelay(it) }
-                )
-            }
 
             // 3. 底部虚拟化滚动区域 (账号列表 + 响应式网格)
             BoxWithConstraints(

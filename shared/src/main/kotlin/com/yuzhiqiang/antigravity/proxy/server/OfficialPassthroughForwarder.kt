@@ -59,7 +59,8 @@ internal class OfficialPassthroughForwarder(
             accountPoolManager?.getOrSelectServingAccount(
                 hostAccount = hostAccount,
                 clientSource = clientSource,
-                modelId = modelId
+                modelId = modelId,
+                sessionId = sessionId
             ) ?: hostAccount
         } else {
             accountPoolManager?.getActiveServingAccountForControlPlane(
@@ -192,7 +193,8 @@ internal class OfficialPassthroughForwarder(
                                 val nextAccount = accountPoolManager.handle429AndSelectNext(
                                     failedAccountId = failedId,
                                     hostAccountId = hostAccount?.id,
-                                    modelId = modelId
+                                    modelId = modelId,
+                                    sessionId = sessionId
                                 )
                                 if (nextAccount != null) {
                                     currentAccount = nextAccount
@@ -228,7 +230,8 @@ internal class OfficialPassthroughForwarder(
                                     failedAccountId = account.id,
                                     hostAccountId = hostAccount?.id,
                                     reason = s.accountsRelayReasonAuth,
-                                    modelId = modelId
+                                    modelId = modelId,
+                                    sessionId = sessionId
                                 )
                                 if (nextAccount != null) {
                                     currentAccount = nextAccount

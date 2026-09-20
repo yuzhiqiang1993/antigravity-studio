@@ -1,9 +1,14 @@
 package com.yuzhiqiang.antigravity.ui.dialogs
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -12,9 +17,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SyncAlt
+import androidx.compose.material.icons.automirrored.outlined.AltRoute
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,6 +30,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,11 +41,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.ui.components.StudioCheckbox
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
 import com.yuzhiqiang.antigravity.ui.components.StudioSwitch
+import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
+import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioBadgeColors
 
 private enum class StandbyRank {
@@ -90,6 +101,26 @@ private fun isProAccount(acc: AccountInfo, quotas: Map<String, AccountQuotaSnaps
             acc.profile.tier == AccountTier.ENTERPRISE
 }
 
+private fun getAccountWeeklyPercent(acc: AccountInfo, quotas: Map<String, AccountQuotaSnapshot>): Int? {
+    val snapshot = quotas[acc.id] ?: return null
+    if (snapshot.isForbidden || snapshot.isError) return 0
+    val weekly = snapshot.weeklyQuotas()
+    if (weekly.isNotEmpty()) {
+        return weekly.map { if (it.isExhausted) 0 else it.percentage }.minOrNull()
+    }
+    return 100
+}
+
+private fun getAccountFiveHourPercent(acc: AccountInfo, quotas: Map<String, AccountQuotaSnapshot>): Int? {
+    val snapshot = quotas[acc.id] ?: return null
+    if (snapshot.isForbidden || snapshot.isError) return 0
+    val fiveHours = snapshot.relayCheckQuotas().filter { it.window == QuotaWindow.FIVE_HOUR }
+    if (fiveHours.isNotEmpty()) {
+        return fiveHours.map { if (it.isExhausted) 0 else it.percentage }.minOrNull()
+    }
+    return getAccountMinPercent(acc, quotas)
+}
+
 private fun getAccountMinPercent(acc: AccountInfo, quotas: Map<String, AccountQuotaSnapshot>): Int? {
     val snapshot = quotas[acc.id] ?: return null
     val isPro = isProAccount(acc, quotas)
@@ -110,14 +141,12 @@ private fun isTokenInvalid(acc: AccountInfo, quotas: Map<String, AccountQuotaSna
     return snapshot?.isForbidden == true || snapshot?.isError == true || acc.status == AccountStatus.EXPIRED || acc.status == AccountStatus.ERROR
 }
 
-private fun isAccountSufficient(
+private fun isAccountAvailable(
     acc: AccountInfo,
-    quotas: Map<String, AccountQuotaSnapshot>,
-    thresholdPercent: Int,
-    candidateMinPercent: Int
+    quotas: Map<String, AccountQuotaSnapshot>
 ): Boolean {
     if (isTokenInvalid(acc, quotas)) return false
-    val snapshot = quotas[acc.id] ?: return false
+    val snapshot = quotas[acc.id] ?: return true
     val isPro = isProAccount(acc, quotas)
     val checkQuotas = if (!isPro) {
         val geminiOnly = snapshot.relayCheckQuotas().filter { it.family == "gemini" || it.id.contains("gemini", ignoreCase = true) }
@@ -125,10 +154,8 @@ private fun isAccountSufficient(
     } else {
         snapshot.relayCheckQuotas()
     }
-    if (checkQuotas.isEmpty()) return false
-    val thresholdFraction = thresholdPercent / 100.0
-    val minFraction = candidateMinPercent / 100.0
-    return checkQuotas.all { !it.isExhausted && it.remainingFraction >= minFraction && it.remainingFraction > thresholdFraction }
+    if (checkQuotas.isEmpty()) return true
+    return checkQuotas.any { !it.isExhausted && it.percentage > 0 }
 }
 
 /**
@@ -139,7 +166,9 @@ private fun RelayPresetChip(
     selected: Boolean,
     label: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tooltip: String? = null,
+    isRecommended: Boolean = false
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val bg = if (selected) {
@@ -158,27 +187,46 @@ private fun RelayPresetChip(
         MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    Surface(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
-        color = bg,
-        border = BorderStroke(1.dp, borderClr)
-    ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-            contentAlignment = Alignment.Center
+    val chipContent: @Composable () -> Unit = {
+        Surface(
+            modifier = modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onClick),
+            shape = RoundedCornerShape(8.dp),
+            color = bg,
+            border = BorderStroke(1.dp, borderClr)
         ) {
-            Text(
-                text = label,
-                fontSize = 11.5.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = textColor,
-                maxLines = 1,
-                softWrap = false
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 11.5.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = textColor,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                if (isRecommended) {
+                    Text(
+                        text = "★",
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selected) MaterialTheme.colorScheme.primary else if (isDark) Color(0xFF34D399) else Color(0xFF059669)
+                    )
+                }
+            }
         }
+    }
+
+    if (!tooltip.isNullOrBlank()) {
+        StudioTooltip(text = tooltip) {
+            chipContent()
+        }
+    } else {
+        chipContent()
     }
 }
 
@@ -225,6 +273,8 @@ private fun RelayModelQuotaCapsule(
         )
     }
 }
+
+
 
 /**
  * 账号首字母头像
@@ -354,181 +404,7 @@ private fun RelaySearchField(
     )
 }
 
-/**
- * 宿主环境主账号列表行
- */
-@Composable
-private fun HostAccountRow(
-    account: AccountInfo,
-    quotas: Map<String, AccountQuotaSnapshot>,
-    ideActiveEmail: String?,
-    appCliActiveEmail: String?,
-    totalHostCount: Int = 1,
-    isPrivacyMode: Boolean,
-    isCurrentlyRelayed: Boolean,
-    isDark: Boolean,
-    s: com.yuzhiqiang.antigravity.i18n.sections.CoreStrings
-) {
-    val displayEmail = if (isPrivacyMode) AppLog.maskEmail(account.email) else account.email
-    val initialLetter = (account.displayName.ifBlank { account.email }).firstOrNull()?.toString() ?: "A"
-    val isIde = !ideActiveEmail.isNullOrBlank() && account.email.equals(ideActiveEmail, ignoreCase = true)
-    val isExplicitAppCli = !appCliActiveEmail.isNullOrBlank() && account.email.equals(appCliActiveEmail, ignoreCase = true)
-    val isImplicitAppCli = appCliActiveEmail.isNullOrBlank() && (
-        (isIde && totalHostCount <= 1) || (!isIde)
-    )
-    val isAppCli = isExplicitAppCli || isImplicitAppCli
-    val isPro = isProAccount(account, quotas)
-    val geminiPct = getGeminiRemainingPercent(account, quotas)
-    val claudePct = if (isPro) getClaudeRemainingPercent(account, quotas) else null
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        // Left: Avatar + Identity + Badges
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1f, fill = false)
-        ) {
-            AccountAvatar(letter = initialLetter, isDark = isDark)
-
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f, fill = false)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = displayEmail,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-
-                    if (!account.customNote.isNullOrBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.5f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
-                            modifier = Modifier.widthIn(max = 120.dp)
-                        ) {
-                            Text(
-                                text = account.customNote,
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    // Host role badge
-                    val hostRoleStyle = StudioBadgeColors.hostBadge(
-                        isDualActive = isIde && isAppCli,
-                        isIdeActive = isIde,
-                        isDark = isDark
-                    )
-                    val hostRoleLabel = when {
-                        isIde && isAppCli -> s.relayDialogHostRoleDual
-                        isIde -> s.relayDialogHostRoleIde
-                        isAppCli -> s.relayDialogHostRoleAppCli
-                        else -> s.relayDialogHostRoleDefault
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = hostRoleStyle.bg,
-                        border = BorderStroke(1.dp, hostRoleStyle.border)
-                    ) {
-                        Text(
-                            text = hostRoleLabel,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = hostRoleStyle.text,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                        )
-                    }
-
-                    // Tier badge
-                    val tierStyle = StudioBadgeColors.tierBadge(
-                        if (isPro) AccountTier.PRO else AccountTier.FREE,
-                        isDark = isDark
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = tierStyle.bg,
-                        border = BorderStroke(1.dp, tierStyle.border)
-                    ) {
-                        Text(
-                            text = if (isPro) "Pro" else "Free",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = tierStyle.text,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                        )
-                    }
-
-                    // Serving status badge
-                    val servingBadgeStyle = if (isCurrentlyRelayed) {
-                        StudioBadgeColors.suspendedBadge(isDark)
-                    } else {
-                        StudioBadgeColors.relayServingBadge(isDark)
-                    }
-                    val servingLabel = if (isCurrentlyRelayed) {
-                        s.relayDialogHostStatusRelayed
-                    } else {
-                        s.relayDialogHostStatusDirect
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = servingBadgeStyle.bg,
-                        border = BorderStroke(1.dp, servingBadgeStyle.border)
-                    ) {
-                        Text(
-                            text = servingLabel,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = servingBadgeStyle.text,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Right: Dual Model Quotas
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            RelayModelQuotaCapsule(
-                modelName = "Gemini",
-                percent = geminiPct,
-                isSupported = true,
-                isDark = isDark
-            )
-            RelayModelQuotaCapsule(
-                modelName = "Claude",
-                percent = claudePct,
-                isSupported = isPro,
-                isDark = isDark
-            )
-        }
-    }
-}
 
 /**
  * 备用账号候选行
@@ -552,11 +428,32 @@ private fun CandidateAccountRow(
     val geminiPct = getGeminiRemainingPercent(account, quotas)
     val claudePct = if (isPro) getClaudeRemainingPercent(account, quotas) else null
 
+    // 行级 hover 背景动效
+    val rowInteractionSource = remember { MutableInteractionSource() }
+    val isRowHovered by rowInteractionSource.collectIsHoveredAsState()
+    val rowBgAlpha by animateFloatAsState(
+        targetValue = when {
+            isRowHovered -> 1f
+            isIncluded -> 0f
+            else -> 0f
+        },
+        animationSpec = tween(AppTokens.Motion.durationShort)
+    )
+    val rowBgColor = MaterialTheme.colorScheme.primary.copy(
+        alpha = (if (isDark) 0.06f else 0.04f) * rowBgAlpha
+    )
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
-            .clickable { onToggleIncluded(!isIncluded) }
+            .background(rowBgColor)
+            .clickable(
+                interactionSource = rowInteractionSource,
+                indication = null
+            ) { onToggleIncluded(!isIncluded) }
+            .hoverable(rowInteractionSource)
+            .pointerHoverIcon(PointerIcon.Hand)
             .padding(horizontal = 6.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -630,7 +527,7 @@ private fun CandidateAccountRow(
             }
         }
 
-        // Right: Dual Model Quotas + Standby Rank Badge
+        // Right: 双模型配额胶囊（与宿主行统一的高质感胶囊风格）+ 自适应状态徽章
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -648,7 +545,7 @@ private fun CandidateAccountRow(
                 isDark = isDark
             )
 
-            // Standby Rank / State Badge
+            // Standby Rank / State Badge（自适应宽度，避免死硬定宽造成的空洞）
             val (badgeLabel, badgeBg, badgeText, badgeBorder) = when {
                 isTokenInvalid -> Quadruple(
                     s.relayDialogStandbyInvalidToken,
@@ -697,13 +594,17 @@ private fun CandidateAccountRow(
             Surface(
                 shape = RoundedCornerShape(4.dp),
                 color = badgeBg,
-                border = BorderStroke(1.dp, badgeBorder)
+                border = BorderStroke(1.dp, badgeBorder),
+                modifier = Modifier.defaultMinSize(minWidth = 56.dp)
             ) {
                 Text(
                     text = badgeLabel,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = badgeText,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
@@ -728,17 +629,48 @@ fun AccountPoolRelayConfigDialog(
     onSave: (AccountPoolRelayConfig) -> Unit,
     onDismiss: () -> Unit
 ) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        AccountPoolRelayPanel(
+            config = config,
+            accounts = accounts,
+            hostAccounts = hostAccounts,
+            servingAccountId = servingAccountId,
+            hostServingAccounts = hostServingAccounts,
+            ideActiveEmail = ideActiveEmail,
+            appCliActiveEmail = appCliActiveEmail,
+            quotas = quotas,
+            isPrivacyMode = isPrivacyMode,
+            onSave = onSave,
+            onDismiss = onDismiss
+        )
+    }
+}
+
+/**
+ * 弹窗内容主体：与窗口容器解耦，便于预览与快照自检。
+ */
+@Composable
+internal fun AccountPoolRelayPanel(
+    config: AccountPoolRelayConfig,
+    accounts: List<AccountInfo>,
+    hostAccounts: List<AccountInfo> = emptyList(),
+    servingAccountId: String? = null,
+    hostServingAccounts: Map<String, String> = emptyMap(),
+    ideActiveEmail: String? = null,
+    appCliActiveEmail: String? = null,
+    quotas: Map<String, AccountQuotaSnapshot> = emptyMap(),
+    isPrivacyMode: Boolean = false,
+    onSave: (AccountPoolRelayConfig) -> Unit,
+    onDismiss: () -> Unit
+) {
     val s = strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     var relayEnabled by remember { mutableStateOf(config.enabled) }
     var strategy by remember { mutableStateOf(config.strategy) }
-    var thresholdPercent by remember {
-        mutableStateOf(if (config.preemptiveThresholdPercent > 0) config.preemptiveThresholdPercent else 5)
-    }
-    var candidateMinPercent by remember {
-        mutableStateOf(if (config.candidateMinPercent > 0) config.candidateMinPercent else 15)
-    }
     var notifyOnRelay by remember { mutableStateOf(config.notifyOnRelay) }
     var excludedIds by remember { mutableStateOf(config.excludedAccountIds.toSet()) }
     var searchQuery by remember { mutableStateOf("") }
@@ -802,39 +734,46 @@ fun AccountPoolRelayConfigDialog(
         candidateAccounts.count { !excludedIds.contains(it.id) }
     }
 
-    // 计算待命顺位 (严格按内核短板仲裁规则与 candidateMinPercent / thresholdPercent 进行顺位仲裁)
+    // 计算单一待命首选 (周额度最多优先，周额度相同时看 5 小时额度最多)
     val includedCandidates = remember(candidateAccounts, excludedIds) {
         candidateAccounts.filter { !excludedIds.contains(it.id) }
     }
-    val standbyOrderedIds = remember(includedCandidates, quotas, servingIds, thresholdPercent, candidateMinPercent) {
+    val standbyOrderedIds = remember(includedCandidates, quotas, servingIds) {
         includedCandidates
             .filter { acc ->
                 !servingIds.contains(acc.id) &&
                 !isTokenInvalid(acc, quotas) &&
-                isAccountSufficient(acc, quotas, thresholdPercent, candidateMinPercent)
+                isAccountAvailable(acc, quotas)
             }
-            .sortedByDescending { getAccountMinPercent(it, quotas) ?: 0 }
+            .sortedWith { a, b ->
+                val aWeekly = getAccountWeeklyPercent(a, quotas) ?: 100
+                val bWeekly = getAccountWeeklyPercent(b, quotas) ?: 100
+                if (aWeekly != bWeekly) {
+                    bWeekly.compareTo(aWeekly) // 降序：周额度最多优先
+                } else {
+                    val a5h = getAccountFiveHourPercent(a, quotas) ?: 100
+                    val b5h = getAccountFiveHourPercent(b, quotas) ?: 100
+                    b5h.compareTo(a5h) // 降序：5小时额度最多优先
+                }
+            }
             .map { it.id }
     }
     val primaryStandbyId = standbyOrderedIds.firstOrNull()
-    val secondaryStandbyId = standbyOrderedIds.getOrNull(1)
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        StudioDialogSurface(
+    StudioDialogSurface(
             modifier = Modifier
-                .widthIn(min = 720.dp, max = 780.dp)
+                .widthIn(min = 720.dp, max = 800.dp)
+                .heightIn(min = 600.dp, max = 820.dp)
                 .fillMaxWidth(0.92f)
+                .fillMaxHeight(0.88f)
                 .padding(16.dp),
             shape = RoundedCornerShape(24.dp)
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 22.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // 1. 顶部 Header (总开关与状态一体化 G1)
                 Row(
@@ -854,7 +793,7 @@ fun AccountPoolRelayConfigDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.SyncAlt,
+                                imageVector = Icons.AutoMirrored.Outlined.AltRoute,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(19.dp)
@@ -871,60 +810,44 @@ fun AccountPoolRelayConfigDialog(
                             Text(
                                 text = s.relayDialogSubtitle,
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    // 右侧状态微胶囊 + 总开关 + 关闭按钮
+                    // 右侧：运行状态微标签 + 总开关 + 关闭按钮（同一行，不额外占用纵向空间）
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (!relayEnabled) {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                            } else if (isCurrentlyRelaying) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f)
-                            } else {
-                                Color(0xFF10B981).copy(alpha = if (isDark) 0.2f else 0.12f)
-                            },
-                            border = BorderStroke(
-                                1.dp,
-                                if (!relayEnabled) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                                else if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                                else Color(0xFF10B981).copy(alpha = 0.35f)
-                            )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (!relayEnabled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                            else if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary
-                                            else Color(0xFF10B981)
-                                        )
-                                )
-                                Text(
-                                    text = if (!relayEnabled) s.relayDialogStatusDisabled
-                                    else if (isCurrentlyRelaying) s.relayDialogStatusRelaying
-                                    else s.relayDialogStatusEnabled,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    color = if (!relayEnabled) MaterialTheme.colorScheme.onSurfaceVariant
-                                    else if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary
-                                    else if (isDark) Color(0xFF34D399) else Color(0xFF059669)
-                                )
-                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (!relayEnabled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                        else if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary
+                                        else Color(0xFF10B981)
+                                    )
+                            )
+                            Text(
+                                text = if (!relayEnabled) s.relayDialogStatusDisabled
+                                else if (isCurrentlyRelaying) s.relayDialogStatusRelaying
+                                else s.relayDialogStatusEnabled,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                color = if (!relayEnabled) MaterialTheme.colorScheme.onSurfaceVariant
+                                else if (isCurrentlyRelaying) MaterialTheme.colorScheme.primary
+                                else if (isDark) Color(0xFF34D399) else Color(0xFF059669)
+                            )
                         }
 
                         StudioSwitch(
@@ -943,224 +866,122 @@ fun AccountPoolRelayConfigDialog(
                     }
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
 
-                // 2. 宿主环境主账号卡片 (宿主清晰独立隔离 G2)
+                // 2. 调度策略与换号规则面板
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.18f else 0.28f),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.16f else 0.25f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.22f else 0.35f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    // 调度策略与换号规则表单（定宽标签 + 紧凑预设胶囊）
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 9.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
+                            val labelWidth = 92.dp
+
+                            // 行 1: 调度策略胶囊组（左）+ 换号桌面通知开关（右）
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Dns,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = s.relayDialogHostSectionTitle,
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.5.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            Text(
-                                text = s.relayDialogHostSectionSubtitle,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                            )
-                        }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = s.relayDialogStrategyLabel,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp
+                                        ),
+                                        modifier = Modifier.width(labelWidth)
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf(
+                                            Triple(AccountPoolRelayStrategy.FAILOVER_RELAY, s.relayDialogStrategyFailover, s.relayDialogStrategyFailoverTooltip),
+                                            Triple(AccountPoolRelayStrategy.STICKY_SESSION, s.relayDialogStrategySticky, s.relayDialogStrategyStickyTooltip),
+                                            Triple(AccountPoolRelayStrategy.ROUND_ROBIN, s.relayDialogStrategyRoundRobin, s.relayDialogStrategyRoundRobinTooltip)
+                                        ).forEach { (st, label, tooltipText) ->
+                                            RelayPresetChip(
+                                                selected = strategy == st,
+                                                label = label,
+                                                tooltip = tooltipText,
+                                                isRecommended = st == AccountPoolRelayStrategy.FAILOVER_RELAY,
+                                                onClick = { strategy = st }
+                                            )
+                                        }
+                                    }
+                                }
 
-                        if (effectiveHostAccounts.isEmpty()) {
-                            Text(
-                                text = s.relayDialogHostEmpty,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            )
-                        } else {
-                            effectiveHostAccounts.forEachIndexed { idx, hostAcc ->
-                                if (idx > 0) {
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
+                                StudioTooltip(text = s.relayDialogNotifyDesc) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { notifyOnRelay = !notifyOnRelay }
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = s.relayDialogNotifyLabel,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        StudioSwitch(
+                                            checked = notifyOnRelay,
+                                            onCheckedChange = { notifyOnRelay = it }
+                                        )
+                                    }
                                 }
-                                val isHostRelayed = if (hostServingAccounts.isNotEmpty()) {
-                                    val sid = hostServingAccounts[hostAcc.id]
-                                    sid != null && sid != hostAcc.id
-                                } else {
-                                    servingAccountId != null && servingAccountId != hostAcc.id && (effectiveHostAccounts.size <= 1 || hostAcc.id == effectiveHostAccounts.firstOrNull()?.id)
+                            }
+
+                            // 动态策略单行说明条
+                            val currentStrategyDesc = when (strategy) {
+                                AccountPoolRelayStrategy.FAILOVER_RELAY -> s.relayDialogStrategyFailoverDesc
+                                AccountPoolRelayStrategy.STICKY_SESSION -> s.relayDialogStrategyStickyDesc
+                                AccountPoolRelayStrategy.ROUND_ROBIN -> s.relayDialogStrategyRoundRobinDesc
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.22f else 0.40f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.15f else 0.25f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Info,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(13.dp),
+                                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                                    )
+                                    Text(
+                                        text = currentStrategyDesc,
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                HostAccountRow(
-                                    account = hostAcc,
-                                    quotas = quotas,
-                                    ideActiveEmail = ideActiveEmail,
-                                    appCliActiveEmail = appCliActiveEmail,
-                                    totalHostCount = effectiveHostAccounts.size,
-                                    isPrivacyMode = isPrivacyMode,
-                                    isCurrentlyRelayed = isHostRelayed,
-                                    isDark = isDark,
-                                    s = s
-                                )
                             }
                         }
                     }
-                }
 
-                // 3. 调度策略与换号规则面板 (G5)
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.18f else 0.28f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.22f else 0.35f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 9.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        // 1. 调度策略
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = s.relayDialogStrategyLabel,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.5.sp
-                                )
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(
-                                    AccountPoolRelayStrategy.FAILOVER_RELAY to s.relayDialogStrategyFailover,
-                                    AccountPoolRelayStrategy.STICKY_SESSION to s.relayDialogStrategySticky,
-                                    AccountPoolRelayStrategy.ROUND_ROBIN to s.relayDialogStrategyRoundRobin
-                                ).forEach { (st, label) ->
-                                    RelayPresetChip(
-                                        selected = strategy == st,
-                                        label = label,
-                                        onClick = { strategy = st }
-                                    )
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.15f else 0.25f))
-
-                        // 2. 提前换号阈值
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = s.relayDialogThresholdLabel,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.5.sp
-                                )
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(
-                                    3 to "≤ 3%",
-                                    5 to "≤ 5% ${s.relayDialogRecommendedSuffix}",
-                                    10 to "≤ 10%",
-                                    15 to "≤ 15%",
-                                    20 to "≤ 20%"
-                                ).forEach { (pct, label) ->
-                                    RelayPresetChip(
-                                        selected = thresholdPercent == pct,
-                                        label = label,
-                                        onClick = { thresholdPercent = pct }
-                                    )
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.15f else 0.25f))
-
-                        // 3. 备用号最低剩余额度
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = s.relayDialogCandidateMinLabel,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.5.sp
-                                )
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(
-                                    10 to "≥ 10%",
-                                    15 to "≥ 15% ${s.relayDialogRecommendedSuffix}",
-                                    20 to "≥ 20%",
-                                    30 to "≥ 30%",
-                                    50 to "≥ 50%"
-                                ).forEach { (minPct, label) ->
-                                    RelayPresetChip(
-                                        selected = candidateMinPercent == minPct,
-                                        label = label,
-                                        onClick = { candidateMinPercent = minPct }
-                                    )
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.15f else 0.25f))
-
-                        // 4. 换号桌面通知
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text(
-                                    text = s.relayDialogNotifyLabel,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.5.sp
-                                    )
-                                )
-                                Text(
-                                    text = s.relayDialogNotifyDesc,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                                )
-                            }
-                            StudioSwitch(
-                                checked = notifyOnRelay,
-                                onCheckedChange = { notifyOnRelay = it }
-                            )
-                        }
-                    }
-                }
-
-                // 4. 中间备用账号候选池 (G4, G6, G7)
+                // 4. 中间备用账号候选池 (G4, G6, G7 - 自适应撑满全部可用剩余空间)
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     // Toolbar 行
@@ -1215,26 +1036,13 @@ fun AccountPoolRelayConfigDialog(
                                 isDark = isDark
                             )
 
-                            RelayToolbarButton(
-                                label = s.relayDialogSelectSufficient,
-                                onClick = {
-                                    val sufficientIds = targetCandidates
-                                        .filter { isAccountSufficient(it, quotas, thresholdPercent, candidateMinPercent) }
-                                        .map { it.id }
-                                        .toSet()
-                                    val targetIds = targetCandidates.map { it.id }.toSet()
-                                    excludedIds = (excludedIds + targetIds) - sufficientIds
-                                },
-                                isDark = isDark
-                            )
-
                             RelaySearchField(
                                 value = searchQuery,
                                 onValueChange = { searchQuery = it },
                                 placeholder = s.relayDialogSearchPlaceholder,
                                 isDark = isDark,
                                 modifier = Modifier
-                                    .width(160.dp)
+                                    .width(180.dp)
                                     .height(28.dp)
                             )
                         }
@@ -1277,7 +1085,7 @@ fun AccountPoolRelayConfigDialog(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.20f else 0.35f)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 140.dp, max = 240.dp)
+                            .weight(1f)
                     ) {
                         if (candidateAccounts.isEmpty()) {
                             Box(
@@ -1317,15 +1125,14 @@ fun AccountPoolRelayConfigDialog(
                                     val isCurrentServing = servingIds.contains(acc.id)
                                     val tokenInvalid = isTokenInvalid(acc, quotas)
                                     val minPct = getAccountMinPercent(acc, quotas)
-                                    val isLow = if (minPct != null) (minPct <= thresholdPercent || minPct < candidateMinPercent) else false
+                                    val isExhausted = minPct != null && minPct <= 0
 
                                     val rank = when {
                                         tokenInvalid -> StandbyRank.INVALID_TOKEN
                                         isCurrentServing -> StandbyRank.SERVING
                                         !isIncluded -> StandbyRank.EXCLUDED
-                                        isLow -> StandbyRank.LOW_QUOTA
+                                        isExhausted -> StandbyRank.LOW_QUOTA
                                         acc.id == primaryStandbyId -> StandbyRank.PRIMARY
-                                        acc.id == secondaryStandbyId -> StandbyRank.SECONDARY
                                         else -> StandbyRank.STANDBY
                                     }
 
@@ -1366,8 +1173,6 @@ fun AccountPoolRelayConfigDialog(
                     TextButton(
                         onClick = {
                             strategy = AccountPoolRelayStrategy.FAILOVER_RELAY
-                            thresholdPercent = 5
-                            candidateMinPercent = 15
                             notifyOnRelay = true
                             excludedIds = emptySet()
                             // relayEnabled 保持当前用户的状态不变
@@ -1395,8 +1200,8 @@ fun AccountPoolRelayConfigDialog(
                                         enabled = relayEnabled,
                                         strategy = strategy,
                                         enablePreemptiveRelay = true,
-                                        preemptiveThresholdPercent = if (thresholdPercent > 0) thresholdPercent else 5,
-                                        candidateMinPercent = candidateMinPercent,
+                                        preemptiveThresholdPercent = 5,
+                                        candidateMinPercent = 5,
                                         excludedAccountIds = excludedIds.toList(),
                                         notifyOnRelay = notifyOnRelay
                                     )
@@ -1413,5 +1218,4 @@ fun AccountPoolRelayConfigDialog(
                 }
             }
         }
-    }
 }

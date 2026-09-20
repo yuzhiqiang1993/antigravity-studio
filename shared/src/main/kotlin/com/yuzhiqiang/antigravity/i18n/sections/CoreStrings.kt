@@ -57,6 +57,7 @@ interface CoreStrings {
     val relayDialogThresholdLabel: String
     val relayDialogRecommendedSuffix: String
     val relayDialogCandidateMinLabel: String
+    val relayDialogCandidateMinLabelForPool: String
     val relayDialogAllowedAccountsLabel: String
     val relayDialogResetDefault: String
 
@@ -78,13 +79,19 @@ interface CoreStrings {
     val relayDialogStrategyFailover: String
     val relayDialogStrategySticky: String
     val relayDialogStrategyRoundRobin: String
+    val relayDialogStrategyFailoverTooltip: String
+    val relayDialogStrategyStickyTooltip: String
+    val relayDialogStrategyRoundRobinTooltip: String
+    val relayDialogStrategyFailoverDesc: String
+    val relayDialogStrategyStickyDesc: String
+    val relayDialogStrategyRoundRobinDesc: String
+    val relayDialogHostBadge: String
     val relayDialogNotifyLabel: String
     val relayDialogNotifyDesc: String
     val relayDialogCandidateSectionTitle: String
     fun relayDialogCandidateCount(selected: Int, total: Int): String
     val relayDialogSelectAll: String
     val relayDialogDeselectAll: String
-    val relayDialogSelectSufficient: String
     val relayDialogSearchPlaceholder: String
     val relayDialogCandidateEmptySearch: String
     val relayDialogCandidateEmptyList: String
@@ -113,6 +120,19 @@ interface CoreStrings {
     fun relayDashboardThresholdChip(threshold: Int): String
     fun relayDashboardThresholdTooltip(threshold: Int): String
     val accountsPipelineRolePrimaryStandby: String
+
+    // Multi-Strategy Dispatch Runway & Badges
+    val accountsPoolStrategyRelay: String
+    val accountsPoolStrategyRoundRobin: String
+    val accountsPoolStrategySticky: String
+    val accountsPoolStatusRelayStandby: String
+    val accountsPoolStatusRelaying: String
+    val accountsPoolStatusRoundRobin: String
+    val accountsPoolStatusSticky: String
+    val accountsPoolRunwayRoundRobinTag: String
+    val accountsPoolRunwayStickyTag: String
+    fun accountsPoolRunwayRoundRobinDesc(count: Int): String
+    fun accountsPoolRunwayStickyDesc(count: Int): String
 
     // Overview & Proxy Card
     val overviewProxyCardTitle: String

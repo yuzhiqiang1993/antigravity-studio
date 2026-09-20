@@ -16,9 +16,9 @@ enum class AccountPoolRelayStrategy {
 
     val displayName: String
         get() = when (this) {
-            FAILOVER_RELAY -> "主备接力 (额度低于阈值自动接力)"
-            STICKY_SESSION -> "会话粘性 (同会话固定账号)"
-            ROUND_ROBIN -> "平滑轮询 (打散并发)"
+            FAILOVER_RELAY -> "主备接力 (耗尽无感自动切号)"
+            STICKY_SESSION -> "会话隔离 (同端绑定独立账号)"
+            ROUND_ROBIN -> "负载均衡 (多号平摊并发流量)"
         }
 }
 
@@ -46,5 +46,5 @@ data class AccountPoolRelayConfig(
     val preemptiveThresholdPercent: Int = 5,
 
     @SerialName("candidate_min_percent")
-    val candidateMinPercent: Int = 15
+    val candidateMinPercent: Int = 5
 )

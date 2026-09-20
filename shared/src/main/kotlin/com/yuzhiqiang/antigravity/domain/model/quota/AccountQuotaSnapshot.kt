@@ -156,7 +156,7 @@ data class AccountQuotaSnapshot(
         targetFamily: String? = null,
         specificModelId: String? = null
     ): ModelQuotaInfo? {
-        if (thresholdPercent <= 0) return null
+        if (thresholdPercent < 0) return null
         val thresholdFraction = thresholdPercent / 100.0
 
         fun isLow(quota: ModelQuotaInfo): Boolean =

@@ -34,8 +34,7 @@ object AccountDisplaySorter {
         }
 
         val hasExplicitHostLogin = !ideActiveEmail.isNullOrBlank() || !appCliActiveEmail.isNullOrBlank()
-        val currentRelayAccount: AccountInfo? = topRelayAccounts.firstOrNull()
-        val nextRelayAccount: AccountInfo? = topRelayAccounts.getOrNull(1)
+        val standbyAccount: AccountInfo? = topRelayAccounts.firstOrNull()
 
         fun hostActiveRank(acc: AccountInfo): Int {
             val isIde = !ideActiveEmail.isNullOrBlank() && acc.email.equals(ideActiveEmail, ignoreCase = true)
@@ -51,18 +50,13 @@ object AccountDisplaySorter {
                 return 2
             }
 
-            // 2. 然后显示最高的接力账号，然后展示下一个接力账号
-            if (isRelayEnabled) {
-                if (currentRelayAccount != null && acc.id == currentRelayAccount.id) {
-                    return 3 // 最高的接力账号（当前接力服务中或首选待命）
-                }
-                if (nextRelayAccount != null && acc.id == nextRelayAccount.id) {
-                    return 4 // 下一个接力账号（下个待命或次选待命）
-                }
+            // 2. 然后显示当前选举出的单一待命接力账号
+            if (isRelayEnabled && standbyAccount != null && acc.id == standbyAccount.id) {
+                return 3
             }
 
             // 3. 其他账号正常展示
-            return 5
+            return 4
         }
 
         return when (sortMode) {

@@ -80,6 +80,7 @@ internal fun AccountsTopBar(
     viewModel: AppViewModel,
     s: Strings,
     tourManager: SpotlightTourManager = LocalSpotlightTourManager.current,
+    poolRelayContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
         StudioGlassSurface(
@@ -89,80 +90,82 @@ internal fun AccountsTopBar(
             shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card),
             elevation = 0.dp
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        horizontal = StudioDesignTokens.Padding.topBarHorizontal,
-                        vertical = StudioDesignTokens.Padding.topBarVertical
-                    ),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // 左侧工具组: [搜索框] + [排序 Chip 胶囊]
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // 第一行：操作检索工具栏
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.sm)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = StudioDesignTokens.Padding.topBarHorizontal,
+                            vertical = StudioDesignTokens.Padding.topBarVertical
+                        ),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 搜索输入框 (Studio 沉稳精致设计)
-                    StudioSearchField(
-                        value = searchQuery,
-                        onValueChange = onSearchQueryChange,
-                        placeholder = s.accountsSearchPlaceholder,
-                        modifier = Modifier
-                            .width(StudioDesignTokens.Sizes.searchFieldWidth)
-                            .height(StudioDesignTokens.Sizes.searchFieldHeight)
-                    )
-
-                    // 智能排序 Chip
-                    StudioTooltip(text = if (sortMode == AccountsSortMode.QUOTA_DESC) s.accountsSortByQuotaDescActive else s.accountsSortByQuotaDesc) {
-                        FilterChip(
-                            selected = sortMode == AccountsSortMode.QUOTA_DESC,
-                            onClick = {
-                                val newMode = if (sortMode == AccountsSortMode.QUOTA_DESC) {
-                                    AccountsSortMode.DEFAULT
-                                } else {
-                                    AccountsSortMode.QUOTA_DESC
-                                }
-                                onSortModeChange(newMode)
-                            },
-                            label = {
-                                Text(
-                                    text = s.accountsSortChipLabel,
-                                    fontSize = StudioDesignTokens.TextSize.label,
-                                    fontWeight = if (sortMode == AccountsSortMode.QUOTA_DESC) FontWeight.Bold else FontWeight.Medium
-                                )
-                            },
-                            leadingIcon = {
-                                @Suppress("DEPRECATION")
-                                Icon(
-                                    imageVector = Icons.Outlined.Sort,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize)
-                                )
-                            },
-                            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
-                            modifier = Modifier.height(StudioDesignTokens.Sizes.chipHeight),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = sortMode == AccountsSortMode.QUOTA_DESC,
-                                borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                selectedBorderColor = MaterialTheme.colorScheme.primary
-                            ),
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                labelColor = MaterialTheme.colorScheme.onSurface,
-                                iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
+                    // 左侧工具组: [搜索框] + [排序 Chip 胶囊]
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.sm)
+                    ) {
+                        // 搜索输入框 (Studio 沉稳精致设计)
+                        StudioSearchField(
+                            value = searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            placeholder = s.accountsSearchPlaceholder,
+                            modifier = Modifier
+                                .width(StudioDesignTokens.Sizes.searchFieldWidth)
+                                .height(StudioDesignTokens.Sizes.searchFieldHeight)
                         )
-                    }
-                }
 
-                // 右侧功能图标组: [MD3 添加按钮] + [辅助图标组]
-                Row(
+                        // 智能排序 Chip
+                        StudioTooltip(text = if (sortMode == AccountsSortMode.QUOTA_DESC) s.accountsSortByQuotaDescActive else s.accountsSortByQuotaDesc) {
+                            FilterChip(
+                                selected = sortMode == AccountsSortMode.QUOTA_DESC,
+                                onClick = {
+                                    val newMode = if (sortMode == AccountsSortMode.QUOTA_DESC) {
+                                        AccountsSortMode.DEFAULT
+                                    } else {
+                                        AccountsSortMode.QUOTA_DESC
+                                    }
+                                    onSortModeChange(newMode)
+                                },
+                                label = {
+                                    Text(
+                                        text = s.accountsSortChipLabel,
+                                        fontSize = StudioDesignTokens.TextSize.label,
+                                        fontWeight = if (sortMode == AccountsSortMode.QUOTA_DESC) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                },
+                                leadingIcon = {
+                                    @Suppress("DEPRECATION")
+                                    Icon(
+                                        imageVector = Icons.Outlined.Sort,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize)
+                                    )
+                                },
+                                shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
+                                modifier = Modifier.height(StudioDesignTokens.Sizes.chipHeight),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = sortMode == AccountsSortMode.QUOTA_DESC,
+                                    borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                    selectedBorderColor = MaterialTheme.colorScheme.primary
+                                ),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                    labelColor = MaterialTheme.colorScheme.onSurface,
+                                    iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            )
+                        }
+                    }
+
+                    // 右侧功能图标组: [MD3 添加按钮] + [辅助图标组]
+                    Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.sm - 2.dp)
                 ) {
@@ -325,6 +328,15 @@ internal fun AccountsTopBar(
                     }
                 }
             }
-        }
 
+            // 第二行：账号池调度栏 (通过极细分割线平滑过渡，零外部卡片间距)
+            if (poolRelayContent != null) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    thickness = 1.dp
+                )
+                poolRelayContent()
+            }
+        }
+    }
 }
