@@ -136,9 +136,9 @@ fun StudioAccountCard(
         relayStandbyLabel != null -> {
             // 待命候补账号: 优雅灰色边框
             if (isDark) {
-                if (isCardHovered) Color(0xFF9CA3AF) else Color(0xFF6B7280).copy(alpha = 0.50f)
+                if (isCardHovered) StudioThemeColors.NeutralBorderDark else StudioThemeColors.NeutralBorderLight.copy(alpha = 0.50f)
             } else {
-                if (isCardHovered) Color(0xFF6B7280) else Color(0xFF9CA3AF).copy(alpha = 0.50f)
+                if (isCardHovered) StudioThemeColors.NeutralBorderLight else StudioThemeColors.NeutralBorderDark.copy(alpha = 0.50f)
             }
         }
         isDualActive -> {
@@ -413,7 +413,12 @@ fun StudioAccountCard(
 
             // 2. 核心配额面板 (对齐插件官方经典：环形进度圈仪表盘，右侧绝对对齐)
             val displayGroups = quotaSnapshot?.normalizedDisplayGroups().orEmpty()
-            RingQuotaMatrixBlock(groups = displayGroups, isDark = isDark, isRefreshing = isRefreshing)
+            RingQuotaMatrixBlock(
+                groups = displayGroups,
+                isDark = isDark,
+                isRefreshing = isRefreshing,
+                claudeStatus = account.claudeStatus
+            )
 
             // 3. 底部元数据与极简操作栏
             Row(

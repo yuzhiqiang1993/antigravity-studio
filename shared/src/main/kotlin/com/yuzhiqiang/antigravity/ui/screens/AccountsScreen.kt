@@ -61,6 +61,7 @@ import com.yuzhiqiang.antigravity.ui.dialogs.AccountProxyConfigDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.AddAccountDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.QuotaRefreshConfigDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.AccountPoolRelayConfigDialog
+import com.yuzhiqiang.antigravity.ui.dialogs.ClaudeScreeningDialog
 import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
@@ -115,6 +116,8 @@ fun AccountsScreen(
         viewModel.syncHostAccounts()
     }
 
+    var showClaudeScreeningDialog by remember { mutableStateOf(false) }
+
     var searchQuery by remember { mutableStateOf("") }
     var viewMode by remember { mutableStateOf(AccountsViewMode.GRID) }
 
@@ -164,6 +167,10 @@ fun AccountsScreen(
     val currentRelayAccount: AccountInfo? = topRelayAccounts.firstOrNull()
     val nextRelayAccount: AccountInfo? = topRelayAccounts.getOrNull(1)
 
+    val servingAccountIds = remember(isRelayEnabled, hostServingAccounts) {
+        if (isRelayEnabled) hostServingAccounts.values.toSet() else emptySet()
+    }
+
     // 过滤与排序 (交由纯函数计算，解耦 UI 渲染层)
     val displayAccounts = remember(
         accounts,
@@ -174,7 +181,8 @@ fun AccountsScreen(
         appCliActiveEmail,
         ideActiveEmail,
         isRelayEnabled,
-        topRelayAccounts
+        topRelayAccounts,
+        servingAccountIds
     ) {
         AccountDisplaySorter.calculateDisplayAccounts(
             accounts = accounts,
@@ -185,7 +193,8 @@ fun AccountsScreen(
             ideActiveEmail = ideActiveEmail,
             appCliActiveEmail = appCliActiveEmail,
             isRelayEnabled = isRelayEnabled,
-            topRelayAccounts = topRelayAccounts
+            topRelayAccounts = topRelayAccounts,
+            servingAccountIds = servingAccountIds
         )
     }
 
@@ -226,6 +235,7 @@ fun AccountsScreen(
                 onTogglePrivacyMode = { viewModel.togglePrivacyMode() },
                 viewModel = viewModel,
                 s = s,
+                onOpenClaudeScreeningDialog = { showClaudeScreeningDialog = true },
                 tourManager = tourManager,
                 poolRelayContent = if (shouldShowRelayDashboard) {
                     {
@@ -425,6 +435,15 @@ fun AccountsScreen(
                 viewModel.saveAccountPoolRelayConfig(newConfig)
             },
             onDismiss = { showAccountPoolRelayConfigDialog = false }
+        )
+    }
+
+    if (showClaudeScreeningDialog) {
+        ClaudeScreeningDialog(
+            viewModel = viewModel,
+            accounts = accounts,
+            isPrivacyMode = isPrivacyMode,
+            onDismiss = { showClaudeScreeningDialog = false }
         )
     }
 

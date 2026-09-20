@@ -64,4 +64,115 @@ class AccountDisplaySorterTest {
         assertEquals(1, filtered.size)
         assertEquals("alice@google.com", filtered.first().email)
     }
+
+
+
+    @Test
+    fun testRelayModePrioritizesServingAndStandbyAccounts() {
+        val accApp = createDummyAccount("app", "app@example.com")
+        val accServing = createDummyAccount("serving", "serving@example.com")
+        val accStandby = createDummyAccount("standby", "standby@example.com")
+        val accNormal1 = createDummyAccount("normal1", "normal1@example.com")
+        val accNormal2 = createDummyAccount("normal2", "normal2@example.com")
+
+        val accounts = listOf(accNormal1, accStandby, accServing, accNormal2, accApp)
+
+        val sorted = AccountDisplaySorter.calculateDisplayAccounts(
+            accounts = accounts,
+            searchQuery = "",
+            sortMode = AccountsSortMode.DEFAULT,
+            quotas = emptyMap(),
+            effectiveHostAccount = accApp,
+            ideActiveEmail = null,
+            appCliActiveEmail = "app@example.com",
+            isRelayEnabled = true,
+            topRelayAccounts = listOf(accStandby),
+            servingAccountIds = setOf(accServing.id)
+        )
+
+        assertEquals("app@example.com", sorted[0].email, "第 1 位应为宿主账号")
+        assertEquals("serving@example.com", sorted[1].email, "第 2 位应为正在执行接力的账号")
+        assertEquals("standby@example.com", sorted[2].email, "第 3 位应为待命账号")
+        assertEquals("normal1@example.com", sorted[3].email, "第 4 位应为普通账号")
+        assertEquals("normal2@example.com", sorted[4].email, "第 5 位应为普通账号")
+    }
+
+    @Test
+    fun testRelayModeWithQuotaDescSortingKeepsServingAndStandbyAtFront() {
+        val accHost = createDummyAccount("host", "host@example.com")
+        val accServing = createDummyAccount("serving", "demo038@lab.test")
+        val accStandby = createDummyAccount("standby", "standby@example.com")
+        val accHighQuotaNormal = createDummyAccount("normal_100", "highquota@example.com")
+
+        // 模拟配额：普通账号 100%，接力账号 89%，待命账号 96%
+        fun mockSnapshot(id: String, email: String, pct: Int): com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot {
+            return com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+                accountId = id,
+                email = email,
+                models = listOf(
+                    com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
+                        id = "gemini-2.5-pro",
+                        displayName = "Gemini 2.5 Pro",
+                        remainingFraction = pct / 100.0,
+                        percentage = pct
+                    )
+                )
+            )
+        }
+
+        val quotas = mapOf(
+            accHost.id to mockSnapshot(accHost.id, accHost.email, 0),
+            accServing.id to mockSnapshot(accServing.id, accServing.email, 89),
+            accStandby.id to mockSnapshot(accStandby.id, accStandby.email, 96),
+            accHighQuotaNormal.id to mockSnapshot(accHighQuotaNormal.id, accHighQuotaNormal.email, 100)
+        )
+
+        val accounts = listOf(accHighQuotaNormal, accStandby, accServing, accHost)
+
+        val sorted = AccountDisplaySorter.calculateDisplayAccounts(
+            accounts = accounts,
+            searchQuery = "",
+            sortMode = AccountsSortMode.QUOTA_DESC,
+            quotas = quotas,
+            effectiveHostAccount = accHost,
+            ideActiveEmail = null,
+            appCliActiveEmail = "host@example.com",
+            isRelayEnabled = true,
+            topRelayAccounts = listOf(accStandby),
+            servingAccountIds = setOf(accServing.id)
+        )
+
+        // 即使普通账号配额是 100%，接力账号 (89%) 和待命账号 (96%) 也应排在普通账号前方
+        assertEquals("host@example.com", sorted[0].email, "第 1 位应为宿主账号")
+        assertEquals("demo038@lab.test", sorted[1].email, "第 2 位应为正在执行接力的账号")
+        assertEquals("standby@example.com", sorted[2].email, "第 3 位应为待命账号")
+        assertEquals("highquota@example.com", sorted[3].email, "第 4 位应为普通账号（即使额度最高）")
+    }
+
+    @Test
+    fun testRelayDisabledDoesNotElevateServingOrStandbyAccounts() {
+        val accNormal1 = createDummyAccount("normal1", "a@example.com", addedAt = 10)
+        val accServing = createDummyAccount("serving", "b@example.com", addedAt = 20)
+        val accStandby = createDummyAccount("standby", "c@example.com", addedAt = 30)
+
+        val accounts = listOf(accServing, accStandby, accNormal1)
+
+        val sorted = AccountDisplaySorter.calculateDisplayAccounts(
+            accounts = accounts,
+            searchQuery = "",
+            sortMode = AccountsSortMode.DEFAULT,
+            quotas = emptyMap(),
+            effectiveHostAccount = null,
+            ideActiveEmail = null,
+            appCliActiveEmail = null,
+            isRelayEnabled = false,
+            topRelayAccounts = listOf(accStandby),
+            servingAccountIds = setOf(accServing.id)
+        )
+
+        // 接力关闭且无明确宿主登录时，按默认添加时间排序
+        assertEquals("a@example.com", sorted[0].email)
+        assertEquals("b@example.com", sorted[1].email)
+        assertEquals("c@example.com", sorted[2].email)
+    }
 }
