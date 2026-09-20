@@ -156,6 +156,162 @@ object SessionHostSyncService {
     }
 
     // ──────────────────────────────────────────────────────────────────────────
+    // Protobuf 条目遍历与重构通用工具（去重收敛）
+    // ──────────────────────────────────────────────────────────────────────────
+
+    private sealed interface EntryRewriteAction {
+        data class Replace(val newEntryBytes: ByteArray) : EntryRewriteAction
+        data object Delete : EntryRewriteAction
+        data object Keep : EntryRewriteAction
+    }
+
+    private fun decodeBase64Lenient(rawBase64: String): ByteArray {
+        val cleaned = rawBase64.trim().removeSurrounding("\"").replace("\r", "").replace("\n", "")
+        return try {
+            Base64.getDecoder().decode(cleaned)
+        } catch (_: Throwable) {
+            try {
+                Base64.getMimeDecoder().decode(cleaned)
+            } catch (_: Throwable) {
+                Base64.getUrlDecoder().decode(cleaned)
+            }
+        }
+    }
+
+    private inline fun rewriteTopEntries(
+        rawBytes: ByteArray,
+        targetSessionId: String,
+        transform: (entryFields: List<ProtobufLite.Field>) -> EntryRewriteAction
+    ): ByteArray? {
+        val topFields = ProtobufLite.readFields(rawBytes)
+        var changed = false
+        val newTopBytes = ArrayList<Byte>()
+
+        for (field in topFields) {
+            if (field.number != 1 || field.wireType != 2 || field.bytes == null) {
+                newTopBytes.addAll(field.rawBytes.asIterable())
+                continue
+            }
+
+            try {
+                val entryFields = ProtobufLite.readFields(field.bytes)
+                val id = ProtobufLite.findField(entryFields, 1, 2)?.asString().orEmpty()
+
+                if (id == targetSessionId) {
+                    when (val action = transform(entryFields)) {
+                        is EntryRewriteAction.Replace -> {
+                            val outerEntry = ProtobufLite.encodeLengthDelimited(1, action.newEntryBytes)
+                            newTopBytes.addAll(outerEntry.asIterable())
+                            changed = true
+                            continue
+                        }
+                        is EntryRewriteAction.Delete -> {
+                            changed = true
+                            continue
+                        }
+                        is EntryRewriteAction.Keep -> {
+                            // 保持原样
+                        }
+                    }
+                }
+            } catch (_: Throwable) {}
+
+            newTopBytes.addAll(field.rawBytes.asIterable())
+        }
+
+        return if (changed) newTopBytes.toByteArray() else null
+    }
+
+    private fun replaceField2(entryFields: List<ProtobufLite.Field>, newField2Bytes: ByteArray): ByteArray {
+        val newEntryBytes = ArrayList<Byte>()
+        for (ef in entryFields) {
+            if (ef.number == 2 && ef.wireType == 2) {
+                newEntryBytes.addAll(ProtobufLite.encodeLengthDelimited(2, newField2Bytes).asIterable())
+                continue
+            }
+            newEntryBytes.addAll(ef.rawBytes.asIterable())
+        }
+        return newEntryBytes.toByteArray()
+    }
+
+    private fun replaceTitleInFields(fields: List<ProtobufLite.Field>, newTitle: String): ByteArray {
+        val newBytes = ArrayList<Byte>()
+        var titleReplaced = false
+        for (f in fields) {
+            if (f.number == 1 && f.wireType == 2) {
+                if (!titleReplaced) {
+                    newBytes.addAll(ProtobufLite.encodeString(1, newTitle).asIterable())
+                    titleReplaced = true
+                }
+                continue
+            }
+            newBytes.addAll(f.rawBytes.asIterable())
+        }
+        if (!titleReplaced) {
+            val encoded = ProtobufLite.encodeString(1, newTitle)
+            newBytes.addAll(0, encoded.toList())
+        }
+        return newBytes.toByteArray()
+    }
+
+    private fun replaceWorkspaceInFields(
+        fields: List<ProtobufLite.Field>,
+        newUri: String,
+        dir: File?
+    ): ByteArray {
+        val newSummaryBytes = ArrayList<Byte>()
+        val wsInfoBytes = buildWorkspaceInfoBytes(newUri, dir)
+        var f9Replaced = false
+        var f17Replaced = false
+
+        for (sf in fields) {
+            if (sf.number == 9 && sf.wireType == 2) {
+                if (!f9Replaced) {
+                    newSummaryBytes.addAll(ProtobufLite.encodeLengthDelimited(9, wsInfoBytes).asIterable())
+                    f9Replaced = true
+                }
+                continue
+            }
+            if (sf.number == 17 && sf.wireType == 2 && sf.bytes != null) {
+                if (!f17Replaced) {
+                    val updatedF17 = updateTrajectoryMetadataBlob(sf.bytes, newUri, dir)
+                    newSummaryBytes.addAll(ProtobufLite.encodeLengthDelimited(17, updatedF17).asIterable())
+                    f17Replaced = true
+                }
+                continue
+            }
+            newSummaryBytes.addAll(sf.rawBytes.asIterable())
+        }
+
+        if (!f9Replaced) {
+            newSummaryBytes.addAll(ProtobufLite.encodeLengthDelimited(9, wsInfoBytes).asIterable())
+        }
+        if (!f17Replaced) {
+            val updatedF17 = updateTrajectoryMetadataBlob(byteArrayOf(), newUri, dir)
+            newSummaryBytes.addAll(ProtobufLite.encodeLengthDelimited(17, updatedF17).asIterable())
+        }
+        return newSummaryBytes.toByteArray()
+    }
+
+    private inline fun updateIdeSummaryEntry(
+        entryFields: List<ProtobufLite.Field>,
+        transformInner: (innerFields: List<ProtobufLite.Field>) -> ByteArray
+    ): EntryRewriteAction {
+        val rowBlob = ProtobufLite.findField(entryFields, 2, 2)?.bytes ?: return EntryRewriteAction.Keep
+        val rowFields = ProtobufLite.readFields(rowBlob)
+        val b64Field = ProtobufLite.findField(rowFields, 1, 2) ?: return EntryRewriteAction.Keep
+        val innerB64Str = b64Field.asString().trim()
+        val innerBytes = Base64.getDecoder().decode(innerB64Str)
+        val innerFields = ProtobufLite.readFields(innerBytes)
+
+        val newInnerBytes = transformInner(innerFields)
+        val newInnerB64 = Base64.getEncoder().encodeToString(newInnerBytes)
+        val newRowBlob = ProtobufLite.encodeString(1, newInnerB64)
+        val newEntryBytes = replaceField2(entryFields, newRowBlob)
+        return EntryRewriteAction.Replace(newEntryBytes)
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
     // 1. Antigravity App 物理真源同步 (agyhub_summaries_proto.pb + annotations)
     // ──────────────────────────────────────────────────────────────────────────
 
@@ -165,64 +321,16 @@ object SessionHostSyncService {
 
         return try {
             val rawBytes = summaryFile.readBytes()
-            val topFields = ProtobufLite.readFields(rawBytes)
-            var changed = false
-            val newTopBytes = ArrayList<Byte>()
-
-            for (field in topFields) {
-                if (field.number != 1 || field.wireType != 2 || field.bytes == null) {
-                    newTopBytes.addAll(field.rawBytes.asIterable())
-                    continue
-                }
-
-                val entryFields = ProtobufLite.readFields(field.bytes)
-                val id = ProtobufLite.findField(entryFields, 1, 2)?.asString().orEmpty()
-
-                if (id == sessionId) {
-                    val summaryBytes = ProtobufLite.findField(entryFields, 2, 2)?.bytes
-                    if (summaryBytes != null) {
-                        val sumFields = ProtobufLite.readFields(summaryBytes)
-                        val newSummaryBytes = ArrayList<Byte>()
-                        var titleReplaced = false
-
-                        for (sf in sumFields) {
-                            if (sf.number == 1 && sf.wireType == 2) {
-                                if (!titleReplaced) {
-                                    newSummaryBytes.addAll(ProtobufLite.encodeString(1, newTitle).asIterable())
-                                    titleReplaced = true
-                                }
-                                continue
-                            }
-                            newSummaryBytes.addAll(sf.rawBytes.asIterable())
-                        }
-                        if (!titleReplaced) {
-                            val encoded = ProtobufLite.encodeString(1, newTitle)
-                            newSummaryBytes.addAll(0, encoded.toList())
-                        }
-
-                        // 重构 entry
-                        val newEntryBytes = ArrayList<Byte>()
-                        for (ef in entryFields) {
-                            if (ef.number == 2 && ef.wireType == 2) {
-                                val summaryChunk = ProtobufLite.encodeLengthDelimited(2, newSummaryBytes.toByteArray())
-                                newEntryBytes.addAll(summaryChunk.asIterable())
-                                continue
-                            }
-                            newEntryBytes.addAll(ef.rawBytes.asIterable())
-                        }
-
-                        val outerEntry = ProtobufLite.encodeLengthDelimited(1, newEntryBytes.toByteArray())
-                        newTopBytes.addAll(outerEntry.asIterable())
-                        changed = true
-                        continue
-                    }
-                }
-
-                newTopBytes.addAll(field.rawBytes.asIterable())
+            val rewritten = rewriteTopEntries(rawBytes, sessionId) { entryFields ->
+                val summaryBytes = ProtobufLite.findField(entryFields, 2, 2)?.bytes
+                    ?: return@rewriteTopEntries EntryRewriteAction.Keep
+                val sumFields = ProtobufLite.readFields(summaryBytes)
+                val newSummaryBytes = replaceTitleInFields(sumFields, newTitle)
+                EntryRewriteAction.Replace(replaceField2(entryFields, newSummaryBytes))
             }
 
-            if (changed) {
-                val success = AtomicFileWriter.writeBytes(summaryFile, newTopBytes.toByteArray()).isSuccess
+            if (rewritten != null) {
+                val success = AtomicFileWriter.writeBytes(summaryFile, rewritten).isSuccess
                 AppLog.i(TAG) { "已物理同步 Antigravity App 会话标题至 agyhub_summaries_proto.pb (id=$sessionId, success=$success)" }
                 return success
             }
@@ -248,30 +356,10 @@ object SessionHostSyncService {
 
         return try {
             val rawBytes = summaryFile.readBytes()
-            val topFields = ProtobufLite.readFields(rawBytes)
-            var changed = false
-            val newTopBytes = ArrayList<Byte>()
+            val rewritten = rewriteTopEntries(rawBytes, sessionId) { EntryRewriteAction.Delete }
 
-            for (field in topFields) {
-                if (field.number != 1 || field.wireType != 2 || field.bytes == null) {
-                    newTopBytes.addAll(field.rawBytes.asIterable())
-                    continue
-                }
-
-                try {
-                    val entryFields = ProtobufLite.readFields(field.bytes)
-                    val id = ProtobufLite.findField(entryFields, 1, 2)?.asString().orEmpty()
-                    if (id == sessionId) {
-                        changed = true
-                        continue
-                    }
-                } catch (_: Throwable) {}
-
-                newTopBytes.addAll(field.rawBytes.asIterable())
-            }
-
-            if (changed) {
-                val success = AtomicFileWriter.writeBytes(summaryFile, newTopBytes.toByteArray()).isSuccess
+            if (rewritten != null) {
+                val success = AtomicFileWriter.writeBytes(summaryFile, rewritten).isSuccess
                 AppLog.i(TAG) { "已物理从 agyhub_summaries_proto.pb 彻底剔除会话条目 (id=$sessionId, success=$success)" }
                 return success
             }
@@ -300,78 +388,16 @@ object SessionHostSyncService {
 
         return try {
             val rawBytes = summaryFile.readBytes()
-            val topFields = ProtobufLite.readFields(rawBytes)
-            var changed = false
-            val newTopBytes = ArrayList<Byte>()
-
-            for (field in topFields) {
-                if (field.number != 1 || field.wireType != 2 || field.bytes == null) {
-                    newTopBytes.addAll(field.rawBytes.asIterable())
-                    continue
-                }
-
-                val entryFields = ProtobufLite.readFields(field.bytes)
-                val id = ProtobufLite.findField(entryFields, 1, 2)?.asString().orEmpty()
-
-                if (id == sessionId) {
-                    val summaryBytes = ProtobufLite.findField(entryFields, 2, 2)?.bytes
-                    if (summaryBytes != null) {
-                        val sumFields = ProtobufLite.readFields(summaryBytes)
-                        val newSummaryBytes = ArrayList<Byte>()
-                        val wsInfoBytes = buildWorkspaceInfoBytes(newUri, dir)
-                        var f9Replaced = false
-                        var f17Replaced = false
-
-                        for (sf in sumFields) {
-                            if (sf.number == 9 && sf.wireType == 2) {
-                                if (!f9Replaced) {
-                                    newSummaryBytes.addAll(ProtobufLite.encodeLengthDelimited(9, wsInfoBytes).asIterable())
-                                    f9Replaced = true
-                                }
-                                continue
-                            }
-                            if (sf.number == 17 && sf.wireType == 2 && sf.bytes != null) {
-                                if (!f17Replaced) {
-                                    val updatedF17 = updateTrajectoryMetadataBlob(sf.bytes, newUri, dir)
-                                    newSummaryBytes.addAll(ProtobufLite.encodeLengthDelimited(17, updatedF17).asIterable())
-                                    f17Replaced = true
-                                }
-                                continue
-                            }
-                            newSummaryBytes.addAll(sf.rawBytes.asIterable())
-                        }
-
-                        if (!f9Replaced) {
-                            newSummaryBytes.addAll(ProtobufLite.encodeLengthDelimited(9, wsInfoBytes).asIterable())
-                        }
-                        if (!f17Replaced) {
-                            val updatedF17 = updateTrajectoryMetadataBlob(byteArrayOf(), newUri, dir)
-                            newSummaryBytes.addAll(ProtobufLite.encodeLengthDelimited(17, updatedF17).asIterable())
-                        }
-
-                        // 重构 entry
-                        val newEntryBytes = ArrayList<Byte>()
-                        for (ef in entryFields) {
-                            if (ef.number == 2 && ef.wireType == 2) {
-                                val summaryChunk = ProtobufLite.encodeLengthDelimited(2, newSummaryBytes.toByteArray())
-                                newEntryBytes.addAll(summaryChunk.asIterable())
-                                continue
-                            }
-                            newEntryBytes.addAll(ef.rawBytes.asIterable())
-                        }
-
-                        val outerEntry = ProtobufLite.encodeLengthDelimited(1, newEntryBytes.toByteArray())
-                        newTopBytes.addAll(outerEntry.asIterable())
-                        changed = true
-                        continue
-                    }
-                }
-
-                newTopBytes.addAll(field.rawBytes.asIterable())
+            val rewritten = rewriteTopEntries(rawBytes, sessionId) { entryFields ->
+                val summaryBytes = ProtobufLite.findField(entryFields, 2, 2)?.bytes
+                    ?: return@rewriteTopEntries EntryRewriteAction.Keep
+                val sumFields = ProtobufLite.readFields(summaryBytes)
+                val newSummaryBytes = replaceWorkspaceInFields(sumFields, newUri, dir)
+                EntryRewriteAction.Replace(replaceField2(entryFields, newSummaryBytes))
             }
 
-            if (changed) {
-                val success = AtomicFileWriter.writeBytes(summaryFile, newTopBytes.toByteArray()).isSuccess
+            if (rewritten != null) {
+                val success = AtomicFileWriter.writeBytes(summaryFile, rewritten).isSuccess
                 AppLog.i(TAG) { "已物理同步 Antigravity App 会话工作区至 agyhub_summaries_proto.pb (id=$sessionId, ws=$newUri, success=$success)" }
                 return success
             }
@@ -572,86 +598,19 @@ object SessionHostSyncService {
      * 对 IDE state.vscdb 中的 Base64 Protobuf 进行无损重构并替换目标会话标题
      */
     internal fun updateTrajectorySummariesBase64(rawBase64: String, sessionId: String, newTitle: String): String? {
-        val cleaned = rawBase64.trim().removeSurrounding("\"").replace("\r", "").replace("\n", "")
-        val decodedBytes = try {
-            Base64.getDecoder().decode(cleaned)
-        } catch (_: Throwable) {
-            try {
-                Base64.getMimeDecoder().decode(cleaned)
-            } catch (_: Throwable) {
-                Base64.getUrlDecoder().decode(cleaned)
-            }
-        }
-
-        val topFields = ProtobufLite.readFields(decodedBytes)
-        var changed = false
-        val newTopBytes = ArrayList<Byte>()
-
-        for (field in topFields) {
-            if (field.number != 1 || field.wireType != 2 || field.bytes == null) {
-                newTopBytes.addAll(field.rawBytes.asIterable())
-                continue
-            }
-
-            try {
-                val entryFields = ProtobufLite.readFields(field.bytes)
-                val id = ProtobufLite.findField(entryFields, 1, 2)?.asString().orEmpty()
-
-                if (id == sessionId) {
-                    val rowBlob = ProtobufLite.findField(entryFields, 2, 2)?.bytes
-                    if (rowBlob != null) {
-                        val rowFields = ProtobufLite.readFields(rowBlob)
-                        val b64Field = ProtobufLite.findField(rowFields, 1, 2)
-                        if (b64Field?.bytes != null) {
-                            val innerB64Str = b64Field.asString().trim()
-                            val innerBytes = Base64.getDecoder().decode(innerB64Str)
-                            val innerFields = ProtobufLite.readFields(innerBytes)
-                            val newInnerBytes = ArrayList<Byte>()
-                            var titleReplaced = false
-
-                            for (inf in innerFields) {
-                                if (inf.number == 1 && inf.wireType == 2) {
-                                    if (!titleReplaced) {
-                                        newInnerBytes.addAll(ProtobufLite.encodeString(1, newTitle).asIterable())
-                                        titleReplaced = true
-                                    }
-                                    continue
-                                }
-                                newInnerBytes.addAll(inf.rawBytes.asIterable())
-                            }
-                            if (!titleReplaced) {
-                                val encoded = ProtobufLite.encodeString(1, newTitle)
-                                newInnerBytes.addAll(0, encoded.toList())
-                            }
-
-                            val newInnerB64 = Base64.getEncoder().encodeToString(newInnerBytes.toByteArray())
-                            val newRowBlob = ProtobufLite.encodeString(1, newInnerB64)
-
-                            // 重构 entry
-                            val newEntryBytes = ArrayList<Byte>()
-                            for (ef in entryFields) {
-                                if (ef.number == 2 && ef.wireType == 2) {
-                                    val rowChunk = ProtobufLite.encodeLengthDelimited(2, newRowBlob)
-                                    newEntryBytes.addAll(rowChunk.asIterable())
-                                    continue
-                                }
-                                newEntryBytes.addAll(ef.rawBytes.asIterable())
-                            }
-
-                            val outerEntry = ProtobufLite.encodeLengthDelimited(1, newEntryBytes.toByteArray())
-                            newTopBytes.addAll(outerEntry.asIterable())
-                            changed = true
-                            continue
-                        }
-                    }
+        if (rawBase64.isBlank() || sessionId.isBlank()) return null
+        return try {
+            val decodedBytes = decodeBase64Lenient(rawBase64)
+            val rewritten = rewriteTopEntries(decodedBytes, sessionId) { entryFields ->
+                updateIdeSummaryEntry(entryFields) { innerFields ->
+                    replaceTitleInFields(innerFields, newTitle)
                 }
-            } catch (_: Throwable) {}
-
-            newTopBytes.addAll(field.rawBytes.asIterable())
+            } ?: return null
+            Base64.getEncoder().encodeToString(rewritten)
+        } catch (e: Throwable) {
+            AppLog.w(TAG, e) { "从 Base64 更新会话标题失败: ${e.message}" }
+            null
         }
-
-        if (!changed) return null
-        return Base64.getEncoder().encodeToString(newTopBytes.toByteArray())
     }
 
     /**
@@ -724,41 +683,16 @@ object SessionHostSyncService {
      * 对 IDE state.vscdb 中的 Base64 Protobuf 剔除指定 sessionId 的 entry
      */
     internal fun deleteTrajectorySummaryFromBase64(rawBase64: String, sessionId: String): String? {
-        val cleaned = rawBase64.trim().removeSurrounding("\"").replace("\r", "").replace("\n", "")
-        val decodedBytes = try {
-            Base64.getDecoder().decode(cleaned)
-        } catch (_: Throwable) {
-            try {
-                Base64.getMimeDecoder().decode(cleaned)
-            } catch (_: Throwable) {
-                Base64.getUrlDecoder().decode(cleaned)
-            }
+        if (rawBase64.isBlank() || sessionId.isBlank()) return null
+        return try {
+            val decodedBytes = decodeBase64Lenient(rawBase64)
+            val rewritten = rewriteTopEntries(decodedBytes, sessionId) { EntryRewriteAction.Delete }
+                ?: return null
+            Base64.getEncoder().encodeToString(rewritten)
+        } catch (e: Throwable) {
+            AppLog.w(TAG, e) { "从 Base64 剔除会话条目失败: ${e.message}" }
+            null
         }
-
-        val topFields = ProtobufLite.readFields(decodedBytes)
-        var changed = false
-        val newTopBytes = ArrayList<Byte>()
-
-        for (field in topFields) {
-            if (field.number != 1 || field.wireType != 2 || field.bytes == null) {
-                newTopBytes.addAll(field.rawBytes.asIterable())
-                continue
-            }
-
-            try {
-                val entryFields = ProtobufLite.readFields(field.bytes)
-                val id = ProtobufLite.findField(entryFields, 1, 2)?.asString().orEmpty()
-                if (id == sessionId) {
-                    changed = true
-                    continue // 剔除该条目
-                }
-            } catch (_: Throwable) {}
-
-            newTopBytes.addAll(field.rawBytes.asIterable())
-        }
-
-        if (!changed) return null
-        return Base64.getEncoder().encodeToString(newTopBytes.toByteArray())
     }
 
     /**
@@ -844,100 +778,19 @@ object SessionHostSyncService {
         newWorkspaceUri: String,
         dir: File?
     ): String? {
-        val cleaned = rawBase64.trim().removeSurrounding("\"").replace("\r", "").replace("\n", "")
-        val decodedBytes = try {
-            Base64.getDecoder().decode(cleaned)
-        } catch (_: Throwable) {
-            try {
-                Base64.getMimeDecoder().decode(cleaned)
-            } catch (_: Throwable) {
-                Base64.getUrlDecoder().decode(cleaned)
-            }
-        }
-
-        val topFields = ProtobufLite.readFields(decodedBytes)
-        var changed = false
-        val newTopBytes = ArrayList<Byte>()
-
-        for (field in topFields) {
-            if (field.number != 1 || field.wireType != 2 || field.bytes == null) {
-                newTopBytes.addAll(field.rawBytes.asIterable())
-                continue
-            }
-
-            try {
-                val entryFields = ProtobufLite.readFields(field.bytes)
-                val id = ProtobufLite.findField(entryFields, 1, 2)?.asString().orEmpty()
-
-                if (id == sessionId) {
-                    val rowBlob = ProtobufLite.findField(entryFields, 2, 2)?.bytes
-                    if (rowBlob != null) {
-                        val rowFields = ProtobufLite.readFields(rowBlob)
-                        val b64Field = ProtobufLite.findField(rowFields, 1, 2)
-                        if (b64Field?.bytes != null) {
-                            val innerB64Str = b64Field.asString().trim()
-                            val innerBytes = Base64.getDecoder().decode(innerB64Str)
-                            val innerFields = ProtobufLite.readFields(innerBytes)
-                            val newInnerBytes = ArrayList<Byte>()
-                            val wsInfoBytes = buildWorkspaceInfoBytes(newWorkspaceUri, dir)
-                            var f9Replaced = false
-                            var f17Replaced = false
-
-                            for (inf in innerFields) {
-                                if (inf.number == 9 && inf.wireType == 2) {
-                                    if (!f9Replaced) {
-                                        newInnerBytes.addAll(ProtobufLite.encodeLengthDelimited(9, wsInfoBytes).asIterable())
-                                        f9Replaced = true
-                                    }
-                                    continue
-                                }
-                                if (inf.number == 17 && inf.wireType == 2 && inf.bytes != null) {
-                                    if (!f17Replaced) {
-                                        val updatedF17 = updateTrajectoryMetadataBlob(inf.bytes, newWorkspaceUri, dir)
-                                        newInnerBytes.addAll(ProtobufLite.encodeLengthDelimited(17, updatedF17).asIterable())
-                                        f17Replaced = true
-                                    }
-                                    continue
-                                }
-                                newInnerBytes.addAll(inf.rawBytes.asIterable())
-                            }
-
-                            if (!f9Replaced) {
-                                newInnerBytes.addAll(ProtobufLite.encodeLengthDelimited(9, wsInfoBytes).asIterable())
-                            }
-                            if (!f17Replaced) {
-                                val updatedF17 = updateTrajectoryMetadataBlob(byteArrayOf(), newWorkspaceUri, dir)
-                                newInnerBytes.addAll(ProtobufLite.encodeLengthDelimited(17, updatedF17).asIterable())
-                            }
-
-                            val newInnerB64 = Base64.getEncoder().encodeToString(newInnerBytes.toByteArray())
-                            val newRowBlob = ProtobufLite.encodeString(1, newInnerB64)
-
-                            // 重构 entry
-                            val newEntryBytes = ArrayList<Byte>()
-                            for (ef in entryFields) {
-                                if (ef.number == 2 && ef.wireType == 2) {
-                                    val rowChunk = ProtobufLite.encodeLengthDelimited(2, newRowBlob)
-                                    newEntryBytes.addAll(rowChunk.asIterable())
-                                    continue
-                                }
-                                newEntryBytes.addAll(ef.rawBytes.asIterable())
-                            }
-
-                            val outerEntry = ProtobufLite.encodeLengthDelimited(1, newEntryBytes.toByteArray())
-                            newTopBytes.addAll(outerEntry.asIterable())
-                            changed = true
-                            continue
-                        }
-                    }
+        if (rawBase64.isBlank() || sessionId.isBlank()) return null
+        return try {
+            val decodedBytes = decodeBase64Lenient(rawBase64)
+            val rewritten = rewriteTopEntries(decodedBytes, sessionId) { entryFields ->
+                updateIdeSummaryEntry(entryFields) { innerFields ->
+                    replaceWorkspaceInFields(innerFields, newWorkspaceUri, dir)
                 }
-            } catch (_: Throwable) {}
-
-            newTopBytes.addAll(field.rawBytes.asIterable())
+            } ?: return null
+            Base64.getEncoder().encodeToString(rewritten)
+        } catch (e: Throwable) {
+            AppLog.w(TAG, e) { "从 Base64 更新会话工作区失败: ${e.message}" }
+            null
         }
-
-        if (!changed) return null
-        return Base64.getEncoder().encodeToString(newTopBytes.toByteArray())
     }
 
     // ──────────────────────────────────────────────────────────────────────────
