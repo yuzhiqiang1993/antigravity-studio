@@ -169,14 +169,28 @@ data class AccountQuotaSnapshot(
         }
 
         for (family in families) {
-            // 步骤 1：优先判断周额度 (Weekly Quota)
             val weekly = weeklyQuotaForFamily(family)
+            val fiveHours = fiveHourQuotasForFamily(family, if (family == targetFamily) specificModelId else null)
+
+            // 如果明确指定了模型族，但该账号完全没有任何该族的配额槽位（例如无 Claude 权限/无 Claude 配额），
+            // 严禁穿透判定为健康，必须直接返回受限/耗尽标记！
+            if (targetFamily != null && weekly == null && fiveHours.isEmpty()) {
+                return ModelQuotaInfo(
+                    id = specificModelId ?: family,
+                    displayName = family,
+                    family = family,
+                    isExhausted = true,
+                    percentage = 0,
+                    remainingFraction = 0.0
+                )
+            }
+
+            // 步骤 1：优先判断周额度 (Weekly Quota)
             if (weekly != null && isLow(weekly)) {
                 return weekly
             }
 
             // 步骤 2：周额度满足后，再判断 5 小时额度 (5-Hour Quota)
-            val fiveHours = fiveHourQuotasForFamily(family, if (family == targetFamily) specificModelId else null)
             val lowFiveHour = fiveHours.firstOrNull { isLow(it) }
             if (lowFiveHour != null) {
                 return lowFiveHour

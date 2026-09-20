@@ -259,6 +259,33 @@ internal class OfficialPassthroughForwarder(
                             )
                         }
 
+                        // 4. 首包前遭遇 403 Forbidden（权限不足或模型受限）：自动接力到账号池下一个健康备用号
+                        if (lastStatus == 403 && accountPoolManager?.isRelayEnabled == true) {
+                            val failedId = currentAccount?.id ?: hostAccount?.id
+                            if (failedId != null) {
+                                val nextAccount = accountPoolManager.handle429AndSelectNext(
+                                    failedAccountId = failedId,
+                                    hostAccountId = hostAccount?.id,
+                                    reason = s.accountsRelayReasonForbidden,
+                                    modelId = modelId,
+                                    sessionId = sessionId
+                                )
+                                if (nextAccount != null) {
+                                    currentAccount = nextAccount
+                                    isRelayed = true
+                                    if (logId != null) {
+                                        ActivityRecorder.updateRoutedAccount(logId, nextAccount.id, nextAccount.email, isRelayed = true)
+                                    }
+                                    return@execute OfficialResponseHandlingResult(
+                                        status = 403,
+                                        retryNeeded = true,
+                                        errorMessage = s.accountsRelayNotice(respondingAccountEmail, nextAccount.email, s.accountsRelayReasonForbidden),
+                                        errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                                    )
+                                }
+                            }
+                        }
+
                         responseHandler.handle(
                             call = call,
                             path = path,
