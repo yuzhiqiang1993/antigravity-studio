@@ -91,11 +91,12 @@ object StudioBadgeColors {
         isIdeActive: Boolean,
         isDark: Boolean = MaterialTheme.isDark
     ): BadgeStyle {
+        val status = MaterialTheme.statusColors
         return when {
             isDualActive -> BadgeStyle(
-                bg = Color(0xFF047857).copy(alpha = if (isDark) 0.22f else 0.12f),
-                text = if (isDark) Color(0xFF6EE7B7) else Color(0xFF047857),
-                border = Color(0xFF047857).copy(alpha = if (isDark) 0.45f else 0.28f)
+                bg = status.successContainer.copy(alpha = if (isDark) 0.55f else 0.70f),
+                text = status.onSuccessContainer,
+                border = status.success.copy(alpha = if (isDark) 0.45f else 0.30f)
             )
             isIdeActive -> BadgeStyle(
                 bg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.65f else 0.85f),
@@ -115,19 +116,12 @@ object StudioBadgeColors {
      */
     @Composable
     fun suspendedBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
-        return if (isDark) {
-            BadgeStyle(
-                bg = Color(0xFFF59E0B).copy(alpha = 0.16f),
-                text = Color(0xFFFBBF24), // Amber-400 沉稳暗金 (消除过亮)
-                border = Color(0xFFF59E0B).copy(alpha = 0.40f)
-            )
-        } else {
-            BadgeStyle(
-                bg = Color(0xFFFFFBEB), // Amber-50
-                text = Color(0xFFB45309), // Amber-700
-                border = Color(0xFFF59E0B).copy(alpha = 0.38f)
-            )
-        }
+        val status = MaterialTheme.statusColors
+        return BadgeStyle(
+            bg = status.warningContainer.copy(alpha = if (isDark) 0.50f else 0.70f),
+            text = status.onWarningContainer,
+            border = status.warning.copy(alpha = if (isDark) 0.45f else 0.35f)
+        )
     }
 
     /**
@@ -135,19 +129,12 @@ object StudioBadgeColors {
      */
     @Composable
     fun relayServingBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
-        return if (isDark) {
-            BadgeStyle(
-                bg = Color(0xFF10B981).copy(alpha = 0.22f), // Emerald-500
-                text = Color(0xFF10B981), // Emerald-500 沉稳翡翠绿 (替代浅草亮绿)
-                border = Color(0xFF10B981).copy(alpha = 0.50f)
-            )
-        } else {
-            BadgeStyle(
-                bg = Color(0xFFECFDF5), // Emerald-50
-                text = Color(0xFF047857), // Emerald-700
-                border = Color(0xFF10B981).copy(alpha = 0.45f)
-            )
-        }
+        val status = MaterialTheme.statusColors
+        return BadgeStyle(
+            bg = status.successContainer.copy(alpha = if (isDark) 0.55f else 0.70f),
+            text = status.onSuccessContainer,
+            border = status.success.copy(alpha = if (isDark) 0.45f else 0.35f)
+        )
     }
 
     /**
@@ -155,19 +142,11 @@ object StudioBadgeColors {
      */
     @Composable
     fun relayStandbyBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
-        return if (isDark) {
-            BadgeStyle(
-                bg = Color.White.copy(alpha = 0.08f),
-                text = Color(0xFFD1D5DB), // Gray-300
-                border = Color.White.copy(alpha = 0.18f)
-            )
-        } else {
-            BadgeStyle(
-                bg = Color(0xFFF3F4F6), // Gray-100
-                text = Color(0xFF4B5563), // Gray-600
-                border = Color(0xFFD1D5DB).copy(alpha = 0.60f)
-            )
-        }
+        return BadgeStyle(
+            bg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.40f else 0.60f),
+            text = MaterialTheme.colorScheme.onSurfaceVariant,
+            border = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.50f)
+        )
     }
 }
 
@@ -178,55 +157,57 @@ object StudioBadgeColors {
 object StudioThemeColors {
 
     // =========================================================================
-    // 1. 独立配额健康度暗色调色彩体系 (沉稳高级、绝对不刺眼、高对比度)
+    // 1. 独立配额健康度暗色调色彩体系 (严格与 AppTokens.StatusColors 同源映射)
     // =========================================================================
 
     val lightQuotaColors = run {
+        val s = AppTokens.lightStatusColors
         val healthGreen = QuotaLevelStyle(
-            main = Color(0xFF047857),        // Emerald-700 (沉稳深森林绿，>=50%)
-            onMain = Color(0xFFFFFFFF),
-            container = Color(0xFFDCFCE7),   // Emerald-100
-            onContainer = Color(0xFF064E3B)  // Emerald-900
+            main = s.success,
+            onMain = s.onSuccess,
+            container = s.successContainer,
+            onContainer = s.onSuccessContainer
         )
         QuotaLevelColors(
             full = healthGreen,
             good = healthGreen,
             warning = QuotaLevelStyle(
-                main = Color(0xFFB45309),        // Amber-700 (沉稳暗琥珀，20%~49%)
-                onMain = Color(0xFFFFFFFF),
-                container = Color(0xFFFEF3C7),   // Amber-100
-                onContainer = Color(0xFF78350F)  // Amber-900
+                main = s.warning,
+                onMain = s.onWarning,
+                container = s.warningContainer,
+                onContainer = s.onWarningContainer
             ),
             critical = QuotaLevelStyle(
-                main = Color(0xFFB91C1C),        // Red-700 (沉稳深绯红，<20%)
-                onMain = Color(0xFFFFFFFF),
-                container = Color(0xFFFEE2E2),   // Red-100
-                onContainer = Color(0xFF7F1D1D)  // Red-900
+                main = s.error,
+                onMain = s.onError,
+                container = s.errorContainer,
+                onContainer = s.onErrorContainer
             )
         )
     }
 
     val darkQuotaColors = run {
+        val s = AppTokens.darkStatusColors
         val healthGreen = QuotaLevelStyle(
-            main = Color(0xFF10B981),        // Emerald-500 (沉稳质感暗绿，>=50%)
-            onMain = Color(0xFF022C22),
-            container = Color(0xFF064E3B),   // Emerald-900
-            onContainer = Color(0xFF6EE7B7)  // Emerald-300 (原 0xFFA7F3D0 过亮泛白)
+            main = s.success,
+            onMain = s.onSuccess,
+            container = s.successContainer,
+            onContainer = s.onSuccessContainer
         )
         QuotaLevelColors(
             full = healthGreen,
             good = healthGreen,
             warning = QuotaLevelStyle(
-                main = Color(0xFFF59E0B),        // Amber-500 (沉稳暗金黄，20%~49%)
-                onMain = Color(0xFF451A03),
-                container = Color(0xFF78350F),   // Amber-900
-                onContainer = Color(0xFFFCD34D)  // Amber-300 (原 0xFFFDE68A 过亮泛白)
+                main = s.warning,
+                onMain = s.onWarning,
+                container = s.warningContainer,
+                onContainer = s.onWarningContainer
             ),
             critical = QuotaLevelStyle(
-                main = Color(0xFFEF4444),        // Red-500 (沉稳暗绯红，<20%)
-                onMain = Color(0xFF450A0A),
-                container = Color(0xFF7F1D1D),   // Red-900
-                onContainer = Color(0xFFFCA5A5)  // Red-300 (原 0xFFFECACA 过亮泛白)
+                main = s.error,
+                onMain = s.onError,
+                container = s.errorContainer,
+                onContainer = s.onErrorContainer
             )
         )
     }

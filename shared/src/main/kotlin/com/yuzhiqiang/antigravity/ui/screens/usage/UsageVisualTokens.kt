@@ -52,7 +52,7 @@ object UsageVisualTokens {
 
         val backgroundColor = Color(0xFF18181B).copy(alpha = 0.96f)
         val borderColor = Color.White.copy(alpha = 0.18f)
-        val tokenHighlightColor = Color(0xFF4ADE80)
+        val tokenHighlightColor = Color(0xFF10B981) // 统一对齐标准成功暗翡翠绿
         val costHighlightColor = Color(0xFFA78BFA)
         val sliceHighlightColor = Color(0xFF8B5CF6).copy(alpha = 0.10f)
     }
