@@ -399,8 +399,7 @@ object ExtensionHostManager {
         isMac -> listOf(
             "Visual Studio Code.app/",
             "Visual Studio Code - Insiders.app/",
-            "VSCodium.app/",
-            "/Contents/MacOS/Code"
+            "VSCodium.app/"
         )
         else -> listOf("/usr/share/code/code", "/usr/bin/code", "code")
     }
@@ -458,7 +457,7 @@ object ExtensionHostManager {
         }
     }
 
-    private fun buildProcessPatterns(customInstallation: String?): List<String> {
+    internal fun buildProcessPatterns(customInstallation: String?): List<String> {
         val customPath = customInstallation?.trim()?.takeIf(String::isNotEmpty)
         return if (customPath == null) {
             vsCodeMatchPatterns

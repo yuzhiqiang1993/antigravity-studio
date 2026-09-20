@@ -190,4 +190,22 @@ class ExtensionHostManagerTest {
         assertFalse(receiptFile.exists())
         assertEquals(null, HostOwnershipStore.configuredExtensionEndpoint())
     }
+
+    @Test
+    fun testProcessPatternsDoNotMatchCodexOrUnrelatedApps() {
+        val manager = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager
+        val patterns = manager.buildProcessPatterns(null)
+        // 确保匹配规则不会把 ChatGPT Codex Helper 等第三方进程误判为 VS Code
+        val unrelatedPaths = listOf(
+            "/Applications/ChatGPT.app/Contents/Frameworks/Codex Framework.framework/Helpers/Codex (Service).app/Contents/MacOS/Codex (Service)",
+            "/Applications/ChatGPT.app/Contents/Frameworks/Codex Framework.framework/Versions/153.0.8010.48/Helpers/Codex (Renderer).app/Contents/MacOS/Codex (Renderer)",
+            "/Applications/CodeRunner.app/Contents/MacOS/CodeRunner",
+            "/Applications/Xcode.app/Contents/MacOS/Xcode"
+        )
+        for (path in unrelatedPaths) {
+            val matched = patterns.any { path.lowercase().contains(it.lowercase()) }
+            assertFalse(matched, "VS Code process patterns must not match unrelated process: $path")
+        }
+    }
 }
+
