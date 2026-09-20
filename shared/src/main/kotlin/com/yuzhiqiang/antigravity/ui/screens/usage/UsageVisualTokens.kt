@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.ui.screens.usage
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 
 /**
  * Usage 模块专用设计系统视觉令牌。
@@ -50,11 +51,11 @@ object UsageVisualTokens {
         val paddingVertical = 8.dp
         val rowSpacing = 3.dp
 
-        val backgroundColor = Color(0xFF18181B).copy(alpha = 0.96f)
+        val backgroundColor = StudioThemeColors.TooltipDarkBg.copy(alpha = 0.96f)
         val borderColor = Color.White.copy(alpha = 0.18f)
-        val tokenHighlightColor = Color(0xFF10B981) // 统一对齐标准成功暗翡翠绿
-        val costHighlightColor = Color(0xFFA78BFA)
-        val sliceHighlightColor = Color(0xFF8B5CF6).copy(alpha = 0.10f)
+        val tokenHighlightColor = StudioThemeColors.HighlightGreen
+        val costHighlightColor = StudioThemeColors.HighlightVioletLight
+        val sliceHighlightColor = StudioThemeColors.HighlightViolet.copy(alpha = 0.10f)
     }
 
     // 字体字号令牌 (Typography Sp)

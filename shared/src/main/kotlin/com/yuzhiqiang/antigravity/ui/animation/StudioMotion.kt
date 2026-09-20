@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 import kotlin.math.roundToLong
 
 /**
@@ -75,15 +76,15 @@ fun rememberStudioShimmerBrush(
     )
 
     val baseColor = if (isDark) {
-        Color(0xFF1E293B).copy(alpha = 0.65f)
+        StudioThemeColors.InnerCardDark.copy(alpha = 0.65f)
     } else {
-        Color(0xFFE2E8F0).copy(alpha = 0.8f)
+        StudioThemeColors.TrackLight.copy(alpha = 0.8f)
     }
 
     val highlightColor = if (isDark) {
-        Color(0xFF334155).copy(alpha = 0.95f)
+        StudioThemeColors.TrackDark.copy(alpha = 0.95f)
     } else {
-        Color(0xFFFFFFFF).copy(alpha = 0.95f)
+        Color.White.copy(alpha = 0.95f)
     }
 
     return Brush.linearGradient(

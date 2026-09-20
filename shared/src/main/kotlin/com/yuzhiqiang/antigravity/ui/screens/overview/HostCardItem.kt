@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
+import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 import com.yuzhiqiang.antigravity.ui.theme.isDark
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -114,8 +115,8 @@ fun HostCardItem(
             )
             com.yuzhiqiang.antigravity.host.model.HostType.EXTENSION -> Triple(
                 Res.drawable.ic_host_antigravity_extension,
-                Color(0xFF8B5CF6),
-                Color(0xFF8B5CF6).copy(alpha = if (isDark) 0.18f else 0.10f)
+                StudioThemeColors.HostExtension,
+                StudioThemeColors.HostExtension.copy(alpha = if (isDark) 0.18f else 0.10f)
             )
             com.yuzhiqiang.antigravity.host.model.HostType.IDE -> Triple(
                 Res.drawable.ic_host_antigravity_ide,
@@ -125,8 +126,8 @@ fun HostCardItem(
             null -> when {
                 data.title.contains("扩展", ignoreCase = true) || data.title.contains("Plugin", ignoreCase = true) || data.title.contains("Extension", ignoreCase = true) -> Triple(
                     Res.drawable.ic_host_antigravity_extension,
-                    Color(0xFF8B5CF6),
-                    Color(0xFF8B5CF6).copy(alpha = if (isDark) 0.18f else 0.10f)
+                    StudioThemeColors.HostExtension,
+                    StudioThemeColors.HostExtension.copy(alpha = if (isDark) 0.18f else 0.10f)
                 )
                 data.title.contains("IDE", ignoreCase = true) -> Triple(
                     Res.drawable.ic_host_antigravity_ide,

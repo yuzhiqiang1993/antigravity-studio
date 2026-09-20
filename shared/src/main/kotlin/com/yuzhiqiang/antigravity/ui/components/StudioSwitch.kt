@@ -25,6 +25,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 
 /**
  * Antigravity Studio 统一桌面端轻量微型精致开关 (38dp x 22dp)
@@ -44,9 +45,9 @@ fun StudioSwitch(
     )
     val trackColor by animateColorAsState(
         targetValue = when {
-            !enabled -> if (isDark) Color(0xFF334155).copy(alpha = 0.5f) else Color(0xFFE2E8F0)
+            !enabled -> if (isDark) StudioThemeColors.TrackDark.copy(alpha = 0.5f) else StudioThemeColors.TrackLight
             checked -> MaterialTheme.colorScheme.primary
-            else -> if (isDark) Color(0xFF475569) else Color(0xFFCBD5E1)
+            else -> if (isDark) StudioThemeColors.TextMuted else StudioThemeColors.BorderOutlineLight
         },
         animationSpec = tween(AppTokens.Motion.durationShort)
     )

@@ -30,6 +30,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import com.yuzhiqiang.antigravity.ui.components.StudioSegmentedControl
 import com.yuzhiqiang.antigravity.ui.components.StudioTabItem
+import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
@@ -246,7 +247,7 @@ fun PolicyInteractiveInputField(
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))
-                .background(if (isDark) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f) else Color(0xFFF1F3F5))
+                .background(if (isDark) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f) else StudioThemeColors.ContainerPillLight)
                 .padding(2.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically

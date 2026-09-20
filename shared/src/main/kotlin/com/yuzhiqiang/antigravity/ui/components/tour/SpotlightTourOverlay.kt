@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 import kotlin.math.roundToInt
 
 /**
@@ -444,7 +445,7 @@ fun SpotlightTourOverlay(
                                 Text(
                                     text = s.onboardingSkip,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = Color(0xFF6B7280)
+                                    color = StudioThemeColors.TourTextMuted
                                 )
                             }
                         }
@@ -485,14 +486,14 @@ fun SpotlightTourOverlay(
                                     text = stepTitle,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF111827)
+                                    color = StudioThemeColors.TourTextPrimary
                                 )
 
                                 // 详细说明文字
                                 Text(
                                     text = stepDesc,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFF4B5563),
+                                    color = StudioThemeColors.TourTextSecondary,
                                     lineHeight = 20.sp
                                 )
                             }
@@ -512,7 +513,7 @@ fun SpotlightTourOverlay(
                                 ) {
                                     Text(
                                         text = s.onboardingPrev,
-                                        color = Color(0xFF4B5563)
+                                        color = StudioThemeColors.TourTextSecondary
                                     )
                                 }
                             } else {

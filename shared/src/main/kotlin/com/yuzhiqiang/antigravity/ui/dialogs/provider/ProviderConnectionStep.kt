@@ -38,6 +38,7 @@ import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem
 import com.yuzhiqiang.antigravity.ui.components.StudioSelectField
 import com.yuzhiqiang.antigravity.ui.components.StudioTextField
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 
 @Composable
 fun ProviderConnectionStep(
@@ -475,13 +476,13 @@ private fun StudioCustomTextField(
 
     val borderColor = when {
         isFocused -> MaterialTheme.colorScheme.primary
-        isHovered -> if (isDark) Color(0xFF64748B) else Color(0xFF94A3B8)
-        else -> if (isDark) Color(0xFF334155) else Color(0xFFCBD5E1) // Slate 300 明确边框
+        isHovered -> if (isDark) StudioThemeColors.IconMuted else StudioThemeColors.TextPlaceholder
+        else -> if (isDark) StudioThemeColors.TrackDark else StudioThemeColors.BorderOutlineLight // Slate 300 明确边框
     }
     val bgColor = when {
         isFocused -> MaterialTheme.colorScheme.surface
-        isHovered -> if (isDark) Color(0xFF1E293B) else Color(0xFFF1F5F9)
-        else -> if (isDark) Color(0xFF0F172A).copy(alpha = 0.6f) else Color(0xFFF8FAFC) // 浅灰凹底色，增强可输入区域感知
+        isHovered -> if (isDark) StudioThemeColors.InnerCardDark else StudioThemeColors.ContainerInputHoverLight
+        else -> if (isDark) StudioThemeColors.ContainerInputDark.copy(alpha = 0.6f) else StudioThemeColors.ContainerInputLight // 浅灰凹底色，增强可输入区域感知
     }
 
     BasicTextField(

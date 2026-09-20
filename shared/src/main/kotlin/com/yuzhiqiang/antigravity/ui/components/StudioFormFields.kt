@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 
 /**
  * 桌面端标准统一搜索输入框 (StudioSearchField)：
@@ -350,7 +351,7 @@ fun StudioCheckbox(
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     val targetBg = when {
-        !enabled -> if (isDark) Color(0xFF334155).copy(alpha = 0.35f) else Color(0xFFE2E8F0)
+        !enabled -> if (isDark) StudioThemeColors.TrackDark.copy(alpha = 0.35f) else StudioThemeColors.TrackLight
         checked -> checkedColor
         else -> Color.Transparent
     }
@@ -361,7 +362,7 @@ fun StudioCheckbox(
     )
 
     val targetBorder = when {
-        !enabled -> if (isDark) Color(0xFF475569).copy(alpha = 0.4f) else Color(0xFFCBD5E1)
+        !enabled -> if (isDark) StudioThemeColors.TextMuted.copy(alpha = 0.4f) else StudioThemeColors.BorderOutlineLight
         checked -> checkedColor
         else -> if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant.copy(
             alpha = 0.9f
@@ -416,9 +417,7 @@ fun StudioCheckbox(
             Icon(
                 imageVector = Icons.Outlined.Check,
                 contentDescription = null,
-                tint = if (enabled) MaterialTheme.colorScheme.onPrimary else if (isDark) Color(0xFF94A3B8) else Color(
-                    0xFF64748B
-                ),
+                tint = if (enabled) MaterialTheme.colorScheme.onPrimary else if (isDark) StudioThemeColors.TextPlaceholder else StudioThemeColors.IconMuted,
                 modifier = Modifier
                     .size(13.dp)
                     .graphicsLayer {

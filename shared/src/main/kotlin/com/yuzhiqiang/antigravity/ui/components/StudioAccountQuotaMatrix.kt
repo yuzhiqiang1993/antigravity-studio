@@ -279,7 +279,7 @@ private fun RingQuotaRow(
     // 精简沉稳倒计时与精确时间点 (2天 20小时后重置 · 08/28 14:53)，满额时使用独立的健康暗绿色
     val fullColor = StudioThemeColors.quotaColor(100, isDark)
     val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
-    val textTertiary = if (isDark) Color(0xFF94A3B8) else Color(0xFF475569) // 方案 A：Slate-600 (7.1:1 AAA 高对比度)
+    val textTertiary = if (isDark) StudioThemeColors.TextPlaceholder else StudioThemeColors.TextMuted // 方案 A：Slate-600 (7.1:1 AAA 高对比度)
 
     val descAnnotated = remember(targetPct, countdown, formattedDate, isFull, isDark, fullColor, textSecondary, textTertiary, s) {
         buildAnnotatedString {

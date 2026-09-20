@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 import com.yuzhiqiang.antigravity.ui.theme.statusColors
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -557,7 +558,7 @@ private fun HostOptionCard(
     modifier: Modifier = Modifier
 ) {
     val cardBg = when {
-        !enabled -> if (isDark) Color(0xFF1E293B).copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(
+        !enabled -> if (isDark) StudioThemeColors.InnerCardDark.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(
             alpha = 0.2f
         )
 
