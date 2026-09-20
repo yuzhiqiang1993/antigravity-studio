@@ -71,6 +71,10 @@ object SqliteConversationReader {
 
         try {
             DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { connection ->
+                connection.createStatement().use { stmt ->
+                    stmt.queryTimeout = 3
+                    stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
+                }
                 stepIndex = readStepInfo(
                     connection = connection,
                     conversationId = conversationId,

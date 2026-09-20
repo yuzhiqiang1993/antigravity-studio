@@ -84,10 +84,6 @@ fun ActivityLog.resolveEffectiveClientSource(): String {
             else -> src
         }
     }
-    val sid = sessionId?.trim()
-    if (!sid.isNullOrBlank() && com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.isVsCodeSession(sid)) {
-        return "VS Code"
-    }
     return if (src.isNotEmpty()) src else "Unknown Client"
 }
 

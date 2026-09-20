@@ -256,7 +256,8 @@ internal class OfficialPassthroughResponseHandler(
                     errorSource = failure?.let { StreamErrorSource.STUDIO_PROXY.name },
                     speedUnmeasurableReason = if (observationJob == null) SpeedUnmeasurableReason.OBSERVATION_LOST
                         else SpeedUnmeasurableReason.STATISTICS_PENDING,
-                    toolCallName = capturedToolCallName
+                    toolCallName = capturedToolCallName,
+                    persistToDatabase = (observationJob == null)
                 )
             }
             responseCompleted.complete(Triple(finalStatus, failure, completedDurationMs))
@@ -296,7 +297,8 @@ internal class OfficialPassthroughResponseHandler(
                             !totalContentText.isNotEmpty() -> SpeedUnmeasurableReason.INSUFFICIENT_TOKENS
                             else -> SpeedUnmeasurableReason.STATISTICS_PENDING
                         }
-                        // 用量先完整落入日志；分词队列过载只影响性能指标，不丢弃用量。
+                        // 用量先完整落入内存日志供 UI 实时展示；分词队列过载只影响性能指标，不丢弃用量。
+                        // 若处于 STATISTICS_PENDING 状态，不在此处刷盘，而是交由 completePerformanceAsync 统一单次落盘，彻底消除写放大。
                         ActivityRecorder.finishActivity(
                             id = logId, statusCode = finalStatus, durationMs = completedDurationMs,
                             errorMessage = failure?.message,
@@ -313,7 +315,8 @@ internal class OfficialPassthroughResponseHandler(
                             retryCount = attempt - 1, sessionId = sessionId, hostAccountEmail = hostAccountEmail,
                             routedAccountId = routedAccountId, routedAccountEmail = routedAccountEmail,
                             isRelayed = isRelayed, responseHeaders = responseHeaders,
-                            responseBody = debugStreamBody?.toString()
+                            responseBody = debugStreamBody?.toString(),
+                            persistToDatabase = (reason != SpeedUnmeasurableReason.STATISTICS_PENDING)
                         )
                         if (reason == SpeedUnmeasurableReason.STATISTICS_PENDING) {
                             ActivityRecorder.completePerformanceAsync(logId, totalContentText, firstChunkText, streamTiming.meaningfulEventCount)
