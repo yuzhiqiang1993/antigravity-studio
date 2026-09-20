@@ -180,5 +180,20 @@ class SessionUiComponentsTest {
         )
         assertEquals("sess-002", summaryWithoutPath.copyText)
     }
+
+    @Test
+    fun testSessionSourceTypeDisplayName() {
+        assertEquals("Antigravity 2.0", SessionSourceType.STANDALONE_APP.displayName())
+        assertEquals("Antigravity IDE", SessionSourceType.IDE.displayName())
+        assertEquals("Antigravity CLI", SessionSourceType.CLI.displayName())
+        assertEquals("Zed", SessionSourceType.ZED.displayName())
+        assertEquals("VS Code", SessionSourceType.VSCODE.displayName())
+        assertEquals("Cursor", SessionSourceType.VSCODE.displayName("Cursor"))
+        assertEquals("VS Code", SessionSourceType.VSCODE.displayName(""))
+        assertEquals("JetBrains", SessionSourceType.JETBRAINS.displayName())
+        assertEquals("IntelliJ IDEA 2026.1", SessionSourceType.JETBRAINS.displayName("IntelliJ IDEA 2026.1"))
+        assertEquals("JetBrains", SessionSourceType.JETBRAINS.displayName("   "))
+        assertEquals("ACP", SessionSourceType.ACP.displayName())
+    }
 }
 

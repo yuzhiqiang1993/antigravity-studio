@@ -60,12 +60,20 @@ class SessionRepositoryImpl(
         SessionDataSource(
             sourceType = SessionSourceType.CLI,
             rootDir = File(userHome, ".gemini/antigravity-cli")
+        ),
+        SessionDataSource(
+            sourceType = SessionSourceType.ACP,
+            rootDir = File(userHome, ".gemini/antigravity-acp")
         )
     )
 
     private fun getDataSourceFor(sourceType: SessionSourceType): SessionDataSource? {
         val targetType = when (sourceType) {
+            SessionSourceType.VSCODE,
             SessionSourceType.VSCODE_EXTENSION -> SessionSourceType.STANDALONE_APP
+            SessionSourceType.JETBRAINS,
+            SessionSourceType.ZED,
+            SessionSourceType.ACP -> SessionSourceType.ACP
             else -> sourceType
         }
         return dataSources.find { it.sourceType == targetType }

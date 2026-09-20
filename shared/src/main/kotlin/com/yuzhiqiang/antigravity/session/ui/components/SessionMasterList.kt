@@ -117,21 +117,6 @@ fun SessionMasterList(
         ).map { it.first }
     }
 
-    // Top 活跃常用工程 (优先展示当前宿主下有会话的活跃工程)
-    val topWorkspaces = remember(sortedWorkspaces, workspaceSessionCounts) {
-        sortedWorkspaces.filter { (workspaceSessionCounts[WorkspacePathUtils.sanitizeWorkspacePath(it)] ?: 0) > 0 }.take(8)
-    }
-
-    // 当前选定宿主平台下的总会话数
-    val currentSourceTotalSessions = remember(state.sessions.size, state.ideCount, state.appCount, state.cliCount, state.extensionCount, state.activeSourceTab) {
-        when (state.activeSourceTab) {
-            null -> state.sessions.size
-            SessionSourceType.IDE -> state.ideCount
-            SessionSourceType.STANDALONE_APP -> state.appCount
-            SessionSourceType.CLI -> state.cliCount
-            SessionSourceType.VSCODE_EXTENSION -> state.extensionCount
-        }
-    }
     val isFilterActive = state.currentFilter.query.isNotBlank() ||
             state.currentFilter.selectedWorkspace != null ||
             state.currentFilter.cleanupRule.isCustomActive ||
@@ -155,20 +140,17 @@ fun SessionMasterList(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. 现代毛玻璃浮岛顶栏：全局检索与视图操作控制台 (高度 34dp 体系)
-        // 1. 顶栏：全局检索与视图操作控制台
+        // 1. 顶栏：全局检索与控制台 (集成规范工程下拉选择器与跨端接力微药丸)
         SessionMasterHeader(
             state = state,
+            workspaceSessionCounts = workspaceSessionCounts,
             onIntent = onIntent,
             onOpenCleanupRuleDialog = onOpenCleanupRuleDialog
         )
 
-        // 2. 宿主与工程一体化联合分面过滤栏
+        // 2. 宿主工作台分面过滤栏 (独占一行平铺各真实宿主来源，杜绝挤压)
         SessionFacetFilterBar(
             state = state,
-            workspaceSessionCounts = workspaceSessionCounts,
-            topWorkspaces = topWorkspaces,
-            currentSourceTotalSessions = currentSourceTotalSessions,
             onIntent = onIntent
         )
         // 2. 批量多选浮动操作栏

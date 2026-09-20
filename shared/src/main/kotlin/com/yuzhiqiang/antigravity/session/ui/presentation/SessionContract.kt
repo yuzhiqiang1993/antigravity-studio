@@ -16,6 +16,11 @@ data class SessionUiState(
     val ideCount: Int = 0,
     val appCount: Int = 0,
     val cliCount: Int = 0,
+    val vscodeCount: Int = 0,
+    val jetbrainsCount: Int = 0,
+    val zedCount: Int = 0,
+    val acpCount: Int = 0,
+    @Deprecated("Use vscodeCount instead")
     val extensionCount: Int = 0,
     val sessions: List<SessionSummary> = emptyList(),
     val filteredSessions: List<SessionSummary> = emptyList(),
@@ -35,9 +40,22 @@ data class SessionUiState(
    val generatingTitleSessionIds: Set<String> = emptySet(),
    val suggestedTitles: Map<String, String> = emptyMap(),
     val autoRefreshIntervalSeconds: Int = 60,
-   val currentTimeEpochMillis: Long = 0L,
-   val errorMessage: String? = null
-)
+    val currentTimeEpochMillis: Long = 0L,
+    val errorMessage: String? = null
+) {
+    fun countForSource(sourceType: SessionSourceType?): Int = when (sourceType) {
+        null -> sessions.size
+        SessionSourceType.STANDALONE_APP -> appCount
+        SessionSourceType.VSCODE -> vscodeCount
+        SessionSourceType.JETBRAINS -> jetbrainsCount
+        SessionSourceType.ZED -> 0
+        SessionSourceType.CLI -> cliCount
+        SessionSourceType.IDE -> ideCount
+        SessionSourceType.ACP -> 0
+        @Suppress("DEPRECATION")
+        SessionSourceType.VSCODE_EXTENSION -> vscodeCount
+    }
+}
 
 /**
  * 用户操作意图（User Intent / Action）

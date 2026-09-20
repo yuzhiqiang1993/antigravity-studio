@@ -33,6 +33,7 @@ import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
 import com.yuzhiqiang.antigravity.session.domain.model.copyText
+import com.yuzhiqiang.antigravity.session.domain.model.displayName
 import com.yuzhiqiang.antigravity.ui.components.*
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
@@ -170,10 +171,22 @@ fun SessionDetailHeader(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // 1) 来源标识
+                val sourceLabel = summary.sourceType.displayName(summary.hostDetail)
+                val (sourceIcon, sourceColor) = when (summary.sourceType) {
+                    SessionSourceType.STANDALONE_APP -> Pair(Icons.Outlined.Apps, MaterialTheme.colorScheme.primary)
+                    SessionSourceType.IDE -> Pair(Icons.Outlined.Computer, MaterialTheme.colorScheme.secondary)
+                    SessionSourceType.CLI -> Pair(Icons.Outlined.Terminal, MaterialTheme.colorScheme.tertiary)
+                    SessionSourceType.VSCODE,
+                    @Suppress("DEPRECATION")
+                    SessionSourceType.VSCODE_EXTENSION -> Pair(Icons.Outlined.Code, Color(0xFF007ACC))
+                    SessionSourceType.JETBRAINS -> Pair(Icons.Outlined.Terminal, Color(0xFFFE2857))
+                    SessionSourceType.ZED -> Pair(Icons.Outlined.EditNote, Color(0xFF4A90E2))
+                    SessionSourceType.ACP -> Pair(Icons.Outlined.Hub, MaterialTheme.colorScheme.outline)
+                }
                 Surface(
                     shape = RoundedCornerShape(AppTokens.Radius.pill),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.60f),
-                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
+                    color = sourceColor.copy(alpha = if (isDark) 0.20f else 0.10f),
+                    border = BorderStroke(0.8.dp, sourceColor.copy(alpha = if (isDark) 0.45f else 0.30f))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
@@ -181,25 +194,15 @@ fun SessionDetailHeader(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
-                            imageVector = when (summary.sourceType) {
-                                SessionSourceType.IDE -> Icons.Outlined.Code
-                                SessionSourceType.STANDALONE_APP -> Icons.Outlined.Apps
-                                SessionSourceType.CLI -> Icons.Outlined.Terminal
-                                SessionSourceType.VSCODE_EXTENSION -> Icons.Outlined.Extension
-                            },
+                            imageVector = sourceIcon,
                             contentDescription = null,
                             modifier = Modifier.size(11.dp),
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = sourceColor
                         )
                         Text(
-                            text = when (summary.sourceType) {
-                                SessionSourceType.IDE -> "IDE"
-                                SessionSourceType.STANDALONE_APP -> "App"
-                                SessionSourceType.CLI -> "CLI"
-                                SessionSourceType.VSCODE_EXTENSION -> "Plugin"
-                            },
+                            text = sourceLabel,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
+                            color = sourceColor
                         )
                     }
                 }

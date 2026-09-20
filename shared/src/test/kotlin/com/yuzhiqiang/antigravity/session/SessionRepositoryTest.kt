@@ -5,6 +5,7 @@ import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.session.data.source.CliHistoryReader
 import com.yuzhiqiang.antigravity.session.data.source.SessionTitleGenerator
 import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
+import com.yuzhiqiang.antigravity.session.domain.model.displayName
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -681,6 +682,55 @@ class SessionRepositoryTest {
             val deleteResult = repository.deleteSessions(listOf(vsCodeSessionId))
             assertTrue(deleteResult.isSuccess, "VSCODE_EXTENSION 会话删除必须成功")
         }
+    }
+
+    @Test
+    fun testAcpAndZedSessionsFilteredTemporarily() = runBlocking {
+        val acpDir = File(tempUserHome, ".gemini/antigravity-acp")
+        val convoDir = File(acpDir, "conversations").apply { mkdirs() }
+        val brainDir = File(acpDir, "brain").apply { mkdirs() }
+
+        // 1. 裸 ACP 会话（未被任何具体宿主指纹识别）
+        val rawAcpId = "acp-raw-session-1111"
+        File(convoDir, "$rawAcpId.db").writeText("raw acp db")
+        val rawBrain = File(brainDir, rawAcpId).apply { mkdirs() }
+        File(rawBrain, "task.md").writeText("# 裸 ACP 会话")
+
+        // 2. Zed 会话（即使在 custom-meta.json 中标记了 hostClient = ZED）
+        val zedSessionId = "acp-zed-session-2222"
+        File(convoDir, "$zedSessionId.db").writeText("zed acp db")
+        val zedBrain = File(brainDir, zedSessionId).apply { mkdirs() }
+        File(zedBrain, "task.md").writeText("# Zed 研发任务")
+        File(zedBrain, "custom-meta.json").writeText("""{"hostClient": "ZED", "hostDetail": "Zed"}""")
+
+        // 3. VS Code 正常会话
+        val appDir = File(tempUserHome, ".gemini/antigravity")
+        val appConvoDir = File(appDir, "conversations").apply { mkdirs() }
+        val appBrainDir = File(appDir, "brain").apply { mkdirs() }
+        val vsCodeSessionId = "vscode-session-3333"
+        File(appConvoDir, "$vsCodeSessionId.db").writeText("vscode db")
+        val vsCodeBrain = File(appBrainDir, vsCodeSessionId).apply { mkdirs() }
+        File(vsCodeBrain, "task.md").writeText("# VS Code 任务")
+        File(vsCodeBrain, "custom-meta.json").writeText("""{"hostClient": "VSCODE", "hostDetail": "VS Code"}""")
+
+        val repository = SessionRepositoryImpl(
+            dispatchers = DefaultAppDispatchers(),
+            customUserHome = tempUserHome
+        )
+
+        val syncResult = repository.syncSessions(force = true)
+        assertTrue(syncResult.isSuccess)
+
+        val sessions = repository.sessionsFlow.first()
+        // 验证：未识别的裸 ACP 会话必须被过滤，不呈现在列表中
+        assertNull(sessions.find { it.id == rawAcpId }, "未识别具体宿主的裸 ACP 会话暂时不显示")
+        // 验证：Zed 会话也已暂时过滤移除
+        assertNull(sessions.find { it.id == zedSessionId }, "Zed 会话目前暂时不显示")
+        // 验证：VS Code 会话正常纳管
+        val vsCodeSession = sessions.find { it.id == vsCodeSessionId }
+        assertNotNull(vsCodeSession, "VS Code 会话应正常纳管")
+        assertEquals(com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType.VSCODE, vsCodeSession.sourceType)
+        assertEquals("VS Code", vsCodeSession.sourceType.displayName(vsCodeSession.hostDetail))
     }
 }
 

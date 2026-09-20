@@ -28,9 +28,13 @@ import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
 
+import java.io.File
+import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
+
 @Composable
 internal fun SessionMasterHeader(
     state: SessionUiState,
+    workspaceSessionCounts: Map<String, Int> = emptyMap(),
     onIntent: (SessionIntent) -> Unit,
     onOpenCleanupRuleDialog: () -> Unit,
     modifier: Modifier = Modifier
@@ -39,6 +43,7 @@ internal fun SessionMasterHeader(
     val isDark = MaterialTheme.isDark
     var showSortMenu by remember { mutableStateOf(false) }
     var showAutoRefreshDropdown by remember { mutableStateOf(false) }
+    var showWorkspaceDropdown by remember { mutableStateOf(false) }
 
         StudioGlassSurface(
             modifier = modifier.fillMaxWidth(),
@@ -55,17 +60,55 @@ internal fun SessionMasterHeader(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 左侧全局搜索框：舒适舒展居左，支持标题/ID/项目模糊检索
-                StudioSearchField(
-                    value = state.currentFilter.query,
-                    onValueChange = { onIntent(SessionIntent.SearchQueryChanged(it)) },
-                    placeholder = s.sessionsSearchPlaceholder,
-                    modifier = Modifier
-                        .widthIn(min = 260.dp, max = 340.dp)
-                        .height(34.dp)
-                )
+                // 左侧检索与过滤控制组：搜索框 + 规范工程选择器 + 跨端接力快捷药丸
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StudioSearchField(
+                        value = state.currentFilter.query,
+                        onValueChange = { onIntent(SessionIntent.SearchQueryChanged(it)) },
+                        placeholder = s.sessionsSearchPlaceholder,
+                        modifier = Modifier
+                            .widthIn(min = 180.dp, max = 240.dp)
+                            .height(34.dp)
+                    )
 
-                Spacer(Modifier.width(16.dp))
+                    // 1. 规范工程工作区下拉选择器 (解决 30+ 工程挤压横条的痛点，支持秒搜与一键重置)
+                    val currentCleanWs = state.currentFilter.selectedWorkspace?.let { WorkspacePathUtils.sanitizeWorkspacePath(it) }
+                    val selectedWsName = currentCleanWs?.let { File(it).name.ifBlank { it } }
+                    val selectedWsCount = currentCleanWs?.let { workspaceSessionCounts[it] } ?: 0
+
+                    Box {
+                        val wsLabel = if (currentCleanWs != null) {
+                            "$selectedWsName ($selectedWsCount)"
+                        } else {
+                            "${s.sessionsDimensionWorkspace} (${state.availableWorkspaces.size})"
+                        }
+
+                        StudioDropdownTrigger(
+                            text = wsLabel,
+                            leadingIcon = Icons.Outlined.Folder,
+                            isActive = currentCleanWs != null,
+                            onClick = { showWorkspaceDropdown = !showWorkspaceDropdown }
+                        )
+
+                        WorkspaceFilterDropdown(
+                            expanded = showWorkspaceDropdown,
+                            onDismissRequest = { showWorkspaceDropdown = false },
+                            currentWorkspace = state.currentFilter.selectedWorkspace,
+                            availableWorkspaces = state.availableWorkspaces,
+                            workspaceSessionCounts = workspaceSessionCounts,
+                            totalSessionsCount = state.sessions.size,
+                            onSelectWorkspace = {
+                                onIntent(SessionIntent.SetWorkspaceFilter(it))
+                                showWorkspaceDropdown = false
+                            }
+                        )
+                    }
+                }
+
+                Spacer(Modifier.width(12.dp))
 
                 // 右侧控制组：统一 34dp 规格，紧凑轻量
                 Row(

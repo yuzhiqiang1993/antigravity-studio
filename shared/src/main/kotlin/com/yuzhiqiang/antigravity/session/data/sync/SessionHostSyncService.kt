@@ -52,6 +52,7 @@ object SessionHostSyncService {
 
         when (sourceType) {
             SessionSourceType.STANDALONE_APP,
+            SessionSourceType.VSCODE,
             SessionSourceType.VSCODE_EXTENSION -> {
                 val pbOk = syncAppPbTitle(sessionId, newTitle, userHome)
                 val pbtxtOk = syncAppPbtxtTitle(sessionId, newTitle, userHome)
@@ -64,6 +65,11 @@ object SessionHostSyncService {
             }
             SessionSourceType.CLI -> {
                 overallSuccess = syncCliHistoryTitle(sessionId, newTitle, userHome)
+            }
+            SessionSourceType.JETBRAINS,
+            SessionSourceType.ZED,
+            SessionSourceType.ACP -> {
+                overallSuccess = true
             }
         }
 
@@ -92,6 +98,7 @@ object SessionHostSyncService {
 
         when (sourceType) {
             SessionSourceType.STANDALONE_APP,
+            SessionSourceType.VSCODE,
             SessionSourceType.VSCODE_EXTENSION -> {
                 val appPbOk = syncAppPbWorkspace(sessionId, newWorkspacePath, userHome)
                 val ideDbOk = if (stateDbFile != null && stateDbFile.exists()) {
@@ -104,6 +111,11 @@ object SessionHostSyncService {
             }
             SessionSourceType.CLI -> {
                 overallSuccess = syncCliHistoryWorkspace(sessionId, newWorkspacePath, userHome)
+            }
+            SessionSourceType.JETBRAINS,
+            SessionSourceType.ZED,
+            SessionSourceType.ACP -> {
+                overallSuccess = true
             }
         }
 

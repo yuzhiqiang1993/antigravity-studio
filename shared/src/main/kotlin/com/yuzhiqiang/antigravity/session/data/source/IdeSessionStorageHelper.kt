@@ -229,30 +229,37 @@ internal object IdeSessionStorageHelper {
         return summaries
     }
 
-    fun getVsCodeStateDbFile(): File? {
+    fun getVsCodeStateDbFiles(): List<Pair<File, String>> {
         val userHome = System.getProperty("user.home")
         val os = System.getProperty("os.name").lowercase()
         val candidates = when {
             os.contains("mac") -> listOf(
-                File(userHome, "Library/Application Support/Code/User/globalStorage/state.vscdb"),
-                File(userHome, "Library/Application Support/Code - Insiders/User/globalStorage/state.vscdb"),
-                File(userHome, "Library/Application Support/VSCodium/User/globalStorage/state.vscdb")
+                File(userHome, "Library/Application Support/Code/User/globalStorage/state.vscdb") to "VS Code",
+                File(userHome, "Library/Application Support/Code - Insiders/User/globalStorage/state.vscdb") to "VS Code Insiders",
+                File(userHome, "Library/Application Support/VSCodium/User/globalStorage/state.vscdb") to "VSCodium",
+                File(userHome, "Library/Application Support/Cursor/User/globalStorage/state.vscdb") to "Cursor"
             )
             os.contains("win") -> {
                 val appData = System.getenv("APPDATA") ?: "$userHome/AppData/Roaming"
                 listOf(
-                    File(appData, "Code/User/globalStorage/state.vscdb"),
-                    File(appData, "Code - Insiders/User/globalStorage/state.vscdb"),
-                    File(appData, "VSCodium/User/globalStorage/state.vscdb")
+                    File(appData, "Code/User/globalStorage/state.vscdb") to "VS Code",
+                    File(appData, "Code - Insiders/User/globalStorage/state.vscdb") to "VS Code Insiders",
+                    File(appData, "VSCodium/User/globalStorage/state.vscdb") to "VSCodium",
+                    File(appData, "Cursor/User/globalStorage/state.vscdb") to "Cursor"
                 )
             }
             else -> listOf(
-                File(userHome, ".config/Code/User/globalStorage/state.vscdb"),
-                File(userHome, ".config/Code - Insiders/User/globalStorage/state.vscdb"),
-                File(userHome, ".config/VSCodium/User/globalStorage/state.vscdb")
+                File(userHome, ".config/Code/User/globalStorage/state.vscdb") to "VS Code",
+                File(userHome, ".config/Code - Insiders/User/globalStorage/state.vscdb") to "VS Code Insiders",
+                File(userHome, ".config/VSCodium/User/globalStorage/state.vscdb") to "VSCodium",
+                File(userHome, ".config/Cursor/User/globalStorage/state.vscdb") to "Cursor"
             )
         }
-        return candidates.firstOrNull { it.exists() }
+        return candidates.filter { it.first.exists() }
+    }
+
+    fun getVsCodeStateDbFile(): File? {
+        return getVsCodeStateDbFiles().firstOrNull()?.first
     }
 
     @Volatile
@@ -261,6 +268,11 @@ internal object IdeSessionStorageHelper {
     private var cachedVsCodeDbModified: Long = 0L
     @Volatile
     private var cachedVsCodeSessionIds: Set<String> = emptySet()
+
+    @Volatile
+    private var cachedVsCodeMap: Map<String, String> = emptyMap()
+    @Volatile
+    private var cachedVsCodeMtimes: Map<String, Long> = emptyMap()
 
     private val UUID_REGEX = Regex("""[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}""", RegexOption.IGNORE_CASE)
 
@@ -294,6 +306,199 @@ internal object IdeSessionStorageHelper {
             cachedVsCodeDbModified = currentModified
             cachedVsCodeSessionIds = result
         } catch (_: Throwable) {}
+        return result
+    }
+
+    /**
+     * 全量扫描所有 VS Code 家族（正式版、Insiders、VSCodium、Cursor）数据库，返回 sessionId -> hostDetail
+     */
+    fun loadVsCodeSessionMap(): Map<String, String> {
+        val dbFiles = getVsCodeStateDbFiles()
+        if (dbFiles.isEmpty()) return emptyMap()
+
+        val currentMtimes = dbFiles.associate { it.first.absolutePath to it.first.lastModified() }
+        if (cachedVsCodeMap.isNotEmpty() && currentMtimes == cachedVsCodeMtimes) {
+            return cachedVsCodeMap
+        }
+
+        val result = mutableMapOf<String, String>()
+        for ((dbFile, flavor) in dbFiles) {
+            try {
+                DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+                    conn.createStatement().use { stmt ->
+                        stmt.queryTimeout = 3
+                        stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
+                        stmt.executeQuery("SELECT value FROM ItemTable WHERE key = 'google.google-antigravity'").use { rs ->
+                            if (rs.next()) {
+                                val jsonVal = rs.getString("value")
+                                if (!jsonVal.isNullOrBlank()) {
+                                    UUID_REGEX.findAll(jsonVal).forEach { match ->
+                                        val id = match.value.lowercase()
+                                        if (!result.containsKey(id)) {
+                                            result[id] = flavor
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
+        cachedVsCodeMtimes = currentMtimes
+        cachedVsCodeMap = result
+        return result
+    }
+
+    @Volatile
+    private var cachedZedDbModified: Long = 0L
+    @Volatile
+    private var cachedZedMap: Map<String, String> = emptyMap()
+
+    fun getZedDbFile(): File? {
+        val userHome = System.getProperty("user.home")
+        val os = System.getProperty("os.name").lowercase()
+        val candidates = when {
+            os.contains("mac") -> listOf(
+                File(userHome, "Library/Application Support/Zed/db/0-stable/db.sqlite")
+            )
+            os.contains("win") -> {
+                val appData = System.getenv("APPDATA") ?: "$userHome/AppData/Roaming"
+                val localAppData = System.getenv("LOCALAPPDATA") ?: "$userHome/AppData/Local"
+                listOf(
+                    File(localAppData, "Zed/db/0-stable/db.sqlite"),
+                    File(appData, "Zed/db/0-stable/db.sqlite")
+                )
+            }
+            else -> listOf(
+                File(userHome, ".local/share/zed/db/0-stable/db.sqlite"),
+                File(userHome, ".config/zed/db/0-stable/db.sqlite")
+            )
+        }
+        return candidates.firstOrNull { it.exists() }
+    }
+
+    /**
+     * 读取 Zed 编辑器历史数据库，返回 sessionId -> "Zed"
+     */
+    fun loadZedSessionMap(customDbFile: File? = null): Map<String, String> {
+        val dbFile = customDbFile ?: getZedDbFile() ?: return emptyMap()
+        val mtime = dbFile.lastModified()
+        if (customDbFile == null && cachedZedMap.isNotEmpty() && mtime == cachedZedDbModified) {
+            return cachedZedMap
+        }
+
+        val result = mutableMapOf<String, String>()
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+                conn.createStatement().use { stmt ->
+                    stmt.queryTimeout = 3
+                    stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
+                    stmt.executeQuery("SELECT session_id, agent_id FROM sidebar_threads WHERE session_id IS NOT NULL AND session_id != ''").use { rs ->
+                        while (rs.next()) {
+                            val sessionId = rs.getString("session_id")?.trim()?.lowercase()
+                            if (!sessionId.isNullOrBlank()) {
+                                result[sessionId] = "Zed"
+                            }
+                        }
+                    }
+                }
+            }
+            if (customDbFile == null) {
+                cachedZedDbModified = mtime
+                cachedZedMap = result
+            }
+        } catch (_: Throwable) {}
+        return result
+    }
+
+    @Volatile
+    private var cachedJetBrainsMtimes: Map<String, Long> = emptyMap()
+    @Volatile
+    private var cachedJetBrainsMap: Map<String, String> = emptyMap()
+
+    fun getJetBrainsHistoryDirs(): List<Pair<File, String>> {
+        val userHome = System.getProperty("user.home")
+        val os = System.getProperty("os.name").lowercase()
+        val parentDirs = when {
+            os.contains("mac") -> listOf(
+                File(userHome, "Library/Application Support/JetBrains"),
+                File(userHome, "Library/Application Support/Google")
+            )
+            os.contains("win") -> {
+                val appData = System.getenv("APPDATA") ?: "$userHome/AppData/Roaming"
+                listOf(
+                    File(appData, "JetBrains"),
+                    File(appData, "Google")
+                )
+            }
+            else -> listOf(
+                File(userHome, ".config/JetBrains"),
+                File(userHome, ".config/Google")
+            )
+        }
+
+        val results = mutableListOf<Pair<File, String>>()
+        for (parent in parentDirs) {
+            if (!parent.exists() || !parent.isDirectory) continue
+            parent.listFiles()?.forEach { productDir ->
+                if (productDir.isDirectory) {
+                    val historyDir = File(productDir, "aia-task-history")
+                    if (historyDir.exists() && historyDir.isDirectory) {
+                        val name = productDir.name
+                        val prettyName = formatJetBrainsProductName(name)
+                        results.add(historyDir to prettyName)
+                    }
+                }
+            }
+        }
+        return results
+    }
+
+    private fun formatJetBrainsProductName(rawName: String): String {
+        return when {
+            rawName.contains("WebStorm", ignoreCase = true) -> "WebStorm"
+            rawName.contains("IntelliJIdea", ignoreCase = true) || rawName.contains("Idea", ignoreCase = true) -> "IntelliJ IDEA"
+            rawName.contains("PyCharm", ignoreCase = true) -> "PyCharm"
+            rawName.contains("AndroidStudio", ignoreCase = true) -> "Android Studio"
+            rawName.contains("CLion", ignoreCase = true) -> "CLion"
+            rawName.contains("Rider", ignoreCase = true) -> "Rider"
+            rawName.contains("GoLand", ignoreCase = true) -> "GoLand"
+            rawName.contains("RustRover", ignoreCase = true) -> "RustRover"
+            else -> rawName
+        }
+    }
+
+    /**
+     * 扫描 JetBrains 系列 IDE 的 aia-task-history 目录，返回 sessionId -> 产品名称 (如 "WebStorm")
+     */
+    fun loadJetBrainsSessionMap(customDirs: List<Pair<File, String>>? = null): Map<String, String> {
+        val dirs = customDirs ?: getJetBrainsHistoryDirs()
+        if (dirs.isEmpty()) return emptyMap()
+
+        val currentMtimes = dirs.associate { it.first.absolutePath to it.first.lastModified() }
+        if (customDirs == null && cachedJetBrainsMap.isNotEmpty() && currentMtimes == cachedJetBrainsMtimes) {
+            return cachedJetBrainsMap
+        }
+
+        val result = mutableMapOf<String, String>()
+        for ((historyDir, productName) in dirs) {
+            try {
+                historyDir.listFiles()?.forEach { file ->
+                    if (file.isFile && file.name.endsWith(".agentsession")) {
+                        val content = file.readText()
+                        UUID_REGEX.findAll(content).forEach { match ->
+                            val id = match.value.lowercase()
+                            if (!result.containsKey(id)) {
+                                result[id] = productName
+                            }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
+        cachedJetBrainsMtimes = currentMtimes
+        cachedJetBrainsMap = result
         return result
     }
 }

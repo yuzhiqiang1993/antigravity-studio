@@ -53,7 +53,12 @@ class SessionDelegate(
                     val ideCount = rawSessions.count { it.sourceType == SessionSourceType.IDE }
                     val appCount = rawSessions.count { it.sourceType == SessionSourceType.STANDALONE_APP }
                     val cliCount = rawSessions.count { it.sourceType == SessionSourceType.CLI }
-                    val extensionCount = rawSessions.count { it.sourceType == SessionSourceType.VSCODE_EXTENSION }
+                    val vscodeCount = rawSessions.count {
+                        it.sourceType == SessionSourceType.VSCODE || @Suppress("DEPRECATION") (it.sourceType == SessionSourceType.VSCODE_EXTENSION)
+                    }
+                    val jetbrainsCount = rawSessions.count { it.sourceType == SessionSourceType.JETBRAINS }
+                    val zedCount = rawSessions.count { it.sourceType == SessionSourceType.ZED }
+                    val acpCount = rawSessions.count { it.sourceType == SessionSourceType.ACP }
 
                     val filtered = applyFilterAndSort(rawSessions, state.activeSourceTab, state.currentFilter)
                     val isSearching = state.currentFilter.query.isNotBlank()
@@ -77,7 +82,11 @@ class SessionDelegate(
                         ideCount = ideCount,
                         appCount = appCount,
                         cliCount = cliCount,
-                        extensionCount = extensionCount,
+                        vscodeCount = vscodeCount,
+                        jetbrainsCount = jetbrainsCount,
+                        zedCount = zedCount,
+                        acpCount = acpCount,
+                        extensionCount = vscodeCount,
                         sessions = rawSessions,
                         filteredSessions = filtered,
                         groups = groups,

@@ -333,6 +333,56 @@ class SessionDelegateTest {
             }
         }
     }
+
+    @Test
+    fun testHostSourceCountsAndSwitching() = runBlocking {
+        val appDir = File(tempUserHome, ".gemini/antigravity")
+        val convoDir = File(appDir, "conversations").apply { mkdirs() }
+        val brainDir = File(appDir, "brain").apply { mkdirs() }
+
+        val id1 = "vscode-session-1"
+        val id2 = "app-only-session-2"
+
+        File(convoDir, "$id1.db").writeText("stub")
+        File(brainDir, id1).apply { mkdirs() }
+        File(File(brainDir, id1), "custom-meta.json").writeText("""{"hostClient": "VS Code"}""")
+
+        File(convoDir, "$id2.db").writeText("stub")
+        File(brainDir, id2).apply { mkdirs() }
+        File(File(brainDir, id2), "custom-meta.json").writeText("""{"hostClient": "App"}""")
+
+        val repository = SessionRepositoryImpl(
+            dispatchers = DefaultAppDispatchers(),
+            customUserHome = tempUserHome
+        )
+        repository.syncSessions(force = true)
+
+        val testScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + DefaultAppDispatchers().default)
+        try {
+            val delegate = SessionDelegate(
+                scope = testScope,
+                sessionRepository = repository,
+                dispatchers = DefaultAppDispatchers(),
+                showNotice = { _, _ -> }
+            )
+            delegate.uiState.first { it.sessions.size >= 2 }
+
+            assertEquals(1, delegate.uiState.value.vscodeCount)
+            assertEquals(1, delegate.uiState.value.appCount)
+            assertEquals(2, delegate.uiState.value.filteredSessions.size)
+
+            // 切换到 VS Code Tab
+            delegate.onIntent(SessionIntent.SwitchSourceTab(SessionSourceType.VSCODE))
+            assertEquals(1, delegate.uiState.value.filteredSessions.size)
+            assertEquals(id1, delegate.uiState.value.filteredSessions.first().id)
+
+            // 切换回全部
+            delegate.onIntent(SessionIntent.SwitchSourceTab(null))
+            assertEquals(2, delegate.uiState.value.filteredSessions.size)
+        } finally {
+            testScope.cancel()
+        }
+    }
 }
 
 

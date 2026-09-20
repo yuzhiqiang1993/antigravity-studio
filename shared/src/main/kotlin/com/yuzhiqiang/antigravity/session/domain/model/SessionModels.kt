@@ -8,16 +8,36 @@ enum class SessionSourceType {
     IDE,
     STANDALONE_APP,
     CLI,
+    VSCODE,
+    JETBRAINS,
+    ZED,
+    ACP,
+    @Deprecated("Use VSCODE instead")
     VSCODE_EXTENSION;
 
     companion object {
         fun fromString(value: String): SessionSourceType = when (value.lowercase()) {
             "app", "standalone" -> STANDALONE_APP
             "cli" -> CLI
-            "extension", "vscode_extension", "vscode" -> VSCODE_EXTENSION
+            "extension", "vscode_extension", "vscode", "vs code" -> VSCODE
+            "jetbrains", "idea", "webstorm", "pycharm", "androidstudio" -> JETBRAINS
+            "zed" -> ZED
+            "acp" -> ACP
             else -> IDE
         }
     }
+}
+
+/** 统一宿主客户端对外的品牌名称规范 */
+@Suppress("DEPRECATION")
+fun SessionSourceType.displayName(hostDetail: String? = null): String = when (this) {
+    SessionSourceType.STANDALONE_APP -> "Antigravity 2.0"
+    SessionSourceType.IDE -> "Antigravity IDE"
+    SessionSourceType.CLI -> "Antigravity CLI"
+    SessionSourceType.VSCODE, SessionSourceType.VSCODE_EXTENSION -> hostDetail?.ifBlank { null } ?: "VS Code"
+    SessionSourceType.JETBRAINS -> hostDetail?.ifBlank { null } ?: "JetBrains"
+    SessionSourceType.ZED -> "Zed"
+    SessionSourceType.ACP -> "ACP"
 }
 
 /** 排序规则模式（最近更新 / 交互最多 / 按标题） */
@@ -85,7 +105,9 @@ data class SessionSummary(
     val isPinned: Boolean = false,
     val isSubagent: Boolean = false,
     val workspacePaths: List<String> = emptyList(),
-    val brainPath: String = ""
+    val brainPath: String = "",
+    val hostDetail: String? = null,
+    val isRelay: Boolean = false
 )
 
 /**

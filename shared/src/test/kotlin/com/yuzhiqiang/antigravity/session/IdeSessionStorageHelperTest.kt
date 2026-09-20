@@ -145,4 +145,35 @@ class IdeSessionStorageHelperTest {
         val sessionIds = IdeSessionStorageHelper.loadVsCodeExtensionSessionIds(dbFile)
         assertEquals(setOf("c3b313ef-efab-40fc-a17a-dbe8374d7541", "6a96f1d2-0fb3-4f9e-a03e-c67d3e691234"), sessionIds)
     }
+
+    @Test
+    fun testLoadZedSessionMapFromSqlite() {
+        val dbFile = File(tempDir, "db.sqlite")
+        Class.forName("org.sqlite.JDBC")
+        DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.execute("CREATE TABLE sidebar_threads (session_id TEXT PRIMARY KEY, agent_id TEXT)")
+                stmt.execute("INSERT INTO sidebar_threads VALUES ('zed-session-1', 'antigravity-acp')")
+                stmt.execute("INSERT INTO sidebar_threads VALUES ('other-session-2', 'claude-acp')")
+            }
+        }
+
+        val zedMap = IdeSessionStorageHelper.loadZedSessionMap(customDbFile = dbFile)
+        assertEquals(2, zedMap.size)
+        assertTrue(zedMap.containsKey("zed-session-1"))
+        assertEquals("Zed", zedMap["zed-session-1"])
+    }
+
+    @Test
+    fun testLoadJetBrainsSessionMapFromDirectory() {
+        val jbDir = File(tempDir, "JetBrains/IntelliJIdea2024.1/aia-task-history").apply { mkdirs() }
+        val uuid = "12345678-1234-1234-1234-123456789abc"
+        val sessionFile = File(jbDir, "task_123.agentsession")
+        sessionFile.writeText("conversationId: $uuid\nprovider: antigravity\n")
+
+        val customDirs = listOf(jbDir to "IntelliJ IDEA")
+        val jbMap = IdeSessionStorageHelper.loadJetBrainsSessionMap(customDirs = customDirs)
+        assertTrue(jbMap.containsKey(uuid))
+        assertEquals("IntelliJ IDEA", jbMap[uuid])
+    }
 }

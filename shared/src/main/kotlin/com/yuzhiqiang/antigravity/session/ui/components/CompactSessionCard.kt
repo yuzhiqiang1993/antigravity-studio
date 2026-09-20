@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontFamily
@@ -37,6 +38,7 @@ import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
 import com.yuzhiqiang.antigravity.session.domain.model.copyText
+import com.yuzhiqiang.antigravity.session.domain.model.displayName
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
 import com.yuzhiqiang.antigravity.ui.components.StatusBadge
 import com.yuzhiqiang.antigravity.ui.components.StudioCheckbox
@@ -280,13 +282,19 @@ fun CompactSessionCard(
                                 }
                             }
 
-                            // 宿主来源微胶囊 (在全部视角下清晰指示会话所属终端/客户端)
+                            // 宿主来源微胶囊 (在全部视角下清晰指示会话所属真实宿主)
                             if (showSourceBadge) {
-                                val (sourceIcon, sourceLabel, sourceColor) = when (session.sourceType) {
-                                    SessionSourceType.IDE -> Triple(Icons.Outlined.Code, "IDE", MaterialTheme.colorScheme.secondary)
-                                    SessionSourceType.STANDALONE_APP -> Triple(Icons.Outlined.Apps, "App", MaterialTheme.colorScheme.primary)
-                                    SessionSourceType.CLI -> Triple(Icons.Outlined.Terminal, "CLI", MaterialTheme.colorScheme.tertiary)
-                                    SessionSourceType.VSCODE_EXTENSION -> Triple(Icons.Outlined.Extension, "Plugin", MaterialTheme.colorScheme.outline)
+                                val sourceLabel = session.sourceType.displayName(session.hostDetail)
+                                val (sourceIcon, sourceColor) = when (session.sourceType) {
+                                    SessionSourceType.STANDALONE_APP -> Pair(Icons.Outlined.Apps, MaterialTheme.colorScheme.primary)
+                                    SessionSourceType.IDE -> Pair(Icons.Outlined.Computer, MaterialTheme.colorScheme.secondary)
+                                    SessionSourceType.CLI -> Pair(Icons.Outlined.Terminal, MaterialTheme.colorScheme.tertiary)
+                                    SessionSourceType.VSCODE,
+                                    @Suppress("DEPRECATION")
+                                    SessionSourceType.VSCODE_EXTENSION -> Pair(Icons.Outlined.Code, Color(0xFF007ACC))
+                                    SessionSourceType.JETBRAINS -> Pair(Icons.Outlined.Terminal, Color(0xFFFE2857))
+                                    SessionSourceType.ZED -> Pair(Icons.Outlined.EditNote, Color(0xFF4A90E2))
+                                    SessionSourceType.ACP -> Pair(Icons.Outlined.Hub, MaterialTheme.colorScheme.outline)
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(AppTokens.Radius.xs),
