@@ -1,9 +1,14 @@
 package com.yuzhiqiang.antigravity.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.Cancel
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,13 +24,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.ui.animation.*
+import com.yuzhiqiang.antigravity.ui.theme.StudioBadgeColors
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
+import com.yuzhiqiang.antigravity.ui.theme.isDark
+import com.yuzhiqiang.antigravity.ui.theme.statusColors
 
 /**
  * 仪表盘核心矩阵容器：
@@ -37,6 +46,7 @@ internal fun RingQuotaMatrixBlock(
     groups: List<QuotaGroup>,
     isDark: Boolean,
     isRefreshing: Boolean = false,
+    claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -53,28 +63,42 @@ internal fun RingQuotaMatrixBlock(
                 QuotaDashboardSkeleton(
                     borderClr = if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f) else MaterialTheme.colorScheme.primary.copy(
                         alpha = 0.15f
-                    ), isDark = isDark, isRefreshing = isRefreshing
+                    ), isDark = isDark, isRefreshing = isRefreshing, claudeStatus = claudeStatus
                 )
             } else {
-                val geminiGroup = currentGroups.firstOrNull { it.family == "gemini" } ?: currentGroups.firstOrNull()
-                val claudeGroup = currentGroups.firstOrNull { it.family == "claude" } ?: currentGroups.getOrNull(1) ?: geminiGroup
+                val s = strings()
+                val geminiGroup = currentGroups.firstOrNull { it.family == "gemini" }
+                val claudeGroup = currentGroups.firstOrNull { it.family == "claude" }
 
-                if (geminiGroup != null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        // 上部分: Gemini 模型族
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // 上部分: Gemini 模型族
+                    if (geminiGroup != null) {
                         RingFamilySection(group = geminiGroup, isDark = isDark)
+                    } else {
+                        SkeletonFamilyBlock(
+                            title = s.accountsModelFamily("Gemini"),
+                            isDark = isDark,
+                            isRefreshing = isRefreshing
+                        )
+                    }
 
-                        if (claudeGroup != null && (claudeGroup != geminiGroup || currentGroups.size > 1)) {
-                            HorizontalDivider(
-                                color = if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.outlineVariant.copy(
-                                    alpha = 0.4f
-                                ),
-                                thickness = 0.5.dp
-                            )
+                    HorizontalDivider(
+                        color = if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.outlineVariant.copy(
+                            alpha = 0.4f
+                        ),
+                        thickness = 0.5.dp
+                    )
 
-                            // 下部分: Claude 模型族
-                            RingFamilySection(group = claudeGroup, isDark = isDark)
-                        }
+                    // 下部分: Claude 模型族
+                    if (claudeGroup != null) {
+                        RingFamilySection(group = claudeGroup, isDark = isDark, claudeStatus = claudeStatus)
+                    } else {
+                        SkeletonFamilyBlock(
+                            title = s.accountsModelFamily("Claude"),
+                            isDark = isDark,
+                            isRefreshing = isRefreshing,
+                            claudeStatus = claudeStatus
+                        )
                     }
                 }
             }
@@ -87,7 +111,12 @@ internal fun RingQuotaMatrixBlock(
  * 结构与真实数据 1:1 镜像，引入智能流光扫光 (studioShimmer)，保证高度 100% 绝对一致
  */
 @Composable
-private fun QuotaDashboardSkeleton(borderClr: Color, isDark: Boolean, isRefreshing: Boolean = false) {
+private fun QuotaDashboardSkeleton(
+    borderClr: Color,
+    isDark: Boolean,
+    isRefreshing: Boolean = false,
+    claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED
+) {
     val s = strings()
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -99,12 +128,22 @@ private fun QuotaDashboardSkeleton(borderClr: Color, isDark: Boolean, isRefreshi
         HorizontalDivider(color = borderClr.copy(alpha = 0.7f), thickness = 0.5.dp)
 
         // 2. Claude 模型骨架
-        SkeletonFamilyBlock(title = s.accountsModelFamily("Claude"), isDark = isDark, isRefreshing = isRefreshing)
+        SkeletonFamilyBlock(
+            title = s.accountsModelFamily("Claude"),
+            isDark = isDark,
+            isRefreshing = isRefreshing,
+            claudeStatus = claudeStatus
+        )
     }
 }
 
 @Composable
-private fun SkeletonFamilyBlock(title: String, isDark: Boolean, isRefreshing: Boolean = false) {
+private fun SkeletonFamilyBlock(
+    title: String,
+    isDark: Boolean,
+    isRefreshing: Boolean = false,
+    claudeStatus: ClaudeStatus? = null
+) {
     val s = strings()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
@@ -117,8 +156,11 @@ private fun SkeletonFamilyBlock(title: String, isDark: Boolean, isRefreshing: Bo
                     fontWeight = FontWeight.Bold,
                     fontSize = StudioDesignTokens.TextSize.body
                 ),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                color = if (claudeStatus != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             )
+            if (claudeStatus != null) {
+                ClaudeStatusBadge(status = claudeStatus, isDark = isDark)
+            }
             if (isRefreshing) {
                 Box(
                     modifier = Modifier
@@ -222,7 +264,8 @@ private fun SkeletonQuotaRow(title: String, isDark: Boolean, isRefreshing: Boole
 @Composable
 private fun RingFamilySection(
     group: QuotaGroup,
-    isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f,
+    claudeStatus: ClaudeStatus? = null
 ) {
     val s = strings()
     val fiveHour = group.buckets.firstOrNull { it.window == QuotaWindow.FIVE_HOUR }
@@ -230,16 +273,27 @@ private fun RingFamilySection(
     val weekly = group.buckets.firstOrNull { it.window == QuotaWindow.WEEKLY }
         ?: group.buckets.getOrNull(1)
 
+    val isClaude = group.family == "claude" || group.label.contains("claude", ignoreCase = true)
+
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // 模型族标题 (核心模块主体：采用主色调 onSurface 饱满粗体)
-        Text(
-            text = s.accountsModelFamily(group.label),
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.5.sp
-            ),
-            color = MaterialTheme.colorScheme.onSurface
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = s.accountsModelFamily(group.label),
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.5.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            if (isClaude && claudeStatus != null) {
+                ClaudeStatusBadge(status = claudeStatus, isDark = isDark)
+            }
+        }
 
         fiveHour?.let { item ->
             RingQuotaRow(groupName = group.label, title = s.accountsQuotaFiveHour, item = item, isDark = isDark)
@@ -247,6 +301,66 @@ private fun RingFamilySection(
 
         weekly?.let { item ->
             RingQuotaRow(groupName = group.label, title = s.accountsQuotaWeekly, item = item, isDark = isDark)
+        }
+    }
+}
+
+/**
+ * Claude 模型状态标记：
+ * - 每次都可用 (AVAILABLE): 绿色微圆点 (提示“此账号 Claude 模型可稳定使用”)
+ * - 非首次限流 (RATE_LIMITED): 警告色微圆点 (提示“此账号 Claude 模型偶发限流（部分测试通过）”)
+ * - 首次即限流 (RESTRICTED): 错误色微圆点 (提示“此账号 Claude 模型不可用（首次测试即遭遇限流）”)
+ * - 未检测 (UNTESTED): 不显示圆点，保持干净纯粹
+ */
+@Composable
+fun ClaudeStatusBadge(
+    status: ClaudeStatus,
+    isDark: Boolean = MaterialTheme.isDark,
+    modifier: Modifier = Modifier
+) {
+    if (status == ClaudeStatus.UNTESTED) return
+
+    val statusColors = MaterialTheme.statusColors
+    val (dotColor, haloColor, tooltipText) = when (status) {
+        ClaudeStatus.AVAILABLE -> Triple(
+            statusColors.success,
+            statusColors.success.copy(alpha = if (isDark) 0.25f else 0.16f),
+            "此账号 Claude 模型可稳定使用（测试全部通过）"
+        )
+        ClaudeStatus.RATE_LIMITED -> Triple(
+            statusColors.warning,
+            statusColors.warning.copy(alpha = if (isDark) 0.28f else 0.20f),
+            "此账号 Claude 模型偶发限流（部分测试通过）"
+        )
+        ClaudeStatus.RESTRICTED -> Triple(
+            statusColors.error,
+            statusColors.error.copy(alpha = if (isDark) 0.25f else 0.16f),
+            "此账号 Claude 模型不可用（首次测试即遭遇限流）"
+        )
+        ClaudeStatus.UNTESTED -> return
+    }
+
+    StudioTooltip(text = tooltipText) {
+        Box(
+            modifier = modifier
+                .padding(start = 2.dp)
+                .size(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            // 外圈柔和微发光晕
+            Box(
+                modifier = Modifier
+                    .size(12.dp)
+                    .clip(CircleShape)
+                    .background(haloColor)
+            )
+            // 内圈实心高亮精致状态圆点
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
         }
     }
 }

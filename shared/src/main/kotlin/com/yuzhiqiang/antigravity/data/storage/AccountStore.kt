@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.core.platform.AppDataPaths
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
+import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -442,7 +443,50 @@ class AccountStore(
     }
 
 
-    private fun saveAccountsInternal(accounts: List<AccountInfo>, activeAccountId: String?) {
+    /**
+     * 更新指定账号的 Claude 状态
+     */
+    suspend fun updateClaudeStatus(accountId: String, status: ClaudeStatus): Result<Unit> = mutex.withLock {
+        try {
+            val current = _accountsState.value.toMutableList()
+            val index = current.indexOfFirst { it.id == accountId }
+            if (index < 0) return Result.failure(IllegalArgumentException("未找到账号: $accountId"))
+
+            current[index] = current[index].copy(claudeStatus = status)
+            saveAccountsInternal(current, _activeAccountState.value?.id)
+            _accountsState.value = current
+            if (current[index].isActive) {
+                _activeAccountState.value = current[index]
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 批量更新账号的 Claude 状态
+     */
+    suspend fun updateClaudeStatuses(statuses: Map<String, ClaudeStatus>): Result<Unit> = mutex.withLock {
+        try {
+            if (statuses.isEmpty()) return Result.success(Unit)
+            val current = _accountsState.value.map { acc ->
+                val newStatus = statuses[acc.id]
+                if (newStatus != null) acc.copy(claudeStatus = newStatus) else acc
+            }
+            saveAccountsInternal(current, _activeAccountState.value?.id)
+            _accountsState.value = current
+            _activeAccountState.value = current.firstOrNull { it.isActive }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun saveAccountsInternal(
+        accounts: List<AccountInfo>,
+        activeAccountId: String?
+    ) {
         val data = AccountStoreData(
             version = 1,
             accounts = accounts,

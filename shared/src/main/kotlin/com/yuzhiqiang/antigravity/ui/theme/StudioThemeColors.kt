@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
+import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 
 /**
  * 独立的配额进度条暗色调色彩体系 (Independent Dark-Toned Quota Palette)
@@ -45,7 +46,8 @@ val LocalAppQuotaColors = compositionLocalOf<QuotaLevelColors> { StudioThemeColo
 data class BadgeStyle(
     val bg: Color,
     val text: Color,
-    val border: Color = Color.Transparent
+    val border: Color = Color.Transparent,
+    val dot: Color = text
 )
 
 /**
@@ -147,6 +149,40 @@ object StudioBadgeColors {
             text = MaterialTheme.colorScheme.onSurfaceVariant,
             border = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.50f)
         )
+    }
+
+    /**
+     * Claude 状态徽章 (可用 / 受限 / 未检测)
+     */
+    @Composable
+    fun claudeStatusBadge(status: ClaudeStatus, isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
+        val statusColors = MaterialTheme.statusColors
+        return when (status) {
+            ClaudeStatus.AVAILABLE -> BadgeStyle(
+                bg = statusColors.success.copy(alpha = if (isDark) 0.16f else 0.08f),
+                text = statusColors.success,
+                border = statusColors.success.copy(alpha = if (isDark) 0.35f else 0.22f),
+                dot = statusColors.success
+            )
+            ClaudeStatus.RATE_LIMITED -> BadgeStyle(
+                bg = statusColors.warning.copy(alpha = if (isDark) 0.18f else 0.10f),
+                text = statusColors.warning,
+                border = statusColors.warning.copy(alpha = if (isDark) 0.35f else 0.22f),
+                dot = statusColors.warning
+            )
+            ClaudeStatus.RESTRICTED -> BadgeStyle(
+                bg = statusColors.error.copy(alpha = if (isDark) 0.16f else 0.08f),
+                text = statusColors.error,
+                border = statusColors.error.copy(alpha = if (isDark) 0.35f else 0.22f),
+                dot = statusColors.error
+            )
+            ClaudeStatus.UNTESTED -> BadgeStyle(
+                bg = if (isDark) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
+                text = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                border = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.35f),
+                dot = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.60f)
+            )
+        }
     }
 }
 

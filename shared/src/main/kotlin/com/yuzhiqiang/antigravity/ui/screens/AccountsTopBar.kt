@@ -2,7 +2,9 @@ package com.yuzhiqiang.antigravity.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -14,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
@@ -79,6 +82,7 @@ internal fun AccountsTopBar(
     onTogglePrivacyMode: () -> Unit,
     viewModel: AppViewModel,
     s: Strings,
+    onOpenClaudeScreeningDialog: () -> Unit = {},
     tourManager: SpotlightTourManager = LocalSpotlightTourManager.current,
     poolRelayContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -169,6 +173,47 @@ internal fun AccountsTopBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.sm - 2.dp)
                 ) {
+                    // Claude 可用性测试按钮 (支持后台运行状态实时感知)
+                    val screeningProgress by viewModel.claudeScreeningService.progress.collectAsState()
+                    val isScreeningRunning = screeningProgress.isRunning
+                    val screeningTooltip = if (isScreeningRunning) {
+                        "Claude 可用性测试正在后台异步运行 (${screeningProgress.finishedCount}/${screeningProgress.totalCount})，点击可查看进度详情"
+                    } else {
+                        s.accountsClaudeScreeningDesc
+                    }
+                    StudioTooltip(text = screeningTooltip) {
+                        FilledTonalButton(
+                            onClick = onOpenClaudeScreeningDialog,
+                            modifier = Modifier.height(StudioDesignTokens.Sizes.topButtonHeight),
+                            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
+                            contentPadding = PaddingValues(horizontal = AppTokens.Spacing.content - 4.dp, vertical = 0.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = if (isScreeningRunning) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f),
+                                contentColor = if (isScreeningRunning) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        ) {
+                            if (isScreeningRunning) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(AppTokens.Spacing.xs))
+                            Text(
+                                text = if (isScreeningRunning) "Claude 测试中 (${screeningProgress.finishedCount}/${screeningProgress.totalCount})" else s.accountsClaudeScreeningTitle,
+                                fontSize = StudioDesignTokens.TextSize.body,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
                     // MD3 主按钮: 添加账号 (Studio 统一 Primary 品牌色)
                     StudioTooltip(text = s.accountsAddAccountTooltip) {
                         Button(
@@ -329,7 +374,7 @@ internal fun AccountsTopBar(
                 }
             }
 
-            // 第二行：账号池调度栏 (通过极细分割线平滑过渡，零外部卡片间距)
+            // 账号池调度栏 (通过极细分割线平滑过渡，零外部卡片间距)
             if (poolRelayContent != null) {
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),

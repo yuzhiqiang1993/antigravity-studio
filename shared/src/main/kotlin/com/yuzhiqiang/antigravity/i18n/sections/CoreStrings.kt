@@ -38,7 +38,23 @@ interface CoreStrings {
     fun accountsRelayReasonThreshold(threshold: Int): String
     val accountsRelayReasonRateLimit: String
     val accountsRelayReasonAuth: String
+    val accountsRelayReasonForbidden: String
     val accountsRelayTokenRefreshed: String
+    val accountsClaudeScreeningTitle: String
+    val accountsClaudeScreeningDesc: String
+    val accountsClaudeScreeningStart: String
+    val accountsClaudeScreeningStop: String
+    val accountsClaudeScreeningRounds: String
+    val accountsClaudeScreeningModels: String
+    val accountsClaudeScreeningSelectAtLeastOneModel: String
+    fun accountsClaudeScreeningSuccessCount(passed: Int, failed: Int): String
+    val accountsClaudeScreeningApply: String
+    fun accountsClaudeScreeningStatusTesting(current: Int, total: Int): String
+    val accountsClaudeScreeningStatusSuccess: String
+    val accountsClaudeScreeningStatusFailed: String
+    val accountsClaudeStatusAvailable: String
+    val accountsClaudeStatusRestricted: String
+    val accountsClaudeStatusUntested: String
     val accountsProxyConfigTitle: String
     val accountsProxyConfigDesc: String
     val accountsProxyInheritGlobal: String

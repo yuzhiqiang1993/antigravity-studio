@@ -19,6 +19,22 @@ data class AccountProxyConfig(
     fun isValid(): Boolean = enabled && host.isNotBlank() && port in 1..65535
 }
 
+@Serializable
+enum class ClaudeStatus {
+    @SerialName("UNTESTED")
+    UNTESTED,
+    @SerialName("AVAILABLE")
+    AVAILABLE,
+    @SerialName("RATE_LIMITED")
+    RATE_LIMITED,
+    @SerialName("RESTRICTED")
+    RESTRICTED;
+
+    val isAvailable: Boolean get() = this == AVAILABLE
+    val isRateLimited: Boolean get() = this == RATE_LIMITED
+    val isRestricted: Boolean get() = this == RESTRICTED
+}
+
 /**
  * 完整账号聚合模型
  */
@@ -44,7 +60,9 @@ data class AccountInfo(
     @SerialName("custom_note")
     val customNote: String? = null,
     @SerialName("proxy_config")
-    val proxyConfig: AccountProxyConfig? = null
+    val proxyConfig: AccountProxyConfig? = null,
+    @SerialName("claude_status")
+    val claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED
 ) {
     val email: String
         get() = profile.email

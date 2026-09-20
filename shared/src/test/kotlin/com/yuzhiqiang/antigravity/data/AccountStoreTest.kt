@@ -6,6 +6,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
+import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import kotlinx.coroutines.runBlocking
 import java.io.File
@@ -518,5 +519,46 @@ class AccountStoreTest {
         )
         val result2 = accountStore.upsertAccount(invalidAccount)
         assertTrue(result2.isFailure)
+    }
+
+    @Test
+    fun testClaudeStatusManagementAndPersistence() = runBlocking {
+        val account1 = AccountInfo(
+            id = "acc_1",
+            profile = AccountProfile(email = "demo021@lab.test"),
+            tokens = OAuthTokens("a1", "r1", System.currentTimeMillis() / 1000L + 3600L),
+            isActive = true
+        )
+        val account2 = AccountInfo(
+            id = "acc_2",
+            profile = AccountProfile(email = "demo022@lab.test"),
+            tokens = OAuthTokens("a2", "r2", System.currentTimeMillis() / 1000L + 3600L),
+            isActive = false
+        )
+        accountStore.upsertAccount(account1)
+        accountStore.upsertAccount(account2)
+
+        // 默认状态为 UNTESTED
+        assertEquals(ClaudeStatus.UNTESTED, accountStore.currentAccounts().first { it.id == "acc_1" }.claudeStatus)
+        assertEquals(ClaudeStatus.UNTESTED, accountStore.currentAccounts().first { it.id == "acc_2" }.claudeStatus)
+
+        // 1. 单个更新 Claude 状态
+        val updateRes = accountStore.updateClaudeStatus("acc_1", ClaudeStatus.AVAILABLE)
+        assertTrue(updateRes.isSuccess)
+        assertEquals(ClaudeStatus.AVAILABLE, accountStore.currentAccounts().first { it.id == "acc_1" }.claudeStatus)
+
+        // 2. 批量更新 Claude 状态
+        val batchRes = accountStore.updateClaudeStatuses(mapOf(
+            "acc_1" to ClaudeStatus.AVAILABLE,
+            "acc_2" to ClaudeStatus.RESTRICTED
+        ))
+        assertTrue(batchRes.isSuccess)
+        assertEquals(ClaudeStatus.AVAILABLE, accountStore.currentAccounts().first { it.id == "acc_1" }.claudeStatus)
+        assertEquals(ClaudeStatus.RESTRICTED, accountStore.currentAccounts().first { it.id == "acc_2" }.claudeStatus)
+
+        // 3. 持久化校验：重新加载
+        val reloadedStore = AccountStore(customRootDir = tempDir)
+        assertEquals(ClaudeStatus.AVAILABLE, reloadedStore.currentAccounts().first { it.id == "acc_1" }.claudeStatus)
+        assertEquals(ClaudeStatus.RESTRICTED, reloadedStore.currentAccounts().first { it.id == "acc_2" }.claudeStatus)
     }
 }

@@ -112,6 +112,10 @@ class AppViewModel(
     val isRefreshingQuotas: StateFlow<Boolean> get() = quotaPoller.isRefreshing
     val refreshingAccountIds: StateFlow<Set<String>> get() = quotaPoller.refreshingAccountIds
 
+    val claudeScreeningService by lazy {
+        com.yuzhiqiang.antigravity.services.account.ClaudeScreeningService(accountStore, googleAuthService)
+    }
+
     private val _isOAuthAuthorizing = MutableStateFlow(false)
 
     val isOAuthAuthorizing: StateFlow<Boolean> = _isOAuthAuthorizing.asStateFlow()
@@ -375,6 +379,12 @@ class AppViewModel(
                 quotaPoller.refreshActiveAccountsNow()
             }
         }
+        // 监听配额变化：当主账号有额度或恢复额度时，及时解除接力并将状态调整为待命中
+        viewModelScope.launch {
+            quotaPoller.quotaSnapshots.collect {
+                accountPoolManager.checkAndRestoreHostRelay()
+            }
+        }
     }
 
     fun currentHostActiveAccounts(): List<AccountInfo> = accountDelegate.currentHostActiveAccounts()
@@ -390,6 +400,7 @@ class AppViewModel(
         configStore.saveConfig(
             configStore.currentConfig.copy(accountPoolRelayConfig = relayConfig)
         )
+        accountPoolManager.checkAndRestoreHostRelay()
         val notice = when {
             wasEnabled && !relayConfig.enabled -> s.accountsRelayDisabledNotice
             !wasEnabled && relayConfig.enabled -> s.accountsRelayEnabledNotice
@@ -403,6 +414,7 @@ class AppViewModel(
         configStore.saveConfig(
             configStore.currentConfig.copy(accountPoolRelayConfig = current.copy(enabled = enabled))
         )
+        accountPoolManager.checkAndRestoreHostRelay()
         val notice = if (enabled) s.accountsRelayEnabledNotice else s.accountsRelayDisabledNotice
         showNotice(notice, NoticeKind.SUCCESS)
     }
@@ -432,6 +444,49 @@ class AppViewModel(
 
 
     fun fetchOfficialModels(): Job = providerModelDelegate.fetchOfficialModels()
+ 
+    fun fetchOfficialClaudeModels(account: AccountInfo? = null): Job {
+        return viewModelScope.launch(Dispatchers.IO) {
+            val res = claudeScreeningService.fetchOfficialClaudeModels(account)
+            if (res.isFailure) {
+                val err = res.exceptionOrNull()?.message ?: "拉取失败"
+                showNotice("拉取官方 Claude 模型失败: $err", NoticeKind.ERROR)
+            } else {
+                val count = res.getOrDefault(emptyList()).size
+                if (count > 0) {
+                    showNotice("已同步 $count 个官方 Claude 族模型", NoticeKind.SUCCESS)
+                } else {
+                    showNotice("官方账号未返回任何 Claude 族模型", NoticeKind.WARNING)
+                }
+            }
+        }
+    }
+
+    fun startClaudeScreening(
+        accounts: List<AccountInfo>,
+        selectedModels: List<com.yuzhiqiang.antigravity.services.account.ClaudeModelOption>,
+        rounds: Int
+    ) {
+        claudeScreeningService.startScreening(
+            scope = viewModelScope,
+            accounts = accounts,
+            selectedModels = selectedModels,
+            rounds = rounds,
+            onComplete = { successCount, _ ->
+                val msg = if (successCount > 0) {
+                    "Claude 可用性测试完成：$successCount 个账号已验证为稳定可用"
+                } else {
+                    "Claude 可用性测试完成：未检测到稳定可用账号"
+                }
+                showNotice(msg, if (successCount > 0) NoticeKind.SUCCESS else NoticeKind.WARNING)
+            }
+        )
+    }
+
+    fun stopClaudeScreening() {
+        claudeScreeningService.stopScreening()
+        showNotice("已停止 Claude 可用性测试", NoticeKind.INFO)
+    }
 
     fun selectTab(tab: NavTab) {
         _currentTab.value = tab
