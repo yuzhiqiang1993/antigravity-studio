@@ -325,17 +325,17 @@ fun ClaudeStatusBadge(
         ClaudeStatus.AVAILABLE -> Triple(
             statusColors.success,
             statusColors.success.copy(alpha = if (isDark) 0.25f else 0.16f),
-            "此账号 Claude 模型可稳定使用（测试全部通过）"
+            "Claude 稳定可用（检测通过）"
         )
         ClaudeStatus.RATE_LIMITED -> Triple(
             statusColors.warning,
             statusColors.warning.copy(alpha = if (isDark) 0.28f else 0.20f),
-            "此账号 Claude 模型偶发限流（部分测试通过）"
+            "Claude 偶发限流（部分轮次受限）"
         )
         ClaudeStatus.RESTRICTED -> Triple(
             statusColors.error,
             statusColors.error.copy(alpha = if (isDark) 0.25f else 0.16f),
-            "此账号 Claude 模型不可用（首次测试即遭遇限流）"
+            "Claude 暂时不可用（首次检测即限流）"
         )
         ClaudeStatus.UNTESTED -> return
     }

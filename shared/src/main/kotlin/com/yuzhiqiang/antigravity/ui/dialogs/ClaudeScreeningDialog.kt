@@ -338,7 +338,7 @@ fun ClaudeScreeningDialog(
                             enabled = !progress.isRunning
                         )
                         Text(
-                            text = "选择要测试的账号 (${progress.totalCount}/${accounts.size})",
+                            text = "选择待检测账号 (${progress.totalCount}/${accounts.size})",
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -564,7 +564,7 @@ fun ClaudeScreeningDialog(
                             onClick = {
                                 scope.launch {
                                     val count = viewModel.claudeScreeningService.applyScreeningResults().getOrDefault(0)
-                                    viewModel.showNotice("已将 $count 个账号的 Claude 状态更新至本地", NoticeKind.SUCCESS)
+                                    viewModel.showNotice("已保存 $count 个账号的检测结果", NoticeKind.SUCCESS)
                                 }
                             },
                             shape = RoundedCornerShape(8.dp)

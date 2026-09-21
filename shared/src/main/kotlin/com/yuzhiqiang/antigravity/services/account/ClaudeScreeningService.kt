@@ -351,9 +351,9 @@ class ClaudeScreeningService(
                                 successfulAccountIds.add(acc.id)
                                 accountStore.updateClaudeStatus(acc.id, ClaudeStatus.AVAILABLE)
                                 val successMsg = if (models.size > 1) {
-                                    "通过 ${models.joinToString("与") { it.displayName }} 各 $rounds 轮测试，已标记为稳定可用"
+                                    "通过 ${models.joinToString("、") { it.displayName }} 各 $rounds 轮检测，确认稳定可用"
                                 } else {
-                                    "通过 ${models.first().displayName} $rounds 次发信测试，已标记为稳定可用"
+                                    "通过 ${models.first().displayName} $rounds 次发信检测，确认稳定可用"
                                 }
                                 updateAccountState(acc.id) {
                                     it.copy(
@@ -367,7 +367,7 @@ class ClaudeScreeningService(
                             } else {
                                 failedAccountIds.add(acc.id)
                                 val err = result.exceptionOrNull()
-                                val errMsg = err?.message ?: "测试未通过"
+                                val errMsg = err?.message ?: "检测未通过"
                                 val isRateLimited = err is RateLimitedException || (err?.message?.contains("429") == true)
                                 val lastStep = _progress.value.states[acc.id]?.currentAttempt ?: 0
 

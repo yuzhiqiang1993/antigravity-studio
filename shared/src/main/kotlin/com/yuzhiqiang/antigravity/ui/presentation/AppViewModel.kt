@@ -474,9 +474,9 @@ class AppViewModel(
             rounds = rounds,
             onComplete = { successCount, _ ->
                 val msg = if (successCount > 0) {
-                    "Claude 可用性测试完成：$successCount 个账号已验证为稳定可用"
+                    "Claude 检测完成：$successCount 个账号可用"
                 } else {
-                    "Claude 可用性测试完成：未检测到稳定可用账号"
+                    "Claude 检测完成：未发现可用账号"
                 }
                 showNotice(msg, if (successCount > 0) NoticeKind.SUCCESS else NoticeKind.WARNING)
             }
@@ -485,7 +485,7 @@ class AppViewModel(
 
     fun stopClaudeScreening() {
         claudeScreeningService.stopScreening()
-        showNotice("已停止 Claude 可用性测试", NoticeKind.INFO)
+        showNotice("已停止 Claude 检测", NoticeKind.INFO)
     }
 
     fun selectTab(tab: NavTab) {
