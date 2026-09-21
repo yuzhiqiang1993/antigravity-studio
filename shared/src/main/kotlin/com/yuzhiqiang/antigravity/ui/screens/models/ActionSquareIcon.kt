@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -89,31 +90,7 @@ fun ActionSquareIcon(
         }
     }
 
-    if (!tooltip.isNullOrBlank()) {
-        TooltipBox(
-            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
-                positioning = TooltipAnchorPosition.Above
-            ),
-            tooltip = {
-                PlainTooltip(
-                    shape = RoundedCornerShape(6.dp),
-                    containerColor = MaterialTheme.colorScheme.inverseSurface,
-                    contentColor = MaterialTheme.colorScheme.inverseOnSurface
-                ) {
-                    Text(
-                        text = tooltip,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    )
-                }
-            },
-            state = rememberTooltipState()
-        ) {
-            button()
-        }
-    } else {
+    StudioTooltip(text = tooltip) {
         button()
     }
 }

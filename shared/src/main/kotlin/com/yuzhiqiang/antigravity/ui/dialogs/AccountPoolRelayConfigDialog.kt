@@ -51,6 +51,8 @@ import com.yuzhiqiang.antigravity.ui.components.StudioSwitch
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioBadgeColors
+import antigravity_studio.shared.generated.resources.*
+import org.jetbrains.compose.resources.painterResource
 
 private enum class StandbyRank {
     PRIMARY,
@@ -338,6 +340,71 @@ private fun RelayToolbarButton(
 }
 
 /**
+ * 紧凑型筛选药丸按钮（支持选中高亮与图标）
+ */
+@Composable
+private fun RelayFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    isDark: Boolean,
+    modifier: Modifier = Modifier,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    tooltip: String? = null
+) {
+    val bg = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.3f else 0.45f)
+    }
+    val borderClr = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.4f)
+    }
+    val textColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    val chipContent: @Composable () -> Unit = {
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = bg,
+            border = BorderStroke(1.dp, borderClr),
+            modifier = modifier
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(onClick = onClick)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (leadingIcon != null) {
+                    leadingIcon()
+                }
+                Text(
+                    text = label,
+                    fontSize = 11.5.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = textColor
+                )
+            }
+        }
+    }
+
+    if (!tooltip.isNullOrBlank()) {
+        StudioTooltip(text = tooltip) {
+            chipContent()
+        }
+    } else {
+        chipContent()
+    }
+}
+
+/**
  * 紧凑搜索框
  */
 @Composable
@@ -557,7 +624,7 @@ private fun CandidateAccountRow(
                     status.onErrorContainer,
                     status.error.copy(alpha = if (isDark) 0.45f else 0.35f)
                 )
-                isCurrentServing -> Quadruple(
+                isCurrentServing && strategy == AccountPoolRelayStrategy.FAILOVER_RELAY -> Quadruple(
                     s.relayDialogStatusRelaying,
                     status.successContainer.copy(alpha = if (isDark) 0.55f else 0.70f),
                     status.onSuccessContainer,
@@ -689,6 +756,7 @@ internal fun AccountPoolRelayPanel(
     var notifyOnRelay by remember { mutableStateOf(config.notifyOnRelay) }
     var excludedIds by remember { mutableStateOf(config.excludedAccountIds.toSet()) }
     var searchQuery by remember { mutableStateOf("") }
+    var filterOnlyClaudeAvailable by remember { mutableStateOf(false) }
 
     // 宿主账号防御性回退，确保即使调用方未传 hostAccounts 也能从上下文解析 (G2)
     val effectiveHostAccounts = remember(hostAccounts, accounts, ideActiveEmail, appCliActiveEmail) {
@@ -719,6 +787,13 @@ internal fun AccountPoolRelayPanel(
         accounts.filter { !hostIds.contains(it.id) }
     }
 
+    val hasScreenedClaude = remember(candidateAccounts) {
+        candidateAccounts.any { it.claudeStatus != ClaudeStatus.UNTESTED }
+    }
+    val availableClaudeCount = remember(candidateAccounts) {
+        candidateAccounts.count { it.claudeStatus == ClaudeStatus.AVAILABLE }
+    }
+
     val servingIds = remember(servingAccountId, hostServingAccounts) {
         val set = mutableSetOf<String>()
         if (servingAccountId != null) set.add(servingAccountId)
@@ -727,12 +802,18 @@ internal fun AccountPoolRelayPanel(
     }
 
 
-    // 搜索过滤
-    val filteredCandidates = remember(candidateAccounts, searchQuery) {
-        if (searchQuery.isBlank()) candidateAccounts
-        else {
+    // 搜索过滤与 Claude 可用性快捷筛选
+    val filteredCandidates = remember(candidateAccounts, searchQuery, filterOnlyClaudeAvailable) {
+        val baseList = if (filterOnlyClaudeAvailable) {
+            candidateAccounts.filter { it.claudeStatus == ClaudeStatus.AVAILABLE }
+        } else {
+            candidateAccounts
+        }
+        if (searchQuery.isBlank()) {
+            baseList
+        } else {
             val q = searchQuery.trim().lowercase()
-            candidateAccounts.filter { acc ->
+            baseList.filter { acc ->
                 acc.email.lowercase().contains(q) ||
                         (acc.customNote?.lowercase()?.contains(q) == true) ||
                         (acc.profile.name?.lowercase()?.contains(q) == true)
@@ -740,7 +821,7 @@ internal fun AccountPoolRelayPanel(
         }
     }
 
-    val targetCandidates = if (searchQuery.isNotBlank()) filteredCandidates else candidateAccounts
+    val targetCandidates = if (searchQuery.isNotBlank() || filterOnlyClaudeAvailable) filteredCandidates else candidateAccounts
     val selectedCandidateCount = remember(candidateAccounts, excludedIds) {
         candidateAccounts.count { !excludedIds.contains(it.id) }
     }
@@ -1001,6 +1082,29 @@ internal fun AccountPoolRelayPanel(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            if (hasScreenedClaude) {
+                                val chipLabel = if (availableClaudeCount > 0) {
+                                    "${s.relayDialogFilterClaudeAvailable} ($availableClaudeCount)"
+                                } else {
+                                    s.relayDialogFilterClaudeAvailable
+                                }
+                                RelayFilterChip(
+                                    label = chipLabel,
+                                    selected = filterOnlyClaudeAvailable,
+                                    onClick = { filterOnlyClaudeAvailable = !filterOnlyClaudeAvailable },
+                                    isDark = isDark,
+                                    tooltip = s.relayDialogFilterClaudeAvailableTooltip,
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(Res.drawable.ic_claude),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(13.dp),
+                                            tint = Color.Unspecified
+                                        )
+                                    }
+                                )
+                            }
+
                             RelayToolbarButton(
                                 label = s.relayDialogSelectAll,
                                 onClick = {
@@ -1089,8 +1193,13 @@ internal fun AccountPoolRelayPanel(
                                     .padding(20.dp),
                                 contentAlignment = Alignment.Center
                             ) {
+                                val emptyMsg = if (filterOnlyClaudeAvailable && searchQuery.isBlank()) {
+                                    s.relayDialogEmptyClaudeAvailable
+                                } else {
+                                    s.relayDialogCandidateEmptySearch
+                                }
                                 Text(
-                                    text = s.relayDialogCandidateEmptySearch,
+                                    text = emptyMsg,
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

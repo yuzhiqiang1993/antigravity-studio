@@ -321,7 +321,7 @@ fun AccountPoolDashboard(
                     }
 
                     // 策略胶囊 (可点击直达配置)
-                    StudioTooltip(text = "当前策略：$strategyName (点击调整调度规则)") {
+                    StudioTooltip(text = s.accountsPoolStrategyTooltip(strategyName)) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.5f else 0.65f),
@@ -406,7 +406,7 @@ fun AccountPoolDashboard(
                                 if (servingAccount != null) {
                                     val servingEmail = if (isPrivacyMode) AppLog.maskEmail(servingAccount.email) else servingAccount.email
                                     RelayAccountPill(
-                                        role = "活跃",
+                                        role = s.accountsPoolRoleActive,
                                         email = servingEmail,
                                         quotaPercent = getAccountRemainingPercent(servingAccount),
                                         isActive = true,

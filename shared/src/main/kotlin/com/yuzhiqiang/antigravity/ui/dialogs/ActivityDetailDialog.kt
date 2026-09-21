@@ -264,35 +264,34 @@ fun ActivityDetailDialog(
                                 com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY -> s.activityDetailStrategyFailover
                                 com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> s.activityDetailStrategyRoundRobin
                                 com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> s.activityDetailStrategySticky
-                                else -> s.activityDetailStrategyFailover
                             }
                             DetailItemRow(s.activityDetailStrategy, strategyLabel)
                         }
 
+                        val (statusText, statusColor) = when (effectiveStrategy) {
+                            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY -> {
+                                if (isDifferentAccount) {
+                                    s.activityDetailStatusRelayed to MaterialTheme.colorScheme.tertiary
+                                } else {
+                                    s.activityDetailStatusDirect to MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            }
+                            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN ->
+                                s.activityDetailStatusRoundRobin to MaterialTheme.colorScheme.primary
+                            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION ->
+                                s.activityDetailStatusSticky to MaterialTheme.colorScheme.secondary
+                            else -> s.activityDetailStatusDirect to MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+
                         if (isDifferentAccount) {
                             host?.let { DetailItemRow(s.activityDetailHostAccount, it) }
-                            routed?.let { DetailItemRow(s.activityDetailRoutedAccount, it) }
-                            val (statusText, statusColor) = when (effectiveStrategy) {
-                                com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY ->
-                                    s.activityDetailStatusRelayed to MaterialTheme.colorScheme.tertiary
-                                com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN ->
-                                    s.activityDetailStatusRoundRobin to MaterialTheme.colorScheme.primary
-                                com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION ->
-                                    s.activityDetailStatusSticky to MaterialTheme.colorScheme.secondary
-                                else -> s.activityDetailStatusDirect to MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                            DetailItemRow(
-                                s.activityDetailRouteStatus,
-                                statusText,
-                                highlightColor = statusColor
-                            )
-                        } else {
-                            routed?.let { DetailItemRow(s.activityDetailRoutedAccount, it) }
-                            DetailItemRow(
-                                s.activityDetailRouteStatus,
-                                s.activityDetailStatusDirect
-                            )
                         }
+                        routed?.let { DetailItemRow(s.activityDetailRoutedAccount, it) }
+                        DetailItemRow(
+                            s.activityDetailRouteStatus,
+                            statusText,
+                            highlightColor = statusColor
+                        )
                         log.routedAccountId?.takeIf { it != log.routedAccountEmail }?.let {
                             DetailItemRow(s.activityDetailRoutedAccountId, it, isMonospace = true)
                         }

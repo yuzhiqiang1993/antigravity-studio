@@ -71,12 +71,12 @@ object AccountDisplaySorter {
                     }
                     com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> {
                         // 负载均衡模式：在池健康账号排第 3（全池协同成员）
-                        if (acc.id in effectivePoolAccountIds || acc.id in standbyAccountIds || acc.id in activeServingAccountIds) return 3
+                        if (acc.id in effectivePoolAccountIds) return 3
                     }
                     com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> {
                         // 会话隔离模式：已绑定会话的账号排第 3，待分配候选账号排第 4
-                        if (acc.id in boundAccountIds || acc.id in activeServingAccountIds) return 3
-                        if (acc.id in effectivePoolAccountIds || acc.id in standbyAccountIds) return 4
+                        if (acc.id in boundAccountIds) return 3
+                        if (acc.id in effectivePoolAccountIds) return 4
                     }
                 }
             }

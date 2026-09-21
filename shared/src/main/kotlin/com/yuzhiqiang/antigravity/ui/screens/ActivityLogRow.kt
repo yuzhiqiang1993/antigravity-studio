@@ -779,8 +779,8 @@ private fun AccountBadge(
     val effectiveStrategy = strategy ?: if (isRelayed) AccountPoolRelayStrategy.FAILOVER_RELAY else null
 
     val isFailoverRelayed = effectiveStrategy == AccountPoolRelayStrategy.FAILOVER_RELAY && isDifferentAccount
-    val isRoundRobin = effectiveStrategy == AccountPoolRelayStrategy.ROUND_ROBIN && isDifferentAccount
-    val isStickySession = effectiveStrategy == AccountPoolRelayStrategy.STICKY_SESSION && isDifferentAccount
+    val isRoundRobin = effectiveStrategy == AccountPoolRelayStrategy.ROUND_ROBIN
+    val isStickySession = effectiveStrategy == AccountPoolRelayStrategy.STICKY_SESSION
 
     val icon = when {
         isFailoverRelayed -> Icons.Outlined.Bolt

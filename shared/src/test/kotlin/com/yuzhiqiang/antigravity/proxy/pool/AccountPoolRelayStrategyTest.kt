@@ -18,6 +18,7 @@ import org.junit.Before
 import org.junit.Test
 import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -379,5 +380,108 @@ class AccountPoolRelayStrategyTest {
         assertTrue(pool.any { it.id == hostAccount.id }, "健康宿主主号应当参与平滑分流池")
         assertTrue(pool.any { it.id == backup1.id }, "高于阈值的备用号应当在池中")
         assertTrue(pool.none { it.id == backup2.id }, "低于阈值的备用号不应在健康路由池中")
+    }
+
+    @Test
+    fun testRoundRobinAndStickyDoNotPolluteHostServingAccounts() {
+        // 1. 负载均衡模式：分发请求后，hostServingAccounts 必须保持为空，不能标记主号挂起
+        configStore.updateConfig {
+            it.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    strategy = AccountPoolRelayStrategy.ROUND_ROBIN
+                )
+            )
+        }
+        poolManager.quotasProvider = {
+            mapOf(
+                hostAccount.id to mockSnapshot(hostAccount.id, 100),
+                backup1.id to mockSnapshot(backup1.id, 100)
+            )
+        }
+        poolManager.getOrSelectServingAccount(hostAccount = hostAccount, modelId = "gemini-2.5-pro")
+        assertTrue(poolManager.hostServingAccounts.value.isEmpty(), "负载均衡模式下严禁将主号标记为接力代跑/挂起")
+
+        // 2. 会话隔离模式：分配会话后，hostServingAccounts 为空，而 sessionServingAccounts 正确记录会话绑定
+        configStore.updateConfig {
+            it.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    strategy = AccountPoolRelayStrategy.STICKY_SESSION
+                )
+            )
+        }
+        val accSession1 = poolManager.getOrSelectServingAccount(
+            hostAccount = hostAccount,
+            modelId = "gemini-2.5-pro",
+            sessionId = "session-alpha"
+        )
+        assertNotNull(accSession1)
+        assertTrue(poolManager.hostServingAccounts.value.isEmpty(), "会话隔离模式下严禁将主号标记为接力代跑/挂起")
+        assertEquals(accSession1.id, poolManager.sessionServingAccounts.value["session-alpha:gemini"])
+    }
+
+    @Test
+    fun testSwitchingStrategyClearsOutdatedRelayAndSessionState() {
+        // 先在主备接力模式下制造一次接力代跑
+        configStore.updateConfig {
+            it.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+                    enablePreemptiveRelay = true,
+                    preemptiveThresholdPercent = 5
+                )
+            )
+        }
+        poolManager.quotasProvider = {
+            mapOf(
+                hostAccount.id to mockSnapshot(hostAccount.id, 0),
+                backup1.id to mockSnapshot(backup1.id, 90)
+            )
+        }
+        val serving = poolManager.getOrSelectServingAccount(hostAccount = hostAccount, modelId = "gemini-2.5-pro")
+        assertEquals(backup1.id, serving?.id)
+        assertEquals(backup1.id, poolManager.hostServingAccounts.value[hostAccount.id])
+
+        // 切换到会话隔离模式并执行 checkAndRestoreHostRelay
+        configStore.updateConfig {
+            it.copy(
+                accountPoolRelayConfig = it.accountPoolRelayConfig.copy(
+                    strategy = AccountPoolRelayStrategy.STICKY_SESSION
+                )
+            )
+        }
+        poolManager.checkAndRestoreHostRelay()
+        assertTrue(poolManager.hostServingAccounts.value.isEmpty(), "切换策略后历史接力映射必须被安全清除")
+    }
+
+    @Test
+    fun testDisablingRelayClearsOutdatedRelayAndSessionState() {
+        // 1. 在会话隔离模式下为会话绑定账号
+        configStore.updateConfig {
+            it.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    strategy = AccountPoolRelayStrategy.STICKY_SESSION
+                )
+            )
+        }
+        poolManager.quotasProvider = {
+            mapOf(hostAccount.id to mockSnapshot(hostAccount.id, 100))
+        }
+        val serving = poolManager.getOrSelectServingAccount(hostAccount = hostAccount, sessionId = "session-test")
+        assertNotNull(serving)
+        assertFalse(poolManager.sessionServingAccounts.value.isEmpty(), "会话隔离应建立有效绑定")
+
+        // 2. 停用调度策略
+        configStore.updateConfig {
+            it.copy(
+                accountPoolRelayConfig = it.accountPoolRelayConfig.copy(enabled = false)
+            )
+        }
+        poolManager.checkAndRestoreHostRelay()
+        assertTrue(poolManager.sessionServingAccounts.value.isEmpty(), "停用调度后会话绑定映射必须被安全清除")
+        assertTrue(poolManager.hostServingAccounts.value.isEmpty(), "停用调度后接力代跑映射必须保持为空")
     }
 }

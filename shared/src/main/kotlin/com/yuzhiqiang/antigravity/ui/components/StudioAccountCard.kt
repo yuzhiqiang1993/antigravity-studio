@@ -111,8 +111,7 @@ fun StudioAccountCard(
     val isAnyActive = isIdeActive || effectiveAppCliActive
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
-    // 只有主备接力模式下，才存在接力代跑与挂起
-    val isEffectiveFailover = strategy == null || strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY
+    val isEffectiveFailover = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY || (strategy == null && isRelayServing)
     val isRealFailoverServing = isRelayServing && isEffectiveFailover
     val effectiveHostSuspended = isHostSuspended && isEffectiveFailover
 
@@ -322,20 +321,63 @@ fun StudioAccountCard(
                             }
                         }
 
+                        // 负载均衡下，若宿主主账号也参与全池协同轮询，展示均衡池徽章
+                        if (isEffectiveRoundRobin && isInPool) {
+                            StudioTooltip(text = s.accountsBadgeRoundRobinPoolTooltip) {
+                                Surface(
+                                    shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.50f else 0.70f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Autorenew,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(10.dp)
+                                        )
+                                        Text(
+                                            text = s.accountsBadgeRoundRobinPool,
+                                            fontSize = StudioDesignTokens.TextSize.badge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         // 会话隔离下，若宿主主账号也分配绑定了会话，一并展示绑定会话数
                         if (isEffectiveSticky && boundSessionCount > 0) {
-                            Surface(
-                                shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.55f else 0.75f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f))
-                            ) {
-                                Text(
-                                    text = s.accountsBadgeSessionBound(boundSessionCount),
-                                    fontSize = StudioDesignTokens.TextSize.badge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
+                            StudioTooltip(text = s.accountsBadgeSessionBoundTooltip(boundSessionCount)) {
+                                Surface(
+                                    shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.55f else 0.75f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f))
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Link,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(10.dp)
+                                        )
+                                        Text(
+                                            text = s.accountsBadgeSessionBound(boundSessionCount),
+                                            fontSize = StudioDesignTokens.TextSize.badge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -359,49 +401,77 @@ fun StudioAccountCard(
                                 }
                             }
                             isRoundRobinPoolMember -> {
-                                Surface(
-                                    shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.50f else 0.70f),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-                                ) {
-                                    Text(
-                                        text = s.accountsBadgeRoundRobinPool,
-                                        fontSize = StudioDesignTokens.TextSize.badge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
+                                StudioTooltip(text = s.accountsBadgeRoundRobinPoolTooltip) {
+                                    Surface(
+                                        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.50f else 0.70f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Autorenew,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(10.dp)
+                                            )
+                                            Text(
+                                                text = s.accountsBadgeRoundRobinPool,
+                                                fontSize = StudioDesignTokens.TextSize.badge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             isEffectiveSticky -> {
                                 if (boundSessionCount > 0) {
-                                    Surface(
-                                        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.55f else 0.75f),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f))
-                                    ) {
-                                        Text(
-                                            text = s.accountsBadgeSessionBound(boundSessionCount),
-                                            fontSize = StudioDesignTokens.TextSize.badge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
+                                    StudioTooltip(text = s.accountsBadgeSessionBoundTooltip(boundSessionCount)) {
+                                        Surface(
+                                            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.55f else 0.75f),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f))
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Link,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    modifier = Modifier.size(10.dp)
+                                                )
+                                                Text(
+                                                    text = s.accountsBadgeSessionBound(boundSessionCount),
+                                                    fontSize = StudioDesignTokens.TextSize.badge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                                )
+                                            }
+                                        }
                                     }
                                 } else if (isStickyIdle) {
                                     val standbyBadgeStyle = StudioBadgeColors.relayStandbyBadge(isDark)
-                                    Surface(
-                                        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                                        color = standbyBadgeStyle.bg,
-                                        border = BorderStroke(1.dp, standbyBadgeStyle.border)
-                                    ) {
-                                        Text(
-                                            text = s.accountsBadgeStandbyIdle,
-                                            fontSize = StudioDesignTokens.TextSize.badge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = standbyBadgeStyle.text,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
+                                    StudioTooltip(text = s.accountsBadgeStandbyIdleTooltip) {
+                                        Surface(
+                                            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                            color = standbyBadgeStyle.bg,
+                                            border = BorderStroke(1.dp, standbyBadgeStyle.border)
+                                        ) {
+                                            Text(
+                                                text = s.accountsBadgeStandbyIdle,
+                                                fontSize = StudioDesignTokens.TextSize.badge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = standbyBadgeStyle.text,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }

@@ -75,12 +75,12 @@ class AccountPoolManager(
     private val hostServingMap: Map<String, String> get() = _hostServingAccounts.value
 
     // 记录会话隔离模式下各会话绑定的账号 ("sessionKey:family" -> servingAccountId)
-    private val sessionServingAccounts = ConcurrentHashMap<String, String>()
+    private val sessionServingAccountsMap = ConcurrentHashMap<String, String>()
     private val _sessionServingAccounts = MutableStateFlow<Map<String, String>>(emptyMap())
     val sessionServingAccounts: StateFlow<Map<String, String>> = _sessionServingAccounts.asStateFlow()
 
     private fun syncSessionServingAccountsState() {
-        _sessionServingAccounts.value = sessionServingAccounts.toMap()
+        _sessionServingAccounts.value = sessionServingAccountsMap.toMap()
     }
 
     private fun setHostServingAccount(hostId: String, servingId: String?, family: String? = null) {
@@ -232,7 +232,17 @@ class AccountPoolManager(
      */
     fun checkAndRestoreHostRelay() {
         val config = configStore.currentConfig.accountPoolRelayConfig
-        if (!config.enabled) return
+        if (!config.enabled) {
+            if (hostServingAccountsByFamily.isNotEmpty()) {
+                hostServingAccountsByFamily.clear()
+                syncHostServingAccountsState()
+            }
+            if (sessionServingAccountsMap.isNotEmpty()) {
+                sessionServingAccountsMap.clear()
+                syncSessionServingAccountsState()
+            }
+            return
+        }
 
         val quotas = quotasProvider()
         val thresholdFraction = if (config.enablePreemptiveRelay && config.preemptiveThresholdPercent > 0) {
@@ -283,8 +293,8 @@ class AccountPoolManager(
             }
         }
         if (!config.enabled || config.strategy != AccountPoolRelayStrategy.STICKY_SESSION) {
-            if (sessionServingAccounts.isNotEmpty()) {
-                sessionServingAccounts.clear()
+            if (sessionServingAccountsMap.isNotEmpty()) {
+                sessionServingAccountsMap.clear()
                 syncSessionServingAccountsState()
             }
         }
@@ -706,7 +716,7 @@ class AccountPoolManager(
         if (!isRelayEnabled) {
             hostServingAccountsByFamily.clear()
             _hostServingAccounts.value = emptyMap()
-            sessionServingAccounts.clear()
+            sessionServingAccountsMap.clear()
             syncSessionServingAccountsState()
             return effectiveHost
         }
@@ -737,7 +747,7 @@ class AccountPoolManager(
                 val sessionKey = "$effectiveSessionId:${family ?: "default"}"
 
                 val routingPool = getHealthyRoutingPool(effectiveHost, modelId)
-                val currentBoundId = sessionServingAccounts[sessionKey]
+                val currentBoundId = sessionServingAccountsMap[sessionKey]
                 val currentBoundAccount = if (currentBoundId != null) {
                     routingPool.firstOrNull { it.id == currentBoundId }
                 } else null
@@ -747,7 +757,7 @@ class AccountPoolManager(
                 } else if (routingPool.isNotEmpty()) {
                     // 为该会话分配新账号：优先挑选当前绑定会话数最少、且额度最高的账号 (周额度优先，5小时额度次之)
                     val boundCounts = mutableMapOf<String, Int>()
-                    for ((_, accId) in sessionServingAccounts) {
+                    for ((_, accId) in sessionServingAccountsMap) {
                         boundCounts[accId] = (boundCounts[accId] ?: 0) + 1
                     }
                     val candidate = routingPool.minWithOrNull(
@@ -757,7 +767,7 @@ class AccountPoolManager(
                             }
                     ) ?: routingPool.first()
 
-                    sessionServingAccounts[sessionKey] = candidate.id
+                    sessionServingAccountsMap[sessionKey] = candidate.id
                     syncSessionServingAccountsState()
                     candidate
                 } else {
@@ -934,7 +944,7 @@ class AccountPoolManager(
         }
 
         // 清除会话隔离中所有绑定到该失败账号的会话记录
-        sessionServingAccounts.entries.removeIf { it.value == failedAccountId }
+        sessionServingAccountsMap.entries.removeIf { it.value == failedAccountId }
         syncSessionServingAccountsState()
 
         val allAccounts = accountStore.currentAccounts()
@@ -956,14 +966,14 @@ class AccountPoolManager(
                 setHostServingAccount(effectiveHostId, nextAccount.id, family)
             }
             if (sessionId != null && config.strategy == AccountPoolRelayStrategy.STICKY_SESSION) {
-                sessionServingAccounts["$sessionId:$targetFamily"] = nextAccount.id
+                sessionServingAccountsMap["$sessionId:$targetFamily"] = nextAccount.id
                 syncSessionServingAccountsState()
             }
             if (fromAccount != null && fromAccount.id != nextAccount.id) {
                 AppLog.i(logTag) {
                     when (config.strategy) {
-                        AccountPoolRelayStrategy.ROUND_ROBIN -> "🔄 均衡池节点轮换：账号 ${fromAccount.email} 针对模型族 [$targetFamily] 遭遇限流(429)，已自动切换至 ${nextAccount.email}"
-                        AccountPoolRelayStrategy.STICKY_SESSION -> "🔗 会话绑定账号漂移：账号 ${fromAccount.email} 针对模型族 [$targetFamily] 遭遇限流(429)，已自动迁移至 ${nextAccount.email}"
+                        AccountPoolRelayStrategy.ROUND_ROBIN -> "🔄 负载均衡自动切号：账号 ${fromAccount.email} 针对模型族 [$targetFamily] 遭遇限流(429)，已自动切换至 ${nextAccount.email}"
+                        AccountPoolRelayStrategy.STICKY_SESSION -> "🔗 会话重新绑定：账号 ${fromAccount.email} 针对模型族 [$targetFamily] 遭遇限流(429)，已自动绑定至 ${nextAccount.email}"
                         AccountPoolRelayStrategy.FAILOVER_RELAY -> "⚡️ 触发自动接力：账号 ${fromAccount.email} 针对模型族 [$targetFamily] 额度耗尽(429)，已自动切换至 ${nextAccount.email} 接力服务"
                     }
                 }
@@ -1146,7 +1156,7 @@ class AccountPoolManager(
         rateLimitExpirations.clear()
         hostServingAccountsByFamily.clear()
         _hostServingAccounts.value = emptyMap()
-        sessionServingAccounts.clear()
+        sessionServingAccountsMap.clear()
         syncSessionServingAccountsState()
         AppLog.i(logTag) { "已重置代理层出口，恢复由主账号原生服务" }
     }

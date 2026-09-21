@@ -240,7 +240,10 @@ fun SessionDetailHeader(
                 // 3) 工程路径 (智能缩写)
                 val displayPath = formatDisplayPath(summary.workspacePath.ifBlank { summary.workspaceName })
                 if (displayPath.isNotBlank()) {
-                    StudioTooltip(text = s.sessionsCopyWorkspacePathTooltip(summary.workspacePath)) {
+                    StudioTooltip(
+                        text = s.sessionsCopyWorkspacePathTooltip(summary.workspacePath),
+                        maxWidth = StudioTooltipDefaults.WideMaxWidth
+                    ) {
                         Surface(
                             shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.50f),
