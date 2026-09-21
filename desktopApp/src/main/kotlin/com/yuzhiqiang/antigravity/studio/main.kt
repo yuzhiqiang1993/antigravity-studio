@@ -120,6 +120,9 @@ internal fun configureDesktopSystemProperties() {
     com.yuzhiqiang.antigravity.network.PlatformNetworkConfig.applySystemProperties()
 }
 
+private const val MIN_WINDOW_WIDTH = 1160
+private const val MIN_WINDOW_HEIGHT = 680
+
 fun main() {
     configureDesktopSystemProperties()
 
@@ -139,11 +142,50 @@ fun main() {
         }
         val savedBounds = remember { configStore.currentConfig.windowState }
 
+        // 获取屏幕可用工作区 (避让任务栏、Dock 与菜单栏)，自适应笔记本高分屏与缩放场景
+        val workArea = remember {
+            try {
+                java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        val isDefaultState = savedBounds.x == null && savedBounds.y == null && savedBounds.width == 1280 && savedBounds.height == 820
+
+        val initialWidth = remember(savedBounds, workArea) {
+            val baseTarget = if (isDefaultState) MIN_WINDOW_WIDTH else savedBounds.width
+            val baseWidth = baseTarget.coerceAtLeast(MIN_WINDOW_WIDTH)
+            if (workArea != null && workArea.width > 0) {
+                baseWidth.coerceAtMost(workArea.width).coerceAtLeast(minOf(MIN_WINDOW_WIDTH, workArea.width))
+            } else {
+                baseWidth
+            }
+        }
+
+        val initialHeight = remember(savedBounds, workArea) {
+            val baseTarget = if (isDefaultState) MIN_WINDOW_HEIGHT else savedBounds.height
+            val baseHeight = baseTarget.coerceAtLeast(MIN_WINDOW_HEIGHT)
+            if (workArea != null && workArea.height > 0) {
+                baseHeight.coerceAtMost(workArea.height).coerceAtLeast(minOf(MIN_WINDOW_HEIGHT, workArea.height))
+            } else {
+                baseHeight
+            }
+        }
+
         val savedX = savedBounds.x
         val savedY = savedBounds.y
-        val initialPosition = remember {
+        val initialPosition = remember(savedX, savedY, workArea, initialWidth, initialHeight) {
             if (savedX != null && savedY != null) {
-                WindowPosition(savedX.dp, savedY.dp)
+                if (workArea != null && workArea.width > 0 && workArea.height > 0) {
+                    val maxX = (workArea.x + workArea.width - initialWidth).coerceAtLeast(workArea.x)
+                    val maxY = (workArea.y + workArea.height - initialHeight).coerceAtLeast(workArea.y)
+                    val clampedX = savedX.coerceIn(workArea.x, maxX)
+                    val clampedY = savedY.coerceIn(workArea.y, maxY)
+                    WindowPosition(clampedX.dp, clampedY.dp)
+                } else {
+                    WindowPosition(savedX.dp, savedY.dp)
+                }
             } else {
                 WindowPosition(Alignment.Center)
             }
@@ -153,17 +195,19 @@ fun main() {
             placement = if (savedBounds.isMaximized) androidx.compose.ui.window.WindowPlacement.Maximized else androidx.compose.ui.window.WindowPlacement.Floating,
             position = initialPosition,
             size = androidx.compose.ui.unit.DpSize(
-                width = savedBounds.width.coerceAtLeast(1280).dp,
-                height = savedBounds.height.coerceAtLeast(820).dp
+                width = initialWidth.dp,
+                height = initialHeight.dp
             )
         )
 
-        val persistWindowState = remember(windowState) {
+        val persistWindowState = remember(windowState, workArea) {
             {
                 try {
                     val isMaximized = windowState.placement == androidx.compose.ui.window.WindowPlacement.Maximized
-                    val widthPx = windowState.size.width.value.toInt().coerceAtLeast(1280)
-                    val heightPx = windowState.size.height.value.toInt().coerceAtLeast(820)
+                    val minW = if (workArea != null && workArea.width > 0) minOf(MIN_WINDOW_WIDTH, workArea.width) else MIN_WINDOW_WIDTH
+                    val minH = if (workArea != null && workArea.height > 0) minOf(MIN_WINDOW_HEIGHT, workArea.height) else MIN_WINDOW_HEIGHT
+                    val widthPx = windowState.size.width.value.toInt().coerceAtLeast(minW)
+                    val heightPx = windowState.size.height.value.toInt().coerceAtLeast(minH)
                     val posX = (windowState.position as? WindowPosition.Absolute)?.x?.value?.toInt()
                     val posY = (windowState.position as? WindowPosition.Absolute)?.y?.value?.toInt()
 
@@ -358,8 +402,10 @@ fun main() {
                 }
             }
 
-            LaunchedEffect(window) {
-                window.minimumSize = java.awt.Dimension(1280, 820)
+            LaunchedEffect(window, workArea) {
+                val minW = if (workArea != null && workArea.width > 0) minOf(MIN_WINDOW_WIDTH, workArea.width) else MIN_WINDOW_WIDTH
+                val minH = if (workArea != null && workArea.height > 0) minOf(MIN_WINDOW_HEIGHT, workArea.height) else MIN_WINDOW_HEIGHT
+                window.minimumSize = java.awt.Dimension(minW, minH)
                 try {
                     val rootPane = window.rootPane
                     rootPane.putClientProperty("apple.awt.fullWindowContent", true)
