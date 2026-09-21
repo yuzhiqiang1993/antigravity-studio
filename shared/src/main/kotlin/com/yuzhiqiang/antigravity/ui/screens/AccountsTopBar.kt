@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material.icons.automirrored.outlined.TrendingDown
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -132,13 +134,13 @@ internal fun AccountsTopBar(
                             AccountsSortMode.DEFAULT -> s.accountsSortByDefault
                             AccountsSortMode.QUOTA_DESC -> s.accountsSortChipLabel
                             AccountsSortMode.CLAUDE_AVAILABILITY -> s.accountsSortByClaudeAvailability
-                            AccountsSortMode.EMAIL_ASC -> "按邮箱排序"
+                            AccountsSortMode.EMAIL_ASC -> s.accountsSortByEmailAsc
                         }
                         val sortTooltip = when (sortMode) {
                             AccountsSortMode.DEFAULT -> s.accountsSortByDefault
                             AccountsSortMode.QUOTA_DESC -> s.accountsSortByQuotaDescActive
                             AccountsSortMode.CLAUDE_AVAILABILITY -> s.accountsSortByClaudeAvailabilityTooltip
-                            AccountsSortMode.EMAIL_ASC -> "按账号邮箱字典序排序"
+                            AccountsSortMode.EMAIL_ASC -> s.accountsSortByEmailAscTooltip
                         }
 
                         Box {
@@ -161,10 +163,15 @@ internal fun AccountsTopBar(
                                                 modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
                                                 tint = Color.Unspecified
                                             )
-                                        } else {
-                                            @Suppress("DEPRECATION")
+                                        } else if (sortMode == AccountsSortMode.EMAIL_ASC) {
                                             Icon(
-                                                imageVector = Icons.Outlined.Sort,
+                                                imageVector = Icons.Outlined.Email,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize)
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Outlined.Sort,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize)
                                             )
@@ -207,7 +214,7 @@ internal fun AccountsTopBar(
                                         sortMenuExpanded = false
                                     },
                                     leadingIcon = {
-                                        Icon(Icons.Outlined.Sort, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.AutoMirrored.Outlined.Sort, contentDescription = null, modifier = Modifier.size(16.dp))
                                     }
                                 )
                                 DropdownMenuItem(
@@ -217,7 +224,7 @@ internal fun AccountsTopBar(
                                         sortMenuExpanded = false
                                     },
                                     leadingIcon = {
-                                        Icon(Icons.Outlined.TrendingDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.AutoMirrored.Outlined.TrendingDown, contentDescription = null, modifier = Modifier.size(16.dp))
                                     }
                                 )
                                 DropdownMenuItem(
@@ -233,6 +240,16 @@ internal fun AccountsTopBar(
                                             modifier = Modifier.size(16.dp),
                                             tint = Color.Unspecified
                                         )
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(s.accountsSortByEmailAsc) },
+                                    onClick = {
+                                        onSortModeChange(AccountsSortMode.EMAIL_ASC)
+                                        sortMenuExpanded = false
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(16.dp))
                                     }
                                 )
                             }
@@ -285,7 +302,10 @@ internal fun AccountsTopBar(
                             val screeningProgress by viewModel.claudeScreeningService.progress.collectAsState()
                             val isScreeningRunning = screeningProgress.isRunning
                             val screeningTooltip = if (isScreeningRunning) {
-                                "Claude 可用性检测后台运行中 (${screeningProgress.finishedCount}/${screeningProgress.totalCount})，点击查看进度"
+                                s.accountsClaudeScreeningRunningTooltip(
+                                    screeningProgress.finishedCount,
+                                    screeningProgress.totalCount
+                                )
                             } else {
                                 s.accountsClaudeScreeningTitle
                             }

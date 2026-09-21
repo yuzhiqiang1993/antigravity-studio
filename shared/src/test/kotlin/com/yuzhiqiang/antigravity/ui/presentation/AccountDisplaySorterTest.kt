@@ -343,5 +343,41 @@ class AccountDisplaySorterTest {
         assertEquals("idle@example.com", sorted[2].email, "在池待分配候选账号排第 3")
         assertEquals("ex@example.com", sorted[3].email, "被排除账号排最后")
     }
+
+    @Test
+    fun testSortModeEmailAsc() {
+        val aZ = createDummyAccount("1", "zebra@example.com")
+        val aA = createDummyAccount("2", "alice@example.com")
+        val aM = createDummyAccount("3", "mango@example.com")
+
+        val sorted = AccountDisplaySorter.calculateDisplayAccounts(
+            accounts = listOf(aZ, aA, aM),
+            searchQuery = "",
+            sortMode = AccountsSortMode.EMAIL_ASC,
+            quotas = emptyMap(),
+            effectiveHostAccount = null,
+            ideActiveEmail = null,
+            appCliActiveEmail = null,
+            isRelayEnabled = false,
+            topRelayAccounts = emptyList()
+        )
+
+        assertEquals("alice@example.com", sorted[0].email)
+        assertEquals("mango@example.com", sorted[1].email)
+        assertEquals("zebra@example.com", sorted[2].email)
+    }
+
+    @Test
+    fun testI18nAccountSortAndScreeningStrings() {
+        val zh = com.yuzhiqiang.antigravity.i18n.sections.AdvancedStringsZh
+        assertEquals("按邮箱排序", zh.accountsSortByEmailAsc)
+        assertEquals("按账号邮箱字典序排序", zh.accountsSortByEmailAscTooltip)
+        assertEquals("Claude 可用性检测后台运行中 (3/10)，点击查看进度", zh.accountsClaudeScreeningRunningTooltip(3, 10))
+
+        val en = com.yuzhiqiang.antigravity.i18n.sections.AdvancedStringsEn
+        assertEquals("Sort by Email", en.accountsSortByEmailAsc)
+        assertEquals("Sort alphabetically by account email", en.accountsSortByEmailAscTooltip)
+        assertEquals("Claude screening running in background (3/10), click to view progress", en.accountsClaudeScreeningRunningTooltip(3, 10))
+    }
 }
 

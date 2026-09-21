@@ -95,6 +95,9 @@ interface AdvancedStrings {
     val accountsSortChipLabel: String
     val accountsSortByClaudeAvailability: String
     val accountsSortByClaudeAvailabilityTooltip: String
+    val accountsSortByEmailAsc: String
+    val accountsSortByEmailAscTooltip: String
+    fun accountsClaudeScreeningRunningTooltip(finished: Int, total: Int): String
     val accountsAddAccountTooltip: String
     val accountsRefreshAllTooltip: String
     fun accountsAutoRefreshTooltip(activeSec: Int, bgMin: Int): String
@@ -284,6 +287,10 @@ object AdvancedStringsZh : AdvancedStrings {
     override val accountsSortChipLabel = "按配额排序"
     override val accountsSortByClaudeAvailability = "按 Claude 可用性排序"
     override val accountsSortByClaudeAvailabilityTooltip = "Claude 可用账号优先排在前面（在已登录账号之后）"
+    override val accountsSortByEmailAsc = "按邮箱排序"
+    override val accountsSortByEmailAscTooltip = "按账号邮箱字典序排序"
+    override fun accountsClaudeScreeningRunningTooltip(finished: Int, total: Int) =
+        "Claude 可用性检测后台运行中 ($finished/$total)，点击查看进度"
     override val accountsAddAccountTooltip = "添加单个 Refresh Token 或批量导入多个凭据"
     override val accountsRefreshAllTooltip = "立即并发刷新所有账号的最新配额数据"
     override fun accountsAutoRefreshTooltip(activeSec: Int, bgMin: Int) =
@@ -489,6 +496,10 @@ object AdvancedStringsEn : AdvancedStrings {
     override val accountsSortChipLabel = "Sort by Quota"
     override val accountsSortByClaudeAvailability = "Sort by Claude Availability"
     override val accountsSortByClaudeAvailabilityTooltip = "Claude-available accounts sorted first (after active accounts)"
+    override val accountsSortByEmailAsc = "Sort by Email"
+    override val accountsSortByEmailAscTooltip = "Sort alphabetically by account email"
+    override fun accountsClaudeScreeningRunningTooltip(finished: Int, total: Int) =
+        "Claude screening running in background ($finished/$total), click to view progress"
     override val accountsAddAccountTooltip = "Add single Refresh Token or import in bulk"
     override val accountsRefreshAllTooltip = "Concurrently refresh quotas for all accounts"
     override fun accountsAutoRefreshTooltip(activeSec: Int, bgMin: Int) =
