@@ -104,6 +104,7 @@ fun OverviewScreen(
     val config by viewModel.config.collectAsState()
     val hostVersions by viewModel.hostVersionUpdates.collectAsState()
     val operatingHostKeys by viewModel.operatingHostKeys.collectAsState()
+    val refreshingHostKeys by viewModel.refreshingHostKeys.collectAsState()
     val proxyMetrics by viewModel.proxySummaryMetrics.collectAsState()
     val scrollState = rememberScrollState()
     val address = "127.0.0.1:$actualPort"
@@ -157,7 +158,7 @@ fun OverviewScreen(
             isAppActive, isAppRunning, isAppInstalled, appDetailedStatus,
             isCliActive, isCliInstalled, cliDetailedStatus,
             isExtensionActive, isExtensionRunning, isExtensionInstalled, extensionDetailedStatus,
-            operatingHostKeys, config.customHostPaths, actualPort, hostVersions, s
+            operatingHostKeys, refreshingHostKeys, config.customHostPaths, actualPort, hostVersions, s
         ) {
             val ideVer = hostVersions["ide"]
             val appVer = hostVersions["app"]
@@ -206,10 +207,11 @@ fun OverviewScreen(
                     onAction = if (isAppInstalled) ({ viewModel.requestRestartOrLaunchApp(isAppRunning) }) else null,
                     onKill = if (isAppRunning) ({ viewModel.requestKillApp() }) else null,
                     killLabel = s.hostKill,
-                    onRefresh = { viewModel.refreshHostStatus(forceVersionCheck = true) },
+                    onRefresh = { viewModel.refreshHost("app", forceVersionCheck = true) },
                     onConfigurePath = { viewModel.openHostPathDialog("app", s.hostAppTitle) },
                     customPath = config.customHostPaths["app"],
-                    isLoading = "app" in operatingHostKeys
+                    isLoading = "app" in operatingHostKeys,
+                    isRefreshing = "app" in refreshingHostKeys
                 ),
                 // 2. Antigravity IDE
                 HostCardData(
@@ -253,10 +255,11 @@ fun OverviewScreen(
                     onAction = if (isIdeInstalled) ({ viewModel.requestRestartOrLaunchIde(isIdeRunning) }) else null,
                     onKill = if (isIdeRunning) ({ viewModel.requestKillIde() }) else null,
                     killLabel = s.hostKill,
-                    onRefresh = { viewModel.refreshHostStatus(forceVersionCheck = true) },
+                    onRefresh = { viewModel.refreshHost("ide", forceVersionCheck = true) },
                     onConfigurePath = { viewModel.openHostPathDialog("ide", s.hostIdeTitle) },
                     customPath = config.customHostPaths["ide"],
-                    isLoading = "ide" in operatingHostKeys
+                    isLoading = "ide" in operatingHostKeys,
+                    isRefreshing = "ide" in refreshingHostKeys
                 ),
                 // 3. Antigravity for VS Code
                 HostCardData(
@@ -300,10 +303,11 @@ fun OverviewScreen(
                     onAction = if (isExtensionInstalled) ({ viewModel.requestRestartOrLaunchExtension(isExtensionRunning) }) else null,
                     onKill = if (isExtensionRunning) ({ viewModel.requestKillExtension() }) else null,
                     killLabel = s.hostKill,
-                    onRefresh = { viewModel.refreshHostStatus(forceVersionCheck = true) },
+                    onRefresh = { viewModel.refreshHost("extension", forceVersionCheck = true) },
                     onConfigurePath = { viewModel.openHostPathDialog("extension", s.hostExtensionTitle) },
                     customPath = config.customHostPaths["extension"],
-                    isLoading = "extension" in operatingHostKeys
+                    isLoading = "extension" in operatingHostKeys,
+                    isRefreshing = "extension" in refreshingHostKeys
                 ),
                 // 4. Antigravity CLI
                 HostCardData(
@@ -312,13 +316,11 @@ fun OverviewScreen(
                     hostType = com.yuzhiqiang.antigravity.host.model.HostType.CLI,
                     statusLabel = when {
                         cliDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
-                        isCliActive -> s.hostStatusActive
                         isCliInstalled -> s.hostStatusInstalled
                         else -> s.hostStatusNotInstalled
                     },
                     statusTone = when {
                         cliDetailedStatus.needsUpdate -> BadgeTone.WARNING
-                        isCliActive -> BadgeTone.SUCCESS
                         isCliInstalled -> BadgeTone.INFO
                         else -> BadgeTone.NEUTRAL
                     },
@@ -343,10 +345,11 @@ fun OverviewScreen(
                     onToggle = { viewModel.toggleCliHost() },
                     actionLabel = s.hostCopyCliLaunchCommand,
                     onAction = { viewModel.copyCliLaunchCommand() },
-                    onRefresh = { viewModel.refreshHostStatus(forceVersionCheck = true) },
+                    onRefresh = { viewModel.refreshHost("cli", forceVersionCheck = true) },
                     onConfigurePath = { viewModel.openHostPathDialog("cli", s.hostCliTitle) },
                     customPath = config.customHostPaths["cli"],
-                    isLoading = "cli" in operatingHostKeys
+                    isLoading = "cli" in operatingHostKeys,
+                    isRefreshing = "cli" in refreshingHostKeys
                 )
             )
         }

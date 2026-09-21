@@ -40,7 +40,8 @@ fun ActionSquareIcon(
     tint: Color = MaterialTheme.colorScheme.primary,
     containerColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
     borderColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-    size: Dp = 28.dp
+    size: Dp = 28.dp,
+    iconModifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
@@ -85,7 +86,9 @@ fun ActionSquareIcon(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = animatedTint,
-                modifier = Modifier.size(15.dp)
+                modifier = Modifier
+                    .size(15.dp)
+                    .then(iconModifier)
             )
         }
     }

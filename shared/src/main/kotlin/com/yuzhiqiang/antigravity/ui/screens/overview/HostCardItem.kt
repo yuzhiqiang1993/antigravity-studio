@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import antigravity_studio.shared.generated.resources.*
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
+import com.yuzhiqiang.antigravity.ui.animation.studioRotating
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
 import com.yuzhiqiang.antigravity.ui.components.StatusBadge
 import com.yuzhiqiang.antigravity.ui.components.StudioButton
@@ -72,6 +73,7 @@ data class HostCardData(
     val killLabel: String? = null,
     val customPath: String? = null,
     val isLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
     val hostType: com.yuzhiqiang.antigravity.host.model.HostType? = null
 )
 
@@ -112,7 +114,7 @@ fun HostCardItem(
     val animOffsetY by animateDpAsState(
         targetValue = if (isVisible) 0.dp else 18.dp,
         animationSpec = tween(
-            durationMillis = AppTokens.Motion.durationMedium,
+            durationMillis = 240,
             easing = AppTokens.Motion.fastOutSlowIn
         ),
         label = "HostCardOffsetY"
@@ -121,7 +123,7 @@ fun HostCardItem(
     val animScale by animateFloatAsState(
         targetValue = if (isVisible) 1f else 0.96f,
         animationSpec = tween(
-            durationMillis = AppTokens.Motion.durationMedium,
+            durationMillis = 240,
             easing = AppTokens.Motion.fastOutSlowIn
         ),
         label = "HostCardScale"
@@ -138,15 +140,6 @@ fun HostCardItem(
         targetValue = if (isHovered) StudioGlassTokens.cardElevationHovered else StudioGlassTokens.cardElevation,
         animationSpec = tween(150),
         label = "HostCardElevation"
-    )
-
-    // 3. 刷新按钮自转动效
-    var isRefreshingSpin by remember { mutableStateOf(false) }
-    val refreshRotation by animateFloatAsState(
-        targetValue = if (isRefreshingSpin) 360f else 0f,
-        animationSpec = tween(500, easing = AppTokens.Motion.fastOutSlowIn),
-        finishedListener = { isRefreshingSpin = false },
-        label = "HostCardRefreshSpin"
     )
 
     // 根据宿主类型确定官方专属矢量图标与品牌色彩
@@ -620,13 +613,8 @@ fun HostCardItem(
                     ActionSquareIcon(
                         icon = Icons.Outlined.Refresh,
                         contentDescription = s.commonRefresh,
-                        onClick = if (!data.isLoading) {
-                            {
-                                isRefreshingSpin = true
-                                data.onRefresh()
-                            }
-                        } else null,
-                        modifier = Modifier.graphicsLayer { rotationZ = refreshRotation },
+                        onClick = if (!data.isLoading && !data.isRefreshing) data.onRefresh else null,
+                        iconModifier = Modifier.studioRotating(data.isRefreshing),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.55f else 0.70f),
                         borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),

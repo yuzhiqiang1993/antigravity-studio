@@ -76,7 +76,75 @@ class HostLifecycleDelegate(
 
     private val _operatingHostKeys = MutableStateFlow<Set<String>>(emptySet())
     val operatingHostKeys: StateFlow<Set<String>> = _operatingHostKeys.asStateFlow()
+
+    private val _refreshingHostKeys = MutableStateFlow<Set<String>>(emptySet())
+    val refreshingHostKeys: StateFlow<Set<String>> = _refreshingHostKeys.asStateFlow()
+
     val hostVersionUpdates = com.yuzhiqiang.antigravity.host.version.HostVersionChecker.versionUpdates
+
+    fun refreshHost(hostKey: String, actualPort: Int, forceVersionCheck: Boolean = true) {
+        scope.launch(Dispatchers.IO) {
+            _refreshingHostKeys.value = _refreshingHostKeys.value + hostKey
+            val minDelayJob = launch { kotlinx.coroutines.delay(400L) }
+            try {
+                val hostPaths = configStore.currentConfig.customHostPaths
+                val isProxyRunning = proxyServer.isRunning.value
+
+                when (hostKey) {
+                    "ide" -> {
+                        val status = IdeHostManager.inspect(actualPort, isProxyRunning, hostPaths["ide"])
+                        _ideDetailedStatus.value = status
+                        if (status.isRunning) {
+                            com.yuzhiqiang.antigravity.services.events.HostProcessWatcher.trackPids(
+                                "Antigravity IDE",
+                                IdeHostManager.findPids(hostPaths["ide"])
+                            )
+                        }
+                    }
+                    "app" -> {
+                        val status = AppHostManager.inspect(actualPort, isProxyRunning, hostPaths["app"])
+                        _appDetailedStatus.value = status
+                        if (status.isRunning) {
+                            com.yuzhiqiang.antigravity.services.events.HostProcessWatcher.trackPids(
+                                "Antigravity App",
+                                AppHostManager.findPids(hostPaths["app"])
+                            )
+                        }
+                    }
+                    "cli" -> {
+                        val status = CliHostManager.inspect(actualPort, isProxyRunning, hostPaths["cli"])
+                        _cliDetailedStatus.value = status
+                    }
+                    "extension" -> {
+                        val status = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.inspect(actualPort, isProxyRunning, hostPaths["extension"])
+                        _extensionDetailedStatus.value = status
+                        if (status.isRunning) {
+                            com.yuzhiqiang.antigravity.services.events.HostProcessWatcher.trackPids(
+                                "Visual Studio Code",
+                                com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.findPids(hostPaths["extension"])
+                            )
+                        }
+                    }
+                }
+
+                if (forceVersionCheck) {
+                    val currentVer = when (hostKey) {
+                        "ide" -> _ideDetailedStatus.value.version
+                        "app" -> _appDetailedStatus.value.version
+                        "cli" -> _cliDetailedStatus.value.version
+                        "extension" -> _extensionDetailedStatus.value.version
+                        else -> null
+                    }
+                    com.yuzhiqiang.antigravity.host.version.HostVersionChecker.checkSingle(hostKey, currentVer, force = true)
+                }
+
+                minDelayJob.join()
+            } catch (_: Throwable) {
+            } finally {
+                _refreshingHostKeys.value = _refreshingHostKeys.value - hostKey
+            }
+        }
+    }
 
     fun refreshHostStatus(actualPort: Int, forceVersionCheck: Boolean = false) {
         scope.launch(Dispatchers.IO) {

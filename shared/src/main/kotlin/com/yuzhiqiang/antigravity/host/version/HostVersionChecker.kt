@@ -49,31 +49,39 @@ object HostVersionChecker {
         val url: String? = null
     )
 
-   fun checkAllAsync(
-       scope: CoroutineScope,
-       versions: Map<String, String?>,
-       force: Boolean = false
-   ) {
-       scope.launch(Dispatchers.IO) {
-           val updated = mutableMapOf<String, HostVersionInfo>()
-           for ((key, ver) in versions) {
-               updated[key] = checkVersion(key, ver, force)
-           }
-            val current = _versionUpdates.value
-            val merged = current + updated
-            val hasMeaningfulChange = updated.any { (k, newInfo) ->
-                val old = current[k]
-                old == null ||
-                    old.currentVersion != newInfo.currentVersion ||
-                    old.latestVersion != newInfo.latestVersion ||
-                    old.hasUpdate != newInfo.hasUpdate ||
-                    old.releaseUrl != newInfo.releaseUrl
-            }
-            if (hasMeaningfulChange || current.isEmpty()) {
-                _versionUpdates.value = merged
-            }
-       }
-   }
+    fun checkAllAsync(
+        scope: CoroutineScope,
+        versions: Map<String, String?>,
+        force: Boolean = false
+    ): kotlinx.coroutines.Job = scope.launch(Dispatchers.IO) {
+        val updated = mutableMapOf<String, HostVersionInfo>()
+        for ((key, ver) in versions) {
+            updated[key] = checkVersion(key, ver, force)
+        }
+        val current = _versionUpdates.value
+        val merged = current + updated
+        val hasMeaningfulChange = updated.any { (k, newInfo) ->
+            val old = current[k]
+            old == null ||
+                old.currentVersion != newInfo.currentVersion ||
+                old.latestVersion != newInfo.latestVersion ||
+                old.hasUpdate != newInfo.hasUpdate ||
+                old.releaseUrl != newInfo.releaseUrl
+        }
+        if (hasMeaningfulChange || current.isEmpty()) {
+            _versionUpdates.value = merged
+        }
+    }
+
+    suspend fun checkSingle(
+        hostKey: String,
+        currentVersion: String?,
+        force: Boolean = true
+    ) = withContext(Dispatchers.IO) {
+        val info = checkVersion(hostKey, currentVersion, force)
+        val current = _versionUpdates.value
+        _versionUpdates.value = current + (hostKey to info)
+    }
 
     suspend fun checkVersion(
         hostKey: String,

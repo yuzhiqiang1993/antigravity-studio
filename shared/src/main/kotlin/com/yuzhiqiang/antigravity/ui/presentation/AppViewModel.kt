@@ -213,6 +213,7 @@ class AppViewModel(
     val isExtensionRunning: StateFlow<Boolean> = hostDelegate.extensionDetailedStatus.map { it.isRunning }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val isInitialHostDetecting: StateFlow<Boolean> = hostDelegate.isInitialDetecting
     val operatingHostKeys: StateFlow<Set<String>> = hostDelegate.operatingHostKeys
+    val refreshingHostKeys: StateFlow<Set<String>> = hostDelegate.refreshingHostKeys
     private val _isSidebarCollapsed = MutableStateFlow(false)
     val isSidebarCollapsed: StateFlow<Boolean> = _isSidebarCollapsed.asStateFlow()
     fun toggleSidebar() {
@@ -560,6 +561,7 @@ class AppViewModel(
 
     val hostVersionUpdates = hostDelegate.hostVersionUpdates
     fun refreshHostStatus(forceVersionCheck: Boolean = false) = hostDelegate.refreshHostStatus(actualProxyPort.value, forceVersionCheck)
+    fun refreshHost(hostKey: String, forceVersionCheck: Boolean = true) = hostDelegate.refreshHost(hostKey, actualProxyPort.value, forceVersionCheck)
 
     fun showNotice(message: String, kind: NoticeKind = NoticeKind.SUCCESS) {
         _notice.value = NoticeState(message = message, kind = kind)
