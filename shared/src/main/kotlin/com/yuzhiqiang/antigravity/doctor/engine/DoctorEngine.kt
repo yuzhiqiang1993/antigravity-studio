@@ -226,7 +226,9 @@ class DoctorEngine(
                             title = s.doctorCheckProviderNoModelsTitle(provider.name),
                             status = DoctorCheckStatus.WARNING,
                             message = s.doctorCheckProviderNoModelsMsg,
-                            suggestion = s.doctorCheckProviderNoModelsSugg
+                            suggestion = s.doctorCheckProviderNoModelsSugg,
+                            autoFixable = true,
+                            fixAction = DoctorFixAction.OpenAddProvider
                         )
                     )
                 } else {

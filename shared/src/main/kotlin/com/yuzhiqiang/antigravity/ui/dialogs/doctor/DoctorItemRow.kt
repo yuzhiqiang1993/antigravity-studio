@@ -22,14 +22,17 @@ import com.yuzhiqiang.antigravity.ui.components.BadgeTone
 import com.yuzhiqiang.antigravity.ui.components.StatusBadge
 import com.yuzhiqiang.antigravity.ui.components.StudioTonalButton
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import kotlinx.coroutines.launch
 
 @Composable
 fun DoctorItemRow(
     item: DoctorCheckItem,
-    onRunFix: (DoctorFixAction) -> Unit
+    isGlobalRunning: Boolean = false,
+    onRunFix: suspend (DoctorFixAction) -> Unit
 ) {
     val s = com.yuzhiqiang.antigravity.i18n.strings()
-    var isActionInProgress by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+    var isActionInProgress by remember(item.id) { mutableStateOf(false) }
     val statusTone = when (item.status) {
         DoctorCheckStatus.PASSED -> BadgeTone.SUCCESS
         DoctorCheckStatus.INFO -> BadgeTone.INFO
@@ -51,7 +54,6 @@ fun DoctorItemRow(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.xxs)
             ) {
-                val s = com.yuzhiqiang.antigravity.i18n.strings()
                 val suffix = s.doctorCheckIdeRunningSuffix
                 val titleAnnotated = remember(item.title, suffix) {
                     buildAnnotatedString {
@@ -101,10 +103,16 @@ fun DoctorItemRow(
                 StudioTonalButton(
                     text = actionLabel,
                     onClick = {
-                        isActionInProgress = true
-                        onRunFix(item.fixAction)
+                        coroutineScope.launch {
+                            isActionInProgress = true
+                            try {
+                                onRunFix(item.fixAction)
+                            } finally {
+                                isActionInProgress = false
+                            }
+                        }
                     },
-                    enabled = !isActionInProgress,
+                    enabled = !isActionInProgress && (!isGlobalRunning || isActionInProgress),
                     isLoading = isActionInProgress
                 )
             } else {

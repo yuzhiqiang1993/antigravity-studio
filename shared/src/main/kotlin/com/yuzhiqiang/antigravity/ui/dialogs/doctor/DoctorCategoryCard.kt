@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
@@ -23,7 +24,8 @@ import com.yuzhiqiang.antigravity.doctor.model.DoctorFixAction
 fun DoctorCategoryCard(
     title: String,
     items: List<DoctorCheckItem>,
-    onRunFix: (DoctorFixAction) -> Unit
+    isDoctorRunning: Boolean = false,
+    onRunFix: suspend (DoctorFixAction) -> Unit
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
@@ -58,7 +60,13 @@ fun DoctorCategoryCard(
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 items.forEachIndexed { index, item ->
-                    DoctorItemRow(item = item, onRunFix = onRunFix)
+                    key(item.id) {
+                        DoctorItemRow(
+                            item = item,
+                            isGlobalRunning = isDoctorRunning,
+                            onRunFix = onRunFix
+                        )
+                    }
                     if (index < items.lastIndex) {
                         HorizontalDivider(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.20f else 0.30f),

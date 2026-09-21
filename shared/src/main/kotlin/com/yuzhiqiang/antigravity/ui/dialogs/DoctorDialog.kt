@@ -159,6 +159,7 @@ fun DoctorDialog(
                                         DoctorCategoryCard(
                                             title = title,
                                             items = catItems,
+                                            isDoctorRunning = isRunning,
                                             onRunFix = { action -> viewModel.runDoctorAutoFix(action) }
                                         )
                                     }

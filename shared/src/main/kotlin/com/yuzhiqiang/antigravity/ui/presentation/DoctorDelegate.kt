@@ -40,7 +40,7 @@ class DoctorDelegate(
         }
     }
 
-    fun runDoctorAutoFix(action: DoctorFixAction) {
+    suspend fun runDoctorAutoFix(action: DoctorFixAction) {
         if (action is DoctorFixAction.OpenAddProvider) {
             onOpenAddProvider()
             closeDoctorDialog()
@@ -51,8 +51,13 @@ class DoctorDelegate(
             closeDoctorDialog()
             return
         }
-        scope.launch {
-            val success = doctorEngine.autoFix(action)
+        try {
+            isDoctorRunningFlow.value = true
+            val success = try {
+                doctorEngine.autoFix(action)
+            } catch (_: Throwable) {
+                false
+            }
             onRefreshHostStatus()
             val s = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
             if (success) {
@@ -60,7 +65,9 @@ class DoctorDelegate(
             } else {
                 showNotice(s.doctorAutoFixFailed, NoticeKind.ERROR)
             }
-            runDoctor()
+            doctorReportFlow.value = doctorEngine.diagnose()
+        } finally {
+            isDoctorRunningFlow.value = false
         }
     }
 }
