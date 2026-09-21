@@ -66,19 +66,23 @@ class SpotlightTourManager {
     var currentStep by mutableStateOf(TourStep.SIDEBAR_OVERVIEW)
         private set
 
+    var wasSidebarCollapsed by mutableStateOf(false)
+
     var onNavigateTab: ((NavTab) -> Unit)? = null
     var onPrepareStep: ((TourStep) -> Unit)? = null
+    var onDismiss: (() -> Unit)? = null
 
     val anchors = mutableStateMapOf<TourStep, Rect>()
 
-    fun startTour() {
+    fun startTour(sidebarCollapsed: Boolean = wasSidebarCollapsed) {
+        wasSidebarCollapsed = sidebarCollapsed
         currentStep = TourStep.SIDEBAR_OVERVIEW
         isActive = true
         onPrepareStep?.invoke(TourStep.SIDEBAR_OVERVIEW)
         onNavigateTab?.invoke(TourStep.SIDEBAR_OVERVIEW.tab)
     }
 
-    fun nextStep(onComplete: () -> Unit) {
+    fun nextStep(onComplete: () -> Unit = {}) {
         val next = currentStep.next()
         if (next != null) {
             currentStep = next
@@ -98,16 +102,21 @@ class SpotlightTourManager {
         }
     }
 
-    fun finishTour(onComplete: () -> Unit) {
+    fun dismissTour(onComplete: () -> Unit = {}) {
+        if (!isActive) return
         isActive = false
         onNavigateTab?.invoke(NavTab.OVERVIEW)
+        onDismiss?.invoke()
+        wasSidebarCollapsed = false
         onComplete()
     }
 
-    fun skipTour(onComplete: () -> Unit) {
-        isActive = false
-        onNavigateTab?.invoke(NavTab.OVERVIEW)
-        onComplete()
+    fun finishTour(onComplete: () -> Unit = {}) {
+        dismissTour(onComplete)
+    }
+
+    fun skipTour(onComplete: () -> Unit = {}) {
+        dismissTour(onComplete)
     }
 
     fun registerAnchor(step: TourStep, rect: Rect) {

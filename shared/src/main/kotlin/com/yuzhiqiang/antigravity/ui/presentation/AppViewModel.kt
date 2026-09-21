@@ -224,6 +224,10 @@ class AppViewModel(
         _isSidebarCollapsed.value = false
     }
 
+    fun collapseSidebar() {
+        _isSidebarCollapsed.value = true
+    }
+
     val updateDelegate = UpdateDelegate(
         scope = viewModelScope,
         configStore = configStore,

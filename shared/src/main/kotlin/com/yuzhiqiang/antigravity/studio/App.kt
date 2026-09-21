@@ -85,13 +85,19 @@ fun App(
                     viewModel.expandSidebar()
                 }
             }
+            onDismiss = {
+                if (wasSidebarCollapsed) {
+                    viewModel.collapseSidebar()
+                }
+            }
         }
     }
 
     LaunchedEffect(showOnboarding) {
         if (showOnboarding && !tourManager.isActive) {
+            val wasCollapsed = viewModel.isSidebarCollapsed.value
             viewModel.expandSidebar()
-            tourManager.startTour()
+            tourManager.startTour(sidebarCollapsed = wasCollapsed)
         }
     }
 

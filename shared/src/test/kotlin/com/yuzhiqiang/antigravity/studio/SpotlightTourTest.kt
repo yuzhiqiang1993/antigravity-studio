@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.studio
 
 import com.yuzhiqiang.antigravity.i18n.sections.CoreStringsEn
 import com.yuzhiqiang.antigravity.i18n.sections.CoreStringsZh
+import com.yuzhiqiang.antigravity.ui.components.tour.SpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
 import com.yuzhiqiang.antigravity.ui.presentation.NavTab
 import kotlin.test.Test
@@ -196,5 +197,228 @@ class SpotlightTourTest {
         enDescs.forEachIndexed { index, desc ->
             assertTrue(desc.isNotBlank(), "英文步骤 ${index + 1} 描述不可为空白")
         }
+    }
+
+    @Test
+    fun testTourManagerRecordsInitialSidebarCollapsedState() {
+        val manager = SpotlightTourManager()
+
+        // 验证初始默认状态
+        assertFalse(manager.wasSidebarCollapsed, "初始 wasSidebarCollapsed 应为 false")
+
+        // 验证带参启动 (sidebarCollapsed = true)
+        manager.startTour(sidebarCollapsed = true)
+        assertTrue(manager.isActive, "startTour 后导览应处于激活状态")
+        assertTrue(manager.wasSidebarCollapsed, "startTour(true) 必须正确记录 wasSidebarCollapsed 为 true")
+        manager.dismissTour()
+        assertFalse(manager.wasSidebarCollapsed, "dismissTour 后 wasSidebarCollapsed 必须重置为 false")
+
+        // 验证带参启动 (sidebarCollapsed = false)
+        manager.startTour(sidebarCollapsed = false)
+        assertTrue(manager.isActive)
+        assertFalse(manager.wasSidebarCollapsed, "startTour(false) 必须正确记录 wasSidebarCollapsed 为 false")
+        manager.dismissTour()
+        assertFalse(manager.wasSidebarCollapsed, "dismissTour 后 wasSidebarCollapsed 必须重置为 false")
+
+        // 验证无参启动继承预设属性
+        manager.wasSidebarCollapsed = true
+        manager.startTour()
+        assertTrue(manager.isActive)
+        assertTrue(manager.wasSidebarCollapsed, "无参 startTour() 应继承此前设置的 wasSidebarCollapsed")
+        manager.dismissTour()
+        assertFalse(manager.wasSidebarCollapsed, "dismissTour 后 wasSidebarCollapsed 必须重置为 false")
+
+        // 验证此前为 true 退出后，紧接着无参 startTour() 默认不泄漏历史折叠状态
+        manager.startTour()
+        assertFalse(manager.wasSidebarCollapsed, "无参 startTour() 不应继承上轮导览已结束的残留状态")
+        manager.dismissTour()
+    }
+
+    @Test
+    fun testDismissTourIdempotentWhenInactive() {
+        var dismissCount = 0
+        var completeCount = 0
+        val manager = SpotlightTourManager().apply {
+            onDismiss = { dismissCount++ }
+        }
+
+        // 未激活状态下调用 dismissTour，不应触发任何回调
+        manager.dismissTour(onComplete = { completeCount++ })
+        assertEquals(0, dismissCount, "未激活状态下 dismissTour 不应触发 onDismiss")
+        assertEquals(0, completeCount, "未激活状态下 dismissTour 不应触发 onComplete")
+
+        // 启动后激活并正常退出
+        manager.startTour(sidebarCollapsed = true)
+        manager.dismissTour(onComplete = { completeCount++ })
+        assertEquals(1, dismissCount)
+        assertEquals(1, completeCount)
+
+        // 再次重复调用 dismissTour，应被幂等拦截
+        manager.dismissTour(onComplete = { completeCount++ })
+        assertEquals(1, dismissCount, "重复 dismissTour 不应再次触发 onDismiss")
+        assertEquals(1, completeCount, "重复 dismissTour 不应再次触发 onComplete")
+    }
+
+    @Test
+    fun testDismissTourRestoresSidebarWhenInitiallyCollapsed() {
+        var isSidebarCollapsed = true
+        var restoreSidebarCalled = false
+
+        val manager = SpotlightTourManager().apply {
+            onDismiss = {
+                if (wasSidebarCollapsed) {
+                    restoreSidebarCalled = true
+                    isSidebarCollapsed = true
+                }
+            }
+        }
+
+        // 模拟 App.kt 流程：开始前记录折叠态，然后展开侧边栏
+        val wasInitiallyCollapsed = isSidebarCollapsed
+        isSidebarCollapsed = false // expandSidebar()
+        manager.startTour(sidebarCollapsed = wasInitiallyCollapsed)
+
+        assertTrue(manager.isActive)
+        assertTrue(manager.wasSidebarCollapsed)
+        assertFalse(isSidebarCollapsed, "导览进行期间侧边栏应保持展开态")
+
+        // 退出导览 (dismissTour)
+        manager.dismissTour()
+
+        assertFalse(manager.isActive, "退出导览后 isActive 应为 false")
+        assertTrue(restoreSidebarCalled, "必须触发侧边栏折叠态还原逻辑")
+        assertTrue(isSidebarCollapsed, "初始为折叠态时，导览退出后侧边栏必须还原为折叠态")
+        assertFalse(manager.wasSidebarCollapsed, "退出后 wasSidebarCollapsed 应被清理重置")
+    }
+
+    @Test
+    fun testDismissTourRetainsSidebarWhenInitiallyExpanded() {
+        var isSidebarCollapsed = false
+        var restoreSidebarCalled = false
+
+        val manager = SpotlightTourManager().apply {
+            onDismiss = {
+                if (wasSidebarCollapsed) {
+                    restoreSidebarCalled = true
+                    isSidebarCollapsed = true
+                }
+            }
+        }
+
+        // 模拟 App.kt 流程：开始前已处于展开态
+        val wasInitiallyCollapsed = isSidebarCollapsed
+        manager.startTour(sidebarCollapsed = wasInitiallyCollapsed)
+
+        assertTrue(manager.isActive)
+        assertFalse(manager.wasSidebarCollapsed)
+        assertFalse(isSidebarCollapsed)
+
+        // 退出导览 (dismissTour)
+        manager.dismissTour()
+
+        assertFalse(manager.isActive)
+        assertFalse(restoreSidebarCalled, "初始为展开态时，不应触发折叠还原逻辑")
+        assertFalse(isSidebarCollapsed, "初始为展开态时，导览退出后侧边栏应保持展开态")
+    }
+
+    @Test
+    fun testFinishTourAndSkipTourDelegateToDismiss() {
+        var isSidebarCollapsed = true
+        var completedCount = 0
+
+        val manager = SpotlightTourManager().apply {
+            onDismiss = {
+                if (wasSidebarCollapsed) {
+                    isSidebarCollapsed = true
+                }
+            }
+        }
+
+        // 1. 验证 skipTour 触发 onDismiss 与 onComplete
+        isSidebarCollapsed = false
+        manager.startTour(sidebarCollapsed = true)
+        manager.skipTour(onComplete = { completedCount++ })
+
+        assertFalse(manager.isActive)
+        assertTrue(isSidebarCollapsed, "skipTour 必须还原侧边栏折叠态")
+        assertEquals(1, completedCount, "skipTour 必须执行 onComplete 回调")
+
+        // 2. 验证 finishTour 触发 onDismiss 与 onComplete
+        isSidebarCollapsed = false
+        manager.startTour(sidebarCollapsed = true)
+        manager.finishTour(onComplete = { completedCount++ })
+
+        assertFalse(manager.isActive)
+        assertTrue(isSidebarCollapsed, "finishTour 必须还原侧边栏折叠态")
+        assertEquals(2, completedCount, "finishTour 必须执行 onComplete 回调")
+    }
+
+    @Test
+    fun testFullTourSequenceThroughNextStepCallsDismissOnLastStep() {
+        var isSidebarCollapsed = true
+        var completed = false
+
+        val manager = SpotlightTourManager().apply {
+            onDismiss = {
+                if (wasSidebarCollapsed) {
+                    isSidebarCollapsed = true
+                }
+            }
+        }
+
+        isSidebarCollapsed = false
+        manager.startTour(sidebarCollapsed = true)
+
+        // 顺次执行 15 次 nextStep 前进到最后一步 (第 16 步)，同时验证默认参数 nextStep() 可无参调用
+        repeat(15) {
+            manager.nextStep()
+            assertTrue(manager.isActive, "中间步骤导览应保持激活")
+            assertFalse(completed, "中间步骤不应触发 onComplete")
+        }
+        assertEquals(TourStep.ABOUT_REOPEN_CARD, manager.currentStep, "应到达最后一步")
+
+        // 在最后一步调用 nextStep，应触发 finishTour / dismissTour
+        manager.nextStep(onComplete = { completed = true })
+        assertFalse(manager.isActive, "最后一步 nextStep 后导览应关闭")
+        assertTrue(completed, "最后一步 nextStep 后应触发 onComplete")
+        assertTrue(isSidebarCollapsed, "顺次完成全部 16 步后必须恢复侧边栏折叠态")
+    }
+
+    @Test
+    fun testMultipleTourLifecyclesRestoreCorrectly() {
+        var isSidebarCollapsed = true
+
+        val manager = SpotlightTourManager().apply {
+            onDismiss = {
+                if (wasSidebarCollapsed) {
+                    isSidebarCollapsed = true
+                }
+            }
+        }
+
+        // 周期 1：折叠态启动 -> 跳过 -> 恢复折叠态
+        var initial = isSidebarCollapsed
+        isSidebarCollapsed = false
+        manager.startTour(sidebarCollapsed = initial)
+        manager.skipTour()
+        assertTrue(isSidebarCollapsed, "周期 1 退出后应恢复折叠态")
+
+        // 用户手动展开侧边栏
+        isSidebarCollapsed = false
+
+        // 周期 2：展开态下无参启动 startTour() -> 完成 -> 保持展开态（不被前一轮历史折叠残留污染）
+        manager.startTour()
+        manager.finishTour()
+        assertFalse(isSidebarCollapsed, "周期 2 退出后应保持展开态")
+
+        // 用户手动折叠侧边栏
+        isSidebarCollapsed = true
+
+        // 周期 3：折叠态启动 -> 顺次完成 -> 恢复折叠态
+        initial = isSidebarCollapsed
+        isSidebarCollapsed = false
+        manager.startTour(sidebarCollapsed = initial)
+        manager.dismissTour()
+        assertTrue(isSidebarCollapsed, "周期 3 退出后应恢复折叠态")
     }
 }
