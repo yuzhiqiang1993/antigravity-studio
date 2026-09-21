@@ -54,6 +54,14 @@ fun ProviderConnectionStep(
     onModelsEndpointChange: (String) -> Unit,
     generateEndpoint: String,
     onGenerateEndpointChange: (String) -> Unit,
+    connectTimeoutSeconds: String,
+    onConnectTimeoutSecondsChange: (String) -> Unit,
+    streamIdleTimeoutSeconds: String,
+    onStreamIdleTimeoutSecondsChange: (String) -> Unit,
+    requestTimeoutSeconds: String,
+    onRequestTimeoutSecondsChange: (String) -> Unit,
+    maxRetriesText: String,
+    onMaxRetriesTextChange: (String) -> Unit,
     fetchError: String?,
     isFetching: Boolean,
     onSkipFetch: (() -> Unit)? = null,
@@ -62,7 +70,16 @@ fun ProviderConnectionStep(
     val s = com.yuzhiqiang.antigravity.i18n.strings()
     var protocolMenuExpanded by remember { mutableStateOf(false) }
     var showApiKey by remember { mutableStateOf(false) }
-    var showAdvancedEndpoints by remember { mutableStateOf(modelsEndpoint.isNotBlank() || generateEndpoint.isNotBlank()) }
+    var showAdvancedEndpoints by remember {
+        mutableStateOf(
+            modelsEndpoint.isNotBlank() ||
+            generateEndpoint.isNotBlank() ||
+            (connectTimeoutSeconds.isNotBlank() && connectTimeoutSeconds != "30" && connectTimeoutSeconds != "10") ||
+            (streamIdleTimeoutSeconds.isNotBlank() && streamIdleTimeoutSeconds != "600") ||
+            (requestTimeoutSeconds.isNotBlank() && requestTimeoutSeconds != "600") ||
+            (maxRetriesText.isNotBlank() && maxRetriesText != "2")
+        )
+    }
 
     val protocolOptions = listOf(
         ProviderProtocol.OPENAI_CHAT_COMPLETIONS to "OpenAI · Chat Completions",
@@ -340,7 +357,14 @@ fun ProviderConnectionStep(
                         .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    Text(
+                        text = s.providerAdvancedEndpointsSectionTitle,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -383,6 +407,143 @@ fun ProviderConnectionStep(
                                 onValueChange = onGenerateEndpointChange,
                                 placeholder = s.providerEndpointAutoInferPlaceholder,
                                 enabled = !isFetching
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                    Text(
+                        text = s.providerAdvancedNetworkSectionTitle,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                text = s.providerConnectTimeoutLabel,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            StudioCustomTextField(
+                                value = connectTimeoutSeconds,
+                                onValueChange = { newValue ->
+                                    if (newValue.isEmpty() || newValue.all { it.isDigit() }) {
+                                        onConnectTimeoutSecondsChange(newValue)
+                                    }
+                                },
+                                placeholder = "30",
+                                enabled = !isFetching
+                            )
+                            Text(
+                                text = s.providerConnectTimeoutDesc,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                text = s.providerStreamIdleTimeoutLabel,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            StudioCustomTextField(
+                                value = streamIdleTimeoutSeconds,
+                                onValueChange = { newValue ->
+                                    if (newValue.isEmpty() || newValue.all { it.isDigit() }) {
+                                        onStreamIdleTimeoutSecondsChange(newValue)
+                                    }
+                                },
+                                placeholder = "600",
+                                enabled = !isFetching
+                            )
+                            Text(
+                                text = s.providerStreamIdleTimeoutDesc,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                text = s.providerRequestTimeoutLabel,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            StudioCustomTextField(
+                                value = requestTimeoutSeconds,
+                                onValueChange = { newValue ->
+                                    if (newValue.isEmpty() || newValue.all { it.isDigit() }) {
+                                        onRequestTimeoutSecondsChange(newValue)
+                                    }
+                                },
+                                placeholder = "600",
+                                enabled = !isFetching
+                            )
+                            Text(
+                                text = s.providerRequestTimeoutDesc,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                text = s.providerMaxRetriesLabel,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            StudioCustomTextField(
+                                value = maxRetriesText,
+                                onValueChange = { newValue ->
+                                    if (newValue.isEmpty() || (newValue.all { it.isDigit() } && newValue.toInt() <= 10)) {
+                                        onMaxRetriesTextChange(newValue)
+                                    }
+                                },
+                                placeholder = "2",
+                                enabled = !isFetching
+                            )
+                            Text(
+                                text = s.providerMaxRetriesDesc,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                             )
                         }
                     }

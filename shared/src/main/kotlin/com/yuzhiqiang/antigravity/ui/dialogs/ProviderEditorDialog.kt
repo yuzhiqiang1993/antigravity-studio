@@ -54,6 +54,26 @@ fun ProviderEditorDialog(
     var apiKey by remember { mutableStateOf(initialProvider?.apiKey.orEmpty()) }
     var modelsEndpoint by remember { mutableStateOf(initialProvider?.modelsEndpoint.orEmpty()) }
     var generateEndpoint by remember { mutableStateOf(initialProvider?.generateEndpoint.orEmpty()) }
+    var connectTimeoutSeconds by remember {
+        mutableStateOf(
+            ((initialProvider?.connectTimeoutMs ?: 30_000L) / 1000L).toString()
+        )
+    }
+    var streamIdleTimeoutSeconds by remember {
+        mutableStateOf(
+            ((initialProvider?.streamIdleTimeoutMs ?: 600_000L) / 1000L).toString()
+        )
+    }
+    var requestTimeoutSeconds by remember {
+        mutableStateOf(
+            ((initialProvider?.requestTimeoutMs ?: 600_000L) / 1000L).toString()
+        )
+    }
+    var maxRetriesText by remember {
+        mutableStateOf(
+            (initialProvider?.maxRetries ?: 2).toString()
+        )
+    }
 
     var isFetching by remember { mutableStateOf(false) }
     var isDebugFetching by remember { mutableStateOf(false) }
@@ -115,14 +135,27 @@ fun ProviderEditorDialog(
     fun currentProvider(): Provider {
         ensureNormalizedBaseUrl()
         val (sugModels, sugGen) = suggestedEndpoints(baseUrl, protocol)
+        val connectTimeoutMs = (connectTimeoutSeconds.toLongOrNull() ?: 30L).coerceAtLeast(1L) * 1000L
+        val streamIdleTimeoutMs = (streamIdleTimeoutSeconds.toLongOrNull() ?: 600L).coerceAtLeast(5L) * 1000L
+        val requestTimeoutMs = (requestTimeoutSeconds.toLongOrNull() ?: 600L).coerceAtLeast(1L) * 1000L
+        val maxRetries = (maxRetriesText.toIntOrNull() ?: 2).coerceIn(0, 10)
         return Provider(
             id = providerId,
             name = name.trim(),
             protocol = protocol,
             baseUrl = baseUrl.trim(),
             apiKey = apiKey.trim().takeIf { it.isNotEmpty() },
+            headers = initialProvider?.headers,
+            headerOverrides = initialProvider?.headerOverrides,
+            parameterOverrides = initialProvider?.parameterOverrides,
+            defaultParameters = initialProvider?.defaultParameters,
             modelsEndpoint = modelsEndpoint.trim().ifBlank { sugModels },
             generateEndpoint = generateEndpoint.trim().ifBlank { sugGen },
+            connectTimeoutMs = connectTimeoutMs,
+            requestTimeoutMs = requestTimeoutMs,
+            streamIdleTimeoutMs = streamIdleTimeoutMs,
+            maxRetries = maxRetries,
+            retryDelayMs = initialProvider?.retryDelayMs ?: 500L,
             enabled = initialProvider?.enabled ?: true
         )
     }
@@ -317,6 +350,26 @@ fun ProviderEditorDialog(
                                     generateEndpoint = generateEndpoint,
                                     onGenerateEndpointChange = {
                                         generateEndpoint = it
+                                        markDirty()
+                                    },
+                                    connectTimeoutSeconds = connectTimeoutSeconds,
+                                    onConnectTimeoutSecondsChange = {
+                                        connectTimeoutSeconds = it
+                                        markDirty()
+                                    },
+                                    streamIdleTimeoutSeconds = streamIdleTimeoutSeconds,
+                                    onStreamIdleTimeoutSecondsChange = {
+                                        streamIdleTimeoutSeconds = it
+                                        markDirty()
+                                    },
+                                    requestTimeoutSeconds = requestTimeoutSeconds,
+                                    onRequestTimeoutSecondsChange = {
+                                        requestTimeoutSeconds = it
+                                        markDirty()
+                                    },
+                                    maxRetriesText = maxRetriesText,
+                                    onMaxRetriesTextChange = {
+                                        maxRetriesText = it
                                         markDirty()
                                     },
                                     fetchError = fetchError,

@@ -273,6 +273,31 @@ class ConfigStoreContractTest {
         }
     }
 
+    @Test
+    fun providerWithCustomTimeoutsIsSavedAndLoadedCorrectly() {
+        val store = ConfigStore(customRootDir = tempDir.toFile())
+        val customProvider = Provider(
+            id = "provider_custom_timeout",
+            name = "Custom Timeout Provider",
+            protocol = ProviderProtocol.OPENAI_CHAT_COMPLETIONS,
+            baseUrl = "https://example.com/v1",
+            connectTimeoutMs = 45_000L,
+            streamIdleTimeoutMs = 1_200_000L,
+            requestTimeoutMs = 1_800_000L,
+            maxRetries = 4,
+            retryDelayMs = 1000L
+        )
+        store.saveConfig(AppConfig(providers = listOf(customProvider)))
+
+        val reloadedStore = ConfigStore(customRootDir = tempDir.toFile())
+        val saved = reloadedStore.currentConfig.providers.first()
+        assertEquals(45_000L, saved.connectTimeoutMs)
+        assertEquals(1_200_000L, saved.streamIdleTimeoutMs)
+        assertEquals(1_800_000L, saved.requestTimeoutMs)
+        assertEquals(4, saved.maxRetries)
+        assertEquals(1000L, saved.retryDelayMs)
+    }
+
     private fun readSchemaVersion(path: Path): Int {
         return Json.parseToJsonElement(path.toFile().readText())
             .jsonObject
