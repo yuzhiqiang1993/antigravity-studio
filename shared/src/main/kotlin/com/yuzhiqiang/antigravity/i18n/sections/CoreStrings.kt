@@ -184,6 +184,18 @@ interface CoreStrings {
     val hostConfigurePath: String
     val hostForceReset: String
     val hostProxyMode: String
+    val hostQuitTooltip: String
+
+    // Host Adaptive & Discovery
+    val hostDiscoverMoreTitle: String
+    val hostDiscoverMoreSubtitle: String
+    val hostDiscoverMoreAction: String
+    val hostAvailableCollapse: String
+    fun hostAvailableExpand(count: Int): String
+    val hostOnboardingTitle: String
+    val hostOnboardingDesc: String
+    val hostDiscoveryDialogTitle: String
+    val hostDiscoveryDialogSubtitle: String
 
     val hostIdeRunning: String
     val hostIdeReady: String

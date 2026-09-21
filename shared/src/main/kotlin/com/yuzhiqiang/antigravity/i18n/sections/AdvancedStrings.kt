@@ -300,7 +300,7 @@ object AdvancedStringsZh : AdvancedStrings {
     override val accountsDeleteConfirmBtn = "确定删除"
 
     // Overview Screen & Hero Card
-    override val overviewTodayRequests = "今日请求总量"
+    override val overviewTodayRequests = "近期请求采样"
     override fun overviewRequestsUnit(count: Long) = "$count 次"
     override val overviewServiceUptime = "服务正常率"
     override val overviewAvgLatency = "平均响应延迟"
@@ -502,7 +502,7 @@ object AdvancedStringsEn : AdvancedStrings {
     override val accountsDeleteConfirmBtn = "Delete"
 
     // Overview Screen & Hero Card
-    override val overviewTodayRequests = "Today's Requests"
+    override val overviewTodayRequests = "Recent Requests"
     override fun overviewRequestsUnit(count: Long) = "$count requests"
     override val overviewServiceUptime = "Service Uptime"
     override val overviewAvgLatency = "Avg Latency"

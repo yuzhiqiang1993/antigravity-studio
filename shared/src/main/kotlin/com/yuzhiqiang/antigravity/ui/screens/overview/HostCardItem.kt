@@ -53,6 +53,7 @@ data class HostCardData(
     val statusTone: BadgeTone,
     val desc: String,
     val isProxyActive: Boolean,
+    val isInstalled: Boolean = true,
     val needsUpdate: Boolean = false,
     val version: String? = null,
     val latestVersion: String? = null,
@@ -514,12 +515,12 @@ fun HostCardItem(
                     if (data.onKill != null) {
                         ActionSquareIcon(
                             icon = Icons.Outlined.PowerSettingsNew,
-                            contentDescription = data.killLabel ?: s.hostKill,
-                            tooltip = data.killLabel ?: s.hostKill,
+                            contentDescription = s.hostQuitTooltip,
+                            tooltip = s.hostQuitTooltip,
                             onClick = if (!data.isLoading) data.onKill else null,
-                            tint = MaterialTheme.colorScheme.error,
-                            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = if (isDark) 0.35f else 0.22f),
-                            borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.35f),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.55f else 0.70f),
+                            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                             size = 32.dp
                         )
                     }

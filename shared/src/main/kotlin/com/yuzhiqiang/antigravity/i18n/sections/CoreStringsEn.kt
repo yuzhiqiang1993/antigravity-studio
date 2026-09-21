@@ -180,6 +180,18 @@ object CoreStringsEn : CoreStrings {
     override val hostConfigurePath = "Configure Path"
     override val hostForceReset = "Reset to Official"
     override val hostProxyMode = "Proxy Mode"
+    override val hostQuitTooltip = "Quit application instance"
+
+    // Host Adaptive & Discovery
+    override val hostDiscoverMoreTitle = "Connect More Clients"
+    override val hostDiscoverMoreSubtitle = "Supports VS Code, JetBrains, Desktop App & CLI"
+    override val hostDiscoverMoreAction = "Explore Ecosystem"
+    override val hostAvailableCollapse = "Collapse uninstalled clients"
+    override fun hostAvailableExpand(count: Int) = "Discover more available clients ($count)"
+    override val hostOnboardingTitle = "Welcome to Antigravity Studio"
+    override val hostOnboardingDesc = "No installed Antigravity host environment detected. Choose any of the following ways to connect:"
+    override val hostDiscoveryDialogTitle = "Antigravity Host Ecosystem"
+    override val hostDiscoveryDialogSubtitle = "Unified AI engine powering your favorite IDEs and development tools"
 
     override val hostIdeRunning = "Antigravity IDE is running"
     override val hostIdeReady = "Antigravity IDE is installed"

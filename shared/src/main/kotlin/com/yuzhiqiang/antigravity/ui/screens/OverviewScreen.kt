@@ -53,9 +53,14 @@ import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
 import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
 import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.dialogs.HostDiscoveryDialog
+import com.yuzhiqiang.antigravity.ui.dialogs.HostDiscoveryItemState
+import com.yuzhiqiang.antigravity.ui.screens.overview.AddHostDiscoveryCard
+import com.yuzhiqiang.antigravity.ui.screens.overview.AvailableHostsExpander
 import com.yuzhiqiang.antigravity.ui.screens.overview.HeroProxyServiceCard
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardData
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardItem
+import com.yuzhiqiang.antigravity.ui.screens.overview.HostOnboardingPanel
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
 import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
@@ -90,6 +95,7 @@ fun OverviewScreen(
     val proxyMetrics by viewModel.proxySummaryMetrics.collectAsState()
     val scrollState = rememberScrollState()
     val address = "127.0.0.1:$actualPort"
+    var showDiscoveryDialog by remember { mutableStateOf(false) }
 
     val totalRequests = proxyMetrics.totalRequests
     val successRateText = proxyMetrics.successRateText
@@ -169,6 +175,7 @@ fun OverviewScreen(
                         else -> s.hostAppNotDetected
                     },
                     isProxyActive = isAppActive,
+                    isInstalled = isAppInstalled,
                     needsUpdate = appDetailedStatus.needsUpdate,
                     version = appDetailedStatus.version,
                     latestVersion = appVer?.latestVersion,
@@ -214,6 +221,7 @@ fun OverviewScreen(
                         else -> s.hostIdeNotDetected
                     },
                     isProxyActive = isIdeActive,
+                    isInstalled = isIdeInstalled,
                     needsUpdate = ideDetailedStatus.needsUpdate,
                     version = ideDetailedStatus.version,
                     latestVersion = ideVer?.latestVersion,
@@ -259,6 +267,7 @@ fun OverviewScreen(
                         else -> s.hostExtensionNotDetected
                     },
                     isProxyActive = isExtensionActive,
+                    isInstalled = isExtensionInstalled,
                     needsUpdate = extensionDetailedStatus.needsUpdate,
                     version = extensionDetailedStatus.version,
                     latestVersion = extVer?.latestVersion,
@@ -303,6 +312,7 @@ fun OverviewScreen(
                         else -> s.hostCliNotDetected
                     },
                     isProxyActive = isCliActive,
+                    isInstalled = isCliInstalled,
                     needsUpdate = cliDetailedStatus.needsUpdate,
                     version = cliDetailedStatus.version,
                     latestVersion = cliVer?.latestVersion,
@@ -326,7 +336,18 @@ fun OverviewScreen(
             )
         }
 
-        // 宿主环境卡片网格 (自适应响应式布局：窗口放大时一行最多显示 3 个卡片)
+        // 区分已安装与未安装宿主（运行中或已接入优先排在前列）
+        val installedHosts = remember(hostCardItems) {
+            hostCardItems.filter { it.isInstalled }.sortedWith(
+                compareByDescending<HostCardData> { it.isProxyActive }
+                    .thenByDescending { it.actionLabel == s.hostRestart }
+            )
+        }
+        val availableHosts = remember(hostCardItems) {
+            hostCardItems.filter { !it.isInstalled }
+        }
+
+        // 宿主环境卡片自适应容器
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -338,31 +359,126 @@ fun OverviewScreen(
                 else -> 1                // 极端窄窗口：单列自适应
             }
 
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
-            ) {
-                hostCardItems.chunked(columns).forEach { rowItems ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Max),
-                        horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
-                    ) {
-                        rowItems.forEach { item ->
-                            key(item.title) {
-                                HostCardItem(
-                                    data = item,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                )
+            when {
+                // 场景 1：零宿主安装（首次全新环境），显示启航面板
+                installedHosts.isEmpty() -> {
+                    HostOnboardingPanel(
+                        onExploreAll = { showDiscoveryDialog = true },
+                        onConfigurePath = { viewModel.openHostPathDialog("extension", s.hostExtensionTitle) },
+                        onCopyCliCommand = { viewModel.copyCliLaunchCommand() }
+                    )
+                }
+
+                // 场景 2：单宿主安装（最典型痛点），主力卡片与轻量虚线探索卡片并排呈现
+                installedHosts.size == 1 -> {
+                    val singleHost = installedHosts.first()
+                    if (columns == 1) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
+                        ) {
+                            HostCardItem(
+                                data = singleHost,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            AddHostDiscoveryCard(
+                                onClick = { showDiscoveryDialog = true },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
+                        ) {
+                            HostCardItem(
+                                data = singleHost,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
+                            AddHostDiscoveryCard(
+                                onClick = { showDiscoveryDialog = true },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
+                            if (columns == 3) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
-                        // 补齐末行不足的空白占位，确保未满行的卡片宽度与整行卡片严格保持一致
-                        val remainingSpacers = columns - rowItems.size
-                        repeat(remainingSpacers) {
-                            Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+
+                // 场景 3：已安装 2~3 个宿主，展示已安装网格 + 底部轻量折叠收纳未安装客户端
+                installedHosts.size in 2..3 -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
+                    ) {
+                        installedHosts.chunked(columns).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Max),
+                                horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
+                            ) {
+                                rowItems.forEach { item ->
+                                    key(item.title) {
+                                        HostCardItem(
+                                            data = item,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                        )
+                                    }
+                                }
+                                val remainingSpacers = columns - rowItems.size
+                                repeat(remainingSpacers) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+
+                        if (availableHosts.isNotEmpty()) {
+                            AvailableHostsExpander(
+                                availableHosts = availableHosts,
+                                columns = columns
+                            )
+                        }
+                    }
+                }
+
+                // 场景 4：全量已安装（4 个宿主全安装）
+                else -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
+                    ) {
+                        installedHosts.chunked(columns).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Max),
+                                horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
+                            ) {
+                                rowItems.forEach { item ->
+                                    key(item.title) {
+                                        HostCardItem(
+                                            data = item,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                        )
+                                    }
+                                }
+                                val remainingSpacers = columns - rowItems.size
+                                repeat(remainingSpacers) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
                         }
                     }
                 }
@@ -382,6 +498,44 @@ fun OverviewScreen(
 
         // 底部生态联动卡片：推荐搭配 Antigravity Cockpit 插件
         EcosystemCockpitBanner()
+
+        // 宿主生态全景对话框
+        if (showDiscoveryDialog) {
+            HostDiscoveryDialog(
+                items = listOf(
+                    HostDiscoveryItemState(
+                        key = "extension",
+                        title = s.hostExtensionTitle,
+                        subtitle = s.hostExtensionSubtitle,
+                        isInstalled = isExtensionInstalled,
+                        onConfigurePath = { viewModel.openHostPathDialog("extension", s.hostExtensionTitle) }
+                    ),
+                    HostDiscoveryItemState(
+                        key = "app",
+                        title = s.hostAppTitle,
+                        subtitle = s.hostAppSubtitle,
+                        isInstalled = isAppInstalled,
+                        onConfigurePath = { viewModel.openHostPathDialog("app", s.hostAppTitle) }
+                    ),
+                    HostDiscoveryItemState(
+                        key = "ide",
+                        title = s.hostIdeTitle,
+                        subtitle = s.hostIdeSubtitle,
+                        isInstalled = isIdeInstalled,
+                        onConfigurePath = { viewModel.openHostPathDialog("ide", s.hostIdeTitle) }
+                    ),
+                    HostDiscoveryItemState(
+                        key = "cli",
+                        title = s.hostCliTitle,
+                        subtitle = s.hostCliSubtitle,
+                        isInstalled = isCliInstalled,
+                        onCopyCommand = { viewModel.copyCliLaunchCommand() },
+                        onConfigurePath = { viewModel.openHostPathDialog("cli", s.hostCliTitle) }
+                    )
+                ),
+                onDismiss = { showDiscoveryDialog = false }
+            )
+        }
     }
 }
 
