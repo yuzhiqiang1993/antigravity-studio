@@ -579,9 +579,9 @@ class AccountPoolManager(
             val fallback = if (family == "claude") {
                 availableBackups.filter { it.claudeStatus == ClaudeStatus.AVAILABLE }
                     .maxByOrNull { getFiveHourFraction(it.id, family, modelId) }
-                    ?: availableBackups.filter { it.claudeStatus == ClaudeStatus.RATE_LIMITED }
-                        .maxByOrNull { getFiveHourFraction(it.id, family, modelId) }
                     ?: availableBackups.filter { it.claudeStatus == ClaudeStatus.UNTESTED }
+                        .maxByOrNull { getFiveHourFraction(it.id, family, modelId) }
+                    ?: availableBackups.filter { it.claudeStatus == ClaudeStatus.RATE_LIMITED }
                         .maxByOrNull { getFiveHourFraction(it.id, family, modelId) }
                     ?: availableBackups.maxByOrNull { getFiveHourFraction(it.id, family, modelId) }
             } else {
@@ -644,6 +644,10 @@ class AccountPoolManager(
             val availableClaudeAccounts = pool.filter { it.claudeStatus == ClaudeStatus.AVAILABLE }
             if (availableClaudeAccounts.isNotEmpty()) {
                 return availableClaudeAccounts
+            }
+            val untestedAccounts = pool.filter { it.claudeStatus == ClaudeStatus.UNTESTED }
+            if (untestedAccounts.isNotEmpty()) {
+                return untestedAccounts
             }
             val rateLimitedAccounts = pool.filter { it.claudeStatus == ClaudeStatus.RATE_LIMITED }
             if (rateLimitedAccounts.isNotEmpty()) {
@@ -769,22 +773,24 @@ class AccountPoolManager(
                         val currentRelayValid = currentRelay != null && !isExcluded &&
                                 !isAccountBelowThreshold(currentRelay.id, modelId = modelId) &&
                                 (currentRelay.claudeStatus == ClaudeStatus.AVAILABLE ||
-                                        (effectiveHost.claudeStatus == ClaudeStatus.RESTRICTED && currentRelay.claudeStatus != ClaudeStatus.RESTRICTED))
+                                        (effectiveHost.claudeStatus != ClaudeStatus.AVAILABLE &&
+                                                currentRelay.claudeStatus.isBetterThan(effectiveHost.claudeStatus)))
                         if (currentRelayValid) {
                             return currentRelay
                         }
                     }
                     val bestCandidate = selectCandidate(failedAccountId = currentRelayId, hostAccountId = effectiveHost.id, modelId = modelId)
-                    val shouldRelayToCandidate = bestCandidate != null && (
+                    val shouldRelay = bestCandidate != null && (
                             bestCandidate.claudeStatus == ClaudeStatus.AVAILABLE ||
-                                    (effectiveHost.claudeStatus == ClaudeStatus.RESTRICTED && bestCandidate.claudeStatus != ClaudeStatus.RESTRICTED)
+                                    (effectiveHost.claudeStatus != ClaudeStatus.AVAILABLE &&
+                                            bestCandidate.claudeStatus.isBetterThan(effectiveHost.claudeStatus))
                             )
-                    if (shouldRelayToCandidate && bestCandidate != null) {
+                    if (bestCandidate != null && shouldRelay) {
                         setHostServingAccount(effectiveHost.id, bestCandidate.id, family)
                         val reasonText = if (bestCandidate.claudeStatus == ClaudeStatus.AVAILABLE) {
                             "Claude 会话优先调度 (Claude 可用账号)"
                         } else {
-                            "Claude 会话避障调度 (宿主主号受限)"
+                            "Claude 会话避障调度 (宿主主号状态较差)"
                         }
                         AppLog.i(logTag) { "⚡️ Claude 会话调度：宿主主号 ${effectiveHost.email} (${effectiveHost.claudeStatus})，换由备用账号 ${bestCandidate.email} (${bestCandidate.claudeStatus}) 承载服务" }
                         _relayEvents.tryEmit(
@@ -796,8 +802,8 @@ class AccountPoolManager(
                         )
                         return bestCandidate
                     }
-                    // 若主账号自身健康且非 RESTRICTED（即为 UNTESTED），则由主账号服务
-                    if (!isHostBelowThreshold && effectiveHost.claudeStatus != ClaudeStatus.RESTRICTED) {
+                    // 若主账号自身健康（额度充足且未处于限流冷却期）且非 RESTRICTED/RATE_LIMITED（即为 UNTESTED），且无可替代备用号，才由主账号尝试服务
+                    if (!isHostBelowThreshold && effectiveHost.claudeStatus == ClaudeStatus.UNTESTED) {
                         setHostServingAccount(effectiveHost.id, null, family)
                         return effectiveHost
                     }
@@ -1002,15 +1008,11 @@ class AccountPoolManager(
         }
 
         // 优选规则：当模型族为 claude 时，优先使用标记为 Claude 可用的账号，其次为未检测账号，最后才考虑受限账号；同等状态下按周额度最多优先，5小时额度次之
+        // 若非 claude（如 gemini），则 Claude 可用性状态不产生任何影响 (权重为 0)，完全依据配额多寡排序
         return qualified.sortedWith(
             compareByDescending<AccountInfo> {
                 if (family == "claude") {
-                    when (it.claudeStatus) {
-                        ClaudeStatus.AVAILABLE -> 3
-                        ClaudeStatus.RATE_LIMITED -> 2
-                        ClaudeStatus.UNTESTED -> 1
-                        ClaudeStatus.RESTRICTED -> 0
-                    }
+                    it.claudeStatus.priorityRank()
                 } else 0
             }.thenComparator { a, b ->
                 compareAccountsByWeeklyThenFiveHour(a, b, family, modelId)
@@ -1124,5 +1126,14 @@ class AccountPoolManager(
     companion object {
         const val RATE_LIMIT_COOLDOWN_MS = 60_000L
         private val JWT_EMAIL_REGEX = Regex(""""email"\s*:\s*"([^"]+)"""")
+
+        fun ClaudeStatus.priorityRank(): Int = when (this) {
+            ClaudeStatus.AVAILABLE -> 3   // 绿点：稳定可用，最高优先级
+            ClaudeStatus.RATE_LIMITED -> 2 // 黄点：偶发限流，冷静期后可用
+            ClaudeStatus.UNTESTED -> 1    // 未检测：无状态记录
+            ClaudeStatus.RESTRICTED -> 0   // 红点：受限/封禁，最低优先级
+        }
+
+        fun ClaudeStatus.isBetterThan(other: ClaudeStatus): Boolean = this.priorityRank() > other.priorityRank()
     }
 }

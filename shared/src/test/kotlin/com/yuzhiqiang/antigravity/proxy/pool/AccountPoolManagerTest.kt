@@ -1280,6 +1280,64 @@ class AccountPoolManagerTest {
     }
 
     @Test
+    fun testGeminiSessionUninfluencedByClaudeStatus() = runBlocking {
+        // 主账号 A: Claude 状态为 UNTESTED (甚至可以是 RESTRICTED)
+        // 备用账号 B: Claude 状态为 UNTESTED，但 Gemini 周额度 90%
+        // 备用账号 C: Claude 状态为 AVAILABLE (绿点)，但 Gemini 周额度 50%
+        val claudeAccountC = accountC.copy(claudeStatus = ClaudeStatus.AVAILABLE)
+        accountStore.upsertAccount(claudeAccountC)
+
+        fun createQuota(acc: AccountInfo, geminiPct: Int, claudePct: Int) = AccountQuotaSnapshot(
+            accountId = acc.id,
+            email = acc.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini",
+                    buckets = listOf(
+                        ModelQuotaInfo("gemini-5h", "五小时", family = "gemini", remainingFraction = geminiPct / 100.0, percentage = geminiPct),
+                        ModelQuotaInfo("gemini-weekly", "周额度", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = geminiPct / 100.0, percentage = geminiPct)
+                    )
+                ),
+                QuotaGroup(
+                    family = "claude",
+                    label = "Claude",
+                    displayName = "Claude",
+                    buckets = listOf(
+                        ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = claudePct / 100.0, percentage = claudePct),
+                        ModelQuotaInfo("claude-weekly", "周额度", family = "claude", window = QuotaWindow.WEEKLY, remainingFraction = claudePct / 100.0, percentage = claudePct)
+                    )
+                )
+            )
+        )
+
+        poolManager.quotasProvider = {
+            mapOf(
+                accountA.id to createQuota(accountA, geminiPct = 100, claudePct = 100),
+                accountB.id to createQuota(accountB, geminiPct = 90, claudePct = 100),
+                claudeAccountC.id to createQuota(claudeAccountC, geminiPct = 50, claudePct = 100)
+            )
+        }
+
+        // 1. 发起 Gemini 会话请求：宿主主账号 A 的 Gemini 额度健康，必须直接由宿主主账号 A 服务，绝不受账号 C 是 Claude 可用的影响！
+        val geminiServing = poolManager.getOrSelectServingAccount(accountA, modelId = "gemini-2.5-pro")
+        assertNotNull(geminiServing)
+        assertEquals(accountA.id, geminiServing.id, "Gemini 会话绝不受 Claude 可用性状态影响，主账号健康时必须原生走主账号 A")
+
+        // 2. 检查 Gemini 会话的备用候选排序：完全按照 Gemini 配额排序 (B 的 90% > C 的 50%)，ClaudeStatus 不得影响排序！
+        val geminiRanked = poolManager.getRankedBackupCandidates(hostAccountId = accountA.id, modelId = "gemini-2.5-pro")
+        assertEquals(accountB.id, geminiRanked.first().id, "Gemini 备用候选排序绝不受 Claude 可用性影响，必须按额度最多的 B 排首位")
+
+        // 3. 验证交替请求与隔离：发起 Claude 请求会精准接力到 C，而 Gemini 请求继续稳定走 A
+        val claudeServing = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
+        assertEquals(claudeAccountC.id, claudeServing?.id, "Claude 会话必须自动优先调度到 Claude 可用账号 C")
+
+        val geminiServingAgain = poolManager.getOrSelectServingAccount(accountA, modelId = "gemini-2.5-flash")
+        assertEquals(accountA.id, geminiServingAgain?.id, "Gemini 会话依然稳定由主账号 A 服务，与 Claude 会话接力完全隔离")
+    }
+
+    @Test
     fun testClaudeQuotaPenetrationDefectFixed() = runBlocking {
         // 账号 A: 仅有 Gemini 充裕配额，完全无任何 Claude 配额槽位（例如未开通 Claude 的免费账号）
         val geminiOnlyQuota = AccountQuotaSnapshot(
