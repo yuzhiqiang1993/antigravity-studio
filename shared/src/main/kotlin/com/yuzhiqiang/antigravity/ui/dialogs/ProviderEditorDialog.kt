@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.dialogs
 
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -242,103 +244,117 @@ fun ProviderEditorDialog(
                         .fillMaxWidth()
                         .clipToBounds()
                 ) {
-                    when (currentStep) {
-                        ProviderEditStep.SELECT_PRESET -> {
-                            ProviderPresetStep(
-                                selectedPresetId = selectedPresetId,
-                                onSelectPreset = { preset ->
-                                    selectedPresetId = preset.id
-                                    val isZh = I18nManager.currentLanguage == AppLanguage.ZH_CN
-                                    name = preset.displayName(isZh)
-                                    protocol = preset.protocol
-                                    baseUrl = preset.defaultBaseUrl
-                                    updateSuggestedEndpoints()
-                                    markDirty()
-                                    currentStep = ProviderEditStep.CONFIG_CONNECTION
-                                },
-                                onSelectCustom = {
-                                    name = ""
-                                    protocol = ProviderProtocol.OPENAI_CHAT_COMPLETIONS
-                                    baseUrl = ""
-                                    updateSuggestedEndpoints()
-                                    selectedPresetId = null
-                                    isDirty = false
-                                    currentStep = ProviderEditStep.CONFIG_CONNECTION
-                                }
-                            )
-                        }
-
-                        ProviderEditStep.CONFIG_CONNECTION -> {
-                            ProviderConnectionStep(
-                                name = name,
-                                onNameChange = {
-                                    name = it
-                                    markDirty()
-                                },
-                                protocol = protocol,
-                                onProtocolChange = {
-                                    protocol = it
-                                    updateSuggestedEndpoints()
-                                    selectedPresetId = detectPresetId(baseUrl)
-                                    markDirty()
-                                },
-                                baseUrl = baseUrl,
-                                onBaseUrlChange = {
-                                    baseUrl = it
-                                    updateSuggestedEndpoints()
-                                    selectedPresetId = detectPresetId(it)
-                                    markDirty()
-                                },
-                                apiKey = apiKey,
-                                onApiKeyChange = {
-                                    apiKey = it
-                                    markDirty()
-                                },
-                                modelsEndpoint = modelsEndpoint,
-                                onModelsEndpointChange = {
-                                    modelsEndpoint = it
-                                    markDirty()
-                                },
-                                generateEndpoint = generateEndpoint,
-                                onGenerateEndpointChange = {
-                                    generateEndpoint = it
-                                    markDirty()
-                                },
-                                fetchError = fetchError,
-                                isFetching = isFetching || isDebugFetching,
-                                onSkipFetch = ::skipFetchAndConfigureManually
-                            )
-                        }
-
-                        ProviderEditStep.SELECT_MODELS -> {
-                            ProviderModelSelectionStep(
-                                fetchedModelConfigs = fetchedModelConfigs,
-                                selectedModelIds = selectedModelIds,
-                                onSelectedModelIdsChange = {
-                                    selectedModelIds = it
-                                    markDirty()
-                                },
-                                isSingleModelMode = isSingleModelMode,
-                                onConfigureReasoning = { reasoningModelId = it },
-                                onUpdateModelConfig = { updated ->
-                                    fetchedModelConfigs = fetchedModelConfigs.map {
-                                        if (it.id == updated.id) updated else it
+                    AnimatedContent(
+                        targetState = currentStep,
+                        transitionSpec = {
+                            if (targetState.ordinal > initialState.ordinal) {
+                                (slideInHorizontally { width -> width / 3 } + fadeIn(tween(180)))
+                                    .togetherWith(slideOutHorizontally { width -> -width / 3 } + fadeOut(tween(140)))
+                            } else {
+                                (slideInHorizontally { width -> -width / 3 } + fadeIn(tween(180)))
+                                    .togetherWith(slideOutHorizontally { width -> width / 3 } + fadeOut(tween(140)))
+                            }
+                        },
+                        label = "ProviderEditorStepAnimation"
+                    ) { step ->
+                        when (step) {
+                            ProviderEditStep.SELECT_PRESET -> {
+                                ProviderPresetStep(
+                                    selectedPresetId = selectedPresetId,
+                                    onSelectPreset = { preset ->
+                                        selectedPresetId = preset.id
+                                        val isZh = I18nManager.currentLanguage == AppLanguage.ZH_CN
+                                        name = preset.displayName(isZh)
+                                        protocol = preset.protocol
+                                        baseUrl = preset.defaultBaseUrl
+                                        updateSuggestedEndpoints()
+                                        markDirty()
+                                        currentStep = ProviderEditStep.CONFIG_CONNECTION
+                                    },
+                                    onSelectCustom = {
+                                        name = ""
+                                        protocol = ProviderProtocol.OPENAI_CHAT_COMPLETIONS
+                                        baseUrl = ""
+                                        updateSuggestedEndpoints()
+                                        selectedPresetId = null
+                                        isDirty = false
+                                        currentStep = ProviderEditStep.CONFIG_CONNECTION
                                     }
-                                    markDirty()
-                                },
-                                onBatchUpdateModelConfigs = { updatedConfigs ->
-                                    fetchedModelConfigs = updatedConfigs
-                                    markDirty()
-                                },
-                                onAddNewModel = { newModel ->
-                                    fetchedModelConfigs =
-                                        listOf(newModel) + fetchedModelConfigs.filter { it.id != newModel.id }
-                                    selectedModelIds = selectedModelIds + newModel.id
-                                    markDirty()
-                                },
-                                currentProvider = ::currentProvider,
-                                coroutineScope = scope
-                            )
+                                )
+                            }
+
+                            ProviderEditStep.CONFIG_CONNECTION -> {
+                                ProviderConnectionStep(
+                                    name = name,
+                                    onNameChange = {
+                                        name = it
+                                        markDirty()
+                                    },
+                                    protocol = protocol,
+                                    onProtocolChange = {
+                                        protocol = it
+                                        updateSuggestedEndpoints()
+                                        selectedPresetId = detectPresetId(baseUrl)
+                                        markDirty()
+                                    },
+                                    baseUrl = baseUrl,
+                                    onBaseUrlChange = {
+                                        baseUrl = it
+                                        updateSuggestedEndpoints()
+                                        selectedPresetId = detectPresetId(it)
+                                        markDirty()
+                                    },
+                                    apiKey = apiKey,
+                                    onApiKeyChange = {
+                                        apiKey = it
+                                        markDirty()
+                                    },
+                                    modelsEndpoint = modelsEndpoint,
+                                    onModelsEndpointChange = {
+                                        modelsEndpoint = it
+                                        markDirty()
+                                    },
+                                    generateEndpoint = generateEndpoint,
+                                    onGenerateEndpointChange = {
+                                        generateEndpoint = it
+                                        markDirty()
+                                    },
+                                    fetchError = fetchError,
+                                    isFetching = isFetching || isDebugFetching,
+                                    onSkipFetch = ::skipFetchAndConfigureManually
+                                )
+                            }
+
+                            ProviderEditStep.SELECT_MODELS -> {
+                                ProviderModelSelectionStep(
+                                    fetchedModelConfigs = fetchedModelConfigs,
+                                    selectedModelIds = selectedModelIds,
+                                    onSelectedModelIdsChange = {
+                                        selectedModelIds = it
+                                        markDirty()
+                                    },
+                                    isSingleModelMode = isSingleModelMode,
+                                    onConfigureReasoning = { reasoningModelId = it },
+                                    onUpdateModelConfig = { updated ->
+                                        fetchedModelConfigs = fetchedModelConfigs.map {
+                                            if (it.id == updated.id) updated else it
+                                        }
+                                        markDirty()
+                                    },
+                                    onBatchUpdateModelConfigs = { updatedConfigs ->
+                                        fetchedModelConfigs = updatedConfigs
+                                        markDirty()
+                                    },
+                                    onAddNewModel = { newModel ->
+                                        fetchedModelConfigs =
+                                            listOf(newModel) + fetchedModelConfigs.filter { it.id != newModel.id }
+                                        selectedModelIds = selectedModelIds + newModel.id
+                                        markDirty()
+                                    },
+                                    currentProvider = ::currentProvider,
+                                    coroutineScope = scope
+                                )
+                            }
                         }
                     }
                 }

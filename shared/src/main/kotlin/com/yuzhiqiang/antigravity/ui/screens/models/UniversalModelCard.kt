@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.i18n.strings
+import com.yuzhiqiang.antigravity.ui.animation.studioRotating
 import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenu
 import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem
 import com.yuzhiqiang.antigravity.ui.components.StudioMenuDivider
@@ -202,13 +203,15 @@ fun UniversalModelCard(
                             }
                         }
 
+                        val isTesting = state.testStatus?.status == ModelTestStatusKind.PENDING
                         ActionSquareIcon(
                             icon = testMeta.first,
                             contentDescription = testMeta.third,
                             tint = testMeta.second,
                             containerColor = testMeta.second.copy(alpha = 0.08f),
                             borderColor = testMeta.second.copy(alpha = 0.28f),
-                            onClick = state.onTest
+                            iconModifier = Modifier.studioRotating(isTesting),
+                            onClick = if (isTesting) null else state.onTest
                         )
                     }
 

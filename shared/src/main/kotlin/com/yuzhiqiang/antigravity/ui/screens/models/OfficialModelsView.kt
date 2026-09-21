@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.ModelCompressionPolicyAssignment
+import com.yuzhiqiang.antigravity.ui.animation.studioPulse
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
@@ -81,6 +82,7 @@ fun OfficialModelsView(
                 Box(
                     modifier = Modifier
                         .size(8.dp)
+                        .studioPulse(isPulsing = isTesting || isFetching)
                         .clip(CircleShape)
                         .background(statusColor)
                 )

@@ -89,14 +89,11 @@ fun ClaudeScreeningDialog(
     }
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
+        StudioDialogSurface(
             modifier = Modifier
                 .width(620.dp)
                 .heightIn(max = 680.dp),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
-            shadowElevation = 24.dp
+            shape = RoundedCornerShape(16.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -560,43 +557,36 @@ fun ClaudeScreeningDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (progress.finishedCount > 0 && !progress.isRunning) {
-                        FilledTonalButton(
+                        StudioTonalButton(
+                            text = s.accountsClaudeScreeningApply,
                             onClick = {
                                 scope.launch {
                                     val count = viewModel.claudeScreeningService.applyScreeningResults().getOrDefault(0)
                                     viewModel.showNotice("已保存 $count 个账号的检测结果", NoticeKind.SUCCESS)
                                 }
-                            },
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(s.accountsClaudeScreeningApply)
-                        }
+                            }
+                        )
                     } else {
                         Spacer(Modifier.width(1.dp))
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(
-                            onClick = onDismiss,
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(if (progress.isRunning) "后台运行" else "关闭")
-                        }
+                        StudioOutlinedButton(
+                            text = if (progress.isRunning) "后台运行" else s.commonClose,
+                            onClick = onDismiss
+                        )
 
                         if (progress.isRunning) {
-                            Button(
+                            StudioButton(
+                                text = s.accountsClaudeScreeningStop,
+                                icon = Icons.Outlined.Stop,
                                 onClick = { viewModel.stopClaudeScreening() },
-                                shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.error
-                                )
-                            ) {
-                                Icon(Icons.Outlined.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(s.accountsClaudeScreeningStop)
-                            }
+                                containerColor = MaterialTheme.colorScheme.error
+                            )
                         } else {
-                            Button(
+                            StudioButton(
+                                text = s.accountsClaudeScreeningStart,
+                                icon = Icons.Outlined.PlayArrow,
                                 onClick = {
                                     val targetModels = availableClaudeModels
                                         .filter { selectedModelIds.contains(it.id) }
@@ -606,13 +596,8 @@ fun ClaudeScreeningDialog(
                                         rounds = testRounds
                                     )
                                 },
-                                enabled = progress.totalCount > 0 && selectedModelIds.isNotEmpty() && !progress.isRunning && !isFetchingOfficialModels,
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(s.accountsClaudeScreeningStart)
-                            }
+                                enabled = progress.totalCount > 0 && selectedModelIds.isNotEmpty() && !progress.isRunning && !isFetchingOfficialModels
+                            )
                         }
                     }
                 }

@@ -212,7 +212,8 @@ fun CustomProviderView(
                             failedCount
                         ) else s.modelsBatchTest,
                         onClick = onTestProvider,
-                        enabled = !isProviderTesting && models.isNotEmpty()
+                        enabled = !isProviderTesting && models.isNotEmpty(),
+                        isLoading = isProviderTesting
                     )
                     ModernToolButton(
                         icon = Icons.Outlined.Settings,
