@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontFamily
@@ -185,6 +186,108 @@ fun StudioDropdownMenuItem(
                     tint = MaterialTheme.colorScheme.primary
                 )
             }
+        }
+    }
+}
+
+/**
+ * 桌面端高质感统一弹出复选框菜单项组件 (StudioDropdownCheckboxItem)：
+ * - 统一高度 32~40.dp 紧凑桌面尺寸
+ * - 前置优雅 StudioCheckbox，杜绝原生 Checkbox 48dp 冗余边距
+ * - 支持多选列表连续切换且不主动关闭下拉菜单
+ */
+@Composable
+fun StudioDropdownCheckboxItem(
+    text: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    trailingText: String? = null,
+    enabled: Boolean = true
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
+    val textColor = when {
+        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        checked -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+
+    val targetItemBg = when {
+        !enabled -> Color.Transparent
+        isHovered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.5f else 0.8f)
+        else -> Color.Transparent
+    }
+    val animatedItemBg by animateColorAsState(
+        targetValue = targetItemBg,
+        animationSpec = tween(durationMillis = 150),
+        label = "StudioDropdownCheckboxItemBg"
+    )
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(if (subtitle.isNullOrBlank()) 32.dp else 40.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(animatedItemBg)
+            .hoverable(interactionSource = interactionSource)
+            .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
+            .clickable(
+                enabled = enabled,
+                role = Role.Checkbox,
+                onClick = { onCheckedChange(!checked) },
+                interactionSource = interactionSource,
+                indication = null
+            )
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            StudioCheckbox(
+                checked = checked,
+                onCheckedChange = null,
+                enabled = enabled
+            )
+            Column(verticalArrangement = Arrangement.Center) {
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 12.5.sp,
+                        fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium
+                    ),
+                    color = textColor,
+                    maxLines = 1
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.5.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        if (!trailingText.isNullOrBlank()) {
+            Text(
+                text = trailingText,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

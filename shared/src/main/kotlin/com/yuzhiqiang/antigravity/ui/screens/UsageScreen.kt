@@ -221,46 +221,42 @@ fun UsageScreen(
                     com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenu(
                         expanded = showSourceDropdown,
                         onDismissRequest = { showSourceDropdown = false },
-                        modifier = Modifier.widthIn(min = 140.dp)
+                        modifier = Modifier.widthIn(min = 150.dp)
                     ) {
-                        com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem(
+                        com.yuzhiqiang.antigravity.ui.components.StudioDropdownCheckboxItem(
                             text = s.usageSourceAll,
-                            isSelected = selectedSources.contains("all"),
-                            onClick = {
+                            checked = selectedSources.contains("all") || selectedSources.isEmpty(),
+                            onCheckedChange = {
                                 viewModel.toggleUsageSource("all")
-                                showSourceDropdown = false
                             }
                         )
-                        com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem(
+                        com.yuzhiqiang.antigravity.ui.components.StudioMenuDivider()
+                        com.yuzhiqiang.antigravity.ui.components.StudioDropdownCheckboxItem(
                             text = s.usageSourceApp,
-                            isSelected = selectedSources.contains("standalone") && !selectedSources.contains("all"),
-                            onClick = {
+                            checked = selectedSources.contains("standalone") && !selectedSources.contains("all"),
+                            onCheckedChange = {
                                 viewModel.toggleUsageSource("standalone")
-                                showSourceDropdown = false
                             }
                         )
-                        com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem(
+                        com.yuzhiqiang.antigravity.ui.components.StudioDropdownCheckboxItem(
                             text = s.usageSourceIde,
-                            isSelected = selectedSources.contains("ide") && !selectedSources.contains("all"),
-                            onClick = {
+                            checked = selectedSources.contains("ide") && !selectedSources.contains("all"),
+                            onCheckedChange = {
                                 viewModel.toggleUsageSource("ide")
-                                showSourceDropdown = false
                             }
                         )
-                        com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem(
+                        com.yuzhiqiang.antigravity.ui.components.StudioDropdownCheckboxItem(
                             text = s.usageSourceCli,
-                            isSelected = selectedSources.contains("cli") && !selectedSources.contains("all"),
-                            onClick = {
+                            checked = selectedSources.contains("cli") && !selectedSources.contains("all"),
+                            onCheckedChange = {
                                 viewModel.toggleUsageSource("cli")
-                                showSourceDropdown = false
                             }
                         )
-                        com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem(
+                        com.yuzhiqiang.antigravity.ui.components.StudioDropdownCheckboxItem(
                             text = s.usageSourceVsCode,
-                            isSelected = selectedSources.contains("vscode") && !selectedSources.contains("all"),
-                            onClick = {
+                            checked = selectedSources.contains("vscode") && !selectedSources.contains("all"),
+                            onCheckedChange = {
                                 viewModel.toggleUsageSource("vscode")
-                                showSourceDropdown = false
                             }
                         )
                     }
