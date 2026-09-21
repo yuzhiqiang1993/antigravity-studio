@@ -129,6 +129,9 @@ data class ActivityLogEntity(
     @ColumnInfo(name = "routed_account_email")
     val routedAccountEmail: String? = null,
 
+    @ColumnInfo(name = "routing_strategy")
+    val routingStrategy: String? = null,
+
     @ColumnInfo(name = "is_relayed")
     val isRelayed: Boolean = false,
 

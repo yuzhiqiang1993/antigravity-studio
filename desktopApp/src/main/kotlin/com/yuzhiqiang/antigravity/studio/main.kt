@@ -254,14 +254,22 @@ fun main() {
         if (trayIcon != null) {
             val s = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
             val isRelayEnabled = configState.accountPoolRelayConfig.enabled
+            val strategy = configState.accountPoolRelayConfig.strategy
             val hostAccount = activeAccount ?: accounts.firstOrNull()
-            val isRelaying = isRelayEnabled && servingAccountId != null && servingAccountId != hostAccount?.id
+            val isServingOther = isRelayEnabled && servingAccountId != null && servingAccountId != hostAccount?.id
             val servingAccount = accounts.firstOrNull { it.id == servingAccountId }
 
-            val trayTooltip = remember(isRelaying, servingAccount, hostAccount, s) {
+            val trayTooltip = remember(isRelayEnabled, strategy, isServingOther, servingAccount, hostAccount, accounts.size, s) {
                 when {
-                    isRelaying && servingAccount != null -> {
-                        s.trayTooltipRelaying(servingAccount.email, hostAccount?.email ?: "--")
+                    isRelayEnabled && servingAccount != null && isServingOther -> {
+                        when (strategy) {
+                            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY ->
+                                s.trayTooltipRelaying(servingAccount.email, hostAccount?.email ?: "--")
+                            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN ->
+                                s.trayTooltipRoundRobin(servingAccount.email, accounts.size)
+                            com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION ->
+                                s.trayTooltipSticky(servingAccount.email, hostAccount?.email ?: "--")
+                        }
                     }
                     hostAccount != null -> {
                         s.trayTooltipNormal(hostAccount.email)

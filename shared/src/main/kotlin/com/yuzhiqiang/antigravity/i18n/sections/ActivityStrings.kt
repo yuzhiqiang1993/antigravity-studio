@@ -135,6 +135,22 @@ interface ActivityStrings {
     val activityDetailRelayedAccount: String
     val activityDetailRelayActive: String
     val activityDetailRelayed: String
+    val activityDetailStrategy: String
+    val activityDetailRouteStatus: String
+    val activityDetailStrategyFailover: String
+    val activityDetailStrategyRoundRobin: String
+    val activityDetailStrategySticky: String
+    val activityDetailStrategyDirect: String
+    val activityDetailStatusDirect: String
+    val activityDetailStatusRelayed: String
+    val activityDetailStatusRoundRobin: String
+    val activityDetailStatusSticky: String
+    val activityDetailStatusLastGasp: String
+    fun activityTooltipDirect(host: String): String
+    fun activityTooltipRelayed(host: String): String
+    fun activityTooltipRoundRobin(host: String): String
+    fun activityTooltipSticky(host: String): String
+    val activityTooltipLastGasp: String
     val activitySessionId: String
     val activityAccountBadgeRelayed: String
     val activityDetailTokenSection: String
@@ -348,6 +364,22 @@ object ActivityStringsZh : ActivityStrings {
     override val activityDetailRelayedAccount = "接力服务账号"
     override val activityDetailRelayActive = "⚡️ 接力生效"
     override val activityDetailRelayed = "接力状态"
+    override val activityDetailStrategy = "调度策略"
+    override val activityDetailRouteStatus = "路由状态"
+    override val activityDetailStrategyFailover = "主备接力 (Failover)"
+    override val activityDetailStrategyRoundRobin = "负载均衡 (Round Robin)"
+    override val activityDetailStrategySticky = "会话隔离 (Sticky Session)"
+    override val activityDetailStrategyDirect = "主号直连 (Direct)"
+    override val activityDetailStatusDirect = "原生响应 (当前宿主主号)"
+    override val activityDetailStatusRelayed = "⚡️ 接力代跑 (主号额度不足/429)"
+    override val activityDetailStatusRoundRobin = "🔄 均衡轮询响应 (全健康池平摊)"
+    override val activityDetailStatusSticky = "🔗 会话绑定响应 (该客户端/会话已粘性分配)"
+    override val activityDetailStatusLastGasp = "⚠️ 极限界限保底 (榨干模式)"
+    override fun activityTooltipDirect(host: String) = "宿主原生主账号: $host"
+    override fun activityTooltipRelayed(host: String) = "⚡ 主备接力代跑 (主号 $host 额度告急/429)"
+    override fun activityTooltipRoundRobin(host: String) = "🔄 负载均衡 · 流量轮询分发 (主号: $host)"
+    override fun activityTooltipSticky(host: String) = "🔗 会话隔离 · 客户端绑定独立账号 (主号: $host)"
+    override val activityTooltipLastGasp = "⚠️ 榨干模式保底响应 (全池账号额度均低于安全红线)"
     override val activitySessionId = "会话 ID"
     override val activityAccountBadgeRelayed = "接力"
     override val activityDetailTokenSection = "Token 消耗明细"
@@ -564,6 +596,22 @@ object ActivityStringsEn : ActivityStrings {
     override val activityDetailRelayedAccount = "Relaying Account"
     override val activityDetailRelayActive = "⚡️ Relay Active"
     override val activityDetailRelayed = "Relay Status"
+    override val activityDetailStrategy = "Dispatch Strategy"
+    override val activityDetailRouteStatus = "Routing Status"
+    override val activityDetailStrategyFailover = "Failover Relay"
+    override val activityDetailStrategyRoundRobin = "Round Robin"
+    override val activityDetailStrategySticky = "Sticky Session"
+    override val activityDetailStrategyDirect = "Direct (Host)"
+    override val activityDetailStatusDirect = "Native Primary (Active Host)"
+    override val activityDetailStatusRelayed = "⚡️ Failover Relay (Quota low / 429)"
+    override val activityDetailStatusRoundRobin = "🔄 Round Robin (Load balanced across pool)"
+    override val activityDetailStatusSticky = "🔗 Sticky Session (Dedicated to client/session)"
+    override val activityDetailStatusLastGasp = "⚠️ Emergency Fallback (Exhaustion mode)"
+    override fun activityTooltipDirect(host: String) = "Primary Host Account: $host"
+    override fun activityTooltipRelayed(host: String) = "⚡ Failover Relay (Primary $host low quota / 429)"
+    override fun activityTooltipRoundRobin(host: String) = "🔄 Round Robin Dispatch (Primary: $host)"
+    override fun activityTooltipSticky(host: String) = "🔗 Sticky Session (Primary: $host)"
+    override val activityTooltipLastGasp = "⚠️ Emergency Fallback (All accounts below safe threshold)"
     override val activitySessionId = "Session ID"
     override val activityAccountBadgeRelayed = "Relay"
     override val activityDetailTokenSection = "Token Usage Metrics (Unmasked)"

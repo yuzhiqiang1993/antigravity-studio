@@ -370,8 +370,17 @@ class AppViewModel(
                 if (configStore.currentConfig.accountPoolRelayConfig.notifyOnRelay) {
                     val fromEmail = if (isPrivacyMode.value) AppLog.maskEmail(event.fromAccount.email) else event.fromAccount.email
                     val toEmail = if (isPrivacyMode.value) AppLog.maskEmail(event.toAccount.email) else event.toAccount.email
+                    val currentStrategy = event.strategy ?: configStore.currentConfig.accountPoolRelayConfig.strategy
+                    val noticeMsg = when (currentStrategy) {
+                        com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN ->
+                            s.accountsRoundRobinNotice(fromEmail, toEmail, event.reason)
+                        com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION ->
+                            s.accountsStickyNotice(fromEmail, toEmail, event.reason)
+                        com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY ->
+                            s.accountsRelayNotice(fromEmail, toEmail, event.reason)
+                    }
                     showNotice(
-                        s.accountsRelayNotice(fromEmail, toEmail, event.reason),
+                        noticeMsg,
                         NoticeKind.WARNING
                     )
                 }
@@ -390,6 +399,7 @@ class AppViewModel(
     fun currentHostActiveAccounts(): List<AccountInfo> = accountDelegate.currentHostActiveAccounts()
 
     val hostServingAccounts: StateFlow<Map<String, String>> = accountPoolManager.hostServingAccounts
+    val sessionServingAccounts: StateFlow<Map<String, String>> = accountPoolManager.sessionServingAccounts
 
     val isAccountPoolRelayEnabled: Boolean
         get() = configStore.currentConfig.accountPoolRelayConfig.enabled

@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.proxy
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.SPEED_METRICS_VERSION_GENERATION
+import com.yuzhiqiang.antigravity.domain.model.effectiveRoutingStrategy
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
 import com.yuzhiqiang.antigravity.ui.dialogs.activity.toJsonString
@@ -479,5 +480,29 @@ class ActivityRecorderTest {
         assertTrue(json.contains("\"routedAccountId\":\"acc-backup\""))
         assertTrue(json.contains("\"routedAccountEmail\":\"backup@example.com\""))
         assertTrue(json.contains("\"isRelayed\":true"))
+    }
+
+    @Test
+    fun testMultiStrategyRoutingRecordsStrategyCorrectly() {
+        val logId = ActivityRecorder.startActivity(
+            method = "POST",
+            path = "/v1/chat/completions",
+            providerName = "Official Cloud Code",
+            isOfficialPassthrough = true,
+            sessionId = "sess-round-robin",
+            hostAccountEmail = "primary@example.com",
+            routedAccountId = "acc-rr-2",
+            routedAccountEmail = "pool2@example.com",
+            routingStrategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN,
+            isRelayed = false
+        )
+        val log = ActivityRecorder.logs.value.first()
+        assertEquals(com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN, log.routingStrategy)
+        assertEquals(com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN, log.effectiveRoutingStrategy)
+        assertFalse(log.isRelayed)
+
+        // 验证向后兼容性：老数据若无 routingStrategy 但 isRelayed=true，则推断为 FAILOVER_RELAY
+        val legacyLog = log.copy(routingStrategy = null, isRelayed = true)
+        assertEquals(com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY, legacyLog.effectiveRoutingStrategy)
     }
 }

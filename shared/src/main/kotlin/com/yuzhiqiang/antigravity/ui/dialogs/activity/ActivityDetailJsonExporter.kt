@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.dialogs.activity
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.domain.model.effectiveRoutingStrategy
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
@@ -53,6 +54,7 @@ fun ActivityLog.toJsonString(): String {
         log.hostAccountEmail?.let { put("hostAccountEmail", it) }
         log.routedAccountId?.let { put("routedAccountId", it) }
         log.routedAccountEmail?.let { put("routedAccountEmail", it) }
+        log.effectiveRoutingStrategy?.let { put("routingStrategy", it.name) }
         if (log.isRelayed) put("isRelayed", true)
         log.modelIdentity?.let { put("modelIdentity", Json.encodeToJsonElement(it)) }
         put("providerName", log.providerName)

@@ -33,9 +33,15 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
     }
 }
 
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE activity_logs ADD COLUMN routing_strategy TEXT")
+    }
+}
+
 @Database(
     entities = [ActivityLogEntity::class, ActivityPayloadEntity::class],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class ActivityRoomDatabase : RoomDatabase() {
@@ -46,7 +52,7 @@ fun createActivityRoomDatabase(dbFile: File): ActivityRoomDatabase {
     return Room.databaseBuilder<ActivityRoomDatabase>(
         name = dbFile.absolutePath
     )
-        .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+        .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
         .setDriver(BundledSQLiteDriver())
         .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
         .addCallback(object : RoomDatabase.Callback() {

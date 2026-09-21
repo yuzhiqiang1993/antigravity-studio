@@ -68,7 +68,11 @@ internal class OfficialPassthroughForwarder(
                 clientSource = clientSource
             ) ?: hostAccount
         }
-        var isRelayed = currentAccount != null && hostAccount != null && currentAccount.id != hostAccount.id
+        val isPoolEnabled = accountPoolManager?.isRelayEnabled == true
+        val activeStrategy = if (isPoolEnabled) accountPoolManager?.activeStrategy else null
+        val isDifferentAccount = currentAccount != null && hostAccount != null && currentAccount.id != hostAccount.id
+        var isRelayed = isDifferentAccount
+        val isFailoverRelayed = isDifferentAccount && (activeStrategy == null || activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY)
 
         val fallbackEmail = if (currentAccount == null && hostAccount == null) {
             com.yuzhiqiang.antigravity.services.auth.HostAccountDetector.detectSharedExternalProfile()?.email
@@ -77,8 +81,16 @@ internal class OfficialPassthroughForwarder(
         val effectiveAccountEmail = if (isRelayed) currentAccount?.email else (hostAccount?.email ?: fallbackEmail)
         val hostEmail = hostAccount?.email ?: fallbackEmail
 
+        val routeTag = when {
+            !isDifferentAccount -> "(主账号原生)"
+            activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> "(🔄负载均衡轮询)"
+            activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> "(🔗会话隔离绑定)"
+            activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY -> "(⚡️主备接力代跑)"
+            else -> "(⚡️换号生效)"
+        }
+
         AppLog.i("Proxy/Forwarder") {
-            "🌐 官方转发 [$path] | 客户端=$clientSource | 原主账号=${hostEmail ?: "未知"} | 实际响应账号=${effectiveAccountEmail ?: "未知"}${if (isRelayed) " (⚡️接力生效)" else " (主账号原生)"} | 压缩状态=${compressionDetection.state}"
+            "🌐 官方转发 [$path] | 客户端=$clientSource | 原主账号=${hostEmail ?: "未知"} | 实际响应账号=${effectiveAccountEmail ?: "未知"} $routeTag | 压缩状态=${compressionDetection.state}"
         }
 
         val logId = if (shouldRecord) {
@@ -96,7 +108,8 @@ internal class OfficialPassthroughForwarder(
                 hostAccountEmail = hostEmail,
                 routedAccountId = effectiveAccountId,
                 routedAccountEmail = effectiveAccountEmail,
-                isRelayed = isRelayed,
+                routingStrategy = activeStrategy,
+                isRelayed = isFailoverRelayed,
                 compressionState = compressionDetection.state,
                 checkpointIndex = compressionDetection.checkpointIndex,
                 requestHeaders = requestHeaders,
@@ -200,7 +213,13 @@ internal class OfficialPassthroughForwarder(
                                     currentAccount = nextAccount
                                     isRelayed = true
                                     if (logId != null) {
-                                        ActivityRecorder.updateRoutedAccount(logId, nextAccount.id, nextAccount.email, isRelayed = true)
+                                        ActivityRecorder.updateRoutedAccount(
+                                            logId,
+                                            nextAccount.id,
+                                            nextAccount.email,
+                                            isRelayed = (activeStrategy == null || activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY),
+                                            routingStrategy = activeStrategy
+                                        )
                                     }
                                     return@execute OfficialResponseHandlingResult(
                                         status = 429,
@@ -274,7 +293,13 @@ internal class OfficialPassthroughForwarder(
                                     currentAccount = nextAccount
                                     isRelayed = true
                                     if (logId != null) {
-                                        ActivityRecorder.updateRoutedAccount(logId, nextAccount.id, nextAccount.email, isRelayed = true)
+                                        ActivityRecorder.updateRoutedAccount(
+                                            logId,
+                                            nextAccount.id,
+                                            nextAccount.email,
+                                            isRelayed = (activeStrategy == null || activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY),
+                                            routingStrategy = activeStrategy
+                                        )
                                     }
                                     return@execute OfficialResponseHandlingResult(
                                         status = 403,

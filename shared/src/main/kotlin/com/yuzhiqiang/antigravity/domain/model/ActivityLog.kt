@@ -44,6 +44,7 @@ data class ActivityLog(
     @SerialName("host_account_email") val hostAccountEmail: String? = null,
     @SerialName("routed_account_id") val routedAccountId: String? = null,
     @SerialName("routed_account_email") val routedAccountEmail: String? = null,
+    @SerialName("routing_strategy") val routingStrategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy? = null,
     @SerialName("is_relayed") val isRelayed: Boolean = false,
     @SerialName("compression_state") val compressionState: ContextCompressionState = ContextCompressionState.NONE,
     @SerialName("checkpoint_index") val checkpointIndex: Int? = null,
@@ -86,4 +87,11 @@ fun ActivityLog.resolveEffectiveClientSource(): String {
     }
     return if (src.isNotEmpty()) src else "Unknown Client"
 }
+
+/**
+ * 解析此日志实际生效的路由调度策略。
+ * 兼容旧数据：若 routingStrategy 为空，但 isRelayed 为 true，推断为 FAILOVER_RELAY。
+ */
+val ActivityLog.effectiveRoutingStrategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy?
+    get() = routingStrategy ?: if (isRelayed) com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY else null
 

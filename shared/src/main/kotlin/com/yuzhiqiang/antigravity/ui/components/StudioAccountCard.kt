@@ -20,6 +20,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.painter.Painter
+import antigravity_studio.shared.generated.resources.*
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
@@ -60,7 +63,6 @@ import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import com.yuzhiqiang.antigravity.ui.animation.*
-import com.yuzhiqiang.antigravity.ui.icons.StudioIcons
 import androidx.compose.foundation.BorderStroke
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.LocalAppStatusColors
@@ -91,6 +93,9 @@ fun StudioAccountCard(
     isRelayServing: Boolean = false,
     isHostSuspended: Boolean = false,
     relayStandbyLabel: String? = null,
+    strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy? = null,
+    boundSessionCount: Int = 0,
+    isInPool: Boolean = false,
     onSetActive: () -> Unit,
     onRefresh: () -> Unit,
     onCopyToken: () -> Unit,
@@ -106,6 +111,20 @@ fun StudioAccountCard(
     val isAnyActive = isIdeActive || effectiveAppCliActive
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
+    // 只有主备接力模式下，才存在接力代跑与挂起
+    val isEffectiveFailover = strategy == null || strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY
+    val isRealFailoverServing = isRelayServing && isEffectiveFailover
+    val effectiveHostSuspended = isHostSuspended && isEffectiveFailover
+
+    // 负载均衡：在池健康成员
+    val isEffectiveRoundRobin = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN
+    val isRoundRobinPoolMember = isEffectiveRoundRobin && isInPool
+
+    // 会话隔离：已绑定会话与空闲待分配
+    val isEffectiveSticky = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION
+    val isStickyBound = isEffectiveSticky && boundSessionCount > 0
+    val isStickyIdle = isEffectiveSticky && isInPool && boundSessionCount == 0
+
     // 1. 卡片整体背景 (与全局所有页面卡片严格保持一致)
     val targetCardBg = StudioGlassTokens.cardBackgroundColor(isDark)
 
@@ -117,7 +136,7 @@ fun StudioAccountCard(
     val cardInteractionSource = remember { MutableInteractionSource() }
     val isCardHovered by cardInteractionSource.collectIsHoveredAsState()
 
-    val isSelected = isAnyActive || isRelayServing || relayStandbyLabel != null
+    val isSelected = isAnyActive || isRealFailoverServing || isRoundRobinPoolMember || isStickyBound || relayStandbyLabel != null
 
     val targetBorderWidth = if (isSelected) {
         StudioGlassTokens.activeBorderWidth
@@ -132,24 +151,15 @@ fun StudioAccountCard(
 
     val status = MaterialTheme.statusColors
     val targetBorderColor = when {
-        isRelayServing -> status.success.copy(alpha = if (isCardHovered) 0.85f else 0.55f) // 接力中: 绿色高亮边框
-        relayStandbyLabel != null -> {
-            // 待命候补账号: 优雅灰色边框
-            if (isDark) {
-                if (isCardHovered) StudioThemeColors.NeutralBorderDark else StudioThemeColors.NeutralBorderLight.copy(alpha = 0.50f)
-            } else {
-                if (isCardHovered) StudioThemeColors.NeutralBorderLight else StudioThemeColors.NeutralBorderDark.copy(alpha = 0.50f)
-            }
-        }
         isDualActive -> {
-            if (isHostSuspended) {
+            if (effectiveHostSuspended) {
                 status.warning.copy(alpha = if (isCardHovered) 0.60f else 0.35f)
             } else {
                 if (isCardHovered) status.success else status.success.copy(alpha = if (isDark) 0.75f else 0.65f)
             }
         }
         isAnyActive -> {
-            if (isHostSuspended) {
+            if (effectiveHostSuspended) {
                 status.warning.copy(alpha = if (isCardHovered) 0.60f else 0.35f)
             } else {
                 if (isDark) {
@@ -157,6 +167,17 @@ fun StudioAccountCard(
                 } else {
                     if (isCardHovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.70f)
                 }
+            }
+        }
+        isRealFailoverServing -> status.success.copy(alpha = if (isCardHovered) 0.85f else 0.55f) // 接力中: 绿色高亮流光边框
+        isStickyBound -> MaterialTheme.colorScheme.secondary.copy(alpha = if (isCardHovered) 0.75f else 0.45f) // 会话隔离绑定: 稳态青蓝
+        isRoundRobinPoolMember -> MaterialTheme.colorScheme.primary.copy(alpha = if (isCardHovered) 0.70f else 0.40f) // 负载均衡在池: 稳态微蓝紫
+        relayStandbyLabel != null || isStickyIdle -> {
+            // 待命候补 / 会话待分配账号: 优雅灰色边框
+            if (isDark) {
+                if (isCardHovered) StudioThemeColors.NeutralBorderDark else StudioThemeColors.NeutralBorderLight.copy(alpha = 0.50f)
+            } else {
+                if (isCardHovered) StudioThemeColors.NeutralBorderLight else StudioThemeColors.NeutralBorderDark.copy(alpha = 0.50f)
             }
         }
         else -> {
@@ -180,7 +201,7 @@ fun StudioAccountCard(
                 color = animatedBorderColor,
                 shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card)
             )
-            .then(if (isRelayServing) servingBorder() else Modifier)
+            .then(if (isRealFailoverServing) servingBorder() else Modifier)
             .hoverable(cardInteractionSource),
         shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card),
         color = animatedCardBg,
@@ -281,8 +302,8 @@ fun StudioAccountCard(
                             )
                         }
 
-                        // 宿主因额度不足被接力代跑时，展示独立的挂起状态 Tag
-                        if (isHostSuspended) {
+                        // 宿主仅在主备接力模式下因额度不足被接力代跑时，展示独立的挂起状态 Tag
+                        if (effectiveHostSuspended) {
                             val suspendedBadgeStyle = StudioBadgeColors.suspendedBadge(isDark)
                             StudioTooltip(text = s.accountsBadgeHostSuspendedTooltip) {
                                 Surface(
@@ -300,37 +321,106 @@ fun StudioAccountCard(
                                 }
                             }
                         }
+
+                        // 会话隔离下，若宿主主账号也分配绑定了会话，一并展示绑定会话数
+                        if (isEffectiveSticky && boundSessionCount > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.55f else 0.75f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f))
+                            ) {
+                                Text(
+                                    text = s.accountsBadgeSessionBound(boundSessionCount),
+                                    fontSize = StudioDesignTokens.TextSize.badge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                     }
 
-                    if (isRelayServing) {
-                        val servingBadgeStyle = StudioBadgeColors.relayServingBadge(isDark)
-                        Surface(
-                            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                            color = servingBadgeStyle.bg,
-                            border = BorderStroke(1.dp, servingBadgeStyle.border)
-                        ) {
-                            Text(
-                                text = s.accountsBadgeRelayServing,
-                                fontSize = StudioDesignTokens.TextSize.badge,
-                                fontWeight = FontWeight.Bold,
-                                color = servingBadgeStyle.text,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    } else if (relayStandbyLabel != null && activeHostLabel == null) {
-                        val standbyBadgeStyle = StudioBadgeColors.relayStandbyBadge(isDark)
-                        Surface(
-                            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                            color = standbyBadgeStyle.bg,
-                            border = BorderStroke(1.dp, standbyBadgeStyle.border)
-                        ) {
-                            Text(
-                                text = relayStandbyLabel,
-                                fontSize = StudioDesignTokens.TextSize.badge,
-                                fontWeight = FontWeight.Bold,
-                                color = standbyBadgeStyle.text,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
+                    if (activeHostLabel == null) {
+                        when {
+                            isRealFailoverServing -> {
+                                val servingBadgeStyle = StudioBadgeColors.relayServingBadge(isDark)
+                                Surface(
+                                    shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                    color = servingBadgeStyle.bg,
+                                    border = BorderStroke(1.dp, servingBadgeStyle.border)
+                                ) {
+                                    Text(
+                                        text = s.accountsBadgeRelayServing,
+                                        fontSize = StudioDesignTokens.TextSize.badge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = servingBadgeStyle.text,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            isRoundRobinPoolMember -> {
+                                Surface(
+                                    shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.50f else 0.70f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                                ) {
+                                    Text(
+                                        text = s.accountsBadgeRoundRobinPool,
+                                        fontSize = StudioDesignTokens.TextSize.badge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            isEffectiveSticky -> {
+                                if (boundSessionCount > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.55f else 0.75f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f))
+                                    ) {
+                                        Text(
+                                            text = s.accountsBadgeSessionBound(boundSessionCount),
+                                            fontSize = StudioDesignTokens.TextSize.badge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                } else if (isStickyIdle) {
+                                    val standbyBadgeStyle = StudioBadgeColors.relayStandbyBadge(isDark)
+                                    Surface(
+                                        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                        color = standbyBadgeStyle.bg,
+                                        border = BorderStroke(1.dp, standbyBadgeStyle.border)
+                                    ) {
+                                        Text(
+                                            text = s.accountsBadgeStandbyIdle,
+                                            fontSize = StudioDesignTokens.TextSize.badge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = standbyBadgeStyle.text,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            relayStandbyLabel != null -> {
+                                val standbyBadgeStyle = StudioBadgeColors.relayStandbyBadge(isDark)
+                                Surface(
+                                    shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                    color = standbyBadgeStyle.bg,
+                                    border = BorderStroke(1.dp, standbyBadgeStyle.border)
+                                ) {
+                                    Text(
+                                        text = relayStandbyLabel,
+                                        fontSize = StudioDesignTokens.TextSize.badge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = standbyBadgeStyle.text,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -454,15 +544,15 @@ fun StudioAccountCard(
                     // 单客户端激活时仍允许将账号同步到另一客户端。
                     if (!isDualActive) {
                         StudioCardActionButton(
-                            icon = StudioIcons.SwitchAccount,
+                            painter = painterResource(Res.drawable.ic_switch_account),
                             tooltip = if (isAnyActive) s.accountsSyncToOtherHost else s.accountsSetAsActiveTooltip,
                             enabled = !isSwitching,
                             onClick = onSetActive
                         )
                     }
 
-                    if (isRelayServing && onResetToHost != null) {
-                        // 正在接力时，直接外露鲜明的【恢复主号】快捷动作
+                    if (isRealFailoverServing && onResetToHost != null) {
+                        // 正在主备接力代跑时，直接外露鲜明的【恢复主号】快捷动作
                         StudioCardActionButton(
                             icon = Icons.Outlined.Restore,
                             tooltip = s.accountsRelaySwitchToHost,
@@ -514,7 +604,8 @@ fun StudioAccountCard(
  */
 @Composable
 private fun StudioCardActionButton(
-    icon: ImageVector,
+    icon: ImageVector? = null,
+    painter: Painter? = null,
     tooltip: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -540,14 +631,25 @@ private fun StudioCardActionButton(
             interactionSource = interactionSource,
             modifier = modifier.size(StudioDesignTokens.Sizes.cardActionSize)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = tooltip,
-                modifier = Modifier
-                    .size(iconSize)
-                    .then(if (rotating) Modifier.studioRotating(true) else Modifier),
-                tint = animatedTint
-            )
+            val iconModifier = Modifier
+                .size(iconSize)
+                .then(if (rotating) Modifier.studioRotating(true) else Modifier)
+
+            if (painter != null) {
+                Icon(
+                    painter = painter,
+                    contentDescription = tooltip,
+                    modifier = iconModifier,
+                    tint = animatedTint
+                )
+            } else if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = tooltip,
+                    modifier = iconModifier,
+                    tint = animatedTint
+                )
+            }
         }
     }
 }

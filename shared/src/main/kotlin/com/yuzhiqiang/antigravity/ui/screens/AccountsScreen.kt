@@ -110,6 +110,7 @@ fun AccountsScreen(
     val isCliInstalled by viewModel.isCliInstalled.collectAsState()
     val isAccountSwitching by viewModel.isAccountSwitching.collectAsState()
     val hostServingAccounts by viewModel.hostServingAccounts.collectAsState()
+    val sessionServingAccounts by viewModel.sessionServingAccounts.collectAsState()
     val lastSwitchApplyToIde = config.lastSwitchApplyToIde
     val lastSwitchApplyToAppCli = config.lastSwitchApplyToAppCli
 
@@ -171,6 +172,15 @@ fun AccountsScreen(
     val servingAccountIds = remember(isRelayEnabled, hostServingAccounts) {
         if (isRelayEnabled) hostServingAccounts.values.toSet() else emptySet()
     }
+    val boundCounts = remember(sessionServingAccounts) {
+        sessionServingAccounts.values.groupingBy { it }.eachCount()
+    }
+    val excludedAccountIds = remember(config.accountPoolRelayConfig.excludedAccountIds) {
+        config.accountPoolRelayConfig.excludedAccountIds.toSet()
+    }
+    val poolAccountIds = remember(accounts, excludedAccountIds, isRelayEnabled) {
+        if (isRelayEnabled) accounts.filter { it.id !in excludedAccountIds }.map { it.id }.toSet() else emptySet()
+    }
 
     // 过滤与排序 (交由纯函数计算，解耦 UI 渲染层)
     val displayAccounts = remember(
@@ -183,7 +193,10 @@ fun AccountsScreen(
         ideActiveEmail,
         isRelayEnabled,
         topRelayAccounts,
-        servingAccountIds
+        servingAccountIds,
+        boundCounts,
+        poolAccountIds,
+        config.accountPoolRelayConfig.strategy
     ) {
         AccountDisplaySorter.calculateDisplayAccounts(
             accounts = accounts,
@@ -195,7 +208,10 @@ fun AccountsScreen(
             appCliActiveEmail = appCliActiveEmail,
             isRelayEnabled = isRelayEnabled,
             topRelayAccounts = topRelayAccounts,
-            servingAccountIds = servingAccountIds
+            servingAccountIds = servingAccountIds,
+            strategy = config.accountPoolRelayConfig.strategy,
+            boundAccountIds = boundCounts.keys,
+            poolAccountIds = poolAccountIds
         )
     }
 
@@ -354,6 +370,7 @@ fun AccountsScreen(
                                                     isAppActive = isFallbackHost,
                                                     isRelayServing = isServingThis,
                                                     isHostSuspended = isHostSuspended,
+                                                    strategy = if (isRelayEnabled) config.accountPoolRelayConfig.strategy else null,
                                                     onResetToHost = if (isServingThis && isCurrentlyRelaying) {
                                                         { viewModel.resetRelayToHostActive() }
                                                     } else null,

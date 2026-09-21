@@ -61,6 +61,7 @@ object ActivityRecorder {
         hostAccountEmail: String? = null,
         routedAccountId: String? = null,
         routedAccountEmail: String? = null,
+        routingStrategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy? = null,
         isRelayed: Boolean = false,
         compressionState: ContextCompressionState = ContextCompressionState.NONE,
         checkpointIndex: Int? = null,
@@ -88,6 +89,7 @@ object ActivityRecorder {
             hostAccountEmail = hostAccountEmail,
             routedAccountId = routedAccountId,
             routedAccountEmail = routedAccountEmail,
+            routingStrategy = routingStrategy,
             isRelayed = isRelayed,
             compressionState = compressionState,
             checkpointIndex = checkpointIndex,
@@ -133,9 +135,20 @@ object ActivityRecorder {
     /**
      * 触发故障转移换号重试时，原位更新该条请求的服务账号与接力状态
      */
-    fun updateRoutedAccount(id: String, accountId: String?, accountEmail: String?, isRelayed: Boolean) {
+    fun updateRoutedAccount(
+        id: String,
+        accountId: String?,
+        accountEmail: String?,
+        isRelayed: Boolean,
+        routingStrategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy? = null
+    ) {
         updateLogById(id) {
-            it.copy(routedAccountId = accountId, routedAccountEmail = accountEmail, isRelayed = isRelayed)
+            it.copy(
+                routedAccountId = accountId,
+                routedAccountEmail = accountEmail,
+                isRelayed = isRelayed,
+                routingStrategy = routingStrategy ?: it.routingStrategy
+            )
         }
     }
 
@@ -316,6 +329,7 @@ object ActivityRecorder {
         sessionId: String? = null,
         routedAccountId: String? = null,
         routedAccountEmail: String? = null,
+        routingStrategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy? = null,
         isRelayed: Boolean = false,
         compressionState: ContextCompressionState = ContextCompressionState.NONE,
         checkpointIndex: Int? = null,
@@ -379,6 +393,7 @@ object ActivityRecorder {
             sessionId = sessionId,
             routedAccountId = routedAccountId,
             routedAccountEmail = routedAccountEmail,
+            routingStrategy = routingStrategy,
             isRelayed = isRelayed,
             compressionState = compressionState,
             checkpointIndex = checkpointIndex,

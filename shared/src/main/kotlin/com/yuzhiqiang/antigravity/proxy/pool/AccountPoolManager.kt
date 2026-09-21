@@ -34,6 +34,7 @@ data class AccountRelayEvent(
     val fromAccount: AccountInfo,
     val toAccount: AccountInfo,
     val reason: String,
+    val strategy: AccountPoolRelayStrategy? = null,
     val timestamp: Long = System.currentTimeMillis()
 )
 
@@ -75,6 +76,12 @@ class AccountPoolManager(
 
     // 记录会话隔离模式下各会话绑定的账号 ("sessionKey:family" -> servingAccountId)
     private val sessionServingAccounts = ConcurrentHashMap<String, String>()
+    private val _sessionServingAccounts = MutableStateFlow<Map<String, String>>(emptyMap())
+    val sessionServingAccounts: StateFlow<Map<String, String>> = _sessionServingAccounts.asStateFlow()
+
+    private fun syncSessionServingAccountsState() {
+        _sessionServingAccounts.value = sessionServingAccounts.toMap()
+    }
 
     private fun setHostServingAccount(hostId: String, servingId: String?, family: String? = null) {
         val targetFamily = family ?: "default"
@@ -160,6 +167,9 @@ class AccountPoolManager(
 
     val isRelayEnabled: Boolean
         get() = configStore.currentConfig.accountPoolRelayConfig.enabled && accountStore.currentAccounts().size >= 2
+
+    val activeStrategy: AccountPoolRelayStrategy
+        get() = configStore.currentConfig.accountPoolRelayConfig.strategy
 
     /**
      * 判断账号是否正处于 429 限流冷静期内或标记为 429 耗尽。
@@ -265,7 +275,20 @@ class AccountPoolManager(
             }
         }
 
-        // 2. 针对主备接力模式：检查所有正在被接力代跑的宿主主账号
+        // 2. 针对多策略检查一致性与主备接力模式宿主主账号
+        if (!config.enabled || config.strategy != AccountPoolRelayStrategy.FAILOVER_RELAY) {
+            if (hostServingAccountsByFamily.isNotEmpty()) {
+                hostServingAccountsByFamily.clear()
+                syncHostServingAccountsState()
+            }
+        }
+        if (!config.enabled || config.strategy != AccountPoolRelayStrategy.STICKY_SESSION) {
+            if (sessionServingAccounts.isNotEmpty()) {
+                sessionServingAccounts.clear()
+                syncSessionServingAccountsState()
+            }
+        }
+
         if (config.strategy == AccountPoolRelayStrategy.FAILOVER_RELAY) {
             val allAccounts = accountStore.currentAccounts()
             val currentEntries = hostServingAccountsByFamily.entries.toList()
@@ -684,6 +707,7 @@ class AccountPoolManager(
             hostServingAccountsByFamily.clear()
             _hostServingAccounts.value = emptyMap()
             sessionServingAccounts.clear()
+            syncSessionServingAccountsState()
             return effectiveHost
         }
 
@@ -696,19 +720,13 @@ class AccountPoolManager(
             AccountPoolRelayStrategy.ROUND_ROBIN -> {
                 // 负载均衡：首笔请求即在全健康池（宿主主号 + 备用号）间平滑轮询
                 val routingPool = getHealthyRoutingPool(effectiveHost, modelId)
-                val selected = if (routingPool.isNotEmpty()) {
+                if (routingPool.isNotEmpty()) {
                     val idx = (roundRobinCounter.getAndIncrement() and Int.MAX_VALUE) % routingPool.size
                     routingPool[idx]
                 } else {
                     // 全池账号额度均低于安全红线，进入保底榨干模式
                     selectLastGaspFallbackAccount(effectiveHost, family, modelId)
                 }
-
-                if (selected != null) {
-                    val hostKey = effectiveHost?.id ?: selected.id
-                    setHostServingAccount(hostKey, selected.id, family)
-                }
-                selected
             }
 
             AccountPoolRelayStrategy.STICKY_SESSION -> {
@@ -724,7 +742,7 @@ class AccountPoolManager(
                     routingPool.firstOrNull { it.id == currentBoundId }
                 } else null
 
-                val selected = if (currentBoundAccount != null) {
+                if (currentBoundAccount != null) {
                     currentBoundAccount
                 } else if (routingPool.isNotEmpty()) {
                     // 为该会话分配新账号：优先挑选当前绑定会话数最少、且额度最高的账号 (周额度优先，5小时额度次之)
@@ -740,17 +758,12 @@ class AccountPoolManager(
                     ) ?: routingPool.first()
 
                     sessionServingAccounts[sessionKey] = candidate.id
+                    syncSessionServingAccountsState()
                     candidate
                 } else {
                     // 全池账号额度均低于安全红线，进入保底榨干模式
                     selectLastGaspFallbackAccount(effectiveHost, family, modelId)
                 }
-
-                if (selected != null) {
-                    val hostKey = effectiveHost?.id ?: selected.id
-                    setHostServingAccount(hostKey, selected.id, family)
-                }
-                selected
             }
 
             AccountPoolRelayStrategy.FAILOVER_RELAY -> {
@@ -797,7 +810,8 @@ class AccountPoolManager(
                             AccountRelayEvent(
                                 fromAccount = effectiveHost,
                                 toAccount = bestCandidate,
-                                reason = reasonText
+                                reason = reasonText,
+                                strategy = config.strategy
                             )
                         )
                         return bestCandidate
@@ -832,7 +846,8 @@ class AccountPoolManager(
                                     AccountRelayEvent(
                                         fromAccount = currentRelay,
                                         toAccount = next,
-                                        reason = reason
+                                        reason = reason,
+                                        strategy = config.strategy
                                     )
                                 )
                                 return next
@@ -869,7 +884,8 @@ class AccountPoolManager(
                         AccountRelayEvent(
                             fromAccount = effectiveHost,
                             toAccount = candidate,
-                            reason = reason
+                            reason = reason,
+                            strategy = config.strategy
                         )
                     )
                     return candidate
@@ -919,6 +935,7 @@ class AccountPoolManager(
 
         // 清除会话隔离中所有绑定到该失败账号的会话记录
         sessionServingAccounts.entries.removeIf { it.value == failedAccountId }
+        syncSessionServingAccountsState()
 
         val allAccounts = accountStore.currentAccounts()
         val fromAccount = allAccounts.firstOrNull { it.id == failedAccountId }
@@ -935,25 +952,35 @@ class AccountPoolManager(
         }
 
         if (nextAccount != null) {
-            setHostServingAccount(effectiveHostId, nextAccount.id, family)
+            if (config.strategy == AccountPoolRelayStrategy.FAILOVER_RELAY) {
+                setHostServingAccount(effectiveHostId, nextAccount.id, family)
+            }
             if (sessionId != null && config.strategy == AccountPoolRelayStrategy.STICKY_SESSION) {
                 sessionServingAccounts["$sessionId:$targetFamily"] = nextAccount.id
+                syncSessionServingAccountsState()
             }
             if (fromAccount != null && fromAccount.id != nextAccount.id) {
                 AppLog.i(logTag) {
-                    "⚡️ 触发自动接力：账号 ${fromAccount.email} 针对模型族 [$targetFamily] 额度耗尽(429)，已自动切换至 ${nextAccount.email} 接力服务"
+                    when (config.strategy) {
+                        AccountPoolRelayStrategy.ROUND_ROBIN -> "🔄 均衡池节点轮换：账号 ${fromAccount.email} 针对模型族 [$targetFamily] 遭遇限流(429)，已自动切换至 ${nextAccount.email}"
+                        AccountPoolRelayStrategy.STICKY_SESSION -> "🔗 会话绑定账号漂移：账号 ${fromAccount.email} 针对模型族 [$targetFamily] 遭遇限流(429)，已自动迁移至 ${nextAccount.email}"
+                        AccountPoolRelayStrategy.FAILOVER_RELAY -> "⚡️ 触发自动接力：账号 ${fromAccount.email} 针对模型族 [$targetFamily] 额度耗尽(429)，已自动切换至 ${nextAccount.email} 接力服务"
+                    }
                 }
                 _relayEvents.tryEmit(
                     AccountRelayEvent(
                         fromAccount = fromAccount,
                         toAccount = nextAccount,
-                        reason = reason
+                        reason = reason,
+                        strategy = config.strategy
                     )
                 )
             }
         } else {
             AppLog.w(logTag) { "⚠️ 账号池针对模型族 [$targetFamily] 所有备用账号均已排除或无可用候选账号！" }
-            setHostServingAccount(effectiveHostId, null, family)
+            if (config.strategy == AccountPoolRelayStrategy.FAILOVER_RELAY) {
+                setHostServingAccount(effectiveHostId, null, family)
+            }
         }
 
         return nextAccount
@@ -1120,6 +1147,7 @@ class AccountPoolManager(
         hostServingAccountsByFamily.clear()
         _hostServingAccounts.value = emptyMap()
         sessionServingAccounts.clear()
+        syncSessionServingAccountsState()
         AppLog.i(logTag) { "已重置代理层出口，恢复由主账号原生服务" }
     }
 

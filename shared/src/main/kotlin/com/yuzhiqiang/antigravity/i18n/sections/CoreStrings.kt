@@ -31,10 +31,15 @@ interface CoreStrings {
     val accountsBadgeStandbyReady: String
     val accountsBadgeDisabled: String
     val accountsBadgeRelayServing: String
+    val accountsBadgeRoundRobinPool: String
+    fun accountsBadgeSessionBound(count: Int): String
+    val accountsBadgeStandbyIdle: String
     val accountsRelaySwitchToHost: String
     val accountsRelayConfigSaved: String
     val accountsRelayAutomaticRestored: String
     fun accountsRelayNotice(from: String, to: String, reason: String): String
+    fun accountsRoundRobinNotice(from: String, to: String, reason: String): String
+    fun accountsStickyNotice(from: String, to: String, reason: String): String
     fun accountsRelayReasonThreshold(threshold: Int): String
     val accountsRelayReasonRateLimit: String
     val accountsRelayReasonAuth: String
@@ -115,12 +120,16 @@ interface CoreStrings {
     val relayDialogStandbyPrimary: String
     val relayDialogStandbySecondary: String
     val relayDialogStandbyNormal: String
+    val relayDialogPoolMember: String
+    val relayDialogSessionCandidate: String
     val relayDialogStandbyLowQuota: String
     val relayDialogStandbyInvalidToken: String
     val relayDialogStandbyExcluded: String
 
     // Tray Dynamic Status
     fun trayTooltipRelaying(servingEmail: String, hostEmail: String): String
+    fun trayTooltipRoundRobin(servingEmail: String, totalAccounts: Int): String
+    fun trayTooltipSticky(servingEmail: String, hostEmail: String): String
     fun trayTooltipNormal(hostEmail: String): String
 
     // Aggregate Capacity Pool & Relay Runway
@@ -149,6 +158,8 @@ interface CoreStrings {
     val accountsPoolRunwayStickyTag: String
     fun accountsPoolRunwayRoundRobinDesc(count: Int): String
     fun accountsPoolRunwayStickyDesc(count: Int): String
+    fun accountsPoolStrategyTooltip(strategyName: String): String
+    val accountsPoolRoleActive: String
 
     // Overview & Proxy Card
     val overviewProxyCardTitle: String

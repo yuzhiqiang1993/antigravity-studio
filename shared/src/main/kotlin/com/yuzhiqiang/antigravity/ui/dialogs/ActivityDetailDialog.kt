@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.domain.model.effectiveRoutingStrategy
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
@@ -249,19 +250,48 @@ fun ActivityDetailDialog(
                         }
                         log.clientSource?.let { DetailItemRow(s.activityDetailClientSource, it) }
                         log.sessionId?.let { DetailItemRow(s.activitySessionId, it, isMonospace = true) }
-                        if (log.isRelayed) {
-                            val host = if (isPrivacyMode) com.yuzhiqiang.antigravity.logging.AppLog.maskEmail(log.hostAccountEmail) else log.hostAccountEmail
-                            val routed = if (isPrivacyMode) com.yuzhiqiang.antigravity.logging.AppLog.maskEmail(log.routedAccountEmail) else log.routedAccountEmail
+
+                        val hostEmail = log.hostAccountEmail
+                        val routedEmail = log.routedAccountEmail
+                        val isDifferentAccount = routedEmail != null && hostEmail != null && routedEmail != hostEmail
+                        val effectiveStrategy = log.effectiveRoutingStrategy
+
+                        val host = if (isPrivacyMode) com.yuzhiqiang.antigravity.logging.AppLog.maskEmail(hostEmail) else hostEmail
+                        val routed = if (isPrivacyMode) com.yuzhiqiang.antigravity.logging.AppLog.maskEmail(routedEmail) else routedEmail
+
+                        if (effectiveStrategy != null) {
+                            val strategyLabel = when (effectiveStrategy) {
+                                com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY -> s.activityDetailStrategyFailover
+                                com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> s.activityDetailStrategyRoundRobin
+                                com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> s.activityDetailStrategySticky
+                                else -> s.activityDetailStrategyFailover
+                            }
+                            DetailItemRow(s.activityDetailStrategy, strategyLabel)
+                        }
+
+                        if (isDifferentAccount) {
                             host?.let { DetailItemRow(s.activityDetailHostAccount, it) }
-                            routed?.let { DetailItemRow(s.activityDetailRelayedAccount, it) }
+                            routed?.let { DetailItemRow(s.activityDetailRoutedAccount, it) }
+                            val (statusText, statusColor) = when (effectiveStrategy) {
+                                com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY ->
+                                    s.activityDetailStatusRelayed to MaterialTheme.colorScheme.tertiary
+                                com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN ->
+                                    s.activityDetailStatusRoundRobin to MaterialTheme.colorScheme.primary
+                                com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION ->
+                                    s.activityDetailStatusSticky to MaterialTheme.colorScheme.secondary
+                                else -> s.activityDetailStatusDirect to MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                             DetailItemRow(
-                                s.activityDetailRelayed,
-                                s.activityDetailRelayActive,
-                                highlightColor = MaterialTheme.colorScheme.tertiary
+                                s.activityDetailRouteStatus,
+                                statusText,
+                                highlightColor = statusColor
                             )
                         } else {
-                            val routed = if (isPrivacyMode) com.yuzhiqiang.antigravity.logging.AppLog.maskEmail(log.routedAccountEmail) else log.routedAccountEmail
                             routed?.let { DetailItemRow(s.activityDetailRoutedAccount, it) }
+                            DetailItemRow(
+                                s.activityDetailRouteStatus,
+                                s.activityDetailStatusDirect
+                            )
                         }
                         log.routedAccountId?.takeIf { it != log.routedAccountEmail }?.let {
                             DetailItemRow(s.activityDetailRoutedAccountId, it, isMonospace = true)

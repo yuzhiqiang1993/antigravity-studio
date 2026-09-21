@@ -217,4 +217,67 @@ class AccountDisplaySorterTest {
         // 5. 受限账号 (RESTRICTED) 排最后
         assertEquals("restricted@example.com", sorted[4].email, "第 5 位应为受限账号")
     }
+
+    @Test
+    fun testRoundRobinModeTreatsAllPoolMembersEqually() {
+        val hostAccount = createDummyAccount("host", "host@example.com")
+        val poolAccount1 = createDummyAccount("pool1", "pool1@example.com")
+        val poolAccount2 = createDummyAccount("pool2", "pool2@example.com")
+        val normalAccount = createDummyAccount("normal", "normal@example.com")
+
+        val accounts = listOf(normalAccount, poolAccount2, poolAccount1, hostAccount)
+
+        val sorted = AccountDisplaySorter.calculateDisplayAccounts(
+            accounts = accounts,
+            searchQuery = "",
+            sortMode = AccountsSortMode.DEFAULT,
+            quotas = emptyMap(),
+            effectiveHostAccount = hostAccount,
+            ideActiveEmail = "host@example.com",
+            appCliActiveEmail = null,
+            isRelayEnabled = true,
+            topRelayAccounts = listOf(poolAccount1, poolAccount2),
+            servingAccountIds = setOf("pool1"),
+            strategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN
+        )
+
+        // 宿主排第 1
+        assertEquals("host@example.com", sorted[0].email)
+        // 池内账号排第 2 和第 3
+        val poolEmails = setOf(sorted[1].email, sorted[2].email)
+        assertEquals(setOf("pool1@example.com", "pool2@example.com"), poolEmails)
+        // 普通排第 4
+        assertEquals("normal@example.com", sorted[3].email)
+    }
+
+    @Test
+    fun testStickySessionModePrioritizesBoundAccounts() {
+        val hostAccount = createDummyAccount("host", "host@example.com")
+        val boundAccount = createDummyAccount("bound", "bound@example.com")
+        val idleCandidate = createDummyAccount("idle", "idle@example.com")
+        val normalAccount = createDummyAccount("normal", "normal@example.com")
+
+        val accounts = listOf(normalAccount, idleCandidate, boundAccount, hostAccount)
+
+        val sorted = AccountDisplaySorter.calculateDisplayAccounts(
+            accounts = accounts,
+            searchQuery = "",
+            sortMode = AccountsSortMode.DEFAULT,
+            quotas = emptyMap(),
+            effectiveHostAccount = hostAccount,
+            ideActiveEmail = "host@example.com",
+            appCliActiveEmail = null,
+            isRelayEnabled = true,
+            topRelayAccounts = listOf(idleCandidate),
+            servingAccountIds = emptySet(),
+            strategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION,
+            boundAccountIds = setOf("bound")
+        )
+
+        assertEquals("host@example.com", sorted[0].email, "宿主排第 1")
+        assertEquals("bound@example.com", sorted[1].email, "已绑定会话账号排第 2")
+        assertEquals("idle@example.com", sorted[2].email, "待分配候选账号排第 3")
+        assertEquals("normal@example.com", sorted[3].email, "普通账号排第 4")
+    }
 }
+

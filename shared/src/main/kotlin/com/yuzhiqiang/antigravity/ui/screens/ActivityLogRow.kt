@@ -35,8 +35,12 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoFixHigh
+import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Link
+import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
+import com.yuzhiqiang.antigravity.domain.model.effectiveRoutingStrategy
 import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DataObject
@@ -456,9 +460,11 @@ internal fun ActivityLogRow(
                         if (!email.isNullOrBlank()) {
                             AccountBadge(
                                 email = email,
+                                hostEmail = log.hostAccountEmail ?: email,
+                                strategy = log.effectiveRoutingStrategy,
                                 isRelayed = log.isRelayed,
-                                relayLabel = s.activityAccountBadgeRelayed,
-                                isPrivacyMode = isPrivacyMode
+                                isPrivacyMode = isPrivacyMode,
+                                s = s
                             )
                         }
                         val sid = log.sessionId
@@ -759,55 +765,89 @@ private fun ClientSourceBadge(
 @Composable
 private fun AccountBadge(
     email: String,
+    hostEmail: String,
+    strategy: AccountPoolRelayStrategy?,
     isRelayed: Boolean,
-    relayLabel: String,
     isPrivacyMode: Boolean,
+    s: Strings,
     modifier: Modifier = Modifier
 ) {
     val displayEmail = if (isPrivacyMode) AppLog.maskEmail(email) else email
-    val fullText = if (isRelayed) "$relayLabel: $displayEmail" else displayEmail
-    val containerColor = if (isRelayed) {
-        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-    }
-    val contentColor = if (isRelayed) {
-        MaterialTheme.colorScheme.onTertiaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+    val displayHostEmail = if (isPrivacyMode) AppLog.maskEmail(hostEmail) else hostEmail
+
+    val isDifferentAccount = email != hostEmail || isRelayed
+    val effectiveStrategy = strategy ?: if (isRelayed) AccountPoolRelayStrategy.FAILOVER_RELAY else null
+
+    val isFailoverRelayed = effectiveStrategy == AccountPoolRelayStrategy.FAILOVER_RELAY && isDifferentAccount
+    val isRoundRobin = effectiveStrategy == AccountPoolRelayStrategy.ROUND_ROBIN && isDifferentAccount
+    val isStickySession = effectiveStrategy == AccountPoolRelayStrategy.STICKY_SESSION && isDifferentAccount
+
+    val icon = when {
+        isFailoverRelayed -> Icons.Outlined.Bolt
+        isRoundRobin -> Icons.Outlined.Autorenew
+        isStickySession -> Icons.Outlined.Link
+        else -> Icons.Outlined.AccountCircle
     }
 
-    StudioTooltip(text = fullText) {
-        Surface(
-        shape = RoundedCornerShape(AppTokens.Radius.pill),
-        color = containerColor,
-        border = if (isRelayed) BorderStroke(0.5.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)) else null,
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Icon(
-                imageVector = if (isRelayed) Icons.Outlined.Bolt else Icons.Outlined.AccountCircle,
-                contentDescription = null,
-                modifier = Modifier.size(11.dp),
-                tint = contentColor
-            )
-            Text(
-                text = fullText,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.5.sp,
-                    fontWeight = if (isRelayed) FontWeight.Bold else FontWeight.Medium
-                ),
-                color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 140.dp)
-            )
-        }
+    val containerColor = when {
+        isFailoverRelayed -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
+        isRoundRobin -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+        isStickySession -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.70f)
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
     }
+
+    val contentColor = when {
+        isFailoverRelayed -> MaterialTheme.colorScheme.onTertiaryContainer
+        isRoundRobin -> MaterialTheme.colorScheme.primary
+        isStickySession -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    val border = when {
+        isFailoverRelayed -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f))
+        isRoundRobin -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+        isStickySession -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f))
+        else -> null
+    }
+
+    val tooltipText = when {
+        isFailoverRelayed -> s.activityTooltipRelayed(displayHostEmail)
+        isRoundRobin -> s.activityTooltipRoundRobin(displayHostEmail)
+        isStickySession -> s.activityTooltipSticky(displayHostEmail)
+        else -> s.activityTooltipDirect(displayHostEmail)
+    }
+
+    StudioTooltip(text = tooltipText) {
+        Surface(
+            shape = RoundedCornerShape(AppTokens.Radius.pill),
+            color = containerColor,
+            border = border,
+            modifier = modifier
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(11.dp),
+                    tint = contentColor
+                )
+                Text(
+                    text = displayEmail,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.5.sp,
+                        fontWeight = if (isDifferentAccount) FontWeight.SemiBold else FontWeight.Medium
+                    ),
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 160.dp)
+                )
+            }
+        }
     }
 }
 

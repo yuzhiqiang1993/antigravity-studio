@@ -419,6 +419,7 @@ private fun CandidateAccountRow(
     isIncluded: Boolean,
     isCurrentServing: Boolean,
     standbyRank: StandbyRank,
+    strategy: AccountPoolRelayStrategy,
     isTokenInvalid: Boolean,
     onToggleIncluded: (Boolean) -> Unit,
     isDark: Boolean,
@@ -567,6 +568,18 @@ private fun CandidateAccountRow(
                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.25f else 0.40f),
                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                     MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.20f else 0.35f)
+                )
+                strategy == AccountPoolRelayStrategy.ROUND_ROBIN -> Quadruple(
+                    s.relayDialogPoolMember,
+                    status.successContainer.copy(alpha = if (isDark) 0.50f else 0.65f),
+                    status.onSuccessContainer,
+                    status.success.copy(alpha = if (isDark) 0.40f else 0.30f)
+                )
+                strategy == AccountPoolRelayStrategy.STICKY_SESSION -> Quadruple(
+                    s.relayDialogSessionCandidate,
+                    status.infoContainer.copy(alpha = if (isDark) 0.50f else 0.65f),
+                    status.onInfoContainer,
+                    status.info.copy(alpha = if (isDark) 0.40f else 0.30f)
                 )
                 standbyRank == StandbyRank.PRIMARY -> Quadruple(
                     s.relayDialogStandbyPrimary,
@@ -1112,6 +1125,7 @@ internal fun AccountPoolRelayPanel(
                                         isIncluded = isIncluded,
                                         isCurrentServing = isCurrentServing,
                                         standbyRank = rank,
+                                        strategy = strategy,
                                         isTokenInvalid = tokenInvalid,
                                         onToggleIncluded = { checked ->
                                             excludedIds = if (checked) excludedIds - acc.id else excludedIds + acc.id

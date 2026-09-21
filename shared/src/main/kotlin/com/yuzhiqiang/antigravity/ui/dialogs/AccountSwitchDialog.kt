@@ -62,7 +62,8 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.StudioCheckbox
-import com.yuzhiqiang.antigravity.ui.icons.StudioIcons
+import antigravity_studio.shared.generated.resources.*
+import org.jetbrains.compose.resources.painterResource
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioBadgeColors
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
@@ -162,7 +163,7 @@ fun AccountSwitchDialog(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
-                            imageVector = StudioIcons.SwitchAccount,
+                            painter = painterResource(Res.drawable.ic_switch_account),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(22.dp)

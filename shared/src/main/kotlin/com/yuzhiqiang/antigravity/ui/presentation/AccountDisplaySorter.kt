@@ -23,7 +23,10 @@ object AccountDisplaySorter {
         appCliActiveEmail: String?,
         isRelayEnabled: Boolean,
         topRelayAccounts: List<AccountInfo>,
-        servingAccountIds: Set<String> = emptySet()
+        servingAccountIds: Set<String> = emptySet(),
+        strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY,
+        boundAccountIds: Set<String> = emptySet(),
+        poolAccountIds: Set<String> = emptySet()
     ): List<AccountInfo> {
         val query = searchQuery.trim().lowercase()
         val list = if (query.isEmpty()) {
@@ -38,6 +41,9 @@ object AccountDisplaySorter {
         val hasExplicitHostLogin = !ideActiveEmail.isNullOrBlank() || !appCliActiveEmail.isNullOrBlank()
         val standbyAccountIds = if (isRelayEnabled) topRelayAccounts.map { it.id }.toSet() else emptySet()
         val activeServingAccountIds = if (isRelayEnabled) servingAccountIds else emptySet()
+        val effectivePoolAccountIds = if (isRelayEnabled) {
+            if (poolAccountIds.isNotEmpty()) poolAccountIds else standbyAccountIds
+        } else emptySet()
 
         fun hostActiveRank(acc: AccountInfo): Int {
             val isIde = !ideActiveEmail.isNullOrBlank() && acc.email.equals(ideActiveEmail, ignoreCase = true)
@@ -53,18 +59,30 @@ object AccountDisplaySorter {
                 return 2
             }
 
-            // 2. 接力模式下：优先展示正在执行接力的账号（紧随宿主之后）
-            if (isRelayEnabled && acc.id in activeServingAccountIds) {
-                return 3
+            if (isRelayEnabled) {
+                when (strategy) {
+                    com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY -> {
+                        // 主备接力模式：优先展示正在执行接力的账号（紧随宿主之后）
+                        if (acc.id in activeServingAccountIds) return 3
+                        // 然后展示当前选举出的待命接力账号
+                        if (acc.id in standbyAccountIds) return 4
+                        // 备用候选池其他账号
+                        if (acc.id in effectivePoolAccountIds) return 5
+                    }
+                    com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> {
+                        // 负载均衡模式：在池健康账号排第 3（全池协同成员）
+                        if (acc.id in effectivePoolAccountIds || acc.id in standbyAccountIds || acc.id in activeServingAccountIds) return 3
+                    }
+                    com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> {
+                        // 会话隔离模式：已绑定会话的账号排第 3，待分配候选账号排第 4
+                        if (acc.id in boundAccountIds || acc.id in activeServingAccountIds) return 3
+                        if (acc.id in effectivePoolAccountIds || acc.id in standbyAccountIds) return 4
+                    }
+                }
             }
 
-            // 3. 接力模式下：然后展示当前选举出的待命接力账号
-            if (isRelayEnabled && acc.id in standbyAccountIds) {
-                return 4
-            }
-
-            // 4. 其他账号正常展示
-            return 5
+            // 其他账号正常展示
+            return 6
         }
 
         return when (sortMode) {
