@@ -15,8 +15,8 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import com.yuzhiqiang.antigravity.ui.components.StudioSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -220,10 +220,9 @@ fun GeneralSettingsSection(
                     description = s.settingsAutoCheckUpdateDesc,
                     modifier = Modifier.padding(vertical = 2.dp)
                 ) {
-                    Switch(
+                    StudioSwitch(
                         checked = config.autoCheckUpdate,
-                        onCheckedChange = onUpdateAutoCheckUpdate,
-                        modifier = Modifier.scale(0.8f)
+                        onCheckedChange = onUpdateAutoCheckUpdate
                     )
                 }
             }

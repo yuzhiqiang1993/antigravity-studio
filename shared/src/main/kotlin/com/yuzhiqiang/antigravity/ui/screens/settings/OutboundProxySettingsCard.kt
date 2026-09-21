@@ -17,6 +17,7 @@ import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.network.ConnectionTester
 import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
 import com.yuzhiqiang.antigravity.ui.components.StudioCard
+import com.yuzhiqiang.antigravity.ui.components.StudioSwitch
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import kotlinx.coroutines.delay
 
@@ -114,10 +115,9 @@ internal fun OutboundProxySettingsCard(
                         description = s.settingsOutboundFallbackDescription,
                         modifier = Modifier.padding(vertical = 2.dp)
                     ) {
-                        Switch(
+                        StudioSwitch(
                             checked = draft.fallbackToDirect,
-                            onCheckedChange = { updateDraftAndSave(draft.copy(fallbackToDirect = it)) },
-                            modifier = Modifier.scale(0.8f)
+                            onCheckedChange = { updateDraftAndSave(draft.copy(fallbackToDirect = it)) }
                         )
                     }
                 }

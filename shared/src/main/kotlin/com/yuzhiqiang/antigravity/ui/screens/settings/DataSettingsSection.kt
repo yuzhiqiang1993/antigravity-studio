@@ -13,8 +13,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import com.yuzhiqiang.antigravity.ui.components.StudioSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -173,10 +173,9 @@ fun DataSettingsSection(
                     description = s.settingsCollectNonChatLogsDesc,
                     modifier = Modifier.padding(vertical = 2.dp)
                 ) {
-                    Switch(
+                    StudioSwitch(
                         checked = collectNonChatLogs,
-                        onCheckedChange = onUpdateCollectNonChatLogs,
-                        modifier = Modifier.scale(0.8f)
+                        onCheckedChange = onUpdateCollectNonChatLogs
                     )
                 }
 
@@ -189,10 +188,9 @@ fun DataSettingsSection(
                     description = "利用本地 Room/SQLite 数据库持久化保存请求链路与测速历史，重启后依然可查",
                     modifier = Modifier.padding(vertical = 2.dp)
                 ) {
-                    Switch(
+                    StudioSwitch(
                         checked = activityPersistenceEnabled,
-                        onCheckedChange = onUpdateActivityPersistenceEnabled,
-                        modifier = Modifier.scale(0.8f)
+                        onCheckedChange = onUpdateActivityPersistenceEnabled
                     )
                 }
 
