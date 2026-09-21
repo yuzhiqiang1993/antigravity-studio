@@ -22,6 +22,9 @@ import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.i18n.currentStrings
 import com.yuzhiqiang.antigravity.i18n.Strings
+import com.yuzhiqiang.antigravity.ui.animation.studioRotating
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import com.yuzhiqiang.antigravity.ui.components.*
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
@@ -311,22 +314,19 @@ internal fun AccountsTopBar(
                             StudioTooltip(text = s.accountsRefreshAllTooltip) {
                                 IconButton(
                                     onClick = { onRefreshAllQuotas() },
-                                    modifier = Modifier.size(StudioDesignTokens.Sizes.topIconButtonSize)
+                                    enabled = !isRefreshingQuotas,
+                                    modifier = Modifier
+                                        .size(StudioDesignTokens.Sizes.topIconButtonSize)
+                                        .pointerHoverIcon(if (isRefreshingQuotas) PointerIcon.Default else PointerIcon.Hand)
                                 ) {
-                                    if (isRefreshingQuotas) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
-                                            strokeWidth = 2.dp,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Refresh,
-                                            contentDescription = s.accountsRefreshAllTooltip,
-                                            modifier = Modifier.size(StudioDesignTokens.Sizes.topIconInnerSize),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Outlined.Refresh,
+                                        contentDescription = s.accountsRefreshAllTooltip,
+                                        modifier = Modifier
+                                            .size(StudioDesignTokens.Sizes.topIconInnerSize)
+                                            .studioRotating(isRefreshingQuotas),
+                                        tint = if (isRefreshingQuotas) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
 

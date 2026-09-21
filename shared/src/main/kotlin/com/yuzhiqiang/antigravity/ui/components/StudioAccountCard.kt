@@ -190,11 +190,24 @@ fun StudioAccountCard(
         animationSpec = androidx.compose.animation.core.tween(150)
     )
 
+    val hoverLift by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (isCardHovered) (-2).dp else 0.dp,
+        animationSpec = androidx.compose.animation.core.tween(150),
+        label = "AccountCardHoverLift"
+    )
+
+    val cardElevation by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (isCardHovered) 3.dp else 0.dp,
+        animationSpec = androidx.compose.animation.core.tween(150),
+        label = "AccountCardElevation"
+    )
+
     val displayEmail = if (isPrivacyMode) account.maskedEmail() else account.email
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .offset(y = hoverLift)
             .border(
                 width = animatedBorderWidth,
                 color = animatedBorderColor,
@@ -204,7 +217,7 @@ fun StudioAccountCard(
             .hoverable(cardInteractionSource),
         shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card),
         color = animatedCardBg,
-        shadowElevation = 0.dp,
+        shadowElevation = cardElevation,
         tonalElevation = 0.dp
     ) {
 
@@ -229,7 +242,10 @@ fun StudioAccountCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    StudioTooltip(text = s.accountsEmailTooltip(account.email)) {
+                    StudioTooltip(
+                        text = s.accountsEmailTooltip(account.email),
+                        positioning = TooltipAnchorPosition.Below
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -304,7 +320,10 @@ fun StudioAccountCard(
                         // 宿主仅在主备接力模式下因额度不足被接力代跑时，展示独立的挂起状态 Tag
                         if (effectiveHostSuspended) {
                             val suspendedBadgeStyle = StudioBadgeColors.suspendedBadge(isDark)
-                            StudioTooltip(text = s.accountsBadgeHostSuspendedTooltip) {
+                            StudioTooltip(
+                                text = s.accountsBadgeHostSuspendedTooltip,
+                                positioning = TooltipAnchorPosition.Below
+                            ) {
                                 Surface(
                                     shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
                                     color = suspendedBadgeStyle.bg,
@@ -323,7 +342,10 @@ fun StudioAccountCard(
 
                         // 负载均衡下，若宿主主账号也参与全池协同轮询，展示均衡池徽章
                         if (isEffectiveRoundRobin && isInPool) {
-                            StudioTooltip(text = s.accountsBadgeRoundRobinPoolTooltip) {
+                            StudioTooltip(
+                                text = s.accountsBadgeRoundRobinPoolTooltip,
+                                positioning = TooltipAnchorPosition.Below
+                            ) {
                                 Surface(
                                     shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
                                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.50f else 0.70f),
@@ -353,7 +375,10 @@ fun StudioAccountCard(
 
                         // 会话隔离下，若宿主主账号也分配绑定了会话，一并展示绑定会话数
                         if (isEffectiveSticky && boundSessionCount > 0) {
-                            StudioTooltip(text = s.accountsBadgeSessionBoundTooltip(boundSessionCount)) {
+                            StudioTooltip(
+                                text = s.accountsBadgeSessionBoundTooltip(boundSessionCount),
+                                positioning = TooltipAnchorPosition.Below
+                            ) {
                                 Surface(
                                     shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
                                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.55f else 0.75f),
@@ -401,7 +426,10 @@ fun StudioAccountCard(
                                 }
                             }
                             isRoundRobinPoolMember -> {
-                                StudioTooltip(text = s.accountsBadgeRoundRobinPoolTooltip) {
+                                StudioTooltip(
+                                    text = s.accountsBadgeRoundRobinPoolTooltip,
+                                    positioning = TooltipAnchorPosition.Below
+                                ) {
                                     Surface(
                                         shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
                                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.50f else 0.70f),
@@ -430,7 +458,10 @@ fun StudioAccountCard(
                             }
                             isEffectiveSticky -> {
                                 if (boundSessionCount > 0) {
-                                    StudioTooltip(text = s.accountsBadgeSessionBoundTooltip(boundSessionCount)) {
+                                    StudioTooltip(
+                                        text = s.accountsBadgeSessionBoundTooltip(boundSessionCount),
+                                        positioning = TooltipAnchorPosition.Below
+                                    ) {
                                         Surface(
                                             shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
                                             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.55f else 0.75f),
@@ -458,7 +489,10 @@ fun StudioAccountCard(
                                     }
                                 } else if (isStickyIdle) {
                                     val standbyBadgeStyle = StudioBadgeColors.relayStandbyBadge(isDark)
-                                    StudioTooltip(text = s.accountsBadgeStandbyIdleTooltip) {
+                                    StudioTooltip(
+                                        text = s.accountsBadgeStandbyIdleTooltip,
+                                        positioning = TooltipAnchorPosition.Below
+                                    ) {
                                         Surface(
                                             shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
                                             color = standbyBadgeStyle.bg,

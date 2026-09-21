@@ -299,7 +299,7 @@ fun AccountsScreen(
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = if (isRelayEnabled) 64.dp else 0.dp),
+                    contentPadding = PaddingValues(top = 6.dp, bottom = if (isRelayEnabled) 64.dp else 0.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     if (accounts.isEmpty()) {
