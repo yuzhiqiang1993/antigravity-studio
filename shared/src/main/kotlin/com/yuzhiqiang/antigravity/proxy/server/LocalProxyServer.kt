@@ -139,22 +139,27 @@ class LocalProxyServer(
 
                         isGenerationPath(normalizedPath) -> {
                             val acquired = kotlinx.coroutines.withTimeoutOrNull(120_000L) {
-                                generationSemaphore.withPermit {
-                                    handleChatRequest(
-                                        call = call,
-                                        timing = timing
-                                    )
-                                }
-                            }
-                            if (acquired == null) {
+                                generationSemaphore.acquire()
+                                true
+                            } ?: false
+                            if (!acquired) {
                                 respondFailure(
                                     call = call,
                                     path = normalizedPath,
                                     modelId = null,
                                     timing = timing,
                                     status = 504,
-                                    message = "生成请求并发排队等待超时 (120s)，请检查上游服务连接或稍后重试"
+                                    message = "生成请求并发通道繁忙，排队等待超时 (120s)，请稍后重试"
                                 )
+                            } else {
+                                try {
+                                    handleChatRequest(
+                                        call = call,
+                                        timing = timing
+                                    )
+                                } finally {
+                                    generationSemaphore.release()
+                                }
                             }
                         }
 

@@ -106,4 +106,26 @@ class LocalProxyServerTest {
         val planModelJson = """{"planModel": "models/gemini-3.7-thinking", "padding": "$largePadding"}"""
         assertEquals("gemini-3.7-thinking", LocalProxyServer.fastSniffModelId(planModelJson))
     }
+
+    @Test
+    fun generationPathReturnsMethodNotAllowedOnGet() {
+        val root = File.createTempFile("studio-gen-test-", ".dir").apply {
+            delete()
+            mkdirs()
+        }
+        try {
+            val store = ConfigStore(root)
+            val server = LocalProxyServer(store)
+            val port = runBlocking { server.start(24_322).getOrThrow() }
+            try {
+                val connection = URI("http://127.0.0.1:$port/v1/chat/completions").toURL().openConnection() as HttpURLConnection
+                connection.requestMethod = "GET"
+                assertEquals(405, connection.responseCode)
+            } finally {
+                runBlocking { server.stop() }
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }
