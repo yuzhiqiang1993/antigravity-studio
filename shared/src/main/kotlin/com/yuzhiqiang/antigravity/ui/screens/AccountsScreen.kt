@@ -82,6 +82,7 @@ private enum class AccountsViewMode {
 enum class AccountsSortMode {
     DEFAULT,
     QUOTA_DESC,
+    CLAUDE_AVAILABILITY,
     EMAIL_ASC
 }
 

@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.ui.screens.AccountsSortMode
 
@@ -79,6 +80,22 @@ object AccountDisplaySorter {
                 list.sortedWith(
                     compareBy<AccountInfo> { hostActiveRank(it) }
                         .thenByDescending { quotas[it.id]?.lowestQuotaPct() ?: 0 }
+                )
+            }
+
+            AccountsSortMode.CLAUDE_AVAILABILITY -> {
+                list.sortedWith(
+                    compareBy<AccountInfo> { hostActiveRank(it) }
+                        .thenByDescending {
+                            when (it.claudeStatus) {
+                                ClaudeStatus.AVAILABLE -> 3
+                                ClaudeStatus.RATE_LIMITED -> 2
+                                ClaudeStatus.UNTESTED -> 1
+                                ClaudeStatus.RESTRICTED -> 0
+                            }
+                        }
+                        .thenByDescending { quotas[it.id]?.lowestQuotaPct() ?: 0 }
+                        .thenBy { it.addedAt }
                 )
             }
 

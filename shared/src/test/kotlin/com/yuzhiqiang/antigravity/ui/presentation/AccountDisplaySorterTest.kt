@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.ui.presentation
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
+import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.ui.screens.AccountsSortMode
 import kotlin.test.Test
@@ -10,13 +11,20 @@ import kotlin.test.assertEquals
 
 class AccountDisplaySorterTest {
 
-    private fun createDummyAccount(id: String, email: String, isActive: Boolean = false, addedAt: Long = 0L): AccountInfo {
+    private fun createDummyAccount(
+        id: String,
+        email: String,
+        isActive: Boolean = false,
+        addedAt: Long = 0L,
+        claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED
+    ): AccountInfo {
         return AccountInfo(
             id = id,
             profile = AccountProfile(email = email, name = id, tier = AccountTier.FREE),
             tokens = OAuthTokens(accessToken = "token", refreshToken = "refresh", expiryTimestamp = 0L),
             isActive = isActive,
-            addedAt = addedAt
+            addedAt = addedAt,
+            claudeStatus = claudeStatus
         )
     }
 
@@ -174,5 +182,39 @@ class AccountDisplaySorterTest {
         assertEquals("a@example.com", sorted[0].email)
         assertEquals("b@example.com", sorted[1].email)
         assertEquals("c@example.com", sorted[2].email)
+    }
+
+    @Test
+    fun testSortByClaudeAvailabilityPrioritizesAvailableAfterActiveHosts() {
+        val hostAccount = createDummyAccount("1", "host@example.com", claudeStatus = ClaudeStatus.RESTRICTED)
+        val accAvailable = createDummyAccount("2", "available@example.com", claudeStatus = ClaudeStatus.AVAILABLE)
+        val accRateLimited = createDummyAccount("3", "warn@example.com", claudeStatus = ClaudeStatus.RATE_LIMITED)
+        val accUntested = createDummyAccount("4", "untested@example.com", claudeStatus = ClaudeStatus.UNTESTED)
+        val accRestricted = createDummyAccount("5", "restricted@example.com", claudeStatus = ClaudeStatus.RESTRICTED)
+
+        val accounts = listOf(accRestricted, accAvailable, accUntested, hostAccount, accRateLimited)
+
+        val sorted = AccountDisplaySorter.calculateDisplayAccounts(
+            accounts = accounts,
+            searchQuery = "",
+            sortMode = AccountsSortMode.CLAUDE_AVAILABILITY,
+            quotas = emptyMap(),
+            effectiveHostAccount = hostAccount,
+            ideActiveEmail = "host@example.com",
+            appCliActiveEmail = null,
+            isRelayEnabled = false,
+            topRelayAccounts = emptyList()
+        )
+
+        // 1. 已登录账号排在最前面 (即使 Claude 受限)
+        assertEquals("host@example.com", sorted[0].email, "第 1 位应为已登录账号")
+        // 2. 之后 Claude 可用账号 (AVAILABLE) 排在前面
+        assertEquals("available@example.com", sorted[1].email, "第 2 位应为 Claude 可用账号")
+        // 3. 偶发限流 (RATE_LIMITED) 排第三
+        assertEquals("warn@example.com", sorted[2].email, "第 3 位应为偶发限流账号")
+        // 4. 未检测 (UNTESTED) 排第四
+        assertEquals("untested@example.com", sorted[3].email, "第 4 位应为未检测账号")
+        // 5. 受限账号 (RESTRICTED) 排最后
+        assertEquals("restricted@example.com", sorted[4].email, "第 5 位应为受限账号")
     }
 }

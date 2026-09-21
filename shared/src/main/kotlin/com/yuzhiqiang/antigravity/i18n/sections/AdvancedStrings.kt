@@ -89,9 +89,12 @@ interface AdvancedStrings {
     val quotaWindowDaily: String
     val quotaWindowGeneral: String
     val accountsSearchPlaceholder: String
+    val accountsSortByDefault: String
     val accountsSortByQuotaDesc: String
     val accountsSortByQuotaDescActive: String
     val accountsSortChipLabel: String
+    val accountsSortByClaudeAvailability: String
+    val accountsSortByClaudeAvailabilityTooltip: String
     val accountsAddAccountTooltip: String
     val accountsRefreshAllTooltip: String
     fun accountsAutoRefreshTooltip(activeSec: Int, bgMin: Int): String
@@ -275,9 +278,12 @@ object AdvancedStringsZh : AdvancedStrings {
     override val quotaWindowDaily = "每日额度"
     override val quotaWindowGeneral = "周期额度"
     override val accountsSearchPlaceholder = "按邮箱快速检索..."
+    override val accountsSortByDefault = "默认排序"
     override val accountsSortByQuotaDesc = "按账号剩余配额从高到低排序"
-    override val accountsSortByQuotaDescActive = "当前按剩余配额从高到低排序 (点击切换为默认排序)"
+    override val accountsSortByQuotaDescActive = "当前按剩余配额从高到低排序"
     override val accountsSortChipLabel = "按配额排序"
+    override val accountsSortByClaudeAvailability = "按 Claude 可用性排序"
+    override val accountsSortByClaudeAvailabilityTooltip = "Claude 可用账号优先排在前面（在已登录账号之后）"
     override val accountsAddAccountTooltip = "添加单个 Refresh Token 或批量导入多个凭据"
     override val accountsRefreshAllTooltip = "立即并发刷新所有账号的最新配额数据"
     override fun accountsAutoRefreshTooltip(activeSec: Int, bgMin: Int) =
@@ -477,9 +483,12 @@ object AdvancedStringsEn : AdvancedStrings {
     override val quotaWindowDaily = "Daily Quota"
     override val quotaWindowGeneral = "Period Quota"
     override val accountsSearchPlaceholder = "Search by email..."
+    override val accountsSortByDefault = "Default Order"
     override val accountsSortByQuotaDesc = "Sort by remaining quota (High to Low)"
-    override val accountsSortByQuotaDescActive = "Currently sorted by quota (Click to switch to default)"
+    override val accountsSortByQuotaDescActive = "Currently sorted by quota"
     override val accountsSortChipLabel = "Sort by Quota"
+    override val accountsSortByClaudeAvailability = "Sort by Claude Availability"
+    override val accountsSortByClaudeAvailabilityTooltip = "Claude-available accounts sorted first (after active accounts)"
     override val accountsAddAccountTooltip = "Add single Refresh Token or import in bulk"
     override val accountsRefreshAllTooltip = "Concurrently refresh quotas for all accounts"
     override fun accountsAutoRefreshTooltip(activeSec: Int, bgMin: Int) =
