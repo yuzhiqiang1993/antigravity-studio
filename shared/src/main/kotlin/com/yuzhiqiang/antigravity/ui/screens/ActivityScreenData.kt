@@ -1,6 +1,8 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
 import androidx.compose.runtime.*
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.averageGenerationTokensPerSecond
 import com.yuzhiqiang.antigravity.domain.model.averageThroughputTokensPerSecond
@@ -11,6 +13,21 @@ import com.yuzhiqiang.antigravity.ui.utils.calculateCacheHitRate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+
+internal val ACTIVITY_INSPECTOR_BREAKPOINT = 1160.dp
+internal val ACTIVITY_INSPECTOR_MIN_WIDTH = 460.dp
+internal val ACTIVITY_INSPECTOR_MAX_WIDTH = 540.dp
+internal const val ACTIVITY_INSPECTOR_WIDTH_RATIO = 0.44f
+
+internal fun isActivityInspectorShown(maxWidth: Dp): Boolean {
+    if (maxWidth.value.isNaN() || maxWidth <= 0.dp) return false
+    return maxWidth >= ACTIVITY_INSPECTOR_BREAKPOINT
+}
+
+internal fun calculateActivityInspectorWidth(maxWidth: Dp): Dp {
+    if (maxWidth.value.isNaN() || maxWidth <= 0.dp) return ACTIVITY_INSPECTOR_MAX_WIDTH
+    return (maxWidth * ACTIVITY_INSPECTOR_WIDTH_RATIO).coerceIn(ACTIVITY_INSPECTOR_MIN_WIDTH, ACTIVITY_INSPECTOR_MAX_WIDTH)
+}
 
 internal data class ActivityFilterCounts(
     val clientCounts: Map<ActivityClientKind, Int> = emptyMap(),

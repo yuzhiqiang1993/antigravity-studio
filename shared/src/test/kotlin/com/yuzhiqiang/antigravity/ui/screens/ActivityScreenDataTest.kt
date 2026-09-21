@@ -4,10 +4,13 @@ import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
 import com.yuzhiqiang.antigravity.i18n.sections.ActivityStringsZh
 import com.yuzhiqiang.antigravity.i18n.sections.ActivityStringsEn
+import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ActivityScreenDataTest {
 
@@ -276,4 +279,73 @@ class ActivityScreenDataTest {
         assertEquals("Clear Activity Logs", ActivityStringsEn.activityClearConfirmTitle)
         assertEquals("Are you sure you want to clear all activity logs? This action cannot be undone.", ActivityStringsEn.activityClearConfirmMessage)
     }
+
+    @Test
+    fun testActivityInspectorBreakpointThreshold() {
+        assertEquals(1160.dp, ACTIVITY_INSPECTOR_BREAKPOINT)
+        assertFalse(isActivityInspectorShown(androidx.compose.ui.unit.Dp.Unspecified))
+        assertFalse(isActivityInspectorShown((-10).dp))
+        assertFalse(isActivityInspectorShown(0.dp))
+        assertFalse(isActivityInspectorShown(800.dp))
+        assertFalse(isActivityInspectorShown(1159.dp))
+        assertFalse(isActivityInspectorShown(1159.9.dp))
+        assertTrue(isActivityInspectorShown(1160.dp))
+        assertTrue(isActivityInspectorShown(1200.dp))
+        assertTrue(isActivityInspectorShown(1360.dp))
+        assertTrue(isActivityInspectorShown(1920.dp))
+        assertTrue(isActivityInspectorShown(androidx.compose.ui.unit.Dp.Infinity))
+    }
+
+    @Test
+    fun testActivityInspectorResponsiveWidth() {
+        assertEquals(460.dp, ACTIVITY_INSPECTOR_MIN_WIDTH)
+        assertEquals(540.dp, ACTIVITY_INSPECTOR_MAX_WIDTH)
+        assertEquals(0.44f, ACTIVITY_INSPECTOR_WIDTH_RATIO)
+
+        // Invalid / unspecified widths safely fallback to default max width
+        assertEquals(540.dp, calculateActivityInspectorWidth(androidx.compose.ui.unit.Dp.Unspecified))
+        assertEquals(540.dp, calculateActivityInspectorWidth((-10).dp))
+        assertEquals(540.dp, calculateActivityInspectorWidth(0.dp))
+
+        // Below minimum clamp boundary
+        assertEquals(460.dp, calculateActivityInspectorWidth(1000.dp))
+        assertEquals(460.dp, calculateActivityInspectorWidth(1045.dp)) // 1045 * 0.44 = 459.8dp -> 460dp
+
+        // At 1160dp breakpoint: 1160 * 0.44 = 510.4dp, inside [460.dp, 540.dp]
+        val widthAt1160 = calculateActivityInspectorWidth(1160.dp)
+        assertEquals(510.4.dp, widthAt1160)
+        assertTrue(widthAt1160 in 460.dp..540.dp)
+
+        // At 1200dp: 1200 * 0.44 = 528.0dp
+        val widthAt1200 = calculateActivityInspectorWidth(1200.dp)
+        assertEquals(528.0.dp, widthAt1200)
+
+        // At 1227dp: 1227 * 0.44 = 539.88dp
+        val widthAt1227 = calculateActivityInspectorWidth(1227.dp)
+        assertEquals(539.88.dp, widthAt1227)
+
+        // At 1228dp: 1228 * 0.44 = 540.32dp -> clamped to 540dp
+        assertEquals(540.dp, calculateActivityInspectorWidth(1228.dp))
+
+        // At 1250dp: 1250 * 0.44 = 550dp -> clamped to 540dp
+        assertEquals(540.dp, calculateActivityInspectorWidth(1250.dp))
+
+        // At 1360dp: clamped to 540dp
+        assertEquals(540.dp, calculateActivityInspectorWidth(1360.dp))
+
+        // At 1920dp: clamped to 540dp
+        assertEquals(540.dp, calculateActivityInspectorWidth(1920.dp))
+
+        // At infinity: clamped to 540dp
+        assertEquals(540.dp, calculateActivityInspectorWidth(androidx.compose.ui.unit.Dp.Infinity))
+
+        // Verify comfortable breathing room for both sides at 1160dp
+        val maxWidth = 1160.dp
+        val inspectorWidth = calculateActivityInspectorWidth(maxWidth)
+        val spacing = 16.dp
+        val remainingForList = maxWidth - inspectorWidth - spacing
+        assertEquals(633.6.dp, remainingForList)
+        assertTrue(remainingForList > 600.dp, "Left log table must have comfortable breathing room (>600dp)")
+    }
 }
+

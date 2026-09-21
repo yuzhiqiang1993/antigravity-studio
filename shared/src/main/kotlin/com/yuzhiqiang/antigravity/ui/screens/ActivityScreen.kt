@@ -51,6 +51,10 @@ fun ActivityScreen(
     var activityFilter by remember { mutableStateOf(ActivityLogFilter()) }
     var filterResetKey by remember { mutableIntStateOf(0) }
     var selectedLog by remember { mutableStateOf<ActivityLog?>(null) }
+    var lastSelectedLog by remember { mutableStateOf<ActivityLog?>(null) }
+    if (selectedLog != null) {
+        lastSelectedLog = selectedLog
+    }
     var showModelLatencyStats by remember { mutableStateOf(false) }
     var showFilterDialog by remember { mutableStateOf(false) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
@@ -248,7 +252,8 @@ fun ActivityScreen(
                 Spacer(Modifier.height(14.dp))
 
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                    val showInspector = maxWidth >= 1360.dp
+                    val showInspector = isActivityInspectorShown(maxWidth)
+                    val inspectorWidth = calculateActivityInspectorWidth(maxWidth)
                     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Column(Modifier.weight(1f).fillMaxHeight()) {
                             if (displayedLogs.isEmpty()) {
@@ -291,8 +296,9 @@ fun ActivityScreen(
                             enter = expandHorizontally(tween(220)) + fadeIn(tween(180)),
                             exit = shrinkHorizontally(tween(180)) + fadeOut(tween(140))
                         ) {
-                            Box(Modifier.width(540.dp).fillMaxHeight()) {
-                                selectedLog?.let { selected ->
+                            Box(Modifier.width(inspectorWidth).fillMaxHeight()) {
+                                val displayedLog = selectedLog ?: lastSelectedLog
+                                displayedLog?.let { selected ->
                                     val log = logs.firstOrNull { it.id == selected.id } ?: selected
                                     key(log.id) {
                                         com.yuzhiqiang.antigravity.ui.dialogs.ActivityDetailDialog(
