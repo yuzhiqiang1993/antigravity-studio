@@ -640,12 +640,14 @@ fun StudioAccountCard(
                     )
                 }
 
-                // 右侧平铺展开操作组: [切换账号 🔀] + [复制 Token 📋] + [刷新配额 🔄] + [删除账号 🗑️]
+                // 右侧核心操作组与更多操作下拉菜单: [设为激活/切号] + [刷新配额] + [更多操作 ⋮]
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.xs - 1.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 单客户端激活时仍允许将账号同步到另一客户端。
+                    var showMoreMenu by remember(account.id) { mutableStateOf(false) }
+
+                    // 1. 高频操作：设为激活 / 切号（单客户端激活时仍允许同步到另一客户端）
                     if (!isDualActive) {
                         StudioCardActionButton(
                             painter = painterResource(Res.drawable.ic_switch_account),
@@ -655,24 +657,7 @@ fun StudioAccountCard(
                         )
                     }
 
-                    if (isRealFailoverServing && onResetToHost != null) {
-                        // 正在主备接力代跑时，直接外露鲜明的【恢复主号】快捷动作
-                        StudioCardActionButton(
-                            icon = Icons.Outlined.Restore,
-                            tooltip = s.accountsRelaySwitchToHost,
-                            onClick = onResetToHost
-                        )
-                    }
-
-                    // 2. 复制 Token (使用钥匙图标增强语义)
-                    StudioCardActionButton(
-                        icon = Icons.Outlined.Key,
-                        tooltip = s.accountsCopyToken,
-                        iconSize = StudioDesignTokens.Sizes.cardActionIconSize - 1.dp,
-                        onClick = onCopyToken
-                    )
-
-                    // 4. 刷新 (复用 studioRotating 规范动效)
+                    // 2. 高频操作：刷新配额 (复用 studioRotating 规范动效)
                     StudioCardActionButton(
                         icon = Icons.Outlined.Refresh,
                         tooltip = if (isRefreshing) s.accountsRefreshingTooltip else s.accountsRefreshThisTooltip,
@@ -681,22 +666,94 @@ fun StudioAccountCard(
                         onClick = { if (!isRefreshing) onRefresh() }
                     )
 
-                    // 4.5. 配置专属代理
-                    if (onConfigureProxy != null) {
+                    // 3. 低频与破坏性操作收拢于下拉菜单 ⋮
+                    Box {
                         StudioCardActionButton(
-                            icon = Icons.Outlined.Dns,
-                            tooltip = s.accountsProxyConfigTitle,
-                            onClick = onConfigureProxy
+                            icon = Icons.Outlined.MoreVert,
+                            tooltip = if (showMoreMenu) "" else s.accountsMoreActionsTooltip,
+                            onClick = { showMoreMenu = true }
                         )
-                    }
 
-                    // 5. 删除账号
-                    StudioCardActionButton(
-                        icon = Icons.Outlined.Delete,
-                        tooltip = s.accountsDeleteThisTooltip,
-                        isDestructive = true,
-                        onClick = onDelete
-                    )
+                        StudioDropdownMenu(
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false }
+                        ) {
+                            // 复制 Token (钥匙图标增强语义)
+                            StudioDropdownMenuItem(
+                                text = s.accountsCopyToken,
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Key,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onCopyToken()
+                                }
+                            )
+
+                            // 配置专属代理
+                            if (onConfigureProxy != null) {
+                                StudioDropdownMenuItem(
+                                    text = s.accountsProxyConfigTitle,
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Dns,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onConfigureProxy()
+                                    }
+                                )
+                            }
+
+                            // 恢复主号（正在主备接力代跑时）
+                            if (isRealFailoverServing && onResetToHost != null) {
+                                StudioDropdownMenuItem(
+                                    text = s.accountsRelaySwitchToHost,
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Restore,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onResetToHost()
+                                    }
+                                )
+                            }
+
+                            StudioMenuDivider()
+
+                            // 破坏性操作：删除账号
+                            StudioDropdownMenuItem(
+                                text = s.accountsDeleteThisTooltip,
+                                isDestructive = true,
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Delete,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onDelete()
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
