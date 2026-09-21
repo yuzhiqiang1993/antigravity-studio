@@ -83,7 +83,7 @@ class DoctorDelegateTest {
     }
 
     @Test
-    fun testRunDoctorAutoFixResetsRunningStateEvenOnEngineFailure() = runBlocking {
+    fun testRunDoctorAutoFixResetsRunningStateEvenOnEngineFailure(): Unit = runBlocking {
         HostTestEnvironment().use { environment ->
             val configStore = ConfigStore(customRootDir = environment.root.resolve("config"))
             val proxyServer = LocalProxyServer(configStore)
