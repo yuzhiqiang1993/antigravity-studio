@@ -36,6 +36,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,6 +80,12 @@ fun AppSidebar(
     val targetWidth = if (isCollapsed) 72.dp else 228.dp
     val sidebarWidth by animateDpAsState(
         targetValue = targetWidth,
+        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+    )
+
+    // 水平内边距平滑过渡，防止折叠瞬间产生边距突变
+    val horizontalPadding by animateDpAsState(
+        targetValue = if (isCollapsed) 8.dp else 12.dp,
         animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
     )
 
@@ -136,8 +144,8 @@ fun AppSidebar(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(
-                        start = if (isCollapsed) 8.dp else 12.dp,
-                        end = if (isCollapsed) 8.dp else 12.dp,
+                        start = horizontalPadding,
+                        end = horizontalPadding,
                         top = 36.dp,
                         bottom = 16.dp
                     ),
@@ -269,21 +277,27 @@ private fun AppSidebarDrawerItem(
 
     NavigationDrawerItem(
         icon = {
-            Box {
-                Icon(
-                    imageVector = item.icon,
-                    contentDescription = item.title,
-                    modifier = Modifier.size(20.dp)
-                )
-                if (showBadge) {
-                    Box(
-                        modifier = Modifier
-                            .size(AppTokens.Size.statusDot)
-                            .align(Alignment.TopEnd)
-                            .offset(x = 2.dp, y = (-2).dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.error)
+            StudioTooltip(
+                text = item.title,
+                enabled = isCollapsed,
+                positioning = TooltipAnchorPosition.Right
+            ) {
+                Box {
+                    Icon(
+                        imageVector = item.icon,
+                        contentDescription = item.title,
+                        modifier = Modifier.size(20.dp)
                     )
+                    if (showBadge) {
+                        Box(
+                            modifier = Modifier
+                                .size(AppTokens.Size.statusDot)
+                                .align(Alignment.TopEnd)
+                                .offset(x = 2.dp, y = (-2).dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.error)
+                        )
+                    }
                 }
             }
         },
@@ -291,7 +305,7 @@ private fun AppSidebarDrawerItem(
             AnimatedVisibility(
                 visible = !isCollapsed,
                 enter = fadeIn(animationSpec = tween(180)) + expandHorizontally(),
-                exit = fadeOut(animationSpec = tween(120)) + shrinkHorizontally()
+                exit = fadeOut(animationSpec = tween(120))
             ) {
                 Text(
                     text = item.title,
@@ -308,7 +322,8 @@ private fun AppSidebarDrawerItem(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp),
+            .height(44.dp)
+            .pointerHoverIcon(PointerIcon.Hand),
         shape = itemShape,
         colors = NavigationDrawerItemDefaults.colors(
             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.65f else 0.85f),
@@ -338,10 +353,7 @@ private fun SidebarUnifiedEdgeHandle(
         targetValue = if (isCollapsed) 20.dp else 0.dp,
         animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
     )
-    val handleOffsetY by animateDpAsState(
-        targetValue = if (isCollapsed) 26.dp else 36.dp,
-        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
-    )
+    val handleOffsetY = 36.dp
 
     val iconRotation by animateFloatAsState(
         targetValue = if (isCollapsed) 180f else 0f,
@@ -373,6 +385,7 @@ private fun SidebarUnifiedEdgeHandle(
             .size(width = 22.dp, height = 28.dp)
             .clip(shape)
             .hoverable(interactionSource = interactionSource)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -383,18 +396,23 @@ private fun SidebarUnifiedEdgeHandle(
         border = BorderStroke(1.dp, borderCol),
         shadowElevation = if (isHovered) 2.dp else 0.5.dp
     ) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
+        StudioTooltip(
+            text = if (isCollapsed) s.sidebarExpand else s.sidebarCollapse,
+            positioning = if (isCollapsed) TooltipAnchorPosition.Right else TooltipAnchorPosition.Left
         ) {
-            Icon(
-                imageVector = Icons.Outlined.ChevronLeft,
-                contentDescription = if (isCollapsed) s.sidebarExpand else s.sidebarCollapse,
-                tint = iconTint,
-                modifier = Modifier
-                    .size(15.dp)
-                    .graphicsLayer { rotationZ = iconRotation }
-            )
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ChevronLeft,
+                    contentDescription = if (isCollapsed) s.sidebarExpand else s.sidebarCollapse,
+                    tint = iconTint,
+                    modifier = Modifier
+                        .size(15.dp)
+                        .graphicsLayer { rotationZ = iconRotation }
+                )
+            }
         }
     }
 }

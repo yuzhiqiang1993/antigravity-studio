@@ -133,10 +133,9 @@ fun App(
                                 AnimatedContent(
                                     targetState = currentTab,
                                     transitionSpec = {
-                                        (fadeIn(animationSpec = tween(AppTokens.Motion.durationMedium, easing = AppTokens.Motion.decelerateEasing)) +
-                                                slideInVertically(animationSpec = tween(AppTokens.Motion.durationMedium, easing = AppTokens.Motion.decelerateEasing)) { 14 })
+                                        fadeIn(animationSpec = tween(160, easing = AppTokens.Motion.fastOutSlowIn))
                                             .togetherWith(
-                                                fadeOut(animationSpec = tween(AppTokens.Motion.durationShort, easing = AppTokens.Motion.accelerateEasing))
+                                                fadeOut(animationSpec = tween(120, easing = AppTokens.Motion.fastOutSlowIn))
                                             )
                                     },
                                     modifier = Modifier.fillMaxSize()
