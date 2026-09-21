@@ -32,8 +32,11 @@ interface CoreStrings {
     val accountsBadgeDisabled: String
     val accountsBadgeRelayServing: String
     val accountsBadgeRoundRobinPool: String
+    val accountsBadgeRoundRobinPoolTooltip: String
     fun accountsBadgeSessionBound(count: Int): String
+    fun accountsBadgeSessionBoundTooltip(count: Int): String
     val accountsBadgeStandbyIdle: String
+    val accountsBadgeStandbyIdleTooltip: String
     val accountsRelaySwitchToHost: String
     val accountsRelayConfigSaved: String
     val accountsRelayAutomaticRestored: String
@@ -113,9 +116,12 @@ interface CoreStrings {
     fun relayDialogCandidateCount(selected: Int, total: Int): String
     val relayDialogSelectAll: String
     val relayDialogDeselectAll: String
+    val relayDialogFilterClaudeAvailable: String
+    val relayDialogFilterClaudeAvailableTooltip: String
     val relayDialogSearchPlaceholder: String
     val relayDialogCandidateEmptySearch: String
     val relayDialogCandidateEmptyList: String
+    val relayDialogEmptyClaudeAvailable: String
     val relayDialogEmptyCandidateWarning: String
     val relayDialogStandbyPrimary: String
     val relayDialogStandbySecondary: String
@@ -213,6 +219,7 @@ interface CoreStrings {
     val hostIdeNotDetected: String
     fun hostIdePendingUpdate(port: Int): String
     val hostIdeActiveDesc: String
+    val hostIdeActiveRunningDesc: String
     val hostOfficialDirectDesc: String
 
     val ecosystemCockpitTitle: String
@@ -228,6 +235,7 @@ interface CoreStrings {
     val hostAppNotDetected: String
     fun hostAppPendingUpdate(port: Int): String
     val hostAppActiveDesc: String
+    val hostAppActiveRunningDesc: String
     val hostAppOfficialDirectDesc: String
 
     val hostCliInstalledDesc: String
@@ -245,6 +253,7 @@ interface CoreStrings {
     val hostExtensionNotDetected: String
     fun hostExtensionPendingUpdate(port: Int): String
     val hostExtensionActiveDesc: String
+    val hostExtensionActiveRunningDesc: String
     val hostExtensionOfficialDirectDesc: String
     val hostIdeSubtitle: String
     val hostAppSubtitle: String

@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.ui.screens.overview
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -19,30 +20,30 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
-import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
-import com.yuzhiqiang.antigravity.ui.theme.isDark
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import antigravity_studio.shared.generated.resources.*
+import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
 import com.yuzhiqiang.antigravity.ui.components.StatusBadge
 import com.yuzhiqiang.antigravity.ui.components.StudioButton
-import com.yuzhiqiang.antigravity.ui.components.StudioTonalButton
 import com.yuzhiqiang.antigravity.ui.components.StudioOutlinedButton
+import com.yuzhiqiang.antigravity.ui.components.StudioTonalButton
 import com.yuzhiqiang.antigravity.ui.screens.models.ActionSquareIcon
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
-import antigravity_studio.shared.generated.resources.*
+import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
+import com.yuzhiqiang.antigravity.ui.theme.isDark
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.painterResource
 
 @Immutable
@@ -77,13 +78,15 @@ data class HostCardData(
 /**
  * 宿主环境卡片组件 (HostCardItem)：
  * - 遵循 Studio 全套毛玻璃与高光微描边设计系统
- * - 紧凑清晰的信息架构：消除冗余废话，采用通透 Sub-Glass 状态条
- * - 对称规整的操作工具栏，支持 2x2 网格与宽屏弹性排版
+ * - 支持错落入场动效 (Staggered Cascade Entrance) 与 Hover 物理悬浮微升沉
+ * - 深度重构代理状态嵌板 (Sub-surface Plate)，消除双 Badge 视觉干扰与生硬排版
+ * - 优化操作按钮层级与高频交互，右下角刷新按钮具备平滑 360° 自转动量反馈
  */
 @Composable
 fun HostCardItem(
     data: HostCardData,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isVisible: Boolean = true
 ) {
     val s = com.yuzhiqiang.antigravity.i18n.strings()
     val isDark = MaterialTheme.isDark
@@ -96,12 +99,57 @@ fun HostCardItem(
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 
-    val cardElevation by animateDpAsState(
-        targetValue = if (isHovered) StudioGlassTokens.cardElevationHovered else StudioGlassTokens.cardElevation,
-        animationSpec = tween(150)
+    // 1. 串行入场动效（由外部串行控制器统一调度 isVisible 时序，消除内部并发竞态）
+    val animAlpha by animateFloatAsState(
+        targetValue = if (isVisible) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = 240,
+            easing = AppTokens.Motion.fastOutSlowIn
+        ),
+        label = "HostCardAlpha"
     )
 
-    // 根据宿主类型确定官方专属矢量图标 (来自 antigravity.google 官方字形) 与品牌色彩
+    val animOffsetY by animateDpAsState(
+        targetValue = if (isVisible) 0.dp else 18.dp,
+        animationSpec = tween(
+            durationMillis = AppTokens.Motion.durationMedium,
+            easing = AppTokens.Motion.fastOutSlowIn
+        ),
+        label = "HostCardOffsetY"
+    )
+
+    val animScale by animateFloatAsState(
+        targetValue = if (isVisible) 1f else 0.96f,
+        animationSpec = tween(
+            durationMillis = AppTokens.Motion.durationMedium,
+            easing = AppTokens.Motion.fastOutSlowIn
+        ),
+        label = "HostCardScale"
+    )
+
+    // 2. 悬浮物理升沉动效 (Hover Lift & Shadow)
+    val hoverLift by animateDpAsState(
+        targetValue = if (isHovered) (-2).dp else 0.dp,
+        animationSpec = tween(150),
+        label = "HostCardHoverLift"
+    )
+
+    val cardElevation by animateDpAsState(
+        targetValue = if (isHovered) StudioGlassTokens.cardElevationHovered else StudioGlassTokens.cardElevation,
+        animationSpec = tween(150),
+        label = "HostCardElevation"
+    )
+
+    // 3. 刷新按钮自转动效
+    var isRefreshingSpin by remember { mutableStateOf(false) }
+    val refreshRotation by animateFloatAsState(
+        targetValue = if (isRefreshingSpin) 360f else 0f,
+        animationSpec = tween(500, easing = AppTokens.Motion.fastOutSlowIn),
+        finishedListener = { isRefreshingSpin = false },
+        label = "HostCardRefreshSpin"
+    )
+
+    // 根据宿主类型确定官方专属矢量图标与品牌色彩
     val (hostDrawableRes, hostIconTint, hostIconBg) = remember(data.hostType, data.title, isDark, primaryColor, tertiaryColor, secondaryColor) {
         when (data.hostType) {
             com.yuzhiqiang.antigravity.host.model.HostType.APP -> Triple(
@@ -149,9 +197,10 @@ fun HostCardItem(
         }
     }
 
-    val borderColor by androidx.compose.animation.animateColorAsState(
+    val borderColor by animateColorAsState(
         targetValue = StudioGlassTokens.cleanBorderColor(isDark, isHovered),
-        animationSpec = androidx.compose.animation.core.tween(150)
+        animationSpec = tween(150),
+        label = "HostCardBorderColor"
     )
 
     val cardBg = StudioGlassTokens.cardBackgroundColor(isDark)
@@ -159,6 +208,12 @@ fun HostCardItem(
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                alpha = animAlpha
+                translationY = (animOffsetY + hoverLift).toPx()
+                scaleX = animScale
+                scaleY = animScale
+            }
             .border(
                 width = StudioGlassTokens.borderWidth,
                 color = borderColor,
@@ -167,7 +222,7 @@ fun HostCardItem(
             .hoverable(interactionSource),
         shape = RoundedCornerShape(14.dp),
         color = cardBg,
-        shadowElevation = 0.dp,
+        shadowElevation = cardElevation,
         tonalElevation = 0.dp
     ) {
         Column(
@@ -176,7 +231,7 @@ fun HostCardItem(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Header: 专属图标 + (标题 + 版本药丸胶囊 / 副标题) + 状态徽标
+            // 1. Header: 专属图标 + (标题 + 版本药丸胶囊 / 副标题) + 状态徽标 (运行中带呼吸指示灯)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -190,7 +245,7 @@ fun HostCardItem(
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = hostIconBg,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, hostIconTint.copy(alpha = 0.25f)),
+                        border = BorderStroke(1.dp, hostIconTint.copy(alpha = 0.25f)),
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -275,11 +330,12 @@ fun HostCardItem(
 
                 StatusBadge(
                     text = data.statusLabel,
-                    tone = data.statusTone
+                    tone = data.statusTone,
+                    pulse = (data.statusTone == BadgeTone.SUCCESS)
                 )
             }
 
-            // 1.5 独立版本更新提示条 (解决头部拥挤，醒目立体红点 + 外部跳转)
+            // 1.5 独立版本更新提示条
             if (data.hasVersionUpdate && !data.latestVersion.isNullOrBlank()) {
                 val targetVerText = if (data.latestVersion.startsWith("v", ignoreCase = true)) data.latestVersion else "v${data.latestVersion}"
                 val updateInteractionSource = remember { MutableInteractionSource() }
@@ -314,7 +370,6 @@ fun HostCardItem(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        // 醒目的立体小红点 (带高光)
                         Box(
                             modifier = Modifier
                                 .size(7.dp)
@@ -356,70 +411,93 @@ fun HostCardItem(
                 }
             }
 
-            // 2. 核心代理模式状态区 (与卡片本体完全融为一体，间距舒展有呼吸感)
-            Box(
+            // 2. 核心代理模式状态嵌板 (Sub-surface Glass Plate: 清晰层次、消除双 Badge 杂乱感)
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.50f),
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.40f)
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        val dotColor = when {
+                            data.needsUpdate -> warningColor
+                            data.isProxyActive -> successColor
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                        }
+
+                        // 状态微光指示槽
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(dotColor.copy(alpha = if (isDark) 0.16f else 0.12f)),
+                            contentAlignment = Alignment.Center
                         ) {
-                            val dotColor = when {
-                                data.needsUpdate -> warningColor
-                                data.isProxyActive -> successColor
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                            }
                             Box(
                                 modifier = Modifier
                                     .size(7.dp)
                                     .clip(CircleShape)
                                     .background(dotColor)
                             )
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
                                 text = s.hostProxyMode,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.5.sp
+                                    fontSize = 12.sp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                        }
 
-                        StatusBadge(
-                            text = when {
-                                data.needsUpdate -> s.hostStatusNeedsUpdate
-                                data.isProxyActive -> s.hostStatusActive
-                                else -> s.hostStatusInactive
-                            },
-                            tone = when {
-                                data.needsUpdate -> BadgeTone.WARNING
-                                data.isProxyActive -> BadgeTone.SUCCESS
-                                else -> BadgeTone.NEUTRAL
-                            },
-                            showDot = false
-                        )
+                            Text(
+                                text = data.integrationDetail,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = if (data.needsUpdate) FontWeight.SemiBold else FontWeight.Normal
+                                ),
+                                color = if (data.needsUpdate) {
+                                    warningColor
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                                },
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
 
-                    Text(
-                        text = data.integrationDetail,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
-                            fontWeight = if (data.needsUpdate) FontWeight.SemiBold else FontWeight.Normal
-                        ),
-                        color = if (data.needsUpdate) {
-                            AppStatusColors.warning
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                    StatusBadge(
+                        text = when {
+                            data.needsUpdate -> s.hostStatusNeedsUpdate
+                            data.isProxyActive -> s.hostStatusActive
+                            else -> s.hostStatusInactive
                         },
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
+                        tone = when {
+                            data.needsUpdate -> BadgeTone.WARNING
+                            data.isProxyActive -> BadgeTone.SUCCESS
+                            else -> BadgeTone.NEUTRAL
+                        },
+                        showDot = false
                     )
                 }
             }
@@ -452,7 +530,7 @@ fun HostCardItem(
             // 弹性占位：将操作栏推至底部，在不同文本行数下保证卡片绝对等高且按钮统一底对齐
             Spacer(modifier = Modifier.weight(1f))
 
-            // 3. 底部操作栏: 主操作按钮 + 重启/启动 + 右侧工具组
+            // 3. 底部操作栏: 主操作 (重启/打开) + 辅助配置 (接入/恢复直连) + 右侧工具组
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -463,6 +541,7 @@ fun HostCardItem(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     when {
+                        // 场景 A: 配置待更新
                         data.needsUpdate -> {
                             StudioButton(
                                 text = s.hostUpdateAction,
@@ -472,15 +551,28 @@ fun HostCardItem(
                                 icon = Icons.Outlined.Sync
                             )
                         }
+
+                        // 场景 B: 已接入代理态 -> 高频主操作优先 (重启/打开/复制启动命令)，配置操作作为辅助
                         data.isProxyActive -> {
+                            if (data.onAction != null && data.actionLabel != null) {
+                                StudioButton(
+                                    text = data.actionLabel,
+                                    onClick = data.onAction,
+                                    enabled = !data.isLoading,
+                                    isLoading = false
+                                )
+                            }
+
                             StudioOutlinedButton(
                                 text = s.hostDisable,
                                 onClick = data.onToggle,
                                 enabled = !data.isLoading,
                                 isLoading = data.isLoading,
-                                customColor = MaterialTheme.colorScheme.primary
+                                customColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                             )
                         }
+
+                        // 场景 C: 未接入代理态 (官方直连) -> 一键接入作为主操作，启动作为辅助
                         else -> {
                             StudioButton(
                                 text = s.hostEnable,
@@ -488,24 +580,24 @@ fun HostCardItem(
                                 enabled = !data.isLoading,
                                 isLoading = data.isLoading
                             )
+
+                            if (data.onAction != null && data.actionLabel != null) {
+                                StudioTonalButton(
+                                    text = data.actionLabel,
+                                    onClick = data.onAction,
+                                    enabled = !data.isLoading,
+                                    isLoading = false
+                                )
+                            } else if (data.onConfigurePath != null && data.statusLabel == s.hostStatusNotInstalled) {
+                                StudioOutlinedButton(
+                                    text = s.hostConfigurePath,
+                                    onClick = data.onConfigurePath,
+                                    enabled = !data.isLoading,
+                                    isLoading = false
+                                )
+                            }
                         }
                     }
-
-                    if (data.onAction != null && data.actionLabel != null) {
-                        StudioTonalButton(
-                            text = data.actionLabel,
-                            onClick = data.onAction,
-                            enabled = !data.isLoading,
-                            isLoading = false
-                        )
-                   } else if (data.onConfigurePath != null && data.statusLabel == s.hostStatusNotInstalled) {
-                       StudioOutlinedButton(
-                           text = s.hostConfigurePath,
-                           onClick = data.onConfigurePath,
-                           enabled = !data.isLoading,
-                           isLoading = false
-                       )
-                   }
                 }
 
                 Row(
@@ -528,9 +620,15 @@ fun HostCardItem(
                     ActionSquareIcon(
                         icon = Icons.Outlined.Refresh,
                         contentDescription = s.commonRefresh,
-                        onClick = if (!data.isLoading) data.onRefresh else null,
+                        onClick = if (!data.isLoading) {
+                            {
+                                isRefreshingSpin = true
+                                data.onRefresh()
+                            }
+                        } else null,
+                        modifier = Modifier.graphicsLayer { rotationZ = refreshRotation },
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.55f else 0.70f),
                         borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                         size = 32.dp
                     )

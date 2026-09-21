@@ -35,6 +35,9 @@ class HostLifecycleDelegate(
     )
     val ideDetailedStatus: StateFlow<HostDetailedStatus> = _ideDetailedStatus.asStateFlow()
 
+    private val _isInitialDetecting = MutableStateFlow(true)
+    val isInitialDetecting: StateFlow<Boolean> = _isInitialDetecting.asStateFlow()
+
     private val _appDetailedStatus = MutableStateFlow(
         HostDetailedStatus(
             HostType.APP,
@@ -81,7 +84,15 @@ class HostLifecycleDelegate(
             val isProxyRunning = proxyServer.isRunning.value
 
             val ideStatus = IdeHostManager.inspect(actualPort, isProxyRunning, hostPaths["ide"])
+            val appStatus = AppHostManager.inspect(actualPort, isProxyRunning, hostPaths["app"])
+            val cliStatus = CliHostManager.inspect(actualPort, isProxyRunning, hostPaths["cli"])
+            val extensionStatus = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.inspect(actualPort, isProxyRunning, hostPaths["extension"])
+
+            // 原子化统一提交，消除多重异步时差导致的 UI 频繁重组与动画闪烁
             _ideDetailedStatus.value = ideStatus
+            _appDetailedStatus.value = appStatus
+            _cliDetailedStatus.value = cliStatus
+            _extensionDetailedStatus.value = extensionStatus
 
             if (ideStatus.isRunning) {
                 com.yuzhiqiang.antigravity.services.events.HostProcessWatcher.trackPids(
@@ -89,9 +100,6 @@ class HostLifecycleDelegate(
                     IdeHostManager.findPids(hostPaths["ide"])
                 )
             }
-
-            val appStatus = AppHostManager.inspect(actualPort, isProxyRunning, hostPaths["app"])
-            _appDetailedStatus.value = appStatus
 
             if (appStatus.isRunning) {
                 com.yuzhiqiang.antigravity.services.events.HostProcessWatcher.trackPids(
@@ -111,12 +119,6 @@ class HostLifecycleDelegate(
                 }
             }
 
-            val cliStatus = CliHostManager.inspect(actualPort, isProxyRunning, hostPaths["cli"])
-            _cliDetailedStatus.value = cliStatus
-
-            val extensionStatus = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.inspect(actualPort, isProxyRunning, hostPaths["extension"])
-            _extensionDetailedStatus.value = extensionStatus
-
             if (extensionStatus.isRunning) {
                 com.yuzhiqiang.antigravity.services.events.HostProcessWatcher.trackPids(
                     "Visual Studio Code",
@@ -135,13 +137,17 @@ class HostLifecycleDelegate(
                 }
             }
 
-            val versions = mapOf(
-                "ide" to ideStatus.version,
-                "app" to appStatus.version,
-                "cli" to cliStatus.version,
-                "extension" to extensionStatus.version
-            )
-            com.yuzhiqiang.antigravity.host.version.HostVersionChecker.checkAllAsync(scope, versions, force = forceVersionCheck)
+            try {
+                val versions = mapOf(
+                    "ide" to ideStatus.version,
+                    "app" to appStatus.version,
+                    "cli" to cliStatus.version,
+                    "extension" to extensionStatus.version
+                )
+                com.yuzhiqiang.antigravity.host.version.HostVersionChecker.checkAllAsync(scope, versions, force = forceVersionCheck)
+            } finally {
+                _isInitialDetecting.value = false
+            }
         }
     }
 

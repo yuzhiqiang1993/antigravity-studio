@@ -32,8 +32,11 @@ object CoreStringsEn : CoreStrings {
     override val accountsBadgeDisabled = "Disabled"
     override val accountsBadgeRelayServing = "Relaying"
     override val accountsBadgeRoundRobinPool = "In Pool"
-    override fun accountsBadgeSessionBound(count: Int) = if (count <= 1) "Session Bound" else "$count Sessions"
+    override val accountsBadgeRoundRobinPoolTooltip = "Load balancing pool member, sharing incoming requests"
+    override fun accountsBadgeSessionBound(count: Int) = if (count <= 1) "1 Session" else "$count Sessions"
+    override fun accountsBadgeSessionBoundTooltip(count: Int) = if (count <= 1) "Bound to 1 session" else "Bound to $count sessions"
     override val accountsBadgeStandbyIdle = "Standby"
+    override val accountsBadgeStandbyIdleTooltip = "Sticky session candidate, idle in pool"
     override val accountsRelaySwitchToHost = "Switch Back to Primary"
     override val accountsRelayConfigSaved = "Dispatch configuration saved"
     override val accountsRelayAutomaticRestored = "Auto relay restored. Backup accounts will be used if the primary account is restricted."
@@ -113,9 +116,12 @@ object CoreStringsEn : CoreStrings {
     override fun relayDialogCandidateCount(selected: Int, total: Int) = "Selected $selected / $total accounts"
     override val relayDialogSelectAll = "Select All"
     override val relayDialogDeselectAll = "Deselect All"
+    override val relayDialogFilterClaudeAvailable = "Claude Available"
+    override val relayDialogFilterClaudeAvailableTooltip = "Filter accounts verified as Claude available"
     override val relayDialogSearchPlaceholder = "Search email or note..."
     override val relayDialogCandidateEmptySearch = "No matching accounts found"
     override val relayDialogCandidateEmptyList = "No available accounts (host accounts isolated)"
+    override val relayDialogEmptyClaudeAvailable = "No Claude-available accounts found"
     override val relayDialogEmptyCandidateWarning = "No accounts selected. Pool scheduling will not take effect."
     override val relayDialogStandbyPrimary = "Standby Backup"
     override val relayDialogStandbySecondary = "Secondary Standby"
@@ -129,7 +135,9 @@ object CoreStringsEn : CoreStrings {
     // Tray Dynamic Status
     override fun trayTooltipRelaying(servingEmail: String, hostEmail: String) = "Antigravity Studio - ⚡️ Relay Active: via $servingEmail (Primary: $hostEmail)"
     override fun trayTooltipRoundRobin(servingEmail: String, totalAccounts: Int) = "Antigravity Studio - 🔄 Round Robin: active via $servingEmail ($totalAccounts accounts in pool)"
-    override fun trayTooltipSticky(servingEmail: String, hostEmail: String) = "Antigravity Studio - 🔗 Sticky Session: active via $servingEmail (Primary: $hostEmail)"
+    override fun trayTooltipSticky(servingEmail: String, hostEmail: String) =
+        if (servingEmail == hostEmail || hostEmail == "--") "Antigravity Studio - 🔗 Sticky Session: active via $servingEmail"
+        else "Antigravity Studio - 🔗 Sticky Session: active via $servingEmail (Primary: $hostEmail)"
     override fun trayTooltipNormal(hostEmail: String) = "Antigravity Studio - Proxy Active: $hostEmail"
 
     // Aggregate Capacity Pool & Relay Runway
@@ -209,6 +217,7 @@ object CoreStringsEn : CoreStrings {
     override val hostIdeNotDetected = "Antigravity IDE installation not detected"
     override fun hostIdePendingUpdate(port: Int) = "Proxy port changed to $port (pending update)"
     override val hostIdeActiveDesc = "Proxy mode active"
+    override val hostIdeActiveRunningDesc = "Connected to proxy, instance is actively running"
     override val hostOfficialDirectDesc = "Currently using official direct mode"
 
     override val ecosystemCockpitTitle = "Pair with Antigravity Cockpit for an Immersive IDE Experience"
@@ -224,6 +233,7 @@ object CoreStringsEn : CoreStrings {
     override val hostAppNotDetected = "Antigravity 2.0 not detected"
     override fun hostAppPendingUpdate(port: Int) = "Proxy port changed to $port (pending update)"
     override val hostAppActiveDesc = "Proxy configured; launch from Studio to connect"
+    override val hostAppActiveRunningDesc = "Connected to proxy, instance is actively running"
     override val hostAppOfficialDirectDesc = "Currently using official direct mode"
 
     override val hostCliInstalledDesc = "Antigravity CLI (agy) is installed"
@@ -241,6 +251,7 @@ object CoreStringsEn : CoreStrings {
     override val hostExtensionNotDetected = "Antigravity for VS Code not detected"
     override fun hostExtensionPendingUpdate(port: Int) = "Proxy port changed to $port (pending update)"
     override val hostExtensionActiveDesc = "Proxy configured; launch from Studio to connect"
+    override val hostExtensionActiveRunningDesc = "Connected to proxy, instance is actively running"
     override val hostExtensionOfficialDirectDesc = "Currently using official direct mode"
     override val hostIdeSubtitle = "Official standalone IDE"
     override val hostAppSubtitle = "Official desktop application"

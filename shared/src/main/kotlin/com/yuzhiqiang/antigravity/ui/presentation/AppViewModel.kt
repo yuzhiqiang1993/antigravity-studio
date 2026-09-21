@@ -211,6 +211,7 @@ class AppViewModel(
     val isExtensionInstalled: StateFlow<Boolean> = hostDelegate.extensionDetailedStatus.map { it.isInstalled }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val isExtensionHostActive: StateFlow<Boolean> = hostDelegate.extensionDetailedStatus.map { it.isProxyActive }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val isExtensionRunning: StateFlow<Boolean> = hostDelegate.extensionDetailedStatus.map { it.isRunning }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val isInitialHostDetecting: StateFlow<Boolean> = hostDelegate.isInitialDetecting
     val operatingHostKeys: StateFlow<Set<String>> = hostDelegate.operatingHostKeys
     private val _isSidebarCollapsed = MutableStateFlow(false)
     val isSidebarCollapsed: StateFlow<Boolean> = _isSidebarCollapsed.asStateFlow()

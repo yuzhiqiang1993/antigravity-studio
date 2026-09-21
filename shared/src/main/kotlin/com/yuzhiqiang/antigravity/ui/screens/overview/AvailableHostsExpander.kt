@@ -117,7 +117,8 @@ fun AvailableHostsExpander(
                                     data = item,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .fillMaxHeight()
+                                        .fillMaxHeight(),
+                                    isVisible = true
                                 )
                             }
                         }

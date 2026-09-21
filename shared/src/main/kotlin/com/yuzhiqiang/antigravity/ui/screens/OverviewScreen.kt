@@ -33,9 +33,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,6 +48,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import com.yuzhiqiang.antigravity.ui.animation.rememberStudioShimmerBrush
+import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardSkeleton
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
 import com.yuzhiqiang.antigravity.ui.components.PageHeader
@@ -74,6 +85,7 @@ fun OverviewScreen(
     val tourManager = LocalSpotlightTourManager.current
     val isRunning by viewModel.isProxyRunning.collectAsState()
     val actualPort by viewModel.actualProxyPort.collectAsState()
+    val isInitialDetecting by viewModel.isInitialHostDetecting.collectAsState()
     val isIdeActive by viewModel.isIdeHostActive.collectAsState()
     val isIdeRunning by viewModel.isIdeRunning.collectAsState()
     val isIdeInstalled by viewModel.isIdeInstalled.collectAsState()
@@ -185,6 +197,7 @@ fun OverviewScreen(
                     targetEndpoint = appDetailedStatus.targetEndpoint,
                     integrationDetail = when {
                         appDetailedStatus.needsUpdate -> s.hostAppPendingUpdate(actualPort)
+                        isAppRunning && isAppActive -> s.hostAppActiveRunningDesc
                         isAppActive -> s.hostAppActiveDesc
                         else -> s.hostAppOfficialDirectDesc
                     },
@@ -231,6 +244,7 @@ fun OverviewScreen(
                     targetEndpoint = ideDetailedStatus.targetEndpoint,
                     integrationDetail = when {
                         ideDetailedStatus.needsUpdate -> s.hostIdePendingUpdate(actualPort)
+                        isIdeRunning && isIdeActive -> s.hostIdeActiveRunningDesc
                         isIdeActive -> s.hostIdeActiveDesc
                         else -> s.hostOfficialDirectDesc
                     },
@@ -277,6 +291,7 @@ fun OverviewScreen(
                     targetEndpoint = extensionDetailedStatus.targetEndpoint,
                     integrationDetail = when {
                         extensionDetailedStatus.needsUpdate -> s.hostExtensionPendingUpdate(actualPort)
+                        isExtensionRunning && isExtensionActive -> s.hostExtensionActiveRunningDesc
                         isExtensionActive -> s.hostExtensionActiveDesc
                         else -> s.hostExtensionOfficialDirectDesc
                     },
@@ -348,6 +363,26 @@ fun OverviewScreen(
         }
 
         // 宿主环境卡片自适应容器
+        val shimmerBrush = rememberStudioShimmerBrush()
+
+        // 串行执行动画控制器：集中调度卡片按序入场，彻底消除并发时差与抖动闪烁
+        val revealedCardKeys = remember { mutableStateListOf<String>() }
+
+        LaunchedEffect(installedHosts) {
+            val targetKeys = installedHosts.map { it.title }
+            if (targetKeys.isEmpty()) {
+                revealedCardKeys.clear()
+                return@LaunchedEffect
+            }
+            // 严格串行执行：前一张卡片开始浮现后，等待 110ms 再点亮下一张，形成节奏鲜明、绝不冲突的阶梯波浪
+            targetKeys.forEach { key ->
+                if (key !in revealedCardKeys) {
+                    revealedCardKeys.add(key)
+                    kotlinx.coroutines.delay(110L)
+                }
+            }
+        }
+
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -359,124 +394,173 @@ fun OverviewScreen(
                 else -> 1                // 极端窄窗口：单列自适应
             }
 
-            when {
-                // 场景 1：零宿主安装（首次全新环境），显示启航面板
-                installedHosts.isEmpty() -> {
-                    HostOnboardingPanel(
-                        onExploreAll = { showDiscoveryDialog = true },
-                        onConfigurePath = { viewModel.openHostPathDialog("extension", s.hostExtensionTitle) },
-                        onCopyCliCommand = { viewModel.copyCliLaunchCommand() }
-                    )
-                }
+            val currentGridState = when {
+                installedHosts.isEmpty() && isInitialDetecting -> HostGridState.INITIAL_DETECTING
+                installedHosts.isEmpty() -> HostGridState.ONBOARDING
+                installedHosts.size == 1 -> HostGridState.SINGLE_HOST
+                installedHosts.size in 2..3 -> HostGridState.PARTIAL_HOSTS
+                else -> HostGridState.ALL_HOSTS
+            }
 
-                // 场景 2：单宿主安装（最典型痛点），主力卡片与轻量虚线探索卡片并排呈现
-                installedHosts.size == 1 -> {
-                    val singleHost = installedHosts.first()
-                    if (columns == 1) {
+            AnimatedContent(
+                targetState = currentGridState,
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(180, easing = AppTokens.Motion.fastOutSlowIn))
+                        .togetherWith(fadeOut(animationSpec = tween(140)))
+                },
+                label = "HostCardsGridAnimation"
+            ) { gridState ->
+                when (gridState) {
+                    HostGridState.INITIAL_DETECTING -> {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
                         ) {
-                            HostCardItem(
-                                data = singleHost,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            AddHostDiscoveryCard(
-                                onClick = { showDiscoveryDialog = true },
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            val skeletonCount = 4
+                            (0 until skeletonCount).chunked(columns).forEach { rowIndices ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(IntrinsicSize.Max),
+                                    horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
+                                ) {
+                                    rowIndices.forEach { _ ->
+                                        HostCardSkeleton(
+                                            brush = shimmerBrush,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                        )
+                                    }
+                                    val remainingSpacers = columns - rowIndices.size
+                                    repeat(remainingSpacers) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
                         }
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Max),
-                            horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
+                    }
+
+                    HostGridState.ONBOARDING -> {
+                        HostOnboardingPanel(
+                            onExploreAll = { showDiscoveryDialog = true },
+                            onConfigurePath = { viewModel.openHostPathDialog("extension", s.hostExtensionTitle) },
+                            onCopyCliCommand = { viewModel.copyCliLaunchCommand() }
+                        )
+                    }
+
+                    HostGridState.SINGLE_HOST -> {
+                        val singleHost = installedHosts.firstOrNull()
+                        if (singleHost != null) {
+                            if (columns == 1) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
+                                ) {
+                                    HostCardItem(
+                                        data = singleHost,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        isVisible = singleHost.title in revealedCardKeys
+                                    )
+                                    AddHostDiscoveryCard(
+                                        onClick = { showDiscoveryDialog = true },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(IntrinsicSize.Max),
+                                    horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
+                                ) {
+                                    HostCardItem(
+                                        data = singleHost,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight(),
+                                        isVisible = singleHost.title in revealedCardKeys
+                                    )
+                                    AddHostDiscoveryCard(
+                                        onClick = { showDiscoveryDialog = true },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                    )
+                                    if (columns == 3) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HostGridState.PARTIAL_HOSTS -> {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
                         ) {
-                            HostCardItem(
-                                data = singleHost,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                            )
-                            AddHostDiscoveryCard(
-                                onClick = { showDiscoveryDialog = true },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                            )
-                            if (columns == 3) {
-                                Spacer(modifier = Modifier.weight(1f))
+                            installedHosts.chunked(columns).forEach { rowItems ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(IntrinsicSize.Max),
+                                    horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
+                                ) {
+                                    rowItems.forEach { item ->
+                                        key(item.title) {
+                                            HostCardItem(
+                                                data = item,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight(),
+                                                isVisible = item.title in revealedCardKeys
+                                            )
+                                        }
+                                    }
+                                    val remainingSpacers = columns - rowItems.size
+                                    repeat(remainingSpacers) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+
+                            if (availableHosts.isNotEmpty()) {
+                                AvailableHostsExpander(
+                                    availableHosts = availableHosts,
+                                    columns = columns
+                                )
                             }
                         }
                     }
-                }
 
-                // 场景 3：已安装 2~3 个宿主，展示已安装网格 + 底部轻量折叠收纳未安装客户端
-                installedHosts.size in 2..3 -> {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
-                    ) {
-                        installedHosts.chunked(columns).forEach { rowItems ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(IntrinsicSize.Max),
-                                horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
-                            ) {
-                                rowItems.forEach { item ->
-                                    key(item.title) {
-                                        HostCardItem(
-                                            data = item,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .fillMaxHeight()
-                                        )
+                    HostGridState.ALL_HOSTS -> {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
+                        ) {
+                            installedHosts.chunked(columns).forEach { rowItems ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(IntrinsicSize.Max),
+                                    horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
+                                ) {
+                                    rowItems.forEach { item ->
+                                        key(item.title) {
+                                            HostCardItem(
+                                                data = item,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight(),
+                                                isVisible = item.title in revealedCardKeys
+                                            )
+                                        }
                                     }
-                                }
-                                val remainingSpacers = columns - rowItems.size
-                                repeat(remainingSpacers) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
-                            }
-                        }
-
-                        if (availableHosts.isNotEmpty()) {
-                            AvailableHostsExpander(
-                                availableHosts = availableHosts,
-                                columns = columns
-                            )
-                        }
-                    }
-                }
-
-                // 场景 4：全量已安装（4 个宿主全安装）
-                else -> {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
-                    ) {
-                        installedHosts.chunked(columns).forEach { rowItems ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(IntrinsicSize.Max),
-                                horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
-                            ) {
-                                rowItems.forEach { item ->
-                                    key(item.title) {
-                                        HostCardItem(
-                                            data = item,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .fillMaxHeight()
-                                        )
+                                    val remainingSpacers = columns - rowItems.size
+                                    repeat(remainingSpacers) {
+                                        Spacer(modifier = Modifier.weight(1f))
                                     }
-                                }
-                                val remainingSpacers = columns - rowItems.size
-                                repeat(remainingSpacers) {
-                                    Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
                         }
@@ -776,4 +860,12 @@ private fun ExternalEnvironmentNoticeBanner(
             }
         }
     }
+}
+
+private enum class HostGridState {
+    INITIAL_DETECTING,
+    ONBOARDING,
+    SINGLE_HOST,
+    PARTIAL_HOSTS,
+    ALL_HOSTS
 }
