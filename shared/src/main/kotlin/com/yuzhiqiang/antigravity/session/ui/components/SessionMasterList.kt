@@ -343,6 +343,7 @@ fun SessionMasterList(
                                     // 现代化桌面级微缩进 (14dp)，层次分明，彻底告别生硬粗红电线，纯净清爽
                                     Box(
                                         modifier = Modifier
+                                            .animateItem()
                                             .fillMaxWidth()
                                             .padding(start = 14.dp)
                                     ) {
@@ -371,7 +372,7 @@ fun SessionMasterList(
                                 }
 
                                 item(key = "group_spacer_${group.groupKey}") {
-                                    Spacer(Modifier.height(10.dp))
+                                    Spacer(Modifier.animateItem().height(10.dp))
                                 }
                             }
                         }
@@ -383,6 +384,7 @@ fun SessionMasterList(
                                 isSelectionMode = state.isSelectionMode,
                                 isChecked = session.id in state.selectedSessionIds,
                                 isGeneratingTitle = session.id in state.generatingTitleSessionIds || state.isGeneratingTitleId == session.id,
+                                modifier = Modifier.animateItem(),
                                 showSourceBadge = state.activeSourceTab == null,
                                 onCardClick = {
                                     if (state.isSelectionMode) {

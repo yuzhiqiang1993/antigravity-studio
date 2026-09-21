@@ -76,7 +76,7 @@ fun ActivityDetailDialog(
                 .heightIn(min = 420.dp, max = 760.dp),
             shape = RoundedCornerShape(AppTokens.Radius.large),
             color = MaterialTheme.colorScheme.surface,
-            shadowElevation = AppTokens.Elevation.dialog
+            shadowElevation = if (embedded) 0.dp else AppTokens.Elevation.dialog
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth()

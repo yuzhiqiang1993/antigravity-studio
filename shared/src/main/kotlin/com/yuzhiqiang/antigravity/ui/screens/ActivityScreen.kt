@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -284,19 +286,25 @@ fun ActivityScreen(
                             }
 
                         }
-                        if (showInspector && selectedLog != null) {
+                        AnimatedVisibility(
+                            visible = showInspector && selectedLog != null,
+                            enter = expandHorizontally(tween(220)) + fadeIn(tween(180)),
+                            exit = shrinkHorizontally(tween(180)) + fadeOut(tween(140))
+                        ) {
                             Box(Modifier.width(540.dp).fillMaxHeight()) {
-                                val log = logs.firstOrNull { it.id == selectedLog?.id } ?: selectedLog!!
-                                key(log.id) {
-                                    com.yuzhiqiang.antigravity.ui.dialogs.ActivityDetailDialog(
-                                        log = log,
-                                        onDismiss = { selectedLog = null },
-                                        onCopyNotice = { viewModel.showNotice(it) },
-                                        onOpenNetworkSettings = viewModel::openNetworkSettings,
-                                        isDebugMode = config.isDebugMode,
-                                        isPrivacyMode = isPrivacyMode,
-                                        embedded = true
-                                    )
+                                selectedLog?.let { selected ->
+                                    val log = logs.firstOrNull { it.id == selected.id } ?: selected
+                                    key(log.id) {
+                                        com.yuzhiqiang.antigravity.ui.dialogs.ActivityDetailDialog(
+                                            log = log,
+                                            onDismiss = { selectedLog = null },
+                                            onCopyNotice = { viewModel.showNotice(it) },
+                                            onOpenNetworkSettings = viewModel::openNetworkSettings,
+                                            isDebugMode = config.isDebugMode,
+                                            isPrivacyMode = isPrivacyMode,
+                                            embedded = true
+                                        )
+                                    }
                                 }
                             }
                         }

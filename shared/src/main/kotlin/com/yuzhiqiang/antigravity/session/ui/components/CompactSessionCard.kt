@@ -21,6 +21,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -90,8 +92,11 @@ fun CompactSessionCard(
     val animatedBorderColor by animateColorAsState(targetBorderColor, tween(150), label = "CardBorder")
     val borderWidth = if (isChecked || isActive) 1.2.dp else 0.8.dp
 
+    val primaryColor = MaterialTheme.colorScheme.primary
+
     // 背景底色过渡：与全局所有页面卡片严格保持一致，消费当前主题的 surfaceContainer 浮岛规范
     val targetBgColor = when {
+        isActive -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.22f else 0.40f)
         isHovered -> MaterialTheme.colorScheme.surfaceContainerHigh
         else -> StudioGlassTokens.cardBackgroundColor(isDark)
     }
@@ -130,6 +135,14 @@ fun CompactSessionCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .drawBehind {
+                        if (isActive) {
+                            drawRect(
+                                color = primaryColor,
+                                size = Size(3.5.dp.toPx(), size.height)
+                            )
+                        }
+                    }
                     .padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
