@@ -96,6 +96,9 @@ data class AppConfig(
     val isDebugMode: Boolean
         get() = developerMode
 
+    val customProviders: List<Provider>
+        get() = providers
+
     companion object {
         const val CURRENT_SCHEMA_VERSION = 2
         const val DEFAULT_RETENTION_DAYS = 7

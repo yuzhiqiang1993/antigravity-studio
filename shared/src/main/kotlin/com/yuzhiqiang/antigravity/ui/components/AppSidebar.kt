@@ -123,6 +123,7 @@ fun AppSidebar(
         modifier = modifier
             .width(sidebarWidth)
             .fillMaxHeight()
+            .tourAnchor(TourStep.SIDEBAR_NAV, tourManager)
             .zIndex(10f)
     ) {
         PermanentDrawerSheet(
@@ -208,21 +209,25 @@ fun AppSidebar(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     mainItems.forEach { item ->
-                        val anchorModifier = when (item.tab) {
-                            NavTab.OVERVIEW -> Modifier.tourAnchor(TourStep.SIDEBAR_OVERVIEW, tourManager)
-                            NavTab.ACCOUNTS -> Modifier.tourAnchor(TourStep.SIDEBAR_ACCOUNTS, tourManager)
-                            NavTab.MODELS -> Modifier.tourAnchor(TourStep.SIDEBAR_MODELS, tourManager)
-                            NavTab.USAGE -> Modifier.tourAnchor(TourStep.SIDEBAR_USAGE, tourManager)
-                            NavTab.ACTIVITY -> Modifier.tourAnchor(TourStep.SIDEBAR_ACTIVITY, tourManager)
-                            NavTab.SESSIONS -> Modifier.tourAnchor(TourStep.SIDEBAR_SESSIONS, tourManager)
-                            else -> Modifier
+                        val anchorStep = when (item.tab) {
+                            NavTab.OVERVIEW -> TourStep.SIDEBAR_OVERVIEW
+                            NavTab.ACCOUNTS -> TourStep.SIDEBAR_ACCOUNTS
+                            NavTab.MODELS -> TourStep.SIDEBAR_MODELS
+                            NavTab.SESSIONS -> TourStep.SIDEBAR_SESSIONS
+                            NavTab.USAGE -> TourStep.SIDEBAR_USAGE
+                            NavTab.ACTIVITY -> TourStep.SIDEBAR_ACTIVITY
+                            else -> null
                         }
+                        val itemModifier = if (anchorStep != null) {
+                            Modifier.tourAnchor(anchorStep, tourManager)
+                        } else Modifier
+
                         AppSidebarDrawerItem(
                             item = item,
                             selected = currentTab == item.tab,
                             isCollapsed = isCollapsed,
                             onClick = { viewModel.selectTab(item.tab) },
-                            modifier = anchorModifier
+                            modifier = itemModifier
                         )
                     }
                 }

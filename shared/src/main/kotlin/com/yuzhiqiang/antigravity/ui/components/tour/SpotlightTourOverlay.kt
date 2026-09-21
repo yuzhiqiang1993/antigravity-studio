@@ -103,6 +103,11 @@ fun SpotlightTourOverlay(
 
     // 维持上一次有效的目标 Rect，消除页面刚切换且组件未完成布局时的 (0,0) 飞梭抖动
     var lastValidRect by remember { mutableStateOf<Rect?>(null) }
+    LaunchedEffect(manager.isActive) {
+        if (!manager.isActive) {
+            lastValidRect = null
+        }
+    }
     LaunchedEffect(targetRect) {
         if (targetRect != null && targetRect.width > 0 && targetRect.height > 0) {
             lastValidRect = targetRect
@@ -131,6 +136,11 @@ fun SpotlightTourOverlay(
     )
     val animatedBottom by animateFloatAsState(
         targetValue = (activeTargetRect?.bottom ?: 0f) + defaultPadding,
+        animationSpec = cutoutSpringSpec
+    )
+    val targetCornerRadius = if (currentStep.isSidePlacement) 0f else with(density) { 14.dp.toPx() }
+    val animatedCornerRadius by animateFloatAsState(
+        targetValue = targetCornerRadius,
         animationSpec = cutoutSpringSpec
     )
 
@@ -191,7 +201,7 @@ fun SpotlightTourOverlay(
             }
 
             var combinedCutoutPath = Path()
-            val hasTarget = targetRect != null && targetRect.width > 0 && targetRect.height > 0
+            val hasTarget = activeTargetRect != null && activeTargetRect.width > 0 && activeTargetRect.height > 0
 
             if (hasTarget) {
                 // 主聚焦目标挖孔
@@ -202,7 +212,7 @@ fun SpotlightTourOverlay(
                             top = animatedTop,
                             right = animatedRight,
                             bottom = animatedBottom,
-                            cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
+                            cornerRadius = CornerRadius(animatedCornerRadius, animatedCornerRadius)
                         )
                     )
                 }
@@ -242,7 +252,7 @@ fun SpotlightTourOverlay(
                     color = primaryColor.copy(alpha = pulseAlpha),
                     topLeft = Offset(animatedLeft, animatedTop),
                     size = Size(animatedRight - animatedLeft, animatedBottom - animatedTop),
-                    cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
+                    cornerRadius = CornerRadius(animatedCornerRadius, animatedCornerRadius),
                     style = Stroke(width = 2.5.dp.toPx())
                 )
 
@@ -274,7 +284,7 @@ fun SpotlightTourOverlay(
         val bubbleEstimatedHeightPx = if (actualBubbleHeightPx > 0f) actualBubbleHeightPx else with(density) { 220.dp.toPx() }
         val screenPaddingPx = with(density) { 16.dp.toPx() }
 
-        val hasTarget = targetRect != null && targetRect.width > 0 && targetRect.height > 0
+        val hasTarget = activeTargetRect != null && activeTargetRect.width > 0 && activeTargetRect.height > 0
         val showArrow: Boolean
         val targetBubbleOffsetX: Float
         val targetBubbleOffsetY: Float
@@ -425,13 +435,13 @@ fun SpotlightTourOverlay(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // 步骤徽章（如 1 / 10）
+                            // 步骤徽章（如 1 / 8）
                             Surface(
                                 shape = RoundedCornerShape(AppTokens.Radius.pill),
                                 color = MaterialTheme.colorScheme.primaryContainer
                             ) {
                                 Text(
-                                    text = "${currentStep.order} / ${TourStep.entries.size}",
+                                    text = "${currentStep.order} / ${TourStep.totalSteps}",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -460,22 +470,15 @@ fun SpotlightTourOverlay(
                             label = "tour_step_content"
                         ) { step ->
                             val (stepTitle, stepDesc) = when (step) {
-                                TourStep.SIDEBAR_OVERVIEW -> s.tourStep1Title to s.tourStep1Desc
-                                TourStep.SIDEBAR_ACCOUNTS -> s.tourStep2Title to s.tourStep2Desc
-                                TourStep.SIDEBAR_MODELS -> s.tourStep3Title to s.tourStep3Desc
-                                TourStep.SIDEBAR_USAGE -> s.tourStep4Title to s.tourStep4Desc
-                                TourStep.SIDEBAR_ACTIVITY -> s.tourStep5Title to s.tourStep5Desc
-                                TourStep.SIDEBAR_SESSIONS -> s.tourStepSessionsSidebarTitle to s.tourStepSessionsSidebarDesc
-                                TourStep.SIDEBAR_SETTINGS -> s.tourStep6Title to s.tourStep6Desc
-                                TourStep.OVERVIEW_HERO_PROXY -> s.tourStep7Title to s.tourStep7Desc
-                                TourStep.OVERVIEW_HOST_GRID -> s.tourStep8Title to s.tourStep8Desc
-                                TourStep.ACCOUNTS_MANAGE -> s.tourStep9Title to s.tourStep9Desc
-                                TourStep.MODELS_MANAGE -> s.tourStep10Title to s.tourStep10Desc
-                                TourStep.USAGE_PANEL -> s.tourStep11Title to s.tourStep11Desc
-                                TourStep.ACTIVITY_PANEL -> s.tourStep12Title to s.tourStep12Desc
-                                TourStep.SESSIONS_PANEL -> s.tourStepSessionsPanelTitle to s.tourStepSessionsPanelDesc
-                                TourStep.SETTINGS_PANEL -> s.tourStep13Title to s.tourStep13Desc
-                                TourStep.ABOUT_REOPEN_CARD -> s.tourStep14Title to s.tourStep14Desc
+                                TourStep.SIDEBAR_NAV -> s.tourStep1Title to s.tourStep1Desc
+                                TourStep.OVERVIEW_PROXY -> s.tourStep2Title to s.tourStep2Desc
+                                TourStep.OVERVIEW_HOSTS -> s.tourStep3Title to s.tourStep3Desc
+                                TourStep.ACCOUNTS_MANAGE -> s.tourStep4Title to s.tourStep4Desc
+                                TourStep.ACCOUNTS_SCHEDULING -> s.tourStep5Title to s.tourStep5Desc
+                                TourStep.MODELS_MANAGE -> s.tourStep6Title to s.tourStep6Desc
+                                TourStep.ACTIVITY_LOGS -> s.tourStep7Title to s.tourStep7Desc
+                                TourStep.ABOUT_REOPEN -> s.tourStep8Title to s.tourStep8Desc
+                                else -> "" to ""
                             }
 
                             Column(
@@ -532,7 +535,7 @@ fun SpotlightTourOverlay(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (currentStep.order == TourStep.entries.size) {
+                                    if (currentStep.order == TourStep.totalSteps) {
                                         Icon(
                                             imageVector = Icons.Default.Check,
                                             contentDescription = null,
@@ -547,8 +550,8 @@ fun SpotlightTourOverlay(
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
+                                }
                             }
-                        }
                     }
                 }
             }

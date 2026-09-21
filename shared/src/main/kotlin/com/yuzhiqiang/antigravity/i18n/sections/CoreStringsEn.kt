@@ -412,51 +412,27 @@ object CoreStringsEn : CoreStrings {
     override val onboardingReopenDesc = "Re-open the guide to review page features and workflows"
     override val onboardingCompletedToast = "Quick start guide completed. Enjoy using Studio!"
 
-    override val tourStep1Title = "Overview"
-    override val tourStep1Desc = "The main control hub. Quickly check if the local proxy is running and whether your IDE or App tools are hooked."
+    override val tourStep1Title = "Main Navigation"
+    override val tourStep1Desc = "Studio's main navigation: access Overview, Accounts, Models, Sessions, Usage, and Logs from here. Click \"<\" at the top to collapse or expand anytime. Next, let's explore how each feature works."
 
-    override val tourStep2Title = "Accounts & Quota"
-    override val tourStep2Desc = "Add and manage multiple accounts. Check remaining model quotas and recovery countdowns, and switch accounts anytime."
+    override val tourStep2Title = "Local Proxy Service"
+    override val tourStep2Desc = "Studio runs a local proxy at 127.0.0.1:8321 by default. Once started, developer tools forward requests through it. If port conflict occurs or startup fails, click Diagnostics at the top right to investigate and fix."
 
-    override val tourStep3Title = "Model Management"
-    override val tourStep3Desc = "Connect your own model APIs directly into the host model list, and freely adjust context window configurations as needed."
+    override val tourStep3Title = "Connect Developer Tools"
+    override val tourStep3Desc = "Directly detects installed Antigravity IDE, VS Code, and CLI on your machine. Click Connect on any card to configure forwarding automatically—no manual environment variables or system proxy tweaks needed."
 
-    override val tourStep4Title = "Usage Analytics"
-    override val tourStep4Desc = "Track token consumption, request volume, and estimated costs with hourly/daily trends and multi-source filtering."
+    override val tourStep4Title = "Add Accounts & Monitor Quotas"
+    override val tourStep4Desc = "Click Add Account at the top to log in via browser or paste a token directly. Dual ring progress bars display 5-hour and weekly quotas. Click Set Active anytime to switch the active account."
 
-    override val tourStep5Title = "Activity Logs"
-    override val tourStep5Desc = "Every completion and chat request from your IDE is logged here. Check latency, token usage, and errors at a glance."
+    override val tourStep5Title = "Multi-Account Scheduling"
+    override val tourStep5Desc = "Enable Scheduling to automatically switch to standby accounts when your primary account runs out of quota or hits rate limits. You can also select Load Balancing to distribute requests across accounts."
 
-    override val tourStep6Title = "Settings"
-    override val tourStep6Desc = "Change proxy ports, configure upstream corporate proxies, switch themes and languages, or replay this guide anytime."
+    override val tourStep6Title = "Bring Your Own Models (BYOK)"
+    override val tourStep6Desc = "Have your own OpenAI, Claude, DeepSeek keys or a local Ollama instance? Click Add Provider to set endpoints and keys for direct editor access, with optional context length compression."
 
-    override val tourStep7Title = "Local Proxy Service"
-    override val tourStep7Desc = "Studio runs a local proxy service. Start/stop the service, check latency, or run instant health diagnostics for network issues."
+    override val tourStep7Title = "Activity Logs & Diagnostics"
+    override val tourStep7Desc = "Every code completion and chat request logs here in real time. Click any entry to expand the inspector on the right to examine stage latencies, token usage, and error stack traces."
 
-    override val tourStep8Title = "One-Click Client Hook"
-    override val tourStep8Desc = "Automatically scans installed IDEs and clients on your machine. Click 'Connect Proxy' to hook networks without manual port edits."
-
-    override val tourStep9Title = "Add & Manage Accounts"
-    override val tourStep9Desc = "Click 'Add Account' to log in via browser or paste a Token. Sort by remaining quota, mask emails for privacy, and export backups."
-
-    override val tourStep10Title = "Custom Providers & Context Window"
-    override val tourStep10Desc = "Click 'Add Provider' to connect your custom model services directly into the host model list, and freely adjust context window configurations."
-
-    override val tourStep11Title = "Cost Estimation & Usage Trends"
-    override val tourStep11Desc = "Filter by time presets, models, and sources. The dashboard visualizes 5D token breakdowns, daily trend charts, and top model rankings."
-
-    override val tourStep12Title = "Real-Time Audit Stream"
-    override val tourStep12Desc = "Lists all incoming requests chronologically. Filter by keywords or status codes, and click to inspect latencies and stream data."
-
-    override val tourStep13Title = "Ports, Network & Themes"
-    override val tourStep13Desc = "Change the port if occupied, or set up upstream corporate proxies. Pick your favorite style from a variety of dark and light themes."
-
-    override val tourStep14Title = "Updates & Reopening Guide"
-    override val tourStep14Desc = "Check for new updates or open the config directory. Replay this walkthrough anytime by clicking the 'Quick Start Guide' card!"
-
-    override val tourStepSessionsSidebarTitle = "Sessions"
-    override val tourStepSessionsSidebarDesc = "Centrally manage sessions across IDEs, App, and CLI with workspace organization, renaming, and AI title generation."
-
-    override val tourStepSessionsPanelTitle = "Session Management & AI Organization"
-    override val tourStepSessionsPanelDesc = "Browse and filter sessions across sources. Batch move sessions between workspaces, set cleanup rules, and generate readable titles with AI."
+    override val tourStep8Title = "Settings & Reopen Guide"
+    override val tourStep8Desc = "Customize proxy port, outbound proxy, and UI language here. If you ever need a refresher, click Quick Start Guide under the About tab to view this guide again."
 }

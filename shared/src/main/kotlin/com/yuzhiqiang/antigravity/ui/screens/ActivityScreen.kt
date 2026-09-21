@@ -95,7 +95,7 @@ fun ActivityScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .tourAnchor(TourStep.ACTIVITY_PANEL, tourManager),
+                .tourAnchor(TourStep.ACTIVITY_LOGS, tourManager),
             shape = RoundedCornerShape(14.dp),
             color = StudioGlassTokens.cardBackgroundColor(isDark),
             shadowElevation = StudioGlassTokens.cardElevation

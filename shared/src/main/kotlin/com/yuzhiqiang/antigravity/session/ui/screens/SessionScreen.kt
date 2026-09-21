@@ -14,9 +14,6 @@ import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
 import com.yuzhiqiang.antigravity.session.ui.components.*
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
 import com.yuzhiqiang.antigravity.ui.components.*
-import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
-import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
-import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
 import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.NavTab
 import com.yuzhiqiang.antigravity.ui.screens.models.resolveOfficialGeminiTitleOptions
@@ -87,7 +84,6 @@ fun SessionScreen(
         )
 
         // 2. 会话管理列表（自适应全宽展示）
-        val tourManager = LocalSpotlightTourManager.current
         SessionMasterList(
             state = state,
             onIntent = viewModel::onSessionIntent,
@@ -99,7 +95,6 @@ fun SessionScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .tourAnchor(TourStep.SESSIONS_PANEL, tourManager)
         )
     }
 

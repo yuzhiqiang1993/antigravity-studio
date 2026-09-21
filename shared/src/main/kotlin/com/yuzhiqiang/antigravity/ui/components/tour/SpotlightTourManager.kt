@@ -12,58 +12,70 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import com.yuzhiqiang.antigravity.ui.presentation.NavTab
 
 /**
- * 聚光灯新手引导步骤枚举（两阶段 16 步超详细深度漫游体系）
+ * 聚光灯新手引导步骤与锚点枚举
  *
- * @param order 步骤序号 (1..16)
+ * @param order 步骤序号 (1..8 为导览步骤，0 为侧边栏局部高亮锚点)
  * @param tab 所在页面导航 Tab
- * @param isSidePlacement 是否停靠在侧边栏右侧（前 7 步为 true，后 9 步为 false）
- * @param associatedSidebarStep 阶段二介绍右侧详情时，左侧需同步高亮镂空的对应导航 Tab
+ * @param isSidePlacement 是否停靠在侧边栏右侧（第 1 步侧边栏主导航为 true）
+ * @param associatedSidebarStep 阶段二关联的侧边栏导航条目步骤锚点
  */
 enum class TourStep(
     val order: Int,
     val tab: NavTab,
-    val isSidePlacement: Boolean,
+    val isSidePlacement: Boolean = false,
     val associatedSidebarStep: TourStep? = null
 ) {
-    // 阶段一：左侧导航全景骨架介绍（侧边栏右侧停靠气泡，严格依从侧边栏自上而下顺序）
-    SIDEBAR_OVERVIEW(1, NavTab.OVERVIEW, true),
-    SIDEBAR_ACCOUNTS(2, NavTab.OVERVIEW, true),
-    SIDEBAR_MODELS(3, NavTab.OVERVIEW, true),
-    SIDEBAR_SESSIONS(4, NavTab.OVERVIEW, true),
-    SIDEBAR_USAGE(5, NavTab.OVERVIEW, true),
-    SIDEBAR_ACTIVITY(6, NavTab.OVERVIEW, true),
-    SIDEBAR_SETTINGS(7, NavTab.OVERVIEW, true),
+    // 侧边栏条目局部锚点 (order = 0，不参与主导览顺次流转，用于各页面双重挖孔同步高亮左侧入口)
+    SIDEBAR_OVERVIEW(0, NavTab.OVERVIEW),
+    SIDEBAR_ACCOUNTS(0, NavTab.ACCOUNTS),
+    SIDEBAR_MODELS(0, NavTab.MODELS),
+    SIDEBAR_SESSIONS(0, NavTab.SESSIONS),
+    SIDEBAR_USAGE(0, NavTab.USAGE),
+    SIDEBAR_ACTIVITY(0, NavTab.ACTIVITY),
+    SIDEBAR_SETTINGS(0, NavTab.SETTINGS),
 
-    // 阶段二：右侧功能页核心深度聚焦（同步高亮左侧导航 Tab，严格与阶段一顺序对称一致）
-    OVERVIEW_HERO_PROXY(8, NavTab.OVERVIEW, false, SIDEBAR_OVERVIEW),
-    OVERVIEW_HOST_GRID(9, NavTab.OVERVIEW, false, SIDEBAR_OVERVIEW),
-    ACCOUNTS_MANAGE(10, NavTab.ACCOUNTS, false, SIDEBAR_ACCOUNTS),
-    MODELS_MANAGE(11, NavTab.MODELS, false, SIDEBAR_MODELS),
-    SESSIONS_PANEL(12, NavTab.SESSIONS, false, SIDEBAR_SESSIONS),
-    USAGE_PANEL(13, NavTab.USAGE, false, SIDEBAR_USAGE),
-    ACTIVITY_PANEL(14, NavTab.ACTIVITY, false, SIDEBAR_ACTIVITY),
-    SETTINGS_PANEL(15, NavTab.SETTINGS, false, SIDEBAR_SETTINGS),
-    ABOUT_REOPEN_CARD(16, NavTab.SETTINGS, false, SIDEBAR_SETTINGS);
+    // 步骤 1：全局功能入口（侧边栏整体导航）
+    SIDEBAR_NAV(1, NavTab.OVERVIEW, isSidePlacement = true),
+    // 步骤 2：本地代理服务
+    OVERVIEW_PROXY(2, NavTab.OVERVIEW, associatedSidebarStep = SIDEBAR_OVERVIEW),
+    // 步骤 3：开发工具一键接入
+    OVERVIEW_HOSTS(3, NavTab.OVERVIEW, associatedSidebarStep = SIDEBAR_OVERVIEW),
+    // 步骤 4：账号添加与额度监控
+    ACCOUNTS_MANAGE(4, NavTab.ACCOUNTS, associatedSidebarStep = SIDEBAR_ACCOUNTS),
+    // 步骤 5：开启调度防额度中断
+    ACCOUNTS_SCHEDULING(5, NavTab.ACCOUNTS, associatedSidebarStep = SIDEBAR_ACCOUNTS),
+    // 步骤 6：接入自备大模型 (BYOK)
+    MODELS_MANAGE(6, NavTab.MODELS, associatedSidebarStep = SIDEBAR_MODELS),
+    // 步骤 7：调用明细与耗时排查
+    ACTIVITY_LOGS(7, NavTab.ACTIVITY, associatedSidebarStep = SIDEBAR_ACTIVITY),
+    // 步骤 8：偏好设置与重看指引
+    ABOUT_REOPEN(8, NavTab.SETTINGS, associatedSidebarStep = SIDEBAR_SETTINGS);
 
     fun next(): TourStep? {
         val nextOrder = order + 1
-        return entries.firstOrNull { it.order == nextOrder }
+        return entries.firstOrNull { it.order == nextOrder && it.order > 0 }
     }
 
     fun prev(): TourStep? {
         val prevOrder = order - 1
+        if (prevOrder <= 0) return null
         return entries.firstOrNull { it.order == prevOrder }
+    }
+
+    companion object {
+        val totalSteps: Int get() = entries.count { it.order > 0 }
+        val steps: List<TourStep> get() = entries.filter { it.order > 0 }.sortedBy { it.order }
     }
 }
 
 /**
- * 聚光灯新手引导全局状态调度器（支持两阶段跨页面平滑漫游联动）
+ * 聚光灯新手引导全局状态调度器（支持跨页面平滑漫游联动）
  */
 class SpotlightTourManager {
     var isActive by mutableStateOf(false)
         private set
 
-    var currentStep by mutableStateOf(TourStep.SIDEBAR_OVERVIEW)
+    var currentStep by mutableStateOf(TourStep.SIDEBAR_NAV)
         private set
 
     var wasSidebarCollapsed by mutableStateOf(false)
@@ -76,13 +88,14 @@ class SpotlightTourManager {
 
     fun startTour(sidebarCollapsed: Boolean = wasSidebarCollapsed) {
         wasSidebarCollapsed = sidebarCollapsed
-        currentStep = TourStep.SIDEBAR_OVERVIEW
+        currentStep = TourStep.SIDEBAR_NAV
         isActive = true
-        onPrepareStep?.invoke(TourStep.SIDEBAR_OVERVIEW)
-        onNavigateTab?.invoke(TourStep.SIDEBAR_OVERVIEW.tab)
+        onPrepareStep?.invoke(TourStep.SIDEBAR_NAV)
+        onNavigateTab?.invoke(TourStep.SIDEBAR_NAV.tab)
     }
 
     fun nextStep(onComplete: () -> Unit = {}) {
+        if (!isActive) return
         val next = currentStep.next()
         if (next != null) {
             currentStep = next
@@ -94,6 +107,7 @@ class SpotlightTourManager {
     }
 
     fun prevStep() {
+        if (!isActive) return
         val prev = currentStep.prev()
         if (prev != null) {
             currentStep = prev
@@ -106,9 +120,12 @@ class SpotlightTourManager {
         if (!isActive) return
         isActive = false
         onNavigateTab?.invoke(NavTab.OVERVIEW)
-        onDismiss?.invoke()
-        wasSidebarCollapsed = false
-        onComplete()
+        try {
+            onDismiss?.invoke()
+        } finally {
+            wasSidebarCollapsed = false
+            onComplete()
+        }
     }
 
     fun finishTour(onComplete: () -> Unit = {}) {

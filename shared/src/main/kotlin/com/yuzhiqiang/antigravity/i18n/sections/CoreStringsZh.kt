@@ -406,51 +406,27 @@ object CoreStringsZh : CoreStrings {
     override val onboardingReopenDesc = "重新打开向导，回顾各个页面的具体功能与操作技巧"
     override val onboardingCompletedToast = "向导已完成，祝你使用愉快！"
 
-    override val tourStep1Title = "概览"
-    override val tourStep1Desc = "首页控制台：一眼看清本地代理服务是否正常运行，以及各个宿主工具的接入状态。"
+    override val tourStep1Title = "全局功能入口"
+    override val tourStep1Desc = "这里是 Studio 的主导航：概览、账号、模型、会话、用量与日志都从这里进入。点顶部的「<」可随时收起或展开。接下来我们看看各项功能怎么用。"
 
-    override val tourStep2Title = "账号"
-    override val tourStep2Desc = "添加与管理你的多个账号，随时查看各模型的剩余额度与恢复倒计时，支持随时切号。"
+    override val tourStep2Title = "本地代理服务"
+    override val tourStep2Desc = "Studio 默认在 127.0.0.1:8321 运行本地代理。启动后，开发工具的请求会经由这里转发。如果提示端口冲突或无法启动，点右上角「健康诊断」排查修复。"
 
-    override val tourStep3Title = "模型"
-    override val tourStep3Desc = "如果你有自己的模型 API，可以在这里接入并映射到宿主模型列表中，还能调整上下文窗口长度。"
+    override val tourStep3Title = "开发工具一键接入"
+    override val tourStep3Desc = "这里能直接识别电脑里装好的 Antigravity IDE、VS Code 与 CLI。点对应卡片的「接入代理」就会自动配好转发，不需要手动改环境变量或系统代理。"
 
-    override val tourStep4Title = "用量"
-    override val tourStep4Desc = "统计各模型的 Token 消耗量、调用次数与费用预估，支持按天或按小时看消耗趋势。"
+    override val tourStep4Title = "账号添加与额度监控"
+    override val tourStep4Desc = "点顶部「添加账号」可以通过浏览器登录或直接填 Token。卡片上的双环进度条分别对应 5 小时与周配额，点「设为激活」可以随时切换正在使用的账号。"
 
-    override val tourStep5Title = "日志"
-    override val tourStep5Desc = "记录每一次代码补全与对话请求，耗时多少、用了多少 Token、有无报错，一查便知。"
+    override val tourStep5Title = "开启调度防额度中断"
+    override val tourStep5Desc = "打开「开启调度」后，主账号额度见底或遇到限流时，会自动换到备用账号继续跑；也可以选「负载均衡」，把请求分摊给多个可用账号。"
 
-    override val tourStep6Title = "设置"
-    override val tourStep6Desc = "修改本地代理端口、配置上游网络代理、切换主题外观与语言。如果忘了怎么用，随时可在这里重看指引。"
+    override val tourStep6Title = "接入自备大模型"
+    override val tourStep6Desc = "如果有 OpenAI、Claude、DeepSeek 密钥或本地跑的 Ollama，点「添加服务商」填好地址和 Key，就能在编辑器里直接调用，还能按需压缩上下文长度。"
 
-    override val tourStep7Title = "本地代理服务"
-    override val tourStep7Desc = "Studio 在本地运行一个轻量代理网关。你可以随时启停服务、查看网络延迟，遇到异常点「健康诊断」即可排查。"
+    override val tourStep7Title = "调用明细与耗时排查"
+    override val tourStep7Desc = "每次代码补全和对话请求都会在这里实时打出日志。点开某条记录，右边会展开检查器，能查每一阶段的耗时、Token 消耗和报错堆栈。"
 
-    override val tourStep8Title = "客户端一键接入"
-    override val tourStep8Desc = "自动扫描电脑上安装的 IDE 与工具。点「接入代理」即可自动配置，无需手动改端口或环境变量。"
-
-    override val tourStep9Title = "添加与管理账号"
-    override val tourStep9Desc = "点「添加账号」可用浏览器登录或粘贴 Token。支持按剩余额度排序、隐藏邮箱防窥，以及导出备份配置。"
-
-    override val tourStep10Title = "接入自定义服务与上下文"
-    override val tourStep10Desc = "点「添加提供商」即可接入自备的模型服务，并直接加入到宿主列表中使用，还能自由微调上下文窗口。"
-
-    override val tourStep11Title = "费用预估与用量走势"
-    override val tourStep11Desc = "可切换时间范围与筛选模型来源。看板直观展示 Token 分布、每日消耗走势图以及热门模型消耗榜。"
-
-    override val tourStep12Title = "实时请求记录"
-    override val tourStep12Desc = "按时间倒序列出所有请求。支持关键词搜索与状态码筛选，点开可看耗时明细、请求内容和错误堆栈。"
-
-    override val tourStep13Title = "端口、网络与外观设置"
-    override val tourStep13Desc = "默认端口冲突时可在此更换，需要上游代理也可在此填写，还内置了多套深浅色主题供切换。"
-
-    override val tourStep14Title = "检查更新与重看指引"
-    override val tourStep14Desc = "在这里可以检查软件更新、直接打开数据目录。如果想重温功能用法，随时点击「新手指引」卡片即可重放向导。"
-
-    override val tourStepSessionsSidebarTitle = "会话"
-    override val tourStepSessionsSidebarDesc = "集中查看 Antigravity 2.0、Antigravity IDE 与 Antigravity CLI 的历史对话，支持改名、按工作区归类、清理旧记录，也能由 AI 自动提炼标题。"
-
-    override val tourStepSessionsPanelTitle = "会话归类与整理"
-    override val tourStepSessionsPanelDesc = "浏览所有历史对话并按来源筛选。支持批量移动到指定工作区、自定义清理规则，或一键智能重命名。"
+    override val tourStep8Title = "偏好设置与重看指引"
+    override val tourStep8Desc = "在这里可以改代理端口、配置出站代理和界面语言。如果忘了怎么用，在「关于」选项卡里点「新手指引」，随时能再看一遍这份向导。"
 }

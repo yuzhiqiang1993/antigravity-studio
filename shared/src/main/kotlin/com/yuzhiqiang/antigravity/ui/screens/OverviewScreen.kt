@@ -149,7 +149,7 @@ fun OverviewScreen(
                 }
             },
             onDiagnostics = { viewModel.openDoctorDialog() },
-            modifier = Modifier.tourAnchor(TourStep.OVERVIEW_HERO_PROXY, tourManager)
+            modifier = Modifier.tourAnchor(TourStep.OVERVIEW_PROXY, tourManager)
         )
 
         // 宿主环境卡片网格
@@ -389,7 +389,7 @@ fun OverviewScreen(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .tourAnchor(TourStep.OVERVIEW_HOST_GRID, tourManager)
+                .tourAnchor(TourStep.OVERVIEW_HOSTS, tourManager)
         ) {
             val columns = when {
                 maxWidth >= 1360.dp -> 3 // 仅在窗口宽度足够宽时（大宽屏/大窗口），一行最多显示 3 个

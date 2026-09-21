@@ -63,6 +63,7 @@ import com.yuzhiqiang.antigravity.ui.dialogs.QuotaRefreshConfigDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.AccountPoolRelayConfigDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.ClaudeScreeningDialog
 import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.NavTab
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
@@ -235,8 +236,9 @@ fun AccountsScreen(
                 badge = accountsBadge
             )
 
-            // 只有账号数量不少于 2 个时才允许展示调度看板；单账号时调度策略自动关闭且不显示
-            val shouldShowRelayDashboard = accounts.size >= 2
+            // 只有账号数量不少于 2 个时才允许展示调度看板；单账号时调度策略自动关闭且不显示。
+            // 导览处于账号相关步骤时必须渲染看板，以便让 Step 5 (ACCOUNTS_SCHEDULING) 能精准聚焦锚点
+            val shouldShowRelayDashboard = accounts.size >= 2 || (tourManager.isActive && tourManager.currentStep.tab == NavTab.ACCOUNTS)
 
             // 2. 现代毛玻璃浮岛顶栏操作栏 (两行一体化合并：上行检索工具，下行账号调度，零卡片缝隙)
             AccountsTopBar(
@@ -268,7 +270,8 @@ fun AccountsScreen(
                             isPrivacyMode = isPrivacyMode,
                             onOpenSettings = { showAccountPoolRelayConfigDialog = true },
                             onToggleEnabled = { viewModel.toggleAccountPoolRelay(it) },
-                            wrapInCard = false
+                            wrapInCard = false,
+                            modifier = Modifier.tourAnchor(TourStep.ACCOUNTS_SCHEDULING, tourManager)
                         )
                     }
                 } else null

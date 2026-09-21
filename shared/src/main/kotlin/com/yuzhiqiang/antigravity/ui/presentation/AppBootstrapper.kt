@@ -55,7 +55,7 @@ class AppBootstrapper(
     /**
      * 执行完整的冷启动引导流水线
      */
-    fun bootstrap() {
+    fun bootstrap(): Job {
         AppLog.i(TAG) { "启动系统冷启动引导流水线..." }
 
         // Phase 1: 基础环境同步就绪
@@ -65,7 +65,7 @@ class AppBootstrapper(
         startSystemEventWatchers()
 
         // Phase 3: 核心业务服务启动与异步并发预热流水线
-        startCoreServicesPipeline()
+        return startCoreServicesPipeline()
     }
 
     /**
@@ -131,8 +131,8 @@ class AppBootstrapper(
     /**
      * Phase 3: 异步串行拉起核心通信服务，并并行并发预热非关键数据
      */
-    private fun startCoreServicesPipeline() {
-        scope.launch(Dispatchers.IO) {
+    private fun startCoreServicesPipeline(): Job {
+        return scope.launch(Dispatchers.IO) {
             val startMs = System.currentTimeMillis()
             AppLog.i(TAG) { "Phase 3 核心通信与运行态服务启动中..." }
 
@@ -198,8 +198,11 @@ class AppBootstrapper(
                 }
             }
 
-            // 新手引导检测
-            if (!configStore.currentConfig.hasCompletedOnboarding) {
+            // 新手引导检测：仅针对首次全新安装（未完成指引、没有任何账号且没有任何自定义服务商配置）触发
+            if (!configStore.currentConfig.hasCompletedOnboarding &&
+                accountStore.currentAccounts().isEmpty() &&
+                configStore.currentConfig.customProviders.isEmpty()
+            ) {
                 onShowOnboarding()
             }
         }

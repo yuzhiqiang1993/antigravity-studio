@@ -31,9 +31,6 @@ import com.yuzhiqiang.antigravity.ui.components.StudioGlassSurface
 import com.yuzhiqiang.antigravity.ui.components.StudioSlidingTabLayout
 import com.yuzhiqiang.antigravity.ui.components.StudioTabItem
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
-import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
-import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
-import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
 import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
 import com.yuzhiqiang.antigravity.ui.screens.usage.*
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
@@ -46,7 +43,6 @@ fun UsageScreen(
     modifier: Modifier = Modifier
 ) {
     val s = strings()
-    val tourManager = LocalSpotlightTourManager.current
     val stats by viewModel.usageStats.collectAsState()
     val isRefreshing by viewModel.isRefreshingUsage.collectAsState()
     val isInitialLoading by viewModel.isUsageInitialLoading.collectAsState()
@@ -108,8 +104,7 @@ fun UsageScreen(
         // 2. 现代毛玻璃浮岛顶栏操作栏 (与 ModelsScreen、AccountsScreen 保持一致的 StudioGlassSurface)
         StudioGlassSurface(
             modifier = Modifier
-                .fillMaxWidth()
-                .tourAnchor(TourStep.USAGE_PANEL, tourManager),
+                .fillMaxWidth(),
             shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card),
             elevation = 0.dp
         ) {

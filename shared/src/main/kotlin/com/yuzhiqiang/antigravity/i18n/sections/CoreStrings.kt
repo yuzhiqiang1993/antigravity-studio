@@ -391,21 +391,4 @@ interface CoreStrings {
     val tourStep7Desc: String
     val tourStep8Title: String
     val tourStep8Desc: String
-    val tourStep9Title: String
-    val tourStep9Desc: String
-    val tourStep10Title: String
-    val tourStep10Desc: String
-    val tourStep11Title: String
-    val tourStep11Desc: String
-    val tourStep12Title: String
-    val tourStep12Desc: String
-    val tourStep13Title: String
-    val tourStep13Desc: String
-    val tourStep14Title: String
-    val tourStep14Desc: String
-
-    val tourStepSessionsSidebarTitle: String
-    val tourStepSessionsSidebarDesc: String
-    val tourStepSessionsPanelTitle: String
-    val tourStepSessionsPanelDesc: String
 }

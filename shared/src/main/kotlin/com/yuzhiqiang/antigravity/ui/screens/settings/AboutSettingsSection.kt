@@ -35,13 +35,13 @@ import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.components.BrandMark
 import com.yuzhiqiang.antigravity.ui.components.StudioCard
-import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
-import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
-import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.update.model.AppVersion
 import com.yuzhiqiang.antigravity.update.model.UpdateState
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
+import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
+import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
+import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 
@@ -338,7 +338,7 @@ fun AboutSettingsSection(
                 onClick = onOpenOnboarding,
                 modifier = Modifier
                     .weight(1f)
-                    .tourAnchor(TourStep.ABOUT_REOPEN_CARD, tourManager)
+                    .tourAnchor(TourStep.ABOUT_REOPEN, tourManager)
             )
             AboutActionCard(
                 icon = Icons.Outlined.Code,

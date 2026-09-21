@@ -19,10 +19,9 @@ import com.yuzhiqiang.antigravity.network.ConnectionTester
 import com.yuzhiqiang.antigravity.ui.components.PageHeader
 import com.yuzhiqiang.antigravity.ui.components.StudioSlidingTabLayout
 import com.yuzhiqiang.antigravity.ui.components.StudioTabItem
-import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
 import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
-import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
+import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
 import com.yuzhiqiang.antigravity.ui.screens.settings.*
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
@@ -59,10 +58,10 @@ fun SettingsScreen(
         }
     }
 
-    LaunchedEffect(tourManager.currentStep) {
-        if (tourManager.currentStep == TourStep.ABOUT_REOPEN_CARD) {
+    LaunchedEffect(tourManager.currentStep, tourManager.isActive) {
+        if (tourManager.isActive && tourManager.currentStep == TourStep.ABOUT_REOPEN) {
             selectedSection = SettingsSection.ABOUT
-            scrollState.animateScrollTo(scrollState.maxValue)
+            scrollState.scrollTo(0)
         }
     }
 
@@ -93,8 +92,7 @@ fun SettingsScreen(
             items = tabItems,
             selectedKey = selectedSection,
             onSelect = { selectedSection = it },
-            tabHeight = 40.dp,
-            modifier = Modifier.tourAnchor(TourStep.SETTINGS_PANEL, tourManager)
+            tabHeight = 40.dp
         )
 
         // 通栏内容区（带 ViewPager 级方向感知水平滑动动画）
