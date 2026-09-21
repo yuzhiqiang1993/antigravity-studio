@@ -237,23 +237,13 @@ fun SessionMasterList(
                     .focusRequester(listFocusRequester)
                     .focusable()
                     .onPreviewKeyEvent { keyEvent ->
-                        // 键盘方向键 (↑ / ↓) 毫秒级极速巡检导航
                         if (keyEvent.type == KeyEventType.KeyDown) {
                             when (keyEvent.key) {
                                 Key.DirectionDown -> {
                                     if (visibleSessions.isNotEmpty()) {
-                                        val currentIndex = visibleSessions.indexOfFirst { it.id == state.activeSession?.id }
-                                        val nextIndex = if (currentIndex == -1) 0 else (currentIndex + 1).coerceAtMost(visibleSessions.lastIndex)
-                                        if (nextIndex != currentIndex) {
-                                            val target = visibleSessions[nextIndex]
-                                            onIntent(SessionIntent.SelectSession(target.id))
-                                            val scrollIndex = calculateScrollItemIndex(
-                                                sessionId = target.id,
-                                                groupByPath = state.currentFilter.groupByPath,
-                                                groups = state.groups,
-                                                filteredSessions = state.filteredSessions
-                                            )
-                                            coroutineScope.launch { listState.animateScrollToItem(scrollIndex) }
+                                        coroutineScope.launch {
+                                            val next = (listState.firstVisibleItemIndex + 1).coerceAtMost(visibleSessions.lastIndex)
+                                            listState.animateScrollToItem(next)
                                         }
                                     }
                                     true
@@ -261,56 +251,32 @@ fun SessionMasterList(
 
                                 Key.DirectionUp -> {
                                     if (visibleSessions.isNotEmpty()) {
-                                        val currentIndex = visibleSessions.indexOfFirst { it.id == state.activeSession?.id }
-                                        val prevIndex = if (currentIndex == -1) 0 else (currentIndex - 1).coerceAtLeast(0)
-                                        if (prevIndex != currentIndex) {
-                                            val target = visibleSessions[prevIndex]
-                                            onIntent(SessionIntent.SelectSession(target.id))
-                                            val scrollIndex = calculateScrollItemIndex(
-                                                sessionId = target.id,
-                                                groupByPath = state.currentFilter.groupByPath,
-                                                groups = state.groups,
-                                                filteredSessions = state.filteredSessions
-                                            )
-                                            coroutineScope.launch { listState.animateScrollToItem(scrollIndex) }
+                                        coroutineScope.launch {
+                                            val prev = (listState.firstVisibleItemIndex - 1).coerceAtLeast(0)
+                                            listState.animateScrollToItem(prev)
                                         }
                                     }
                                     true
                                 }
 
-                                Key.Delete, Key.Backspace -> {
-                                    if (keyEvent.isMetaPressed || keyEvent.isCtrlPressed) {
-                                        state.activeSession?.let { onOpenDeleteConfirmDialog(listOf(it.id)) }
-                                        true
-                                    } else false
-                                }
-
-                                Key.R -> {
-                                    if (keyEvent.isMetaPressed || keyEvent.isCtrlPressed) {
-                                        state.activeSession?.let { onOpenRenameDialog(it) }
-                                        true
-                                    } else false
-                                }
-
-                                Key.F2 -> {
-                                    state.activeSession?.let { onOpenRenameDialog(it) }
+                                Key.PageDown -> {
+                                    if (visibleSessions.isNotEmpty()) {
+                                        coroutineScope.launch {
+                                            val next = (listState.firstVisibleItemIndex + 5).coerceAtMost(visibleSessions.lastIndex)
+                                            listState.animateScrollToItem(next)
+                                        }
+                                    }
                                     true
                                 }
 
-                                Key.M -> {
-                                    if (keyEvent.isMetaPressed || keyEvent.isCtrlPressed) {
-                                        state.activeSession?.let { onOpenMoveWorkspaceDialog(it) }
-                                        true
-                                    } else false
-                                }
-
-                                Key.C -> {
-                                    if (keyEvent.isMetaPressed || keyEvent.isCtrlPressed) {
-                                        state.activeSession?.let {
-                                            onIntent(SessionIntent.CopySessionId(it.id))
-                                            true
-                                        } ?: false
-                                    } else false
+                                Key.PageUp -> {
+                                    if (visibleSessions.isNotEmpty()) {
+                                        coroutineScope.launch {
+                                            val prev = (listState.firstVisibleItemIndex - 5).coerceAtLeast(0)
+                                            listState.animateScrollToItem(prev)
+                                        }
+                                    }
+                                    true
                                 }
 
                                 else -> false
@@ -407,37 +373,7 @@ fun SessionMasterList(
     }
 }
 
-/**
- * 精确计算指定会话在 LazyColumn 中的真实 Item 绝对索引。
- * 在分组模式下，LazyColumn 包含了各分组的 stickyHeader 与折叠展开状态下的 items 及 group_spacer，
- * 本函数确保键盘导航上下滚动视口能够精准对齐到真实卡片位置，消除漂移。
- */
-private fun calculateScrollItemIndex(
-    sessionId: String,
-    groupByPath: Boolean,
-    groups: List<SessionGroup>,
-    filteredSessions: List<SessionSummary>
-): Int {
-    if (!groupByPath) {
-        val idx = filteredSessions.indexOfFirst { it.id == sessionId }
-        return if (idx >= 0) idx else 0
-    }
-    var itemIndex = 0
-    for (group in groups) {
-        // stickyHeader(key = "group_${group.groupKey}") 占据 1 个 item 位置
-        itemIndex++
-        if (group.isExpanded) {
-            val sessionIndexInGroup = group.items.indexOfFirst { it.id == sessionId }
-            if (sessionIndexInGroup != -1) {
-                return itemIndex + sessionIndexInGroup
-            }
-            itemIndex += group.items.size
-            // item(key = "group_spacer_${group.groupKey}") 占据 1 个 item 位置
-            itemIndex++
-        }
-    }
-    return 0
-}
+
 
 
 
