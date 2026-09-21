@@ -23,9 +23,12 @@ import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.i18n.currentStrings
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.components.*
+import com.yuzhiqiang.antigravity.ui.icons.StudioIcons
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
+import antigravity_studio.shared.generated.resources.*
+import org.jetbrains.compose.resources.painterResource
 import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
 import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
@@ -121,50 +124,116 @@ internal fun AccountsTopBar(
                                 .height(StudioDesignTokens.Sizes.searchFieldHeight)
                         )
 
-                        // 智能排序 Chip
-                        StudioTooltip(text = if (sortMode == AccountsSortMode.QUOTA_DESC) s.accountsSortByQuotaDescActive else s.accountsSortByQuotaDesc) {
-                            FilterChip(
-                                selected = sortMode == AccountsSortMode.QUOTA_DESC,
-                                onClick = {
-                                    val newMode = if (sortMode == AccountsSortMode.QUOTA_DESC) {
-                                        AccountsSortMode.DEFAULT
-                                    } else {
-                                        AccountsSortMode.QUOTA_DESC
-                                    }
-                                    onSortModeChange(newMode)
-                                },
-                                label = {
-                                    Text(
-                                        text = s.accountsSortChipLabel,
-                                        fontSize = StudioDesignTokens.TextSize.label,
-                                        fontWeight = if (sortMode == AccountsSortMode.QUOTA_DESC) FontWeight.Bold else FontWeight.Medium
+                        // 智能排序选择器 (支持默认、按配额、按 Claude 可用性)
+                        var sortMenuExpanded by remember { mutableStateOf(false) }
+                        val sortLabel = when (sortMode) {
+                            AccountsSortMode.DEFAULT -> s.accountsSortByDefault
+                            AccountsSortMode.QUOTA_DESC -> s.accountsSortChipLabel
+                            AccountsSortMode.CLAUDE_AVAILABILITY -> s.accountsSortByClaudeAvailability
+                            AccountsSortMode.EMAIL_ASC -> "按邮箱排序"
+                        }
+                        val sortTooltip = when (sortMode) {
+                            AccountsSortMode.DEFAULT -> s.accountsSortByDefault
+                            AccountsSortMode.QUOTA_DESC -> s.accountsSortByQuotaDescActive
+                            AccountsSortMode.CLAUDE_AVAILABILITY -> s.accountsSortByClaudeAvailabilityTooltip
+                            AccountsSortMode.EMAIL_ASC -> "按账号邮箱字典序排序"
+                        }
+
+                        Box {
+                            StudioTooltip(text = sortTooltip) {
+                                FilterChip(
+                                    selected = sortMode != AccountsSortMode.DEFAULT,
+                                    onClick = { sortMenuExpanded = true },
+                                    label = {
+                                        Text(
+                                            text = sortLabel,
+                                            fontSize = StudioDesignTokens.TextSize.label,
+                                            fontWeight = if (sortMode != AccountsSortMode.DEFAULT) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        if (sortMode == AccountsSortMode.CLAUDE_AVAILABILITY) {
+                                            Icon(
+                                                painter = painterResource(Res.drawable.ic_claude),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
+                                                tint = Color.Unspecified
+                                            )
+                                        } else {
+                                            @Suppress("DEPRECATION")
+                                            Icon(
+                                                imageVector = Icons.Outlined.Sort,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize)
+                                            )
+                                        }
+                                    },
+                                    trailingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Outlined.ArrowDropDown,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
+                                    modifier = Modifier.height(StudioDesignTokens.Sizes.chipHeight),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = sortMode != AccountsSortMode.DEFAULT,
+                                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                        selectedBorderColor = MaterialTheme.colorScheme.primary
+                                    ),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                        labelColor = MaterialTheme.colorScheme.onSurface,
+                                        iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
-                                },
-                                leadingIcon = {
-                                    @Suppress("DEPRECATION")
-                                    Icon(
-                                        imageVector = Icons.Outlined.Sort,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize)
-                                    )
-                                },
-                                shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
-                                modifier = Modifier.height(StudioDesignTokens.Sizes.chipHeight),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = sortMode == AccountsSortMode.QUOTA_DESC,
-                                    borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                    selectedBorderColor = MaterialTheme.colorScheme.primary
-                                ),
-                                colors = FilterChipDefaults.filterChipColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                    labelColor = MaterialTheme.colorScheme.onSurface,
-                                    iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
-                            )
+                            }
+
+                            DropdownMenu(
+                                expanded = sortMenuExpanded,
+                                onDismissRequest = { sortMenuExpanded = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(s.accountsSortByDefault) },
+                                    onClick = {
+                                        onSortModeChange(AccountsSortMode.DEFAULT)
+                                        sortMenuExpanded = false
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.Sort, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(s.accountsSortChipLabel) },
+                                    onClick = {
+                                        onSortModeChange(AccountsSortMode.QUOTA_DESC)
+                                        sortMenuExpanded = false
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.TrendingDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(s.accountsSortByClaudeAvailability) },
+                                    onClick = {
+                                        onSortModeChange(AccountsSortMode.CLAUDE_AVAILABILITY)
+                                        sortMenuExpanded = false
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(Res.drawable.ic_claude),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = Color.Unspecified
+                                        )
+                                    }
+                                )
+                            }
                         }
                     }
 
@@ -173,47 +242,6 @@ internal fun AccountsTopBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.sm - 2.dp)
                 ) {
-                    // Claude 可用性测试按钮 (支持后台运行状态实时感知)
-                    val screeningProgress by viewModel.claudeScreeningService.progress.collectAsState()
-                    val isScreeningRunning = screeningProgress.isRunning
-                    val screeningTooltip = if (isScreeningRunning) {
-                        "Claude 可用性测试正在后台异步运行 (${screeningProgress.finishedCount}/${screeningProgress.totalCount})，点击可查看进度详情"
-                    } else {
-                        s.accountsClaudeScreeningDesc
-                    }
-                    StudioTooltip(text = screeningTooltip) {
-                        FilledTonalButton(
-                            onClick = onOpenClaudeScreeningDialog,
-                            modifier = Modifier.height(StudioDesignTokens.Sizes.topButtonHeight),
-                            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
-                            contentPadding = PaddingValues(horizontal = AppTokens.Spacing.content - 4.dp, vertical = 0.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = if (isScreeningRunning) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f),
-                                contentColor = if (isScreeningRunning) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                        ) {
-                            if (isScreeningRunning) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Outlined.AutoAwesome,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(AppTokens.Spacing.xs))
-                            Text(
-                                text = if (isScreeningRunning) "Claude 测试中 (${screeningProgress.finishedCount}/${screeningProgress.totalCount})" else s.accountsClaudeScreeningTitle,
-                                fontSize = StudioDesignTokens.TextSize.body,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-
                     // MD3 主按钮: 添加账号 (Studio 统一 Primary 品牌色)
                     StudioTooltip(text = s.accountsAddAccountTooltip) {
                         Button(
@@ -236,7 +264,7 @@ internal fun AccountsTopBar(
                         }
                     }
 
-                    // 辅助功能胶囊工具条: [刷新] [脱敏] [导出] [智能切号]
+                    // 辅助功能胶囊工具条: [Claude 测试] [刷新] [定时刷新] [脱敏] [导出]
                     Surface(
                         shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
@@ -251,6 +279,35 @@ internal fun AccountsTopBar(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier.padding(horizontal = 4.dp)
                         ) {
+                            // Claude 可用性检测 (图标按钮，支持后台检测实时进度)
+                            val screeningProgress by viewModel.claudeScreeningService.progress.collectAsState()
+                            val isScreeningRunning = screeningProgress.isRunning
+                            val screeningTooltip = if (isScreeningRunning) {
+                                "Claude 可用性检测后台运行中 (${screeningProgress.finishedCount}/${screeningProgress.totalCount})，点击查看进度"
+                            } else {
+                                s.accountsClaudeScreeningTitle
+                            }
+                            StudioTooltip(text = screeningTooltip) {
+                                IconButton(
+                                    onClick = onOpenClaudeScreeningDialog,
+                                    modifier = Modifier.size(StudioDesignTokens.Sizes.topIconButtonSize)
+                                ) {
+                                    if (isScreeningRunning) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    } else {
+                                        Icon(
+                                            painter = painterResource(Res.drawable.ic_claude),
+                                            contentDescription = s.accountsClaudeScreeningTitle,
+                                            modifier = Modifier.size(StudioDesignTokens.Sizes.topIconInnerSize),
+                                            tint = Color.Unspecified
+                                        )
+                                    }
+                                }
+                            }
                             // 刷新全量配额
                             StudioTooltip(text = s.accountsRefreshAllTooltip) {
                                 IconButton(
