@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import antigravity_studio.shared.generated.resources.Res
-import antigravity_studio.shared.generated.resources.logo_transparent
+import antigravity_studio.shared.generated.resources.ic_logo_transparent
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.update.model.AppUpdateDownloadState
@@ -109,10 +109,10 @@ fun UpdateDialog(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Image(
-                            painter = painterResource(Res.drawable.logo_transparent),
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_logo_transparent),
                             contentDescription = "Antigravity Studio",
-                            contentScale = ContentScale.Fit,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(44.dp)
                         )
 

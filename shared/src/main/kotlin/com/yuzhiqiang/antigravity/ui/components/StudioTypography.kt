@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import antigravity_studio.shared.generated.resources.Res
-import antigravity_studio.shared.generated.resources.logo_transparent
+import antigravity_studio.shared.generated.resources.ic_logo_transparent
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import org.jetbrains.compose.resources.painterResource
 
@@ -133,11 +133,10 @@ fun BrandMark(
     size: Dp = 88.dp,
     tint: Color? = MaterialTheme.colorScheme.primary
 ) {
-    Image(
-        painter = painterResource(Res.drawable.logo_transparent),
+    Icon(
+        painter = painterResource(Res.drawable.ic_logo_transparent),
         contentDescription = "Antigravity Studio",
-        contentScale = ContentScale.Fit,
-        colorFilter = tint?.let { ColorFilter.tint(it, BlendMode.SrcIn) },
+        tint = tint ?: Color.Unspecified,
         modifier = modifier.size(size)
     )
 }
