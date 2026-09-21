@@ -89,15 +89,17 @@ class ByokResponseValidationTest {
     }
 
     @Test
-    fun fourProtocolsRejectThinkingOnlyEvenAfterItWasDelivered() = runBlocking {
+    fun fourProtocolsDeliverThinkingOnlyBeforeCompletionAndEof() = runBlocking {
         fixtures().forEach { fixture ->
             val response = exchange(
                 fixture.completed, fixture.decode, startedEvents = fixture.started,
                 earlyEvents = fixture.thinking, expectedBeforeFinish = "thinking-only"
             )
-            assertFailure(response, 502, empty = true)
+            assertSuccessful(response)
             assertTrue(response.attempt.committed, fixture.name)
             assertEquals(listOf("thinking-only"), response.thoughts, fixture.name)
+            assertEquals("", response.text, fixture.name)
+            assertEquals(listOf("STOP"), response.finishReasons, fixture.name)
         }
     }
 

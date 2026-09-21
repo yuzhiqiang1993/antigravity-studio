@@ -50,6 +50,7 @@ object ResponseEncoder {
         var usage: NeutralUsage? = null
         var responseModelId: String? = null
         var hasDeliverable = false
+        var hasReasoningContent = false
         fun candidate(index: Int): CandidateBuffer = candidates.getOrPut(index) { CandidateBuffer() }
         chunks.forEach { chunk ->
             hasDeliverable = hasDeliverable || isDeliverableContent(chunk)
@@ -59,13 +60,16 @@ object ResponseEncoder {
                     buildJsonObject { put("text", chunk.text) }
                 )
 
-                is NeutralStreamChunk.ReasoningDelta -> candidate(chunk.choiceIndex).parts.add(
-                    buildJsonObject {
-                        put("thought", true)
-                        put("text", chunk.thinkingText)
-                        chunk.signature?.let { put("thoughtSignature", it) }
-                    }
-                )
+                is NeutralStreamChunk.ReasoningDelta -> {
+                    if (chunk.thinkingText.isNotBlank()) hasReasoningContent = true
+                    candidate(chunk.choiceIndex).parts.add(
+                        buildJsonObject {
+                            put("thought", true)
+                            put("text", chunk.thinkingText)
+                            chunk.signature?.let { put("thoughtSignature", it) }
+                        }
+                    )
+                }
 
                 is NeutralStreamChunk.InlineDataDelta -> candidate(chunk.choiceIndex).parts.add(
                     buildJsonObject {
@@ -116,7 +120,7 @@ object ResponseEncoder {
                         hasDeliverable = true
                     }
             }
-            validationError(hasDeliverable, candidates.values.map { it.finishReason })?.let {
+            validationError(hasDeliverable, candidates.values.map { it.finishReason }, hasReasoningContent)?.let {
                 throw ResponseValidationException(it)
             }
             val response = buildJsonObject {
@@ -158,7 +162,8 @@ object ResponseEncoder {
 
     private fun validationError(
         hasDeliverable: Boolean,
-        finishReasons: Collection<String?>
+        finishReasons: Collection<String?>,
+        hasReasoning: Boolean = false
     ): NeutralStreamChunk.Error? {
         val explicitlyFailed = finishReasons.any { it?.uppercase() in setOf("FAILED", "ERROR", "CANCELLED", "CANCELED") }
         if (hasDeliverable && !explicitlyFailed) return null
@@ -168,6 +173,7 @@ object ResponseEncoder {
             "SAFETY" in reasons -> "blocked_upstream_response: 上游安全策略阻断了响应，未返回可用结果。"
             "MAX_TOKENS" in reasons -> "truncated_upstream_response: 上游响应被截断，未返回可用结果。"
             "OTHER" in reasons -> "failed_upstream_response: 上游响应异常结束，未返回可用结果。"
+            hasReasoning -> return null
             else -> "empty_upstream_response: 上游响应已结束，但未返回可用的正文、工具调用或媒体结果，请重试。"
         }
         return NeutralStreamChunk.Error(
@@ -346,6 +352,7 @@ object ResponseEncoder {
         private var streamFinished = false
         private var lastUsage: NeutralUsage? = null
         private var hasDeliverableContent = false
+        private var hasReasoningContent = false
         var failureError: NeutralStreamChunk.Error? = null
             private set
         val failureStatusCode: Int? get() = failureError?.statusCode
@@ -362,9 +369,12 @@ object ResponseEncoder {
                 }
 
                 is NeutralStreamChunk.TextDelta -> listOf(sse(wrapIfNeeded(textPayload(chunk.choiceIndex, chunk.text))))
-                is NeutralStreamChunk.ReasoningDelta -> listOf(
-                    sse(wrapIfNeeded(thinkingPayload(chunk.choiceIndex, chunk.thinkingText, chunk.signature)))
-                )
+                is NeutralStreamChunk.ReasoningDelta -> {
+                    if (chunk.thinkingText.isNotBlank()) hasReasoningContent = true
+                    listOf(
+                        sse(wrapIfNeeded(thinkingPayload(chunk.choiceIndex, chunk.thinkingText, chunk.signature)))
+                    )
+                }
 
                 is NeutralStreamChunk.InlineDataDelta -> listOf(
                     sse(
@@ -506,7 +516,11 @@ object ResponseEncoder {
             }
             frames.addAll(flushToolCalls())
             if (failureStatusCode != null) return frames
-            validationError(hasDeliverableContent || emittedToolCallCount > 0, finishReasons.values)?.let {
+            validationError(
+                hasDeliverableContent || emittedToolCallCount > 0,
+                finishReasons.values,
+                hasReasoningContent
+            )?.let {
                 return encode(it)
             }
             val toolCandidateIndexes = emittedToolCalls.map { key -> key.first }.toSet()

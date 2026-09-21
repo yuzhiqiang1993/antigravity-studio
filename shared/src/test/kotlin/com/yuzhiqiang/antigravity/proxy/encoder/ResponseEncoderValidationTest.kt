@@ -19,9 +19,9 @@ class ResponseEncoderValidationTest {
             listOf(NeutralStreamChunk.ResponseMetadata("model")),
             listOf(NeutralStreamChunk.Completed(null, NeutralUsage(outputTokens = 9))),
             listOf(NeutralStreamChunk.TextDelta(" \n\t"), NeutralStreamChunk.Completed()),
-            listOf(NeutralStreamChunk.ReasoningDelta("正在分析"), NeutralStreamChunk.Completed()),
+            listOf(NeutralStreamChunk.ReasoningDelta(" \n\t"), NeutralStreamChunk.Completed()),
             listOf(NeutralStreamChunk.ReasoningDelta("", signature = "signed")),
-            listOf(NeutralStreamChunk.ReasoningDelta("思考中…")),
+            listOf(NeutralStreamChunk.ReasoningDelta("")),
             listOf(NeutralStreamChunk.InlineDataDelta("image/png", " ")),
             listOf(NeutralStreamChunk.InlineDataDelta(" ", "YWJj"))
         )
@@ -30,6 +30,30 @@ class ResponseEncoderValidationTest {
                 val error = assertFailureInBothModes(chunks, "empty_upstream_response:", envelope)
                 assertEquals(502, error.statusCode)
                 assertEquals(StreamErrorSource.UPSTREAM_RESPONSE, error.source)
+            }
+        }
+    }
+
+    @Test
+    fun reasoningOnlyOutputDeliversNormallyWithout502OrSynthesizedText() {
+        val cases = listOf(
+            listOf(NeutralStreamChunk.ReasoningDelta("正在分析"), NeutralStreamChunk.Completed()),
+            listOf(NeutralStreamChunk.ReasoningDelta("思考中…"))
+        )
+        for (chunks in cases) {
+            for (envelope in listOf(false, true)) {
+                val result = ResponseEncoder.encodeChunksToGeminiJsonResult(chunks, cloudCodeEnvelope = envelope)
+                assertTrue(result.isSuccess, result.exceptionOrNull()?.message)
+                val body = result.getOrThrow()
+                assertTrue(body.contains("\"thought\":true"))
+
+                val encoder = ResponseEncoder.newStreamEncoder(cloudCodeEnvelope = envelope)
+                val frames = chunks.flatMap(encoder::encode) + encoder.finish()
+                assertNull(encoder.failureError)
+                assertFalse(frames.any { it.contains("\"error\"") })
+                assertTrue(frames.any { it.contains("\"thought\":true") })
+                if (envelope) assertFalse(frames.any { it.contains("[DONE]") })
+                else assertEquals("data: [DONE]\n\n", frames.last())
             }
         }
     }
