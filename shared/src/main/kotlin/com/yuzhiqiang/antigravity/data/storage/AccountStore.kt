@@ -17,6 +17,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.util.UUID
 
 @Serializable
 data class AccountStoreData(
@@ -51,6 +54,7 @@ class AccountStore(
     }
 
     private val mutex = Mutex()
+    private var requiresInvalidAccountsBackup = false
 
     private val rootDir: File by lazy {
         customRootDir ?: AppDataPaths.rootDir()
@@ -106,6 +110,7 @@ class AccountStore(
             // 过滤历史残留的无效/占位账号（如 default-user@antigravity 或数据不全账号）
             val validAccounts = rawAccounts.filter { acc -> isValidAccount(acc) }
             val hadDirtyData = validAccounts.size != rawAccounts.size
+            requiresInvalidAccountsBackup = hadDirtyData
 
             val accounts = if (validAccounts.isEmpty() && hadDirtyData) {
                 // 原文件仅含无效/占位账号，尝试重新从外部官方凭据安全导入
@@ -132,9 +137,10 @@ class AccountStore(
 
             _accountsState.value = normalizedAccounts
             _activeAccountState.value = active
-            _loadError.value = null
+            if (!hadDirtyData) _loadError.value = null
             return Result.success(normalizedAccounts)
         } catch (e: Exception) {
+            requiresInvalidAccountsBackup = true
             val errorMsg = "加载账号配置失败: ${e.message ?: "未知错误"}"
             _loadError.value = errorMsg
             return Result.failure(IllegalStateException(errorMsg, e))
@@ -144,18 +150,38 @@ class AccountStore(
     /**
      * 保存或更新单个账号
      */
-    suspend fun upsertAccount(account: AccountInfo): Result<Unit> = mutex.withLock {
+    suspend fun upsertAccount(account: AccountInfo): Result<Unit> = saveAccount(account, authenticationImport = false)
+
+    /** 认证只更新凭据和用户资料，不覆盖本地备注、代理、排序及历史 ID。 */
+    suspend fun importAuthenticatedAccount(account: AccountInfo): Result<Unit> =
+        saveAccount(account, authenticationImport = true)
+
+    private suspend fun saveAccount(account: AccountInfo, authenticationImport: Boolean): Result<Unit> = mutex.withLock {
         if (!isValidAccount(account)) {
             return Result.failure(IllegalArgumentException("账号数据不完整或邮箱无效，禁止保存: ${account.email}"))
         }
         try {
             val current = _accountsState.value.toMutableList()
-            val existingIndex =
-                current.indexOfFirst { it.id == account.id || it.email.equals(account.email, ignoreCase = true) }
-            val isFirstAccount = current.isEmpty()
-            val makeActive = account.isActive || isFirstAccount || (_activeAccountState.value == null)
-
-            val updatedAccount = account.copy(isActive = makeActive)
+            val existingIndex = current.indexOfFirst { it.email.trim().equals(account.email.trim(), ignoreCase = true) }
+            require(current.none { it.id == account.id && !it.email.trim().equals(account.email.trim(), ignoreCase = true) }) {
+                "账号 ID 与其他邮箱冲突，禁止覆盖: ${account.id}"
+            }
+            val existing = current.getOrNull(existingIndex)
+            val merged = if (authenticationImport && existing != null) {
+                existing.copy(
+                    profile = existing.profile.copy(
+                        name = account.profile.name ?: existing.profile.name,
+                        avatarUrl = account.profile.avatarUrl ?: existing.profile.avatarUrl
+                    ),
+                    tokens = existing.tokens.mergeRefreshResult(account.tokens),
+                    customNote = account.customNote ?: existing.customNote,
+                    status = account.status,
+                    lastRefreshedAt = account.lastRefreshedAt,
+                    lastErrorMessage = account.lastErrorMessage
+                )
+            } else account
+            val makeActive = account.isActive || existing?.isActive == true || current.isEmpty() || (_activeAccountState.value == null)
+            val updatedAccount = merged.copy(id = existing?.id ?: account.id, isActive = makeActive)
             if (existingIndex >= 0) {
                 current[existingIndex] = updatedAccount
             } else {
@@ -493,7 +519,29 @@ class AccountStore(
             activeAccountId = activeAccountId
         )
         val text = json.encodeToString(AccountStoreData.serializer(), data)
+        backupInvalidAccountsBeforeOverwrite()
         writeTextAtomically(accountsFile, text)
+        requiresInvalidAccountsBackup = false
+    }
+
+    /** 所有写入均经过此处，避免加载失败后以空列表静默覆盖原始凭据。 */
+    private fun backupInvalidAccountsBeforeOverwrite() {
+        if (!requiresInvalidAccountsBackup || !Files.exists(accountsFile.toPath(), NOFOLLOW_LINKS)) return
+        try {
+            check(!Files.isSymbolicLink(accountsFile.toPath())) { "账号文件不能是符号链接" }
+            val original = accountsFile.readBytes()
+            val backup = File(rootDir, "${accountsFile.name}.invalid.${UUID.randomUUID()}")
+            AtomicFileWriter.writeBytes(
+                target = backup,
+                content = original,
+                permissionPolicy = AtomicFileWriter.PermissionPolicy.OWNER_ONLY,
+                disallowSymlinks = true
+            ).getOrThrow()
+            _loadError.value = "账号配置损坏，原文件已安全备份至 ${backup.absolutePath}"
+        } catch (error: Exception) {
+            _loadError.value = "账号配置备份失败，已拒绝覆盖原文件: ${error.message ?: "未知错误"}"
+            throw IllegalStateException(_loadError.value, error)
+        }
     }
 
     /**

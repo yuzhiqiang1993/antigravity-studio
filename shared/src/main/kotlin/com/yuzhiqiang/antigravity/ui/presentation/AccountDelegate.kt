@@ -97,7 +97,7 @@ class AccountDelegate(
 
                     if (existing == null) {
                         val newAccount = AccountInfo(
-                            id = "acc_${ideProfile.email.hashCode().toUInt().toString(16)}",
+                            id = newAccountId(ideProfile.email),
                             profile = AccountProfile(
                                 email = ideProfile.email,
                                 name = ideProfile.name,
@@ -112,7 +112,7 @@ class AccountDelegate(
                             isActive = ideRuntimeProfile != null,
                             status = AccountStatus.ACTIVE
                         )
-                        accountStore.upsertAccount(newAccount)
+                        accountStore.importAuthenticatedAccount(newAccount).getOrThrow()
                         if (rt.isNotBlank()) {
                             refreshSingleAccountQuota(newAccount.id, isManual = false)
                         }
@@ -131,7 +131,7 @@ class AccountDelegate(
                                     existing.tokens.copy(refreshToken = rt)
                                 } else existing.tokens
                             )
-                            accountStore.upsertAccount(updated)
+                            accountStore.upsertAccount(updated).getOrThrow()
                             if (rt.isNotBlank()) {
                                 refreshSingleAccountQuota(updated.id, isManual = false)
                             }
@@ -151,7 +151,7 @@ class AccountDelegate(
 
                     if (existing == null) {
                         val newAccount = AccountInfo(
-                            id = "acc_${appCliProfile.email.hashCode().toUInt().toString(16)}",
+                            id = newAccountId(appCliProfile.email),
                             profile = AccountProfile(
                                 email = appCliProfile.email,
                                 name = appCliProfile.name,
@@ -166,7 +166,7 @@ class AccountDelegate(
                             isActive = appCliRuntimeProfile != null,
                             status = AccountStatus.ACTIVE
                         )
-                        accountStore.upsertAccount(newAccount)
+                        accountStore.importAuthenticatedAccount(newAccount).getOrThrow()
                         if (rt.isNotBlank()) {
                             refreshSingleAccountQuota(newAccount.id, isManual = false)
                         }
@@ -183,7 +183,7 @@ class AccountDelegate(
                                     existing.tokens.copy(refreshToken = rt)
                                 } else existing.tokens
                             )
-                            accountStore.upsertAccount(updated)
+                            accountStore.upsertAccount(updated).getOrThrow()
                             if (rt.isNotBlank()) {
                                 refreshSingleAccountQuota(updated.id, isManual = false)
                             }
@@ -269,9 +269,12 @@ class AccountDelegate(
             isOAuthAuthorizingFlow.value = false
             oauthAuthUrlFlow.value = null
 
-            result.fold(
-                onSuccess = { account ->
-                    accountStore.upsertAccount(account)
+            val saved = result.fold(
+                onSuccess = { account -> accountStore.importAuthenticatedAccount(account) },
+                onFailure = { Result.failure(it) }
+            )
+            saved.fold(
+                onSuccess = {
                     showNotice(s.accountsAuthSuccess, NoticeKind.SUCCESS)
                     onFinished?.invoke(true)
                 },
@@ -286,9 +289,12 @@ class AccountDelegate(
     fun importAccountViaRefreshToken(token: String, onFinished: ((Boolean) -> Unit)? = null) {
         scope.launch(Dispatchers.IO) {
             val result = googleAuthService.importViaRefreshToken(token)
-            result.fold(
-                onSuccess = { account ->
-                    accountStore.upsertAccount(account)
+            val saved = result.fold(
+                onSuccess = { account -> accountStore.importAuthenticatedAccount(account) },
+                onFailure = { Result.failure(it) }
+            )
+            saved.fold(
+                onSuccess = {
                     showNotice(s.accountsAuthSuccess, NoticeKind.SUCCESS)
                     onFinished?.invoke(true)
                 },
@@ -463,8 +469,7 @@ class AccountDelegate(
             for (res in results) {
                 res.fold(
                     onSuccess = { acc ->
-                        accountStore.upsertAccount(acc)
-                        successCount++
+                        if (accountStore.importAuthenticatedAccount(acc).isSuccess) successCount++ else failedCount++
                     },
                     onFailure = {
                         failedCount++

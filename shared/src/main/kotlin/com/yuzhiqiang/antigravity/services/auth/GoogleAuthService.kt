@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.domain.model.account.newAccountId
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
@@ -218,10 +219,7 @@ class GoogleAuthService(
             }
 
             val accountInfo = AccountInfo(
-                id = "acc_" + java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(userInfo.email.lowercase().toByteArray())
-                    .take(8)
-                    .joinToString("") { "%02x".format(it) },
+                id = newAccountId(userInfo.email),
                 profile = AccountProfile(
                     email = userInfo.email,
                     name = userInfo.name,
@@ -269,10 +267,7 @@ class GoogleAuthService(
         val picture = userInfoResult.getOrNull()?.picture
 
         val accountInfo = AccountInfo(
-            id = "acc_" + java.security.MessageDigest.getInstance("SHA-256")
-                .digest(email.lowercase().toByteArray())
-                .take(8)
-                .joinToString("") { "%02x".format(it) },
+            id = newAccountId(email),
             profile = AccountProfile(
                 email = email,
                 name = name,

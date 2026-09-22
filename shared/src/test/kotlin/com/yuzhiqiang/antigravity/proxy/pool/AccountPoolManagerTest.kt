@@ -1395,13 +1395,9 @@ class AccountPoolManagerTest {
 
     @Test
     fun testLastGaspFallbackPrioritizesClaudeAvailableBackup() = runBlocking {
-        val claudeAccountC = AccountInfo(
-            id = "acc_c",
-            profile = AccountProfile("c@test.com", "User C"),
-            tokens = OAuthTokens("c-acc", "c-ref", System.currentTimeMillis() / 1000 + 3600),
-            claudeStatus = ClaudeStatus.AVAILABLE
-        )
-        accountStore.upsertAccount(claudeAccountC)
+        // 更新已有 C 的检测结果，不以另一个邮箱复用同一账号 ID。
+        val claudeAccountC = accountC.copy(claudeStatus = ClaudeStatus.AVAILABLE)
+        accountStore.upsertAccount(claudeAccountC).getOrThrow()
 
         // accountA (宿主) 未标记为可用 (UNTESTED)，但仍有 3% 的 5小时额度（低于 5% 健康阈值，处于榨干边缘）
         val quotaA = AccountQuotaSnapshot(

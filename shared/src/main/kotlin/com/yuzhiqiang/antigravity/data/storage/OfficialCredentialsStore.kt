@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.data.storage
 
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.logging.AppLog
+import com.yuzhiqiang.antigravity.domain.model.account.newAccountId
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
@@ -85,7 +86,7 @@ internal class OfficialCredentialsStore(
                 ?: "Bearer"
 
             AccountInfo(
-                id = "acc_${email.hashCode().toUInt().toString(16)}",
+                id = newAccountId(email),
                 profile = AccountProfile(
                     email = email,
                     name = name
