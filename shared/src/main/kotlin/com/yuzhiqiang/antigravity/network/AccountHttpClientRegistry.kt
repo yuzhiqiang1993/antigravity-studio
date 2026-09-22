@@ -64,6 +64,17 @@ object AccountHttpClientRegistry {
         return "${config.protocol.name}://${config.host.trim().lowercase()}:${config.port}"
     }
 
+    /**
+     * 当账号的代理配置发生变更时调用，清理对应旧配置的缓存 HttpClient。
+     * 避免旧 cacheKey 对应的 ConnectionPool 与 Dispatcher 永久累积。
+     */
+    fun invalidate(oldConfig: AccountProxyConfig?) {
+        if (oldConfig == null || !oldConfig.isValid()) return
+        val key = cacheKey(oldConfig)
+        apiClientCache.remove(key)?.let { runCatching { it.close() } }
+        gatewayClientCache.remove(key)?.let { runCatching { it.close() } }
+    }
+
     private fun createScopedClient(config: AccountProxyConfig, isStreaming: Boolean): HttpClient {
         val host = config.host.trim().trim('[', ']')
         val type = when (config.protocol) {

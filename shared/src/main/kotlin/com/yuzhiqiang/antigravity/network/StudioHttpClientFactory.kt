@@ -7,6 +7,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 import io.ktor.client.request.prepareRequest
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
@@ -112,12 +113,17 @@ object StudioHttpClientFactory {
         }
     }
 
+    /** 内部后台协程 scope，closeAll 时统一取消 */
+    private val backgroundScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()
+    )
+
     /**
      * 官方网关连接快速预热。在后台协程中轻量发起 TLS 握手，使底层 OkHttp 连接池中
      * 提前保活优质的 HTTP/2 活跃长连接，消除首个会话请求冷启动的 DNS/TLS 握手延迟。
      */
     fun prewarmGatewayConnection() {
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        backgroundScope.launch {
             runCatching {
                 gatewayClient.prepareRequest("https://daily-cloudcode-pa.googleapis.com") {
                     method = io.ktor.http.HttpMethod.Head
@@ -130,6 +136,7 @@ object StudioHttpClientFactory {
      * 安全关闭所有客户端连接，释放底层线程池与连接资源。
      */
     fun closeAll() {
+        runCatching { backgroundScope.cancel() }
         runCatching { apiClient.close() }
         runCatching { fastProbeClient.close() }
         runCatching { gatewayClient.close() }

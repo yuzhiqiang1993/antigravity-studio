@@ -96,6 +96,7 @@ private fun setupPlatformAppIcon() {
 }
 
 private fun cleanupAppResources() {
+    com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService.close()
     com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle.shutdown()
 }
 
@@ -344,7 +345,6 @@ fun main() {
             onCloseRequest = {
                 persistWindowState()
                 isVisible = false
-                System.gc()
             },
             state = windowState,
             title = "Antigravity Studio",
