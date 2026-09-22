@@ -42,6 +42,7 @@ data class QuotaStoreData(
 class QuotaPoller(
     private val quotaFetchService: QuotaFetchService = QuotaFetchService(),
     private val coroutineScope: CoroutineScope = CoroutineScope(Dispatchers.IO),
+    private val customRootDir: File? = null,
     private val onAccountSnapshotUpdated: ((snapshot: AccountQuotaSnapshot) -> Unit)? = null
 ) {
     private val concurrencySemaphore = Semaphore(permits = 8)
@@ -53,7 +54,8 @@ class QuotaPoller(
     }
 
     private val quotasFile: File by lazy {
-        AppDataPaths.resolve(AppDataPaths.QUOTAS_FILE_NAME)
+        customRootDir?.let { File(it, AppDataPaths.QUOTAS_FILE_NAME) }
+            ?: AppDataPaths.resolve(AppDataPaths.QUOTAS_FILE_NAME)
     }
 
     private var pollerJob: Job? = null

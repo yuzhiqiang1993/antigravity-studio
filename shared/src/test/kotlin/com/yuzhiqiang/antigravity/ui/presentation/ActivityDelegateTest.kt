@@ -41,7 +41,7 @@ class ActivityDelegateTest {
     }
 
     @Test
-    fun testPagingAndStateTransitions() {
+    fun testPagingAndStateTransitions() = runBlocking {
         val store = ConfigStore(tempDir)
         val delegate = ActivityDelegate(testScope, store)
 
@@ -70,10 +70,25 @@ class ActivityDelegateTest {
         assertFalse(delegate.isPrivacyMode.value)
 
         // 自动滚动配置
-        delegate.setAutoScroll(true)
+        delegate.setAutoScroll(true).join()
         assertTrue(store.currentConfig.activityAutoScroll)
-        delegate.setAutoScroll(false)
+        delegate.setAutoScroll(false).join()
         assertFalse(store.currentConfig.activityAutoScroll)
+    }
+
+    @Test
+    fun rapidAutoScrollChangesKeepTheLastRequestedState() = runBlocking {
+        val store = ConfigStore(tempDir)
+        val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val delegate = ActivityDelegate(uiScope, store)
+            val writes = (1..12).map { delegate.setAutoScroll(it % 2 == 1) }
+            writes.forEach { it.join() }
+            assertFalse(store.currentConfig.activityAutoScroll)
+            assertFalse(ConfigStore(tempDir).currentConfig.activityAutoScroll)
+        } finally {
+            uiScope.cancel()
+        }
     }
 
     @Test

@@ -23,6 +23,9 @@ import java.awt.Taskbar
 import java.awt.desktop.AppReopenedListener
 import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private object AppIconCache {
     private val isMac: Boolean
@@ -96,7 +99,6 @@ private fun setupPlatformAppIcon() {
 }
 
 private fun cleanupAppResources() {
-    com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService.close()
     com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle.shutdown()
 }
 
@@ -138,6 +140,8 @@ fun main() {
     setupPlatformAppIcon()
 
     application {
+        val exitScope = rememberCoroutineScope()
+        var isExiting by remember { mutableStateOf(false) }
         val configStore = remember {
             org.koin.core.context.GlobalContext.get().get<com.yuzhiqiang.antigravity.data.storage.ConfigStore>()
         }
@@ -333,9 +337,14 @@ fun main() {
                 tooltip = trayTooltip,
                 onAction = showAndFocusWindow,
                 onQuit = {
-                    persistWindowState()
-                    cleanupAppResources()
-                    exitApplication()
+                    if (!isExiting) {
+                        isExiting = true
+                        persistWindowState()
+                        exitScope.launch {
+                            withContext(Dispatchers.IO) { cleanupAppResources() }
+                            exitApplication()
+                        }
+                    }
                 }
             )
         }

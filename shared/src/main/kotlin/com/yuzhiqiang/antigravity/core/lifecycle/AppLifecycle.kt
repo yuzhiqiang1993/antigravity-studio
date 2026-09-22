@@ -6,11 +6,9 @@ import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
-import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
 import com.yuzhiqiang.antigravity.services.events.HostFileWatcher
 import com.yuzhiqiang.antigravity.services.events.HostProcessWatcher
-import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
-import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.AppRuntime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -25,9 +23,27 @@ object AppLifecycle {
     private const val TAG = "AppLifecycle"
     private val isShuttingDown = AtomicBoolean(false)
 
+    private var runtime: AppRuntime? = null
+
+    @Synchronized
+    fun registerRuntime(value: AppRuntime) {
+        if (isShuttingDown.get()) value.close() else runtime = value
+    }
+
+    private fun closeRuntime() {
+        val existing = synchronized(this) {
+            runtime.also { runtime = null }
+        }
+        // 不设置会截断凭据回滚的硬超时；托盘退出在 IO 线程执行，UI 仍可调度清理。
+        runBlocking(Dispatchers.IO) { existing?.closeAndJoin() }
+    }
+
     fun shutdown() {
         if (!isShuttingDown.compareAndSet(false, true)) return
         AppLog.i(TAG) { "开始执行全局资源清理..." }
+
+        // 先停止已经创建的后台生产者；退出时禁止从 DI 新建 ViewModel。
+        safeRun("AppRuntime") { closeRuntime() }
 
         // 1. 停止跨进程事件监听
         safeRun("HostFileWatcher") { HostFileWatcher.stop() }
@@ -44,15 +60,6 @@ object AppLifecycle {
                     }
                 }
             }
-        }
-
-        // 3. 停止后台轮询服务
-        safeRun("BackgroundPollers") {
-            val vm = koin?.getOrNull<AppViewModel>()
-            vm?.quotaPoller?.stop()
-            vm?.tokenRenewalManager?.stop()
-            koin?.getOrNull<QuotaPoller>()?.stop()
-            koin?.getOrNull<TokenRenewalManager>()?.stop()
         }
 
         // 4. 刷盘并关闭活动日志数据库

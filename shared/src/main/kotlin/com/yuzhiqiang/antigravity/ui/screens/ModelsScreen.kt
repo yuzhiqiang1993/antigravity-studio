@@ -411,15 +411,12 @@ fun ModelsScreen(
                     val updated = models.firstOrNull { model ->
                         model.providerModelId == editingSingleModel?.providerModelId
                     }
-                    updated?.let(modelViewModel::updateSingleModel) == true
+                    updated != null && modelViewModel.updateSingleModel(updated)
                 } else {
                     modelViewModel.saveProvider(provider, models)
                 }
-                if (saved) {
-                    showAddProviderDialog = false
-                    editingSingleModel = null
-                    selectedTabId = provider.id
-                }
+                if (saved) selectedTabId = provider.id
+                saved
             }
         )
     }
@@ -479,7 +476,6 @@ fun ModelsScreen(
             onDismiss = { policyEditingTarget = null },
             onSave = { policy ->
                 modelViewModel.saveCompressionPolicy(targetType, targetId, policy)
-                policyEditingTarget = null
             }
         )
     }

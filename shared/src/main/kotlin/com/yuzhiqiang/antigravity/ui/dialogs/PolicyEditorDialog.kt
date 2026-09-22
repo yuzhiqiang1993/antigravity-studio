@@ -31,6 +31,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +59,7 @@ import com.yuzhiqiang.antigravity.ui.dialogs.policy.rememberPolicyEditorFormStat
 import com.yuzhiqiang.antigravity.ui.dialogs.provider.formatTokenDisplay
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.statusColors
+import kotlinx.coroutines.launch
 
 /**
  * 经典标准色板与完整三阶段生命周期卡片布局的上下文窗口配置弹窗。
@@ -69,9 +74,11 @@ fun PolicyEditorDialog(
     outputTokenLimit: Long? = null,
     isCustomModel: Boolean = false,
     onDismiss: () -> Unit,
-    onSave: (ModelCompressionPolicy?) -> Unit
+    onSave: suspend (ModelCompressionPolicy?) -> Boolean
 ) {
     val s = strings()
+    val scope = rememberCoroutineScope()
+    var isSaving by remember { mutableStateOf(false) }
     val state = rememberPolicyEditorFormState(
         modelId = modelId,
         initialPolicy = initialPolicy,
@@ -95,7 +102,7 @@ fun PolicyEditorDialog(
     val isValid = state.isDefaultMode || validationError == null
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSaving) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         StudioDialogSurface(
@@ -157,6 +164,7 @@ fun PolicyEditorDialog(
 
                     IconButton(
                         onClick = onDismiss,
+                        enabled = !isSaving,
                         modifier = Modifier.size(30.dp)
                     ) {
                         Icon(
@@ -351,6 +359,7 @@ fun PolicyEditorDialog(
                     ) {
                         OutlinedButton(
                             onClick = onDismiss,
+                            enabled = !isSaving,
                             shape = RoundedCornerShape(6.dp),
                             border = BorderStroke(1.dp, byokBorder),
                             colors = ButtonDefaults.outlinedButtonColors(containerColor = if (isDark) MaterialTheme.colorScheme.surface else Color.White),
@@ -369,10 +378,19 @@ fun PolicyEditorDialog(
 
                         Button(
                             onClick = {
-                                onSave(state.buildPolicyToSave())
-                                onDismiss()
+                                if (!isSaving) {
+                                    val policy = state.buildPolicyToSave()
+                                    isSaving = true
+                                    scope.launch {
+                                        try {
+                                            if (onSave(policy)) onDismiss()
+                                        } finally {
+                                            isSaving = false
+                                        }
+                                    }
+                                }
                             },
-                            enabled = isValid,
+                            enabled = isValid && !isSaving,
                             shape = RoundedCornerShape(6.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = byokAccent),
                             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),

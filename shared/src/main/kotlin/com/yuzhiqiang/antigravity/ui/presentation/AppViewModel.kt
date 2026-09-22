@@ -11,38 +11,27 @@ import com.yuzhiqiang.antigravity.doctor.model.DoctorReport
 import com.yuzhiqiang.antigravity.domain.model.*
 import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
-import com.yuzhiqiang.antigravity.domain.model.usage.CustomDateRange
-import com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.network.ConnectionTester
 import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
-import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
-import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
-import com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator
-import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
 import com.yuzhiqiang.antigravity.services.quota.QuotaFetchService
-import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.ui.components.NoticeState
-import com.yuzhiqiang.antigravity.update.model.AppUpdateDownloadState
 import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
-import com.yuzhiqiang.antigravity.update.model.UpdateState
-import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
 import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
-import com.yuzhiqiang.antigravity.session.ui.presentation.SessionDelegate
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 
-import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 
 class AppViewModel(
@@ -54,33 +43,21 @@ class AppViewModel(
     val doctorEngine: DoctorEngine,
     val quotaFetchService: QuotaFetchService,
     val usageRepository: UsageRepository,
-    val sessionRepository: SessionRepository
+    val sessionRepository: SessionRepository,
+    val runtime: AppRuntime
 ) : ViewModel() {
 
 
-    val hotSwitchCoordinator = HotSwitchCoordinator(
-        accountStore = accountStore,
-        customHostPathsProvider = { configStore.currentConfig.customHostPaths },
-        proxyPortProvider = { actualProxyPort.value },
-        googleAuthService = googleAuthService
-    )
-    val tokenRenewalManager = TokenRenewalManager(accountStore, googleAuthService, viewModelScope)
-    val quotaPoller = QuotaPoller(quotaFetchService, viewModelScope) { snapshot ->
-        val acc = accountStore.currentAccounts().firstOrNull { it.id == snapshot.accountId }
-        if (acc != null && acc.profile.tier != snapshot.tier && snapshot.tier != com.yuzhiqiang.antigravity.domain.model.account.AccountTier.FREE) {
-            val updated = acc.copy(profile = acc.profile.copy(tier = snapshot.tier))
-            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                accountStore.upsertAccount(updated)
-            }
-        }
-    }
+    val hotSwitchCoordinator = runtime.hotSwitchCoordinator
+    val tokenRenewalManager = runtime.tokenRenewalManager
+    val quotaPoller = runtime.quotaPoller
 
     val config: StateFlow<AppConfig> = configStore.configState
     val configLoadError: StateFlow<String?> = configStore.loadError
     val isProxyRunning: StateFlow<Boolean> = proxyServer.isRunning
     val actualProxyPort: StateFlow<Int> = proxyServer.actualPort
 
-    val activityDelegate = ActivityDelegate(viewModelScope, configStore)
+    val activityDelegate = runtime.activityDelegate
 
     val activityCurrentPage get() = activityDelegate.currentPage
     val activityPageSize get() = activityDelegate.pageSize
@@ -92,38 +69,22 @@ class AppViewModel(
     val accounts: StateFlow<List<AccountInfo>> = accountStore.accountsState
     val activeAccount: StateFlow<AccountInfo?> = accountStore.activeAccountState
 
-    private val _appCliActiveEmail = MutableStateFlow<String?>(null)
-    val appCliActiveEmail: StateFlow<String?> = _appCliActiveEmail.asStateFlow()
-
-    // App 与 CLI 共用同一运行态账号来源，保留现有公开访问入口。
-    val appActiveEmail: StateFlow<String?> get() = appCliActiveEmail
-    val cliActiveEmail: StateFlow<String?> get() = appCliActiveEmail
-
-    private val _ideActiveEmail = MutableStateFlow<String?>(null)
-    val ideActiveEmail: StateFlow<String?> = _ideActiveEmail.asStateFlow()
+    val appCliActiveEmail = runtime.appCliActiveEmail
+    val appActiveEmail get() = appCliActiveEmail
+    val cliActiveEmail get() = appCliActiveEmail
+    val ideActiveEmail = runtime.ideActiveEmail
 
     val cliActiveAccount: StateFlow<AccountInfo?> = accountStore.activeAccountState
     val ideActiveAccount: StateFlow<AccountInfo?> = hotSwitchCoordinator.ideActiveAccount
-    private val _isAccountSwitching = MutableStateFlow(false)
-    val isAccountSwitching: StateFlow<Boolean> = _isAccountSwitching.asStateFlow()
-
+    val isAccountSwitching = runtime.isAccountSwitching
 
     val accountQuotas: StateFlow<Map<String, AccountQuotaSnapshot>> get() = quotaPoller.quotaSnapshots
     val isRefreshingQuotas: StateFlow<Boolean> get() = quotaPoller.isRefreshing
     val refreshingAccountIds: StateFlow<Set<String>> get() = quotaPoller.refreshingAccountIds
 
-    val claudeScreeningService by lazy {
-        com.yuzhiqiang.antigravity.services.account.ClaudeScreeningService(accountStore, googleAuthService)
-    }
-
-    private val _isOAuthAuthorizing = MutableStateFlow(false)
-
-    val isOAuthAuthorizing: StateFlow<Boolean> = _isOAuthAuthorizing.asStateFlow()
-
-
-    private val _oauthAuthUrl = MutableStateFlow<String?>(null)
-    val oauthAuthUrl: StateFlow<String?> = _oauthAuthUrl.asStateFlow()
-
+    val claudeScreeningService get() = runtime.claudeScreeningService
+    val isOAuthAuthorizing = runtime.isOAuthAuthorizing
+    val oauthAuthUrl = runtime.oauthAuthUrl
 
     private val _currentTab = MutableStateFlow(NavTab.OVERVIEW)
     val currentTab: StateFlow<NavTab> = _currentTab.asStateFlow()
@@ -155,13 +116,7 @@ class AppViewModel(
     val confirmDialog: StateFlow<UiEventBus.ConfirmDialogState?> get() = UiEventBus.confirmDialog
 
 
-    private val providerModelDelegate = ProviderModelDelegate(
-        scope = viewModelScope,
-        configStore = configStore,
-        accountStore = accountStore,
-        googleAuthService = googleAuthService,
-        configFlow = config
-    )
+    private val providerModelDelegate = runtime.providerModelDelegate
 
     val officialModels: StateFlow<List<OfficialCatalogModel>> get() = providerModelDelegate.officialModels
     val isFetchingOfficialModels: StateFlow<Boolean> get() = providerModelDelegate.isFetchingOfficialModels
@@ -169,11 +124,7 @@ class AppViewModel(
     val modelTestStatuses: StateFlow<Map<String, ModelTestStatus>> get() = providerModelDelegate.modelTestStatuses
     val providerTestingIds: StateFlow<Set<String>> get() = providerModelDelegate.providerTestingIds
 
-    val hostDelegate = HostLifecycleDelegate(
-        scope = viewModelScope,
-        configStore = configStore,
-        proxyServer = proxyServer
-    )
+    val hostDelegate = runtime.hostDelegate
 
     val ideDetailedStatus: StateFlow<com.yuzhiqiang.antigravity.host.model.HostDetailedStatus> get() = hostDelegate.ideDetailedStatus
     val appDetailedStatus: StateFlow<com.yuzhiqiang.antigravity.host.model.HostDetailedStatus> get() = hostDelegate.appDetailedStatus
@@ -181,20 +132,20 @@ class AppViewModel(
     val extensionDetailedStatus: StateFlow<com.yuzhiqiang.antigravity.host.model.HostDetailedStatus> get() = hostDelegate.extensionDetailedStatus
     val ideHostError: StateFlow<String?> get() = hostDelegate.ideHostError
 
-    val isIdeHostActive: StateFlow<Boolean> = hostDelegate.ideDetailedStatus.map { it.isProxyActive }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val isIdeRunning: StateFlow<Boolean> = hostDelegate.ideDetailedStatus.map { it.isRunning }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val isIdeInstalled: StateFlow<Boolean> = hostDelegate.ideDetailedStatus.map { it.isInstalled }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val isIdeHostActive: StateFlow<Boolean> = runtime.isIdeHostActive
+    val isIdeRunning: StateFlow<Boolean> = runtime.isIdeRunning
+    val isIdeInstalled: StateFlow<Boolean> = runtime.isIdeInstalled
 
-    val isAppHostActive: StateFlow<Boolean> = hostDelegate.appDetailedStatus.map { it.isProxyActive }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val isAppRunning: StateFlow<Boolean> = hostDelegate.appDetailedStatus.map { it.isRunning }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val isAppInstalled: StateFlow<Boolean> = hostDelegate.appDetailedStatus.map { it.isInstalled }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val isAppHostActive: StateFlow<Boolean> = runtime.isAppHostActive
+    val isAppRunning: StateFlow<Boolean> = runtime.isAppRunning
+    val isAppInstalled: StateFlow<Boolean> = runtime.isAppInstalled
 
-    val isCliInstalled: StateFlow<Boolean> = hostDelegate.cliDetailedStatus.map { it.isInstalled }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val isCliHostActive: StateFlow<Boolean> = hostDelegate.cliDetailedStatus.map { it.isProxyActive }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val isCliInstalled: StateFlow<Boolean> = runtime.isCliInstalled
+    val isCliHostActive: StateFlow<Boolean> = runtime.isCliHostActive
 
-    val isExtensionInstalled: StateFlow<Boolean> = hostDelegate.extensionDetailedStatus.map { it.isInstalled }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val isExtensionHostActive: StateFlow<Boolean> = hostDelegate.extensionDetailedStatus.map { it.isProxyActive }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val isExtensionRunning: StateFlow<Boolean> = hostDelegate.extensionDetailedStatus.map { it.isRunning }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val isExtensionInstalled: StateFlow<Boolean> = runtime.isExtensionInstalled
+    val isExtensionHostActive: StateFlow<Boolean> = runtime.isExtensionHostActive
+    val isExtensionRunning: StateFlow<Boolean> = runtime.isExtensionRunning
     val isInitialHostDetecting: StateFlow<Boolean> = hostDelegate.isInitialDetecting
     val operatingHostKeys: StateFlow<Set<String>> = hostDelegate.operatingHostKeys
     val refreshingHostKeys: StateFlow<Set<String>> = hostDelegate.refreshingHostKeys
@@ -241,18 +192,12 @@ class AppViewModel(
         }
     }
 
-    private val usageDelegate by lazy {
-        UsageDelegate(
-            scope = viewModelScope,
-            usageRepository = usageRepository
-        )
-    }
-
+    private val usageDelegate get() = runtime.usageDelegate
 
     fun updateCustomPricingPath(path: String?) {
         val trimmed = path?.trim()?.takeIf { it.isNotEmpty() }
-        viewModelScope.launch {
-            configStore.updateConfig { it.copy(customPricingPath = trimmed) }
+        runtime.saveSetting {
+            withContext(Dispatchers.IO) { configStore.updateConfig { it.copy(customPricingPath = trimmed) } }
             usageRepository.pricingService.setCustomPricingSource(trimmed)
             usageDelegate.recompute()
         }
@@ -278,89 +223,20 @@ class AppViewModel(
         )
     }
 
-    private val accountDelegate = AccountDelegate(
-        scope = viewModelScope,
-        configStore = configStore,
-        accountStore = accountStore,
-        googleAuthService = googleAuthService,
-        hotSwitchCoordinator = hotSwitchCoordinator,
-        tokenRenewalManager = tokenRenewalManager,
-        quotaPoller = quotaPoller,
-        appCliActiveEmailFlow = _appCliActiveEmail,
-        ideActiveEmailFlow = _ideActiveEmail,
-        isAccountSwitchingFlow = _isAccountSwitching,
-        isOAuthAuthorizingFlow = _isOAuthAuthorizing,
-        oauthAuthUrlFlow = _oauthAuthUrl,
-        onRefreshHostStatus = ::refreshHostStatus,
-        onFetchOfficialModels = providerModelDelegate::fetchOfficialModels,
-        servingAccountIdsProvider = { accountPoolManager.hostServingAccounts.value.values.toSet() },
-        backupAccountsProvider = { accountPoolManager.getTopRelayBackupAccounts() }
-    )
+    private val accountDelegate = runtime.accountDelegate
 
     fun getTopRelayBackupAccounts(hostAccountId: String? = null): List<AccountInfo> =
         accountPoolManager.getTopRelayBackupAccounts(hostAccountId)
 
-    private val sessionDelegate = SessionDelegate(
-        scope = viewModelScope,
-        sessionRepository = sessionRepository,
-        dispatchers = DefaultAppDispatchers()
-    )
+    private val sessionDelegate = runtime.sessionDelegate
     val sessionUiState: StateFlow<SessionUiState> get() = sessionDelegate.uiState
     fun onSessionIntent(intent: SessionIntent) = sessionDelegate.onIntent(intent)
 
-    private val bootstrapper = AppBootstrapper(
-        scope = viewModelScope,
-        configStore = configStore,
-        proxyServer = proxyServer,
-        accountStore = accountStore,
-        accountDelegate = accountDelegate,
-        tokenRenewalManager = tokenRenewalManager,
-        quotaPoller = quotaPoller,
-        usageRepository = usageRepository,
-        usageDelegate = usageDelegate,
-        sessionDelegate = sessionDelegate,
-        onOfficialModelsUpdated = providerModelDelegate::updateOfficialModels,
-        onFetchOfficialModels = { fetchOfficialModels() },
-        onCheckForUpdates = { checkForUpdates(isManual = false) },
-        onRefreshHostStatus = { refreshHostStatus() },
-        onShowOnboarding = { _showOnboardingDialog.value = true }
-    )
-
     init {
-        bootstrapper.bootstrap()
-        accountPoolManager.quotasProvider = { quotaPoller.quotaSnapshots.value }
-        accountPoolManager.activeHostAccountsProvider = { accountDelegate.currentHostActiveAccounts() }
-        accountPoolManager.ideActiveEmailProvider = { _ideActiveEmail.value }
-        accountPoolManager.appCliActiveEmailProvider = { _appCliActiveEmail.value }
-        viewModelScope.launch {
-            accountPoolManager.relayEvents.collect { event ->
-                if (configStore.currentConfig.accountPoolRelayConfig.notifyOnRelay) {
-                    val fromEmail = if (isPrivacyMode.value) AppLog.maskEmail(event.fromAccount.email) else event.fromAccount.email
-                    val toEmail = if (isPrivacyMode.value) AppLog.maskEmail(event.toAccount.email) else event.toAccount.email
-                    val currentStrategy = event.strategy ?: configStore.currentConfig.accountPoolRelayConfig.strategy
-                    val noticeMsg = when (currentStrategy) {
-                        com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN ->
-                            s.accountsRoundRobinNotice(fromEmail, toEmail, event.reason)
-                        com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION ->
-                            s.accountsStickyNotice(fromEmail, toEmail, event.reason)
-                        com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY ->
-                            s.accountsRelayNotice(fromEmail, toEmail, event.reason)
-                    }
-                    showNotice(
-                        noticeMsg,
-                        NoticeKind.WARNING
-                    )
-                }
-                // 正在使用的备用号发生切换时，立即对新备用号与活跃账号刷新一次配额！
-                quotaPoller.refreshActiveAccountsNow()
-            }
-        }
-        // 监听配额变化：当主账号有额度或恢复额度时，及时解除接力并将状态调整为待命中
-        viewModelScope.launch {
-            quotaPoller.quotaSnapshots.collect {
-                accountPoolManager.checkAndRestoreHostRelay()
-            }
-        }
+        runtime.start(
+            onCheckForUpdates = { checkForUpdates(isManual = false) },
+            onShowOnboarding = { _showOnboardingDialog.value = true }
+        )
     }
 
     fun currentHostActiveAccounts(): List<AccountInfo> = accountDelegate.currentHostActiveAccounts()
@@ -372,32 +248,9 @@ class AppViewModel(
         get() = configStore.currentConfig.accountPoolRelayConfig.enabled
 
 
-    fun saveAccountPoolRelayConfig(relayConfig: AccountPoolRelayConfig) {
-        val wasEnabled = configStore.currentConfig.accountPoolRelayConfig.enabled
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            configStore.saveConfig(
-                configStore.currentConfig.copy(accountPoolRelayConfig = relayConfig)
-            )
-        }
-        accountPoolManager.checkAndRestoreHostRelay()
-        val notice = when {
-            wasEnabled && !relayConfig.enabled -> s.accountsRelayDisabledNotice
-            !wasEnabled && relayConfig.enabled -> s.accountsRelayEnabledNotice
-            else -> s.accountsRelayConfigSaved
-        }
-        showNotice(notice, NoticeKind.SUCCESS)
-    }
+    fun saveAccountPoolRelayConfig(relayConfig: AccountPoolRelayConfig) = runtime.saveRelayConfig { relayConfig }
 
-    fun toggleAccountPoolRelay(enabled: Boolean) {
-        val current = configStore.currentConfig.accountPoolRelayConfig
-        configStore.saveConfig(
-            configStore.currentConfig.copy(accountPoolRelayConfig = current.copy(enabled = enabled))
-        )
-        accountPoolManager.checkAndRestoreHostRelay()
-        val notice = if (enabled) s.accountsRelayEnabledNotice else s.accountsRelayDisabledNotice
-        showNotice(notice, NoticeKind.SUCCESS)
-    }
-
+    fun toggleAccountPoolRelay(enabled: Boolean) = runtime.saveRelayConfig { it.copy(enabled = enabled) }
 
     /**
      * 重置代理层出口，切回宿主当前主账号
@@ -539,39 +392,10 @@ class AppViewModel(
         UiEventBus.dismissNotice()
     }
 
-    data class HostPathDialogState(
-        val hostKey: String,
-        val hostTitle: String,
-        val currentPath: String
-    )
-
-    private val _hostPathDialogState = MutableStateFlow<HostPathDialogState?>(null)
-    val hostPathDialogState: StateFlow<HostPathDialogState?> = _hostPathDialogState.asStateFlow()
-
-    fun openHostPathDialog(hostKey: String, hostTitle: String) {
-        val currentPath = configStore.currentConfig.customHostPaths[hostKey].orEmpty()
-        _hostPathDialogState.value = HostPathDialogState(hostKey, hostTitle, currentPath)
-    }
-
-    fun closeHostPathDialog() {
-        _hostPathDialogState.value = null
-    }
-
-    fun saveCustomHostPath(hostKey: String, path: String?) {
-        val cleanPath = path?.trim()?.takeIf { it.isNotEmpty() }
-        configStore.updateConfig { current ->
-            val updatedPaths = current.customHostPaths.toMutableMap()
-            if (cleanPath != null) {
-                updatedPaths[hostKey] = cleanPath
-            } else {
-                updatedPaths.remove(hostKey)
-            }
-            current.copy(customHostPaths = updatedPaths)
-        }
-        refreshHostStatus()
-        showNotice(if (cleanPath != null) s.hostPathSavedCustom else s.hostPathResetNotice, NoticeKind.SUCCESS)
-        closeHostPathDialog()
-    }
+    val hostPathDialogState get() = runtime.hostPathDialogState
+    fun openHostPathDialog(hostKey: String, hostTitle: String) = runtime.openHostPathDialog(hostKey, hostTitle)
+    fun closeHostPathDialog() = runtime.closeHostPathDialog()
+    fun saveCustomHostPath(hostKey: String, path: String?) = runtime.saveCustomHostPath(hostKey, path)
 
     fun updateDefaultSwitchTarget(target: String) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -649,8 +473,8 @@ class AppViewModel(
         }
     }
 
-    fun updateAiTitleModel(model: String) {
-        configStore.updateConfig { it.copy(aiTitleModel = model) }
+    fun updateAiTitleModel(model: String) = runtime.saveSetting {
+        withContext(Dispatchers.IO) { configStore.updateConfig { it.copy(aiTitleModel = model) } }
     }
 
     fun updateProxyPort(port: Int) {
@@ -714,8 +538,8 @@ class AppViewModel(
 
     fun updateIncludePrerelease(enabled: Boolean) = updateDelegate.updateIncludePrerelease(enabled)
 
-    fun updateDeveloperMode(enabled: Boolean) {
-        configStore.updateConfig { it.copy(developerMode = enabled) }
+    fun updateDeveloperMode(enabled: Boolean) = runtime.saveSetting {
+        withContext(Dispatchers.IO) { configStore.updateConfig { it.copy(developerMode = enabled) } }
         showNotice(if (enabled) s.settingsDeveloperModeEnabled else s.settingsDeveloperModeDisabled, NoticeKind.INFO)
     }
 
@@ -724,21 +548,21 @@ class AppViewModel(
         updateDeveloperMode(!current)
     }
 
-    fun updateCollectNonChatLogs(enabled: Boolean) {
-        configStore.updateConfig { it.copy(collectNonChatLogs = enabled) }
+    fun updateCollectNonChatLogs(enabled: Boolean) = runtime.saveSetting {
+        withContext(Dispatchers.IO) { configStore.updateConfig { it.copy(collectNonChatLogs = enabled) } }
     }
 
-    fun updateActivityRetentionDays(days: Int) {
+    fun updateActivityRetentionDays(days: Int) = runtime.saveSetting {
         val clamped = days.coerceIn(AppConfig.MIN_RETENTION_DAYS, AppConfig.MAX_RETENTION_DAYS)
-        configStore.updateConfig { it.copy(activityRetentionDays = clamped) }
+        withContext(Dispatchers.IO) { configStore.updateConfig { it.copy(activityRetentionDays = clamped) } }
         viewModelScope.launch {
             com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager.pruneExpiredLogs(clamped)
         }
     }
 
-    fun updateActivityPersistenceEnabled(enabled: Boolean) {
-        configStore.updateConfig { it.copy(activityPersistenceEnabled = enabled) }
-        if (enabled) {
+    fun updateActivityPersistenceEnabled(enabled: Boolean) = runtime.saveSetting {
+        withContext(Dispatchers.IO) { configStore.updateConfig { it.copy(activityPersistenceEnabled = enabled) } }
+        if (enabled) withContext(Dispatchers.IO) {
             com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager.initialize(
                 retentionDays = configStore.currentConfig.activityRetentionDays
             )
@@ -756,16 +580,12 @@ class AppViewModel(
     // --- 账号管理与 OAuth 交互方法 ---
 
     suspend fun shutdown() {
-        tokenRenewalManager.stop()
-        quotaPoller.stop()
-        com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle.shutdown()
+        withContext(Dispatchers.IO) {
+            com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle.shutdown()
+        }
     }
 
-    override fun onCleared() {
-        tokenRenewalManager.stop()
-        quotaPoller.stop()
-        super.onCleared()
-    }
+
 }
 
 @androidx.compose.runtime.Immutable

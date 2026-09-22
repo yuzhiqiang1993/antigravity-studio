@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.network.ConnectionTester
 import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 enum class ModelTestStatusKind {
     PENDING, SUCCESS, ERROR
@@ -40,6 +42,8 @@ class ProviderModelDelegate(
     private val googleAuthService: GoogleAuthService,
     private val configFlow: StateFlow<AppConfig>
 ) {
+    private val configWriteMutex = Mutex()
+
     private val officialModelsFlow = MutableStateFlow<List<OfficialCatalogModel>>(emptyList())
     val officialModels: StateFlow<List<OfficialCatalogModel>> = officialModelsFlow.asStateFlow()
 
@@ -97,22 +101,33 @@ class ProviderModelDelegate(
         }
     }
 
-    fun toggleOfficialModel(catalogModelId: String) {
-        val current = configStore.currentConfig
+    private fun updateConfig(transform: (AppConfig) -> AppConfig): Job = scope.launch {
+        configWriteMutex.withLock {
+            withContext(Dispatchers.IO) {
+                try {
+                    configStore.updateConfig(transform)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    showNotice(error.message ?: s.commonError, NoticeKind.ERROR)
+                }
+            }
+        }
+    }
+
+    fun toggleOfficialModel(catalogModelId: String): Job = updateConfig { current ->
         val disabledIds = current.disabledOfficialCatalogModelIds.toMutableList()
         if (catalogModelId in disabledIds) disabledIds.remove(catalogModelId) else disabledIds.add(catalogModelId)
-        configStore.saveConfig(current.copy(disabledOfficialCatalogModelIds = disabledIds))
+        current.copy(disabledOfficialCatalogModelIds = disabledIds)
     }
 
-    fun toggleOfficialModelGroup(catalogModelIds: Set<String>, enable: Boolean) {
-        val current = configStore.currentConfig
+    fun toggleOfficialModelGroup(catalogModelIds: Set<String>, enable: Boolean): Job = updateConfig { current ->
         val disabledIds = current.disabledOfficialCatalogModelIds.toMutableSet()
         if (enable) disabledIds.removeAll(catalogModelIds) else disabledIds.addAll(catalogModelIds)
-        configStore.saveConfig(current.copy(disabledOfficialCatalogModelIds = disabledIds.toList()))
+        current.copy(disabledOfficialCatalogModelIds = disabledIds.toList())
     }
 
-    fun toggleCustomModel(bindingId: String) {
-        val current = configStore.currentConfig
+    fun toggleCustomModel(bindingId: String): Job = updateConfig { current ->
         val updatedBindings = current.providerModelBindings.map { binding ->
             if (binding.bindingId == bindingId) binding.copy(enabled = !binding.enabled) else binding
         }
@@ -124,174 +139,204 @@ class ProviderModelDelegate(
         } else {
             current.modelRouteVariants
         }
-        configStore.saveConfig(
-            current.copy(
-                providerModelBindings = updatedBindings,
-                modelRouteVariants = updatedVariants
-            )
+        current.copy(
+            providerModelBindings = updatedBindings,
+            modelRouteVariants = updatedVariants
         )
     }
 
-    fun saveProvider(provider: Provider, bindings: List<ProviderModelBinding>): Boolean {
-        return try {
-            val syncResult = ProviderModelSynchronizer.synchronize(
-                config = configStore.currentConfig,
-                provider = provider,
-                selectedBindings = bindings
-            ).getOrThrow()
-
-            configStore.updateConfig { current ->
-                val updatedProviders = current.providers.filterNot { it.id == provider.id } + provider
-                val retainedAssignments = retainValidCompressionPolicyAssignments(
-                    assignments = current.compressionPolicyAssignments,
-                    bindings = syncResult.providerModelBindings,
-                    variants = syncResult.modelRouteVariants
-                )
-                val existingBindingIds = retainedAssignments
-                    .filter { it.targetType == CompressionPolicyTargetType.PROVIDER_MODEL_BINDING }
-                    .mapTo(mutableSetOf()) { it.targetId }
-                val newAssignments = syncResult.providerModelBindings
-                    .filter { it.bindingId !in existingBindingIds }
-                    .map { binding ->
-                        ModelCompressionPolicyAssignment(
-                            targetType = CompressionPolicyTargetType.PROVIDER_MODEL_BINDING,
-                            targetId = binding.bindingId,
-                            policy = binding.compressionPolicy ?: ModelCompressionPolicy.defaultForCustomModel(
-                                contextWindow = binding.tokenLimits.contextWindow ?: binding.tokenLimits.inputTokenLimit,
-                                outputTokenLimit = binding.tokenLimits.outputTokenLimit
+    suspend fun saveProvider(provider: Provider, bindings: List<ProviderModelBinding>): Boolean = configWriteMutex.withLock {
+        withContext(Dispatchers.IO) {
+            try {
+                configStore.updateConfig { current ->
+                    val syncResult = ProviderModelSynchronizer.synchronize(
+                        config = current,
+                        provider = provider,
+                        selectedBindings = bindings
+                    ).getOrThrow()
+                    val updatedProviders = current.providers.filterNot { it.id == provider.id } + provider
+                    val retainedAssignments = retainValidCompressionPolicyAssignments(
+                        assignments = current.compressionPolicyAssignments,
+                        bindings = syncResult.providerModelBindings,
+                        variants = syncResult.modelRouteVariants
+                    )
+                    val existingBindingIds = retainedAssignments
+                        .filter { it.targetType == CompressionPolicyTargetType.PROVIDER_MODEL_BINDING }
+                        .mapTo(mutableSetOf()) { it.targetId }
+                    val newAssignments = syncResult.providerModelBindings
+                        .filter { it.bindingId !in existingBindingIds }
+                        .map { binding ->
+                            ModelCompressionPolicyAssignment(
+                                targetType = CompressionPolicyTargetType.PROVIDER_MODEL_BINDING,
+                                targetId = binding.bindingId,
+                                policy = binding.compressionPolicy ?: ModelCompressionPolicy.defaultForCustomModel(
+                                    contextWindow = binding.tokenLimits.contextWindow ?: binding.tokenLimits.inputTokenLimit,
+                                    outputTokenLimit = binding.tokenLimits.outputTokenLimit
+                                )
                             )
+                        }
+                    current.copy(
+                        providers = updatedProviders,
+                        providerModelBindings = syncResult.providerModelBindings,
+                        modelRouteVariants = syncResult.modelRouteVariants,
+                        compressionPolicyAssignments = retainedAssignments + newAssignments
+                    )
+                }
+                showNotice(s.modelsProviderSaved(provider.name), NoticeKind.SUCCESS)
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showNotice(s.modelsProviderSaveFailed(e.message ?: s.commonUnknown), NoticeKind.ERROR)
+                false
+            }
+        }
+    }
+
+    fun deleteProvider(providerId: String): Job = scope.launch {
+        configWriteMutex.withLock {
+            withContext(Dispatchers.IO) {
+                try {
+                    var providerName: String? = null
+                    configStore.updateConfig { current ->
+                        val targetProvider = current.providers.find { it.id == providerId } ?: return@updateConfig current
+                        providerName = targetProvider.name
+                        val removedBindingIds = current.providerModelBindings
+                            .filter { it.providerConfigId == providerId }
+                            .mapTo(mutableSetOf(), ProviderModelBinding::bindingId)
+                        val removedVariantIds = current.modelRouteVariants
+                            .filter { it.bindingId in removedBindingIds }
+                            .mapTo(mutableSetOf(), ModelRouteVariant::variantId)
+                        current.copy(
+                            providers = current.providers.filterNot { it.id == providerId },
+                            providerModelBindings = current.providerModelBindings.filterNot {
+                                it.bindingId in removedBindingIds
+                            },
+                            modelRouteVariants = current.modelRouteVariants.filterNot {
+                                it.variantId in removedVariantIds
+                            },
+                            compressionPolicyAssignments = current.compressionPolicyAssignments.filterNot { assignment ->
+                                assignment.targetsAny(removedBindingIds, removedVariantIds)
+                            }
                         )
                     }
-                current.copy(
-                    providers = updatedProviders,
-                    providerModelBindings = syncResult.providerModelBindings,
-                    modelRouteVariants = syncResult.modelRouteVariants,
-                    compressionPolicyAssignments = retainedAssignments + newAssignments
-                )
+                    providerName?.let { showNotice(s.modelsProviderDeleted(it), NoticeKind.SUCCESS) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    showNotice(s.modelsProviderDeleteFailed(e.message ?: s.commonUnknown), NoticeKind.ERROR)
+                }
             }
-            showNotice(s.modelsProviderSaved(provider.name), NoticeKind.SUCCESS)
-            true
-        } catch (e: Exception) {
-            showNotice(s.modelsProviderSaveFailed(e.message ?: s.commonUnknown), NoticeKind.ERROR)
-            false
         }
     }
 
-    fun deleteProvider(providerId: String) {
-        val current = configStore.currentConfig
-        val targetProvider = current.providers.find { it.id == providerId } ?: return
-        val removedBindingIds = current.providerModelBindings
-            .filter { it.providerConfigId == providerId }
-            .mapTo(mutableSetOf(), ProviderModelBinding::bindingId)
-        val removedVariantIds = current.modelRouteVariants
-            .filter { it.bindingId in removedBindingIds }
-            .mapTo(mutableSetOf(), ModelRouteVariant::variantId)
-        try {
-            configStore.saveConfig(
-                current.copy(
-                    providers = current.providers.filterNot { it.id == providerId },
-                    providerModelBindings = current.providerModelBindings.filterNot {
-                        it.bindingId in removedBindingIds
-                    },
-                    modelRouteVariants = current.modelRouteVariants.filterNot {
-                        it.variantId in removedVariantIds
-                    },
-                    compressionPolicyAssignments = current.compressionPolicyAssignments.filterNot { assignment ->
-                        assignment.targetsAny(removedBindingIds, removedVariantIds)
-                    }
-                )
-            )
-            showNotice(s.modelsProviderDeleted(targetProvider.name), NoticeKind.SUCCESS)
-        } catch (e: Exception) {
-            showNotice(s.modelsProviderDeleteFailed(e.message ?: s.commonUnknown), NoticeKind.ERROR)
-        }
-    }
-
-    fun deleteSingleModel(bindingId: String) {
-        val current = configStore.currentConfig
-        val targetBinding = current.providerModelBindings.find { it.bindingId == bindingId } ?: return
-        val removedVariantIds = current.modelRouteVariants
-            .filter { it.bindingId == bindingId }
-            .mapTo(mutableSetOf(), ModelRouteVariant::variantId)
-        try {
-            configStore.saveConfig(
-                current.copy(
-                    providerModelBindings = current.providerModelBindings.filterNot { it.bindingId == bindingId },
-                    modelRouteVariants = current.modelRouteVariants.filterNot { it.variantId in removedVariantIds },
-                    compressionPolicyAssignments = current.compressionPolicyAssignments.filterNot { assignment ->
-                        assignment.targetsAny(setOf(bindingId), removedVariantIds)
-                    }
-                )
-            )
-            showNotice(s.modelsModelDeleted(targetBinding.effectiveName), NoticeKind.SUCCESS)
-        } catch (e: Exception) {
-            showNotice(s.modelsModelDeleteFailed(e.message ?: s.commonUnknown), NoticeKind.ERROR)
-        }
-    }
-
-    fun updateSingleModel(updatedBinding: ProviderModelBinding): Boolean {
-        return try {
-            configStore.updateConfig { current ->
-                val provider = current.providers.firstOrNull { item -> item.id == updatedBinding.providerConfigId }
-                    ?: throw IllegalArgumentException(s.modelsProviderNotFound)
-                val providerBindings = current.providerModelBindings.map { binding ->
-                    if (binding.bindingId == updatedBinding.bindingId) updatedBinding else binding
-                }.filter { binding -> binding.providerConfigId == provider.id }
-                val synchronized = ProviderModelSynchronizer.synchronize(
-                    config = current,
-                    provider = provider,
-                    selectedBindings = providerBindings
-                ).getOrThrow()
-                val retainedAssignments = retainValidCompressionPolicyAssignments(
-                    assignments = current.compressionPolicyAssignments,
-                    bindings = synchronized.providerModelBindings,
-                    variants = synchronized.modelRouteVariants
-                )
-                val existingBindingIds = retainedAssignments
-                    .filter { it.targetType == CompressionPolicyTargetType.PROVIDER_MODEL_BINDING }
-                    .mapTo(mutableSetOf()) { it.targetId }
-                val newAssignments = synchronized.providerModelBindings
-                    .filter { it.bindingId !in existingBindingIds }
-                    .map { binding ->
-                        ModelCompressionPolicyAssignment(
-                            targetType = CompressionPolicyTargetType.PROVIDER_MODEL_BINDING,
-                            targetId = binding.bindingId,
-                            policy = binding.compressionPolicy ?: ModelCompressionPolicy.defaultForCustomModel(
-                                contextWindow = binding.tokenLimits.contextWindow ?: binding.tokenLimits.inputTokenLimit,
-                                outputTokenLimit = binding.tokenLimits.outputTokenLimit
-                            )
+    fun deleteSingleModel(bindingId: String): Job = scope.launch {
+        configWriteMutex.withLock {
+            withContext(Dispatchers.IO) {
+                try {
+                    var modelName: String? = null
+                    configStore.updateConfig { current ->
+                        val targetBinding = current.providerModelBindings.find { it.bindingId == bindingId }
+                            ?: return@updateConfig current
+                        modelName = targetBinding.effectiveName
+                        val removedVariantIds = current.modelRouteVariants
+                            .filter { it.bindingId == bindingId }
+                            .mapTo(mutableSetOf(), ModelRouteVariant::variantId)
+                        current.copy(
+                            providerModelBindings = current.providerModelBindings.filterNot { it.bindingId == bindingId },
+                            modelRouteVariants = current.modelRouteVariants.filterNot { it.variantId in removedVariantIds },
+                            compressionPolicyAssignments = current.compressionPolicyAssignments.filterNot { assignment ->
+                                assignment.targetsAny(setOf(bindingId), removedVariantIds)
+                            }
                         )
                     }
-                current.copy(
-                    providerModelBindings = synchronized.providerModelBindings,
-                    modelRouteVariants = synchronized.modelRouteVariants,
-                    compressionPolicyAssignments = retainedAssignments + newAssignments
-                )
+                    modelName?.let { showNotice(s.modelsModelDeleted(it), NoticeKind.SUCCESS) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    showNotice(s.modelsModelDeleteFailed(e.message ?: s.commonUnknown), NoticeKind.ERROR)
+                }
             }
-            showNotice(s.modelsModelUpdated(updatedBinding.effectiveName), NoticeKind.SUCCESS)
-            true
-        } catch (e: Exception) {
-            showNotice(s.modelsModelUpdateFailed(e.message ?: s.commonUnknown), NoticeKind.ERROR)
-            false
         }
     }
 
-    fun saveCompressionPolicy(
+    suspend fun updateSingleModel(updatedBinding: ProviderModelBinding): Boolean = configWriteMutex.withLock {
+        withContext(Dispatchers.IO) {
+            try {
+                configStore.updateConfig { current ->
+                    val provider = current.providers.firstOrNull { item -> item.id == updatedBinding.providerConfigId }
+                        ?: throw IllegalArgumentException(s.modelsProviderNotFound)
+                    val providerBindings = current.providerModelBindings.map { binding ->
+                        if (binding.bindingId == updatedBinding.bindingId) updatedBinding else binding
+                    }.filter { binding -> binding.providerConfigId == provider.id }
+                    val synchronized = ProviderModelSynchronizer.synchronize(
+                        config = current,
+                        provider = provider,
+                        selectedBindings = providerBindings
+                    ).getOrThrow()
+                    val retainedAssignments = retainValidCompressionPolicyAssignments(
+                        assignments = current.compressionPolicyAssignments,
+                        bindings = synchronized.providerModelBindings,
+                        variants = synchronized.modelRouteVariants
+                    )
+                    val existingBindingIds = retainedAssignments
+                        .filter { it.targetType == CompressionPolicyTargetType.PROVIDER_MODEL_BINDING }
+                        .mapTo(mutableSetOf()) { it.targetId }
+                    val newAssignments = synchronized.providerModelBindings
+                        .filter { it.bindingId !in existingBindingIds }
+                        .map { binding ->
+                            ModelCompressionPolicyAssignment(
+                                targetType = CompressionPolicyTargetType.PROVIDER_MODEL_BINDING,
+                                targetId = binding.bindingId,
+                                policy = binding.compressionPolicy ?: ModelCompressionPolicy.defaultForCustomModel(
+                                    contextWindow = binding.tokenLimits.contextWindow ?: binding.tokenLimits.inputTokenLimit,
+                                    outputTokenLimit = binding.tokenLimits.outputTokenLimit
+                                )
+                            )
+                        }
+                    current.copy(
+                        providerModelBindings = synchronized.providerModelBindings,
+                        modelRouteVariants = synchronized.modelRouteVariants,
+                        compressionPolicyAssignments = retainedAssignments + newAssignments
+                    )
+                }
+                showNotice(s.modelsModelUpdated(updatedBinding.effectiveName), NoticeKind.SUCCESS)
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showNotice(s.modelsModelUpdateFailed(e.message ?: s.commonUnknown), NoticeKind.ERROR)
+                false
+            }
+        }
+    }
+
+    suspend fun saveCompressionPolicy(
         targetType: CompressionPolicyTargetType,
         targetId: String,
         policy: ModelCompressionPolicy?
-    ) {
-        configStore.updateConfig { current ->
-            val retainedAssignments = current.compressionPolicyAssignments.filterNot { assignment ->
-                assignment.targetType == targetType && assignment.targetId == targetId
-            }
-            current.copy(
-                compressionPolicyAssignments = if (policy == null) {
-                    retainedAssignments
-                } else {
-                    retainedAssignments + ModelCompressionPolicyAssignment(targetType, targetId, policy)
+    ): Boolean = configWriteMutex.withLock {
+        withContext(Dispatchers.IO) {
+            try {
+                configStore.updateConfig { current ->
+                    val retainedAssignments = current.compressionPolicyAssignments.filterNot { assignment ->
+                        assignment.targetType == targetType && assignment.targetId == targetId
+                    }
+                    current.copy(
+                        compressionPolicyAssignments = if (policy == null) {
+                            retainedAssignments
+                        } else {
+                            retainedAssignments + ModelCompressionPolicyAssignment(targetType, targetId, policy)
+                        }
+                    )
                 }
-            )
+                true
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                showNotice(error.message ?: s.commonError, NoticeKind.ERROR)
+                false
+            }
         }
     }
 

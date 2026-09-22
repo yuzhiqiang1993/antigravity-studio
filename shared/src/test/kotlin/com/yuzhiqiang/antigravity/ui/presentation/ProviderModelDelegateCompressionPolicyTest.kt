@@ -13,7 +13,8 @@ import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.AfterTest
@@ -46,11 +47,12 @@ class ProviderModelDelegateCompressionPolicyTest {
 
     @AfterTest
     fun tearDown() {
+        scope.cancel()
         tempDir.toFile().deleteRecursively()
     }
 
     @Test
-    fun newlyAddedCustomModelGets256kCompressionPolicyByDefault() {
+    fun newlyAddedCustomModelGets256kCompressionPolicyByDefault() = runBlocking {
         val provider = Provider(
             id = "provider-1",
             name = "Provider 1",
@@ -77,7 +79,7 @@ class ProviderModelDelegateCompressionPolicyTest {
     }
 
     @Test
-    fun savingProviderPreservesExistingCustomCompressionPolicy() {
+    fun savingProviderPreservesExistingCustomCompressionPolicy() = runBlocking {
         val provider = Provider(
             id = "provider-1",
             name = "Provider 1",
@@ -119,7 +121,7 @@ class ProviderModelDelegateCompressionPolicyTest {
     }
 
     @Test
-    fun updateSingleModelAssignsDefaultPolicyWhenMissing() {
+    fun updateSingleModelAssignsDefaultPolicyWhenMissing() = runBlocking {
         val provider = Provider(
             id = "provider-1",
             name = "Provider 1",
@@ -156,7 +158,7 @@ class ProviderModelDelegateCompressionPolicyTest {
     }
 
     @Test
-    fun modelWithContextWindowGetsHalfCapacityAnd54PercentThreshold() {
+    fun modelWithContextWindowGetsHalfCapacityAnd54PercentThreshold() = runBlocking {
         val provider = Provider(
             id = "provider-1",
             name = "Provider 1",

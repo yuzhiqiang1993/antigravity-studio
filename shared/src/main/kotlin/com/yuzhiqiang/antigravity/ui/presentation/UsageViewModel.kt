@@ -1,22 +1,13 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
-import com.yuzhiqiang.antigravity.data.usage.UsageRepository
 import com.yuzhiqiang.antigravity.domain.model.usage.CustomDateRange
 import com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange
-import kotlinx.coroutines.launch
 
-class UsageViewModel(
-    private val usageRepository: UsageRepository,
-    private val configStore: ConfigStore
-) : ViewModel() {
-
-    private val delegate = UsageDelegate(
-        scope = viewModelScope,
-        usageRepository = usageRepository
-    )
+class UsageViewModel(private val runtime: AppRuntime) : ViewModel() {
+    private val usageRepository = runtime.usageRepository
+    private val configStore = runtime.configStore
+    private val delegate = runtime.usageDelegate
 
     val usageStats get() = delegate.usageStats
     val isRefreshing get() = delegate.isRefreshing
@@ -38,8 +29,10 @@ class UsageViewModel(
 
     fun updateCustomPricingPath(path: String?) {
         val trimmed = path?.trim()?.takeIf { it.isNotEmpty() }
-        viewModelScope.launch {
-            configStore.updateConfig { it.copy(customPricingPath = trimmed) }
+        runtime.saveSetting {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                configStore.updateConfig { it.copy(customPricingPath = trimmed) }
+            }
             usageRepository.pricingService.setCustomPricingSource(trimmed)
             delegate.recompute()
         }

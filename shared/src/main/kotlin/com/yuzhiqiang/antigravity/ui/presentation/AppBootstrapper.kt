@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 
 /**
  * 全局应用冷启动引导器 (AppBootstrapper)。
@@ -142,10 +143,14 @@ class AppBootstrapper(
                 accountDelegate.startHostAccountDetectionLoop()
             }.onFailure { e -> AppLog.w(TAG, e) { "账号同步流水线异常: ${e.message}" } }
 
+            coroutineContext.ensureActive()
+
             // 2. Token 自动续期服务启动
             runCatching {
                 tokenRenewalManager.start()
             }.onFailure { e -> AppLog.w(TAG, e) { "Token 续期管理器启动异常: ${e.message}" } }
+
+            coroutineContext.ensureActive()
 
             // 3. 配额轮询器启动
             runCatching {
@@ -156,10 +161,14 @@ class AppBootstrapper(
                 )
             }.onFailure { e -> AppLog.w(TAG, e) { "配额轮询器启动异常: ${e.message}" } }
 
+            coroutineContext.ensureActive()
+
             // 4. 本地代理服务器启动
             runCatching {
                 proxyServer.start(configStore.currentConfig.proxyPort)
             }.onFailure { e -> AppLog.e(TAG, e) { "本地代理服务器启动异常: ${e.message}" } }
+
+            coroutineContext.ensureActive()
 
             // 5. 初始刷新宿主连接状态
             runCatching {
@@ -197,6 +206,8 @@ class AppBootstrapper(
                     sessionDelegate.onIntent(SessionIntent.Refresh())
                 }
             }
+
+            coroutineContext.ensureActive()
 
             // 新手引导检测：仅针对首次全新安装（未完成指引、没有任何账号且没有任何自定义服务商配置）触发
             if (!configStore.currentConfig.hasCompletedOnboarding &&

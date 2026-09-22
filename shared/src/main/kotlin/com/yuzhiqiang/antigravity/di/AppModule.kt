@@ -53,6 +53,11 @@ val appModule = module {
             configStore = get()
         )
     }
+    single {
+        com.yuzhiqiang.antigravity.ui.presentation.AppRuntime(get(), get(), get(), get(), get(), get(), get(), get()).also {
+            com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle.registerRuntime(it)
+        }
+    }
     viewModel {
         AppViewModel(
             configStore = get(),
@@ -63,19 +68,15 @@ val appModule = module {
             googleAuthService = get(),
             quotaFetchService = get(),
             usageRepository = get(),
-            sessionRepository = get()
+            sessionRepository = get(),
+            runtime = get()
         )
     }
     viewModel {
-        com.yuzhiqiang.antigravity.ui.presentation.UsageViewModel(
-            usageRepository = get(),
-            configStore = get()
-        )
+        com.yuzhiqiang.antigravity.ui.presentation.UsageViewModel(runtime = get())
     }
     viewModel {
-        com.yuzhiqiang.antigravity.ui.presentation.ActivityViewModel(
-            configStore = get()
-        )
+        com.yuzhiqiang.antigravity.ui.presentation.ActivityViewModel(runtime = get())
     }
     viewModel {
         com.yuzhiqiang.antigravity.ui.presentation.UpdateViewModel(
@@ -83,30 +84,15 @@ val appModule = module {
         )
     }
     viewModel {
-        com.yuzhiqiang.antigravity.session.ui.presentation.SessionViewModel(
-            sessionRepository = get()
-        )
+        com.yuzhiqiang.antigravity.session.ui.presentation.SessionViewModel(runtime = get())
     }
     viewModel {
-        com.yuzhiqiang.antigravity.ui.presentation.HostViewModel(
-            configStore = get(),
-            proxyServer = get()
-        )
+        com.yuzhiqiang.antigravity.ui.presentation.HostViewModel(runtime = get())
     }
     viewModel {
-        com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel(
-            configStore = get(),
-            accountStore = get(),
-            googleAuthService = get(),
-            accountPoolManager = get(),
-            quotaFetchService = get()
-        )
+        com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel(runtime = get())
     }
     viewModel {
-        com.yuzhiqiang.antigravity.ui.presentation.ModelViewModel(
-            configStore = get(),
-            accountStore = get(),
-            googleAuthService = get()
-        )
+        com.yuzhiqiang.antigravity.ui.presentation.ModelViewModel(runtime = get())
     }
 }

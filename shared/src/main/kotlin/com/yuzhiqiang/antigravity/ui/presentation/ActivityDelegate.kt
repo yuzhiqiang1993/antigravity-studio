@@ -4,11 +4,15 @@ import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * 负责活动调用日志的数据流处理、多维指标统计、分页控制及清空管理。
@@ -17,6 +21,7 @@ class ActivityDelegate(
     private val scope: CoroutineScope,
     private val configStore: ConfigStore
 ) {
+    private val configWriteMutex = Mutex()
     private val _currentPage = MutableStateFlow(1)
     val currentPage: StateFlow<Int> = _currentPage.asStateFlow()
 
@@ -164,7 +169,20 @@ class ActivityDelegate(
         }
     }
 
-    fun setAutoScroll(enabled: Boolean) {
-        configStore.updateConfig { it.copy(activityAutoScroll = enabled) }
+    fun setAutoScroll(enabled: Boolean): Job = scope.launch {
+        configWriteMutex.withLock {
+            withContext(Dispatchers.IO) {
+                try {
+                    configStore.updateConfig { it.copy(activityAutoScroll = enabled) }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    UiEventBus.showNotice(
+                        error.message ?: com.yuzhiqiang.antigravity.i18n.I18nManager.strings.commonError,
+                        com.yuzhiqiang.antigravity.ui.components.NoticeKind.ERROR
+                    )
+                }
+            }
+        }
     }
 }

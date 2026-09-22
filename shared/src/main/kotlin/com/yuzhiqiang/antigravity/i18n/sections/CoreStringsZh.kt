@@ -13,6 +13,7 @@ object CoreStringsZh : CoreStrings {
     override val sidebarCollapse = "折叠侧边栏"
     override val sidebarExpand = "展开侧边栏"
 
+    override val accountsStorageWarning = "账号文件读取异常。写入前会保全原文件；请查看下方诊断和备份位置。"
     override val accountsSubtitle = "集中管理多个 Google 账号，实时监控配额余量并支持无缝一键切换"
     override val accountsAddAccount = "添加账号"
     override val accountsCopyToken = "复制凭据"

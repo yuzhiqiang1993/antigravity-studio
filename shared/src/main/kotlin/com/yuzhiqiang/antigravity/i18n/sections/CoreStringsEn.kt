@@ -13,6 +13,7 @@ object CoreStringsEn : CoreStrings {
     override val sidebarCollapse = "Collapse sidebar"
     override val sidebarExpand = "Expand sidebar"
 
+    override val accountsStorageWarning = "Account file could not be loaded. The original will be preserved before writing; see diagnostics and backup location below."
     override val accountsSubtitle = "Manage multiple accounts, monitor AI quotas, and switch seamlessly"
     override val accountsAddAccount = "Add Account"
     override val accountsCopyToken = "Copy Token"

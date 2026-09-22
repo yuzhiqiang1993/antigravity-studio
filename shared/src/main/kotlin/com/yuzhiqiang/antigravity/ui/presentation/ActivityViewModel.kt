@@ -1,14 +1,9 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 
-class ActivityViewModel(
-    configStore: ConfigStore
-) : ViewModel() {
-
-    private val delegate = ActivityDelegate(viewModelScope, configStore)
+class ActivityViewModel(runtime: AppRuntime) : ViewModel() {
+    private val delegate = runtime.activityDelegate
 
     val currentPage get() = delegate.currentPage
     val pageSize get() = delegate.pageSize

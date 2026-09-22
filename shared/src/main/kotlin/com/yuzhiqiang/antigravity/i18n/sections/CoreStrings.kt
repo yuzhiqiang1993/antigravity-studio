@@ -14,6 +14,7 @@ interface CoreStrings {
     val sidebarCollapse: String
     val sidebarExpand: String
 
+    val accountsStorageWarning: String
     val accountsSubtitle: String
     val accountsAddAccount: String
     val accountsCopyToken: String

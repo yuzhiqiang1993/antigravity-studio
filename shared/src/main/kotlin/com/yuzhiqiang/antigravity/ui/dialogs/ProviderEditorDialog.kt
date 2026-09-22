@@ -28,12 +28,13 @@ fun ProviderEditorDialog(
     initialModels: List<ProviderModelBinding> = emptyList(),
     editingSingleModel: ProviderModelBinding? = null,
     onDismiss: () -> Unit,
-    onSave: (Provider, List<ProviderModelBinding>) -> Unit,
+    onSave: suspend (Provider, List<ProviderModelBinding>) -> Boolean,
     isDebugMode: Boolean = false,
     onViewModelCatalog: (String) -> Unit = {}
 ) {
     val s = strings()
     val scope = rememberCoroutineScope()
+    var isSaving by remember { mutableStateOf(false) }
 
     val isSingleModelMode = editingSingleModel != null
     var currentStep by remember {
@@ -225,6 +226,7 @@ fun ProviderEditorDialog(
     }
 
     fun requestDismiss() {
+        if (isSaving) return
         if (isDirty) {
             showDiscardConfirm = true
         } else {
@@ -233,6 +235,7 @@ fun ProviderEditorDialog(
     }
 
     fun handleSave() {
+        if (isSaving) return
         ensureNormalizedBaseUrl()
         val hasIncomplete = fetchedModelConfigs.any {
             it.id in selectedModelIds && (it.inputTokenLimit == null || it.inputTokenLimit <= 0L || it.outputTokenLimit == null || it.outputTokenLimit <= 0L)
@@ -247,7 +250,14 @@ fun ProviderEditorDialog(
             providerId = providerId,
             protocol = protocol
         )
-        onSave(finalProvider, finalModels)
+        isSaving = true
+        scope.launch {
+            try {
+                if (onSave(finalProvider, finalModels)) onDismiss()
+            } finally {
+                isSaving = false
+            }
+        }
     }
 
     Dialog(
@@ -419,6 +429,7 @@ fun ProviderEditorDialog(
                 }
 
                 ProviderEditorFooter(
+                    isSaving = isSaving,
                     currentStep = currentStep,
                     isSingleModelMode = isSingleModelMode,
                     initialProvider = initialProvider,

@@ -33,7 +33,8 @@ fun ProviderEditorFooter(
     onSkipFetch: () -> Unit,
     onFetchModels: () -> Unit,
     onCancel: () -> Unit,
-    onSave: () -> Unit
+    onSave: () -> Unit,
+    isSaving: Boolean = false
 ) {
     val s = strings()
 
@@ -53,7 +54,7 @@ fun ProviderEditorFooter(
             ) {
                 if (!isSingleModelMode && currentStep == ProviderEditStep.CONFIG_CONNECTION && initialProvider == null) {
                     TextButton(
-                        enabled = !isFetching && !isDebugFetching,
+                        enabled = !isFetching && !isDebugFetching && !isSaving,
                         onClick = onPrevStep,
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                     ) {
@@ -61,7 +62,7 @@ fun ProviderEditorFooter(
                     }
                 } else if (!isSingleModelMode && currentStep == ProviderEditStep.SELECT_MODELS) {
                     TextButton(
-                        enabled = !isFetching && !isDebugFetching,
+                        enabled = !isFetching && !isDebugFetching && !isSaving,
                         onClick = onPrevStep,
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                     ) {
@@ -85,7 +86,7 @@ fun ProviderEditorFooter(
                 if (isDebugMode && currentStep != ProviderEditStep.SELECT_PRESET) {
                     val isFormValid = name.isNotBlank() && baseUrl.isNotBlank()
                     OutlinedButton(
-                        enabled = isFormValid && !isFetching && !isDebugFetching,
+                        enabled = isFormValid && !isFetching && !isDebugFetching && !isSaving,
                         onClick = onDebugCatalog,
                         modifier = Modifier.height(38.dp),
                         shape = RoundedCornerShape(8.dp),
@@ -135,7 +136,7 @@ fun ProviderEditorFooter(
 
                 if (currentStep == ProviderEditStep.CONFIG_CONNECTION) {
                     OutlinedButton(
-                        enabled = name.isNotBlank() && baseUrl.isNotBlank() && !isFetching && !isDebugFetching,
+                        enabled = name.isNotBlank() && baseUrl.isNotBlank() && !isFetching && !isDebugFetching && !isSaving,
                         onClick = onSkipFetch,
                         modifier = Modifier.height(38.dp),
                         shape = RoundedCornerShape(8.dp),
@@ -149,7 +150,7 @@ fun ProviderEditorFooter(
                 }
 
                 OutlinedButton(
-                    enabled = !isFetching && !isDebugFetching,
+                    enabled = !isFetching && !isDebugFetching && !isSaving,
                     onClick = onCancel,
                     modifier = Modifier.height(38.dp),
                     shape = RoundedCornerShape(8.dp),
@@ -164,7 +165,7 @@ fun ProviderEditorFooter(
                 if (currentStep == ProviderEditStep.CONFIG_CONNECTION) {
                     val isFormValid = name.isNotBlank() && baseUrl.isNotBlank()
                     Button(
-                        enabled = isFormValid && !isFetching && !isDebugFetching,
+                        enabled = isFormValid && !isFetching && !isDebugFetching && !isSaving,
                         modifier = Modifier.height(38.dp),
                         shape = RoundedCornerShape(8.dp),
                         onClick = onFetchModels,
@@ -224,7 +225,7 @@ fun ProviderEditorFooter(
                         )
                     }
                     Button(
-                        enabled = selectedModelCount > 0 && incompleteSelectedCount == 0,
+                        enabled = selectedModelCount > 0 && incompleteSelectedCount == 0 && !isSaving,
                         modifier = Modifier.height(38.dp),
                         shape = RoundedCornerShape(8.dp),
                         onClick = onSave,

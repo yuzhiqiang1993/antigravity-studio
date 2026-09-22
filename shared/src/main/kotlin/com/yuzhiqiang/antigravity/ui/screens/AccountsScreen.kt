@@ -102,6 +102,7 @@ fun AccountsScreen(
     val s = com.yuzhiqiang.antigravity.i18n.currentStrings()
     val tourManager = LocalSpotlightTourManager.current
     val accounts by accountViewModel.accounts.collectAsState()
+    val accountLoadError by accountViewModel.accountLoadError.collectAsState()
     val activeAccount by accountViewModel.activeAccount.collectAsState()
     val appCliActiveEmail by accountViewModel.appCliActiveEmail.collectAsState(initial = null)
     val ideActiveEmail by accountViewModel.ideActiveEmail.collectAsState(initial = null)
@@ -241,6 +242,10 @@ fun AccountsScreen(
                 title = s.navAccounts,
                 badge = accountsBadge
             )
+
+            accountLoadError?.let { error ->
+                Text(text = "${s.accountsStorageWarning}\n$error", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
 
             // 只有账号数量不少于 2 个时才允许展示调度看板；单账号时调度策略自动关闭且不显示。
             // 导览处于账号相关步骤时必须渲染看板，以便让 Step 5 (ACCOUNTS_SCHEDULING) 能精准聚焦锚点
