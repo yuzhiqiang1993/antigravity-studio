@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.services.quota
 
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -10,7 +11,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -90,26 +90,30 @@ class QuotaPoller(
     }
 
     private val persistMutex = Mutex()
+    private var lastPersistedSnapshots: Map<String, AccountQuotaSnapshot>? = null
 
-    private fun persistSnapshots(snapshots: Map<String, AccountQuotaSnapshot>? = null) {
-        coroutineScope.launch {
-            persistMutex.withLock {
-                try {
-                    val latestSnapshots = _quotaSnapshots.value
-                    val content = json.encodeToString(
-                        QuotaStoreData.serializer(),
-                        QuotaStoreData(snapshots = latestSnapshots)
-                    )
-                    AtomicFileWriter.writeText(
-                        target = quotasFile,
-                        content = content,
-                        permissionPolicy = AtomicFileWriter.PermissionPolicy.OWNER_ONLY,
-                        disallowSymlinks = true
-                    ).getOrThrow()
-                } catch (error: Exception) {
-                    AppLog.w("Quota/Poller", error) {
-                        "配额快照持久化失败：${error.message ?: "未知错误"}"
-                    }
+    internal fun persistSnapshots(): Job = coroutineScope.launch(Dispatchers.IO) {
+        persistMutex.withLock {
+            try {
+                val latestSnapshots = _quotaSnapshots.value
+                // 排队期间可能已由前一个任务写入相同快照，失败不推进此标记。
+                if (latestSnapshots == lastPersistedSnapshots) return@withLock
+                val content = json.encodeToString(
+                    QuotaStoreData.serializer(),
+                    QuotaStoreData(snapshots = latestSnapshots)
+                )
+                AtomicFileWriter.writeText(
+                    target = quotasFile,
+                    content = content,
+                    permissionPolicy = AtomicFileWriter.PermissionPolicy.OWNER_ONLY,
+                    disallowSymlinks = true
+                ).getOrThrow()
+                lastPersistedSnapshots = latestSnapshots
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                AppLog.w("Quota/Poller", error) {
+                    "配额快照持久化失败：${error.message ?: "未知错误"}"
                 }
             }
         }
@@ -278,10 +282,10 @@ class QuotaPoller(
 
                 result.fold(
                     onSuccess = { snapshot ->
-                        val currentMap = _quotaSnapshots.updateAndGet { current ->
+                        _quotaSnapshots.update { current ->
                             current + (account.id to snapshot)
                         }
-                        persistSnapshots(currentMap)
+                        persistSnapshots()
                         onAccountSnapshotUpdated?.invoke(snapshot)
                     },
                     onFailure = { error ->
