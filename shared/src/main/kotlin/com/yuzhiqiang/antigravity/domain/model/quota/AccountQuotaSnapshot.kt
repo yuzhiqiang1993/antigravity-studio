@@ -35,8 +35,9 @@ data class AccountQuotaSnapshot(
      * 查找 Claude 3.7 / 3.5 主力配额
      */
     fun claudeQuota(): ModelQuotaInfo? {
-        return models.firstOrNull { it.id.contains("claude-3-7") || it.id.contains("claude-3.7") }
-            ?: models.firstOrNull { it.id.contains("claude") }
+        return models.firstOrNull { (it.id.contains("claude-3-7") || it.id.contains("claude-3.7")) && it.window == QuotaWindow.FIVE_HOUR }
+            ?: models.firstOrNull { it.id.contains("claude") && it.window == QuotaWindow.FIVE_HOUR }
+            ?: groups.firstOrNull { it.family == "claude" }?.buckets?.firstOrNull { it.window == QuotaWindow.FIVE_HOUR }
             ?: groups.firstOrNull { it.family == "claude" }?.buckets?.firstOrNull()
     }
 
@@ -44,8 +45,9 @@ data class AccountQuotaSnapshot(
      * 查找 Gemini 2.5 Pro 主力配额
      */
     fun geminiProQuota(): ModelQuotaInfo? {
-        return models.firstOrNull { it.id.contains("gemini-2.5-pro") || it.id.contains("gemini-2-pro") }
-            ?: models.firstOrNull { it.id.contains("pro") && it.family == "gemini" }
+        return models.firstOrNull { (it.id.contains("gemini-2.5-pro") || it.id.contains("gemini-2-pro")) && it.window == QuotaWindow.FIVE_HOUR }
+            ?: models.firstOrNull { it.id.contains("pro") && it.family == "gemini" && it.window == QuotaWindow.FIVE_HOUR }
+            ?: groups.firstOrNull { it.family == "gemini" }?.buckets?.firstOrNull { it.window == QuotaWindow.FIVE_HOUR }
             ?: groups.firstOrNull { it.family == "gemini" }?.buckets?.firstOrNull()
     }
 
@@ -53,10 +55,11 @@ data class AccountQuotaSnapshot(
      * 查找 Gemini 2.5 Flash 主力配额
      */
     fun geminiFlashQuota(): ModelQuotaInfo? {
-        return models.firstOrNull { it.id.contains("gemini-2.5-flash") || it.id.contains("gemini-2-flash") }
-            ?: models.firstOrNull { it.id.contains("flash") && (it.family == "gemini" || it.family == null) }
-            ?: groups.firstOrNull { it.family == "gemini" && it.displayName.contains("flash", ignoreCase = true) }?.buckets?.firstOrNull()
-            ?: groups.firstOrNull { it.family == "gemini" }?.buckets?.getOrNull(1)
+        return models.firstOrNull { (it.id.contains("gemini-2.5-flash") || it.id.contains("gemini-2-flash")) && it.window == QuotaWindow.FIVE_HOUR }
+            ?: models.firstOrNull { it.id.contains("flash") && (it.family == "gemini" || it.family == null) && it.window == QuotaWindow.FIVE_HOUR }
+            ?: groups.firstOrNull { it.family == "gemini" && it.displayName.contains("flash", ignoreCase = true) }?.buckets?.firstOrNull { it.window == QuotaWindow.FIVE_HOUR }
+            ?: groups.firstOrNull { it.family == "gemini" }?.buckets?.firstOrNull { it.window == QuotaWindow.FIVE_HOUR }
+            ?: groups.firstOrNull { it.family == "gemini" }?.buckets?.firstOrNull()
     }
 
     /**
@@ -120,8 +123,25 @@ data class AccountQuotaSnapshot(
 
         // 1. 若指定了具体模型 ID，优先匹配该模型的 5 小时配额
         if (!specificModelId.isNullOrBlank()) {
-            models.firstOrNull { it.id.equals(specificModelId, ignoreCase = true) && it.window == QuotaWindow.FIVE_HOUR }?.let {
-                return listOf(it)
+            val cleanSpecific = specificModelId.removePrefix("models/").trim()
+            val exactModel = models.firstOrNull {
+                it.window == QuotaWindow.FIVE_HOUR &&
+                        (it.id.equals(specificModelId, ignoreCase = true) ||
+                                it.id.removePrefix("models/").equals(cleanSpecific, ignoreCase = true))
+            }
+            if (exactModel != null) {
+                return listOf(exactModel)
+            }
+
+            // 若 models 中没有精确匹配，根据模型类型精准定向到对应配额槽位，严禁 Flash 与 Pro 配额相互混淆！
+            if (targetFamily == "gemini") {
+                if (cleanSpecific.contains("flash", ignoreCase = true)) {
+                    geminiFlashQuota()?.let { return listOf(it) }
+                } else if (cleanSpecific.contains("pro", ignoreCase = true)) {
+                    geminiProQuota()?.let { return listOf(it) }
+                }
+            } else if (targetFamily == "claude") {
+                claudeQuota()?.let { return listOf(it) }
             }
         }
 
@@ -134,9 +154,15 @@ data class AccountQuotaSnapshot(
         }
 
         // 3. 补充 groups 中属于该族的 5 小时 bucket
-        groups.firstOrNull { it.family.equals(targetFamily, ignoreCase = true) }
-            ?.buckets?.filter { it.window == QuotaWindow.FIVE_HOUR }
-            ?.let { result.addAll(it) }
+        val group = groups.firstOrNull { it.family.equals(targetFamily, ignoreCase = true) }
+        if (group != null) {
+            val fiveHourBuckets = group.buckets.filter { it.window == QuotaWindow.FIVE_HOUR }
+            if (fiveHourBuckets.isNotEmpty()) {
+                result.addAll(fiveHourBuckets)
+            } else if (group.buckets.isNotEmpty() && result.isEmpty()) {
+                result.add(group.buckets.first())
+            }
+        }
 
         // 4. 补充 models 中属于该族的 5 小时模型
         models.filter {
@@ -144,7 +170,14 @@ data class AccountQuotaSnapshot(
                     it.window == QuotaWindow.FIVE_HOUR
         }.let { result.addAll(it) }
 
-        return result.distinctBy { it.id }
+        // 若存在真正的 5 小时配额槽位，严格排除任何非 5 小时配额（如周配额泄露）
+        val hasRealFiveHour = result.any { it.window == QuotaWindow.FIVE_HOUR }
+        val filtered = if (hasRealFiveHour) {
+            result.filter { it.window == QuotaWindow.FIVE_HOUR }
+        } else {
+            result
+        }
+        return filtered.distinctBy { it.id }
     }
 
     /**

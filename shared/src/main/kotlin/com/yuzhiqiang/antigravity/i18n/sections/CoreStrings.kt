@@ -48,6 +48,7 @@ interface CoreStrings {
     val accountsRelayReasonAuth: String
     val accountsRelayReasonForbidden: String
     val accountsRelayTokenRefreshed: String
+    fun accountsAllExhaustedError(modelOrFamily: String): String
     val accountsClaudeScreeningTitle: String
     val accountsClaudeScreeningDesc: String
     val accountsClaudeScreeningStart: String

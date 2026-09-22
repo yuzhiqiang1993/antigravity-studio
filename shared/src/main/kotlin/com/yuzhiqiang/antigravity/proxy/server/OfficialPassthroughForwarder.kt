@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.proxy.server
 
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.ModelObservation
+import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.resolveActivityIdentity
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.activity.ContextCompressionDetector
@@ -39,7 +40,8 @@ internal class OfficialPassthroughForwarder(
         val isDebug = configStore.currentConfig.isDebugMode
         val requestHeaders = if (isDebug) extractRequestHeaders(call) else null
         val requestBody = OfficialPassthroughRequestSupport.debugBody(rawBody, isDebug)
-        val shouldRecord = isAiChatOrCompletion(path, modelId) || configStore.currentConfig.collectNonChatLogs
+        val resolvedModelId = modelId ?: extractPathModelId(path)
+        val shouldRecord = isAiChatOrCompletion(path, resolvedModelId) || configStore.currentConfig.collectNonChatLogs
         val compressionDetection = ContextCompressionDetector.detect(rawBody, path)
         val sessionId = extractSessionId(call, null as CharSequence?) ?: compressionDetection.extractedSessionId
 
@@ -54,21 +56,27 @@ internal class OfficialPassthroughForwarder(
         val hostAccount = hostFromToken
             ?: accountPoolManager?.getEffectiveHostAccount(clientSource = clientSource)
 
-        val isAiChat = isAiChatOrCompletion(path, modelId)
-        var currentAccount = if (isAiChat) {
+        val isAiChat = isAiChatOrCompletion(path, resolvedModelId)
+        val family = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot.resolveModelFamily(resolvedModelId)
+        val isPoolEnabled = accountPoolManager?.isRelayEnabled == true
+        val servingAccount = if (isAiChat) {
             accountPoolManager?.getOrSelectServingAccount(
                 hostAccount = hostAccount,
                 clientSource = clientSource,
-                modelId = modelId,
+                modelId = resolvedModelId,
                 sessionId = sessionId
-            ) ?: hostAccount
+            )
         } else {
             accountPoolManager?.getActiveServingAccountForControlPlane(
                 hostAccount = hostAccount,
                 clientSource = clientSource
             ) ?: hostAccount
         }
-        val isPoolEnabled = accountPoolManager?.isRelayEnabled == true
+        var currentAccount = if (isAiChat && isPoolEnabled) {
+            servingAccount
+        } else {
+            servingAccount ?: hostAccount
+        }
         val activeStrategy = if (isPoolEnabled) accountPoolManager?.activeStrategy else null
         val isDifferentAccount = currentAccount != null && hostAccount != null && currentAccount.id != hostAccount.id
         var isRelayed = isDifferentAccount
@@ -93,11 +101,59 @@ internal class OfficialPassthroughForwarder(
             "🌐 官方转发 [$path] | 客户端=$clientSource | 原主账号=${hostEmail ?: "未知"} | 实际响应账号=${effectiveAccountEmail ?: "未知"} $routeTag | 压缩状态=${compressionDetection.state}"
         }
 
+        val isStreaming = path.contains("streamGenerateContent") ||
+                (call.request.headers[HttpHeaders.Accept]?.contains("text/event-stream") == true)
+
+        if (isAiChat && isPoolEnabled && (currentAccount == null || accountPoolManager?.hasAnyAccountWithFiveHourQuota(family, resolvedModelId, clientSource) == false)) {
+            val familyName = (family ?: "Gemini/Claude").replaceFirstChar { it.uppercase() }
+            val errorMessage = s.accountsAllExhaustedError(familyName)
+            AppLog.w("Proxy/Forwarder") {
+                "⚠️ 账号池所有账号针对 [$familyName] 的 5 小时额度均已见底，拦截请求并直接报错给下游"
+            }
+            val preLogId = if (shouldRecord) {
+                ActivityRecorder.startActivity(
+                    method = call.request.httpMethod.value,
+                    path = path,
+                    modelIdentity = resolvedModelId?.let {
+                        ModelObservation(requestedModelId = it, catalogModelId = it).resolveActivityIdentity()
+                    },
+                    clientSource = clientSource,
+                    providerName = "Official Cloud Code",
+                    isOfficialPassthrough = true,
+                    timestamp = timing.wallTimeMs,
+                    sessionId = sessionId,
+                    hostAccountEmail = hostEmail,
+                    routedAccountId = null,
+                    routedAccountEmail = null,
+                    routingStrategy = activeStrategy,
+                    isRelayed = false,
+                    compressionState = compressionDetection.state,
+                    checkpointIndex = compressionDetection.checkpointIndex,
+                    requestHeaders = requestHeaders,
+                    requestBody = requestBody
+                )
+            } else null
+            respondExhaustedError(
+                call = call,
+                path = path,
+                modelId = resolvedModelId,
+                timing = timing,
+                logId = preLogId,
+                isStreaming = isStreaming,
+                errorMessage = errorMessage,
+                sessionId = sessionId,
+                hostAccountEmail = hostEmail,
+                effectiveAccountId = null,
+                effectiveAccountEmail = null
+            )
+            return
+        }
+
         val logId = if (shouldRecord) {
             ActivityRecorder.startActivity(
                 method = call.request.httpMethod.value,
                 path = path,
-                modelIdentity = modelId?.let {
+                modelIdentity = resolvedModelId?.let {
                     ModelObservation(requestedModelId = it, catalogModelId = it).resolveActivityIdentity()
                 },
                 clientSource = clientSource,
@@ -158,8 +214,6 @@ internal class OfficialPassthroughForwarder(
             return
         }
         val officialUrl = officialUrlResult.getOrThrow()
-        val isStreaming = path.contains("streamGenerateContent") ||
-                (call.request.headers[HttpHeaders.Accept]?.contains("text/event-stream") == true)
         val maxRetries = 3
         val baseDelayMs = 500L
         var attempt = 0
@@ -202,32 +256,44 @@ internal class OfficialPassthroughForwarder(
                         // 1. 首包前遭遇 429 ResourceExhausted：自动接力到账号池下一个健康备用号
                         if (lastStatus == 429 && accountPoolManager?.isRelayEnabled == true) {
                             val failedId = currentAccount?.id ?: hostAccount?.id
-                            if (failedId != null) {
-                                val nextAccount = accountPoolManager.handle429AndSelectNext(
+                            val nextAccount = if (failedId != null) {
+                                accountPoolManager.handle429AndSelectNext(
                                     failedAccountId = failedId,
                                     hostAccountId = hostAccount?.id,
-                                    modelId = modelId,
+                                    modelId = resolvedModelId,
                                     sessionId = sessionId
                                 )
-                                if (nextAccount != null) {
-                                    currentAccount = nextAccount
-                                    isRelayed = true
-                                    if (logId != null) {
-                                        ActivityRecorder.updateRoutedAccount(
-                                            logId,
-                                            nextAccount.id,
-                                            nextAccount.email,
-                                            isRelayed = (activeStrategy == null || activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY),
-                                            routingStrategy = activeStrategy
-                                        )
-                                    }
-                                    return@execute OfficialResponseHandlingResult(
-                                        status = 429,
-                                        retryNeeded = true,
-                                        errorMessage = s.accountsRelayNotice(respondingAccountEmail, nextAccount.email, s.accountsRelayReasonRateLimit),
-                                        errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                            } else null
+                            if (nextAccount != null) {
+                                currentAccount = nextAccount
+                                isRelayed = true
+                                if (logId != null) {
+                                    ActivityRecorder.updateRoutedAccount(
+                                        logId,
+                                        nextAccount.id,
+                                        nextAccount.email,
+                                        isRelayed = (activeStrategy == null || activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY),
+                                        routingStrategy = activeStrategy
                                     )
                                 }
+                                return@execute OfficialResponseHandlingResult(
+                                    status = 429,
+                                    retryNeeded = true,
+                                    errorMessage = s.accountsRelayNotice(respondingAccountEmail, nextAccount.email, s.accountsRelayReasonRateLimit),
+                                    errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                                )
+                            } else {
+                                val familyName = (family ?: "Gemini/Claude").replaceFirstChar { it.uppercase() }
+                                val exhaustedMsg = s.accountsAllExhaustedError(familyName)
+                                AppLog.w("Proxy/Forwarder") {
+                                    "⚠️ 账号 $respondingAccountEmail 遭遇 429，且账号池针对 [$familyName] 无可用备用账号（5 小时额度均已见底），果断停止重试并报错给下游"
+                                }
+                                return@execute OfficialResponseHandlingResult(
+                                    status = 429,
+                                    retryNeeded = false,
+                                    errorMessage = exhaustedMsg,
+                                    errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                                )
                             }
                         }
 
@@ -249,7 +315,7 @@ internal class OfficialPassthroughForwarder(
                                     failedAccountId = account.id,
                                     hostAccountId = hostAccount?.id,
                                     reason = s.accountsRelayReasonAuth,
-                                    modelId = modelId,
+                                    modelId = resolvedModelId,
                                     sessionId = sessionId
                                 )
                                 if (nextAccount != null) {
@@ -281,40 +347,52 @@ internal class OfficialPassthroughForwarder(
                         // 4. 首包前遭遇 403 Forbidden（权限不足或模型受限）：自动接力到账号池下一个健康备用号
                         if (lastStatus == 403 && accountPoolManager?.isRelayEnabled == true) {
                             val failedId = currentAccount?.id ?: hostAccount?.id
-                            if (failedId != null) {
-                                val nextAccount = accountPoolManager.handle429AndSelectNext(
+                            val nextAccount = if (failedId != null) {
+                                accountPoolManager.handle429AndSelectNext(
                                     failedAccountId = failedId,
                                     hostAccountId = hostAccount?.id,
                                     reason = s.accountsRelayReasonForbidden,
-                                    modelId = modelId,
+                                    modelId = resolvedModelId,
                                     sessionId = sessionId
                                 )
-                                if (nextAccount != null) {
-                                    currentAccount = nextAccount
-                                    isRelayed = true
-                                    if (logId != null) {
-                                        ActivityRecorder.updateRoutedAccount(
-                                            logId,
-                                            nextAccount.id,
-                                            nextAccount.email,
-                                            isRelayed = (activeStrategy == null || activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY),
-                                            routingStrategy = activeStrategy
-                                        )
-                                    }
-                                    return@execute OfficialResponseHandlingResult(
-                                        status = 403,
-                                        retryNeeded = true,
-                                        errorMessage = s.accountsRelayNotice(respondingAccountEmail, nextAccount.email, s.accountsRelayReasonForbidden),
-                                        errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                            } else null
+                            if (nextAccount != null) {
+                                currentAccount = nextAccount
+                                isRelayed = true
+                                if (logId != null) {
+                                    ActivityRecorder.updateRoutedAccount(
+                                        logId,
+                                        nextAccount.id,
+                                        nextAccount.email,
+                                        isRelayed = (activeStrategy == null || activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY),
+                                        routingStrategy = activeStrategy
                                     )
                                 }
+                                return@execute OfficialResponseHandlingResult(
+                                    status = 403,
+                                    retryNeeded = true,
+                                    errorMessage = s.accountsRelayNotice(respondingAccountEmail, nextAccount.email, s.accountsRelayReasonForbidden),
+                                    errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                                )
+                            } else {
+                                val familyName = (family ?: "Gemini/Claude").replaceFirstChar { it.uppercase() }
+                                val exhaustedMsg = s.accountsAllExhaustedError(familyName)
+                                AppLog.w("Proxy/Forwarder") {
+                                    "⚠️ 账号 $respondingAccountEmail 遭遇 403，且账号池针对 [$familyName] 无可用备用账号，果断停止重试并报错给下游"
+                                }
+                                return@execute OfficialResponseHandlingResult(
+                                    status = 403,
+                                    retryNeeded = false,
+                                    errorMessage = exhaustedMsg,
+                                    errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                                )
                             }
                         }
 
                         responseHandler.handle(
                             call = call,
                             path = path,
-                            modelId = modelId,
+                            modelId = resolvedModelId,
                             timing = timing,
                             logId = logId,
                             isDebug = isDebug,
@@ -336,8 +414,11 @@ internal class OfficialPassthroughForwarder(
                     if (result.errorMessage != null) lastErrorMessage = result.errorMessage
                     if (result.errorSource != null) lastErrorSource = result.errorSource
 
-                    if (responseStarted || !retryNeeded) {
+                    if (responseStarted) {
                         return
+                    }
+                    if (!retryNeeded) {
+                        break
                     }
                 } catch (error: Exception) {
                     if (responseStarted) throw error
@@ -388,7 +469,7 @@ internal class OfficialPassthroughForwarder(
             try {
                 if (isStreaming) {
                     val cloudCode = path.contains("/v1internal")
-                    val encoder = ResponseEncoder.newStreamEncoder(cloudCode, modelId)
+                    val encoder = ResponseEncoder.newStreamEncoder(cloudCode, resolvedModelId)
                     val errFrames = encoder.encode(NeutralStreamChunk.Error(finalMessage, finalStatus))
                     call.response.headers.append("Cache-Control", "no-cache")
                     call.response.headers.append("X-Accel-Buffering", "no")
@@ -403,7 +484,7 @@ internal class OfficialPassthroughForwarder(
                         call,
                         HttpStatusCode.fromValue(finalStatus),
                         finalMessage,
-                        "native_forwarding_failed"
+                        if (finalStatus == 429) "resource_exhausted" else "native_forwarding_failed"
                     )
                 }
             } finally {
@@ -425,6 +506,61 @@ internal class OfficialPassthroughForwarder(
         }
     }
 
+    private suspend fun respondExhaustedError(
+        call: ApplicationCall,
+        path: String,
+        modelId: String?,
+        timing: RequestTiming,
+        logId: String?,
+        isStreaming: Boolean,
+        errorMessage: String,
+        sessionId: String?,
+        hostAccountEmail: String?,
+        effectiveAccountId: String?,
+        effectiveAccountEmail: String?
+    ) {
+        val finalStatus = 429
+        try {
+            if (isStreaming) {
+                val cloudCode = path.contains("/v1internal")
+                val encoder = ResponseEncoder.newStreamEncoder(cloudCode, modelId)
+                val errFrames = encoder.encode(NeutralStreamChunk.Error(errorMessage, finalStatus))
+                call.response.headers.append("Cache-Control", "no-cache")
+                call.response.headers.append("X-Accel-Buffering", "no")
+                call.respondTextWriter(ContentType.Text.EventStream) {
+                    errFrames.forEach { frame ->
+                        write(frame)
+                        flush()
+                    }
+                }
+            } else {
+                OfficialPassthroughErrorResponder.respondError(
+                    call,
+                    HttpStatusCode.TooManyRequests,
+                    errorMessage,
+                    "resource_exhausted"
+                )
+            }
+        } finally {
+            if (logId != null) {
+                ActivityRecorder.finishActivity(
+                    id = logId,
+                    statusCode = finalStatus,
+                    durationMs = timing.elapsedMs(),
+                    errorMessage = errorMessage,
+                    errorSource = StreamErrorSource.STUDIO_PROXY.name,
+                    retryCount = 0,
+                    sessionId = sessionId,
+                    hostAccountEmail = hostAccountEmail,
+                    routedAccountId = effectiveAccountId,
+                    routedAccountEmail = effectiveAccountEmail,
+                    isRelayed = false,
+                    isStreaming = isStreaming
+                )
+            }
+        }
+    }
+
     private fun isAiChatOrCompletion(path: String, modelId: String?): Boolean {
         if (!modelId.isNullOrBlank()) return true
         val lower = path.lowercase()
@@ -434,6 +570,14 @@ internal class OfficialPassthroughForwarder(
                 lower.contains("inlinecompletion") ||
                 lower.contains("getcompletions") ||
                 lower.contains("chat")
+    }
+
+    private fun extractPathModelId(path: String): String? {
+        if (!path.contains("/models/")) return null
+        return path.substringAfter("/models/", "")
+            .substringBefore(":")
+            .takeIf { it.isNotBlank() }
+            ?.removePrefix("models/")
     }
 }
 

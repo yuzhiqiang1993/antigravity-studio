@@ -1805,4 +1805,324 @@ class AccountPoolManagerTest {
         val thresholdReason = poolManager.resolveRelayReason(accountA.id, "claude", "claude-3-7-sonnet")
         assertEquals("模型配额达到接力阈值（≤10%）", thresholdReason, "低配额时必须正确返回达到阈值原因")
     }
+
+    @Test
+    fun testWhenAllAccountsExhaustedFiveHourQuotaGetOrSelectServingAccountReturnsNull() {
+        fun makeExhaustedQuota(acc: AccountInfo, family: String) = AccountQuotaSnapshot(
+            accountId = acc.id,
+            email = acc.email,
+            fetchedAt = 100L,
+            groups = listOf(
+                QuotaGroup(
+                    family = family,
+                    label = family.replaceFirstChar { it.uppercase() },
+                    displayName = "$family 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(
+                            id = "$family-5h",
+                            displayName = "五小时额度",
+                            family = family,
+                            window = QuotaWindow.FIVE_HOUR,
+                            remainingFraction = 0.0,
+                            percentage = 0,
+                            isExhausted = true
+                        )
+                    )
+                )
+            )
+        )
+
+        val quotas = mapOf(
+            accountA.id to makeExhaustedQuota(accountA, "gemini"),
+            accountB.id to makeExhaustedQuota(accountB, "gemini"),
+            accountC.id to makeExhaustedQuota(accountC, "gemini")
+        )
+        poolManager.quotasProvider = { quotas }
+
+        for (strategy in listOf(AccountPoolRelayStrategy.FAILOVER_RELAY, AccountPoolRelayStrategy.ROUND_ROBIN, AccountPoolRelayStrategy.STICKY_SESSION)) {
+            configStore.saveConfig(configStore.currentConfig.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    strategy = strategy
+                )
+            ))
+            assertFalse(poolManager.hasAnyAccountWithFiveHourQuota("gemini", "gemini-2.5-pro"))
+            val serving = poolManager.getOrSelectServingAccount(accountA, modelId = "gemini-2.5-pro")
+            assertNull(serving, "策略 $strategy 下，当全池账号 5 小时额度见底时必须返回 null，严禁回退主号继续尝试")
+        }
+    }
+
+    @Test
+    fun testClaudeAllAccountsFiveHourQuotaExhaustedReturnsNull() {
+        fun makeClaudeQuota(acc: AccountInfo, remainingPct: Int) = AccountQuotaSnapshot(
+            accountId = acc.id,
+            email = acc.email,
+            fetchedAt = 100L,
+            groups = listOf(
+                QuotaGroup(
+                    family = "claude",
+                    label = "Claude",
+                    displayName = "Claude 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(
+                            id = "claude-5h",
+                            displayName = "五小时额度",
+                            family = "claude",
+                            window = QuotaWindow.FIVE_HOUR,
+                            remainingFraction = remainingPct / 100.0,
+                            percentage = remainingPct,
+                            isExhausted = (remainingPct <= 0)
+                        )
+                    )
+                )
+            )
+        )
+
+        poolManager.quotasProvider = {
+            mapOf(
+                accountA.id to makeClaudeQuota(accountA, 0),
+                accountB.id to makeClaudeQuota(accountB, 0),
+                accountC.id to makeClaudeQuota(accountC, 0)
+            )
+        }
+
+        assertFalse(poolManager.hasAnyAccountWithFiveHourQuota("claude", "claude-3-7-sonnet"))
+        val serving = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
+        assertNull(serving, "Claude 模型全池 5 小时额度见底时，必须返回 null")
+    }
+
+    @Test
+    fun testBackupCandidatesFilterOutExhaustedFiveHourQuotaAccounts() {
+        fun makeGeminiQuota(acc: AccountInfo, pct: Int) = AccountQuotaSnapshot(
+            accountId = acc.id,
+            email = acc.email,
+            fetchedAt = 100L,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(
+                            id = "gemini-5h",
+                            displayName = "五小时额度",
+                            family = "gemini",
+                            window = QuotaWindow.FIVE_HOUR,
+                            remainingFraction = pct / 100.0,
+                            percentage = pct,
+                            isExhausted = (pct <= 0)
+                        )
+                    )
+                )
+            )
+        )
+
+        // accountA 主号 0%
+        // accountB 备选 0%
+        // accountC 备选 50%
+        poolManager.quotasProvider = {
+            mapOf(
+                accountA.id to makeGeminiQuota(accountA, 0),
+                accountB.id to makeGeminiQuota(accountB, 0),
+                accountC.id to makeGeminiQuota(accountC, 50)
+            )
+        }
+
+        val candidates = poolManager.getRankedBackupCandidates(accountA.id, modelId = "gemini-2.5-pro")
+        assertEquals(1, candidates.size, "已耗尽 5 小时额度的备用账号 B 必须被排除出候选列表")
+        assertEquals(accountC.id, candidates[0].id)
+
+        // 当 C 也耗尽时，候选池为空，handle429AndSelectNext 直接返回 null
+        poolManager.quotasProvider = {
+            mapOf(
+                accountA.id to makeGeminiQuota(accountA, 0),
+                accountB.id to makeGeminiQuota(accountB, 0),
+                accountC.id to makeGeminiQuota(accountC, 0)
+            )
+        }
+        val emptyCandidates = poolManager.getRankedBackupCandidates(accountA.id, modelId = "gemini-2.5-pro")
+        assertTrue(emptyCandidates.isEmpty(), "所有备选账号 5 小时额度均耗尽时，候选列表必须为空")
+        val next = poolManager.handle429AndSelectNext(accountA.id, modelId = "gemini-2.5-pro")
+        assertNull(next, "无任何可用备用账号时，handle429AndSelectNext 必须果断返回 null")
+    }
+
+    @Test
+    fun testGeminiAndClaudeQuotaExhaustionIndependent() {
+        // accountA: Gemini 50%, Claude 0%
+        // accountB: Gemini 80%, Claude 0%
+        // accountC: Gemini 0%, Claude 0%
+        fun makeDualQuota(acc: AccountInfo, geminiPct: Int, claudePct: Int) = AccountQuotaSnapshot(
+            accountId = acc.id,
+            email = acc.email,
+            fetchedAt = 100L,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(
+                            id = "gemini-5h",
+                            displayName = "五小时额度",
+                            family = "gemini",
+                            window = QuotaWindow.FIVE_HOUR,
+                            remainingFraction = geminiPct / 100.0,
+                            percentage = geminiPct,
+                            isExhausted = (geminiPct <= 0)
+                        )
+                    )
+                ),
+                QuotaGroup(
+                    family = "claude",
+                    label = "Claude",
+                    displayName = "Claude 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(
+                            id = "claude-5h",
+                            displayName = "五小时额度",
+                            family = "claude",
+                            window = QuotaWindow.FIVE_HOUR,
+                            remainingFraction = claudePct / 100.0,
+                            percentage = claudePct,
+                            isExhausted = (claudePct <= 0)
+                        )
+                    )
+                )
+            )
+        )
+
+        poolManager.quotasProvider = {
+            mapOf(
+                accountA.id to makeDualQuota(accountA, 50, 0),
+                accountB.id to makeDualQuota(accountB, 80, 0),
+                accountC.id to makeDualQuota(accountC, 0, 0)
+            )
+        }
+
+        // Gemini 依然有可用账号
+        assertTrue(poolManager.hasAnyAccountWithFiveHourQuota("gemini", "gemini-2.5-pro"))
+        val geminiServing = poolManager.getOrSelectServingAccount(accountA, modelId = "gemini-2.5-pro")
+        assertNotNull(geminiServing)
+
+        // Claude 全池 5 小时额度见底
+        assertFalse(poolManager.hasAnyAccountWithFiveHourQuota("claude", "claude-3-7-sonnet"))
+        val claudeServing = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
+        assertNull(claudeServing, "Claude 全池见底时必须返回 null，不受 Gemini 额度影响")
+    }
+
+    @Test
+    fun testWhenAllAccountsWeeklyQuotaSufficientButFiveHourExhaustedReturnsNull() {
+        // 关键防御测试：所有账号的周额度均为 100%，但 5 小时额度彻底归零 (0%)
+        // 系统必须严格以 5 小时额度见底为判定标准，严禁因周额度充足而误判为可用
+        fun makeWeeklySufficientFiveHourExhaustedQuota(acc: AccountInfo, family: String) = AccountQuotaSnapshot(
+            accountId = acc.id,
+            email = acc.email,
+            fetchedAt = 100L,
+            groups = listOf(
+                QuotaGroup(
+                    family = family,
+                    label = family.replaceFirstChar { it.uppercase() },
+                    displayName = "$family 模型",
+                    buckets = listOf(
+                        ModelQuotaInfo(
+                            id = "$family-5h",
+                            displayName = "五小时额度",
+                            family = family,
+                            window = QuotaWindow.FIVE_HOUR,
+                            remainingFraction = 0.0,
+                            percentage = 0,
+                            isExhausted = true
+                        ),
+                        ModelQuotaInfo(
+                            id = "$family-weekly",
+                            displayName = "周额度",
+                            family = family,
+                            window = QuotaWindow.WEEKLY,
+                            remainingFraction = 1.0,
+                            percentage = 100,
+                            isExhausted = false
+                        )
+                    )
+                )
+            )
+        )
+
+        val quotas = mapOf(
+            accountA.id to makeWeeklySufficientFiveHourExhaustedQuota(accountA, "gemini"),
+            accountB.id to makeWeeklySufficientFiveHourExhaustedQuota(accountB, "gemini"),
+            accountC.id to makeWeeklySufficientFiveHourExhaustedQuota(accountC, "gemini")
+        )
+        poolManager.quotasProvider = { quotas }
+
+        for (strategy in listOf(AccountPoolRelayStrategy.FAILOVER_RELAY, AccountPoolRelayStrategy.ROUND_ROBIN, AccountPoolRelayStrategy.STICKY_SESSION)) {
+            configStore.saveConfig(configStore.currentConfig.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    strategy = strategy
+                )
+            ))
+            assertFalse(
+                poolManager.hasAnyAccountWithFiveHourQuota("gemini", "gemini-2.5-pro"),
+                "周额度充足但 5 小时额度见底时，hasAnyAccountWithFiveHourQuota 必须果断返回 false"
+            )
+            val serving = poolManager.getOrSelectServingAccount(accountA, modelId = "gemini-2.5-pro")
+            assertNull(serving, "策略 $strategy 下，周额度充足但 5 小时额度见底时必须果断返回 null，严禁发起网络请求")
+        }
+
+        val emptyCandidates = poolManager.getRankedBackupCandidates(accountA.id, modelId = "gemini-2.5-pro")
+        assertTrue(emptyCandidates.isEmpty(), "周额度充足但 5 小时额度见底的账号绝不能作为接力候选")
+        val next = poolManager.handle429AndSelectNext(accountA.id, modelId = "gemini-2.5-pro")
+        assertNull(next, "全池 5 小时见底时 handle429AndSelectNext 必须果断返回 null")
+    }
+
+    @Test
+    fun testGeminiSpecificModelFiveHourIsolationBetweenProAndFlash() {
+        // 账号 A: Gemini 2.5 Pro 5 小时额度为 0%，Gemini 2.5 Flash 5 小时额度为 100%
+        val quotaProExhaustedFlashFull = AccountQuotaSnapshot(
+            accountId = accountA.id,
+            email = accountA.email,
+            fetchedAt = 100L,
+            models = listOf(
+                ModelQuotaInfo(
+                    id = "gemini-2.5-pro",
+                    displayName = "Gemini 2.5 Pro",
+                    family = "gemini",
+                    window = QuotaWindow.FIVE_HOUR,
+                    remainingFraction = 0.0,
+                    percentage = 0,
+                    isExhausted = true
+                ),
+                ModelQuotaInfo(
+                    id = "gemini-2.5-flash",
+                    displayName = "Gemini 2.5 Flash",
+                    family = "gemini",
+                    window = QuotaWindow.FIVE_HOUR,
+                    remainingFraction = 1.0,
+                    percentage = 100,
+                    isExhausted = false
+                )
+            )
+        )
+        poolManager.quotasProvider = { mapOf(accountA.id to quotaProExhaustedFlashFull) }
+
+        // 请求 Pro 模型时：该账号 5 小时配额已见底
+        assertFalse(
+            poolManager.hasFiveHourQuotaRemaining(accountA.id, "gemini", "gemini-2.5-pro"),
+            "请求 gemini-2.5-pro 时，严禁因 flash 额度充足而误判 pro 仍有额度"
+        )
+        assertFalse(
+            poolManager.hasFiveHourQuotaRemaining(accountA.id, "gemini", "models/gemini-2.5-pro"),
+            "带 models/ 前缀的请求 ID 同样必须正确匹配到 pro 耗尽状态"
+        )
+
+        // 请求 Flash 模型时：该账号 5 小时配额充裕
+        assertTrue(
+            poolManager.hasFiveHourQuotaRemaining(accountA.id, "gemini", "gemini-2.5-flash"),
+            "请求 gemini-2.5-flash 时，必须正确识别 flash 仍有可用额度"
+        )
+        assertTrue(
+            poolManager.hasFiveHourQuotaRemaining(accountA.id, "gemini", "models/gemini-2.5-flash"),
+            "带 models/ 前缀的 flash 请求同样必须正确识别为可用"
+        )
+    }
 }

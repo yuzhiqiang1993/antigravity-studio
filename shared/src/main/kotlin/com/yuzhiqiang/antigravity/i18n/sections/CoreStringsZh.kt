@@ -47,6 +47,7 @@ object CoreStringsZh : CoreStrings {
     override val accountsRelayReasonAuth = "凭据刷新失败"
     override val accountsRelayReasonForbidden = "权限受限（403）"
     override val accountsRelayTokenRefreshed = "凭据已刷新，正在重试请求"
+    override fun accountsAllExhaustedError(modelOrFamily: String) = "账号池中所有账号针对 $modelOrFamily 的 5 小时额度均已见底，已停止重试。请等待额度重置或添加新账号。"
     override val accountsClaudeScreeningTitle = "Claude 可用性检测"
     override val accountsClaudeScreeningDesc = "检测账号池对 Claude 模型的可用情况，自动标记健康状态。"
     override val accountsClaudeScreeningStart = "开始检测"

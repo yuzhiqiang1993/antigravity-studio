@@ -463,7 +463,7 @@ class AccountPoolManager(
     fun getFiveHourFraction(accountId: String, family: String?, modelId: String? = null): Double {
         val snapshot = quotasProvider()[accountId] ?: return 0.0
         if (snapshot.isForbidden || snapshot.isError) return 0.0
-        val targetFamily = family?.lowercase()
+        val targetFamily = (family ?: AccountQuotaSnapshot.resolveModelFamily(modelId))?.lowercase()
         val checkQuotas = if (targetFamily != null) {
             snapshot.fiveHourQuotasForFamily(targetFamily, modelId)
         } else {
@@ -476,12 +476,13 @@ class AccountPoolManager(
             // 指定了特定模型族（如 claude）但该族无任何 5 小时配额槽位，严禁穿透回退到 Gemini 配额！
             return 0.0
         }
-        val primary = snapshot.primaryQuotas()
+        val primary = snapshot.primaryQuotas().filter { it.window == QuotaWindow.FIVE_HOUR }
         if (primary.isNotEmpty()) {
             return primary.map { if (it.isExhausted) 0.0 else it.remainingFraction }.minOrNull() ?: 0.0
         }
-        if (snapshot.models.isNotEmpty()) {
-            return snapshot.models.map { if (it.isExhausted) 0.0 else it.remainingFraction }.minOrNull() ?: 0.0
+        val fiveHourModels = snapshot.models.filter { it.window == QuotaWindow.FIVE_HOUR }
+        if (fiveHourModels.isNotEmpty()) {
+            return fiveHourModels.map { if (it.isExhausted) 0.0 else it.remainingFraction }.minOrNull() ?: 0.0
         }
         return 0.0
     }
@@ -516,19 +517,12 @@ class AccountPoolManager(
         family: String?,
         modelId: String? = null
     ): Boolean {
-        val isExhausted429 = if (family != null) {
-            exhaustedQuotaVersions.containsKey("$accountId:$family") ||
-                    exhaustedQuotaVersions.containsKey("$accountId:default") ||
-                    exhaustedQuotaVersions.containsKey(accountId)
-        } else {
-            exhaustedQuotaVersions.keys.any { it.startsWith("$accountId:") || it == accountId }
-        }
-        if (isExhausted429) return false
+        val targetFamily = (family ?: AccountQuotaSnapshot.resolveModelFamily(modelId))?.lowercase()
+        if (isAccountRateLimited(accountId, targetFamily)) return false
 
         val snapshot = quotasProvider()[accountId] ?: return true
         if (snapshot.isForbidden || snapshot.isError) return false
 
-        val targetFamily = family?.lowercase()
         val checkQuotas = if (targetFamily != null) {
             snapshot.fiveHourQuotasForFamily(targetFamily, modelId)
         } else {
@@ -541,14 +535,49 @@ class AccountPoolManager(
             // 指定了模型族但无任何该族配额，返回 false，严禁穿透回退到 Gemini！
             return false
         }
-        val primary = snapshot.primaryQuotas()
+        val primary = snapshot.primaryQuotas().filter { it.window == QuotaWindow.FIVE_HOUR }
         if (primary.isNotEmpty()) {
             return primary.any { !it.isExhausted && (it.percentage > 0 || it.remainingFraction > 0.0) }
         }
-        if (snapshot.models.isNotEmpty()) {
-            return snapshot.models.any { !it.isExhausted && (it.percentage > 0 || it.remainingFraction > 0.0) }
+        val fiveHourModels = snapshot.models.filter { it.window == QuotaWindow.FIVE_HOUR }
+        if (fiveHourModels.isNotEmpty()) {
+            return fiveHourModels.any { !it.isExhausted && (it.percentage > 0 || it.remainingFraction > 0.0) }
         }
         return true
+    }
+
+    /**
+     * 检查当前账号池内（宿主主账号与所有已勾选备用账号）是否仍有任意账号具备可用的 5 小时额度。
+     * 若全池所有账号的 5 小时额度均已见底或全部遭遇 429 限流，返回 false。
+     */
+    fun hasAnyAccountWithFiveHourQuota(
+        family: String?,
+        modelId: String? = null,
+        clientSource: String? = null
+    ): Boolean {
+        val allAccounts = accountStore.currentAccounts()
+        if (allAccounts.isEmpty()) return false
+
+        val config = configStore.currentConfig.accountPoolRelayConfig
+        val excludedIds = config.excludedAccountIds.toSet()
+
+        val candidateAccounts = mutableListOf<AccountInfo>()
+        val effectiveHost = getEffectiveHostAccount(clientSource = clientSource)
+        if (effectiveHost != null && !excludedIds.contains(effectiveHost.id)) {
+            candidateAccounts.add(effectiveHost)
+        }
+        for (acc in allAccounts) {
+            if (!excludedIds.contains(acc.id) &&
+                (acc.tokens.refreshToken.isNotBlank() || acc.tokens.accessToken.isNotBlank()) &&
+                candidateAccounts.none { it.id == acc.id }
+            ) {
+                candidateAccounts.add(acc)
+            }
+        }
+
+        if (candidateAccounts.isEmpty()) return false
+        val resolvedFamily = family ?: AccountQuotaSnapshot.resolveModelFamily(modelId)
+        return candidateAccounts.any { hasFiveHourQuotaRemaining(it.id, resolvedFamily, modelId) }
     }
 
     /**
@@ -918,7 +947,7 @@ class AccountPoolManager(
                 }
 
                 setHostServingAccount(effectiveHost.id, null, family)
-                effectiveHost
+                null
             }
         }
     }
@@ -1045,7 +1074,8 @@ class AccountPoolManager(
             !activeHostIds.contains(account.id) &&
                     !excludedIds.contains(account.id) &&
                     !isExhaustedForFamily &&
-                    account.tokens.refreshToken.isNotBlank()
+                    account.tokens.refreshToken.isNotBlank() &&
+                    hasFiveHourQuotaRemaining(account.id, family, modelId)
         }
 
         if (candidates.isEmpty()) {
