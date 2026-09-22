@@ -64,6 +64,7 @@ import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
 import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
 import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.HostViewModel
 import com.yuzhiqiang.antigravity.ui.dialogs.HostDiscoveryDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.HostDiscoveryItemState
 import com.yuzhiqiang.antigravity.ui.screens.overview.AddHostDiscoveryCard
@@ -79,32 +80,33 @@ import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 @Composable
 fun OverviewScreen(
     viewModel: AppViewModel,
+    hostViewModel: HostViewModel = org.koin.compose.viewmodel.koinViewModel(),
     modifier: Modifier = Modifier
 ) {
     val s = strings()
     val tourManager = LocalSpotlightTourManager.current
     val isRunning by viewModel.isProxyRunning.collectAsState()
-    val actualPort by viewModel.actualProxyPort.collectAsState()
-    val isInitialDetecting by viewModel.isInitialHostDetecting.collectAsState()
-    val isIdeActive by viewModel.isIdeHostActive.collectAsState()
-    val isIdeRunning by viewModel.isIdeRunning.collectAsState()
-    val isIdeInstalled by viewModel.isIdeInstalled.collectAsState()
-    val isCliActive by viewModel.isCliHostActive.collectAsState()
-    val isCliInstalled by viewModel.isCliInstalled.collectAsState()
-    val isAppActive by viewModel.isAppHostActive.collectAsState()
-    val isAppRunning by viewModel.isAppRunning.collectAsState()
-    val isAppInstalled by viewModel.isAppInstalled.collectAsState()
-    val isExtensionActive by viewModel.isExtensionHostActive.collectAsState()
-    val isExtensionRunning by viewModel.isExtensionRunning.collectAsState()
-    val isExtensionInstalled by viewModel.isExtensionInstalled.collectAsState()
-    val ideDetailedStatus by viewModel.ideDetailedStatus.collectAsState()
-    val appDetailedStatus by viewModel.appDetailedStatus.collectAsState()
-    val cliDetailedStatus by viewModel.cliDetailedStatus.collectAsState()
-    val extensionDetailedStatus by viewModel.extensionDetailedStatus.collectAsState()
+    val actualPort by hostViewModel.actualProxyPort.collectAsState()
+    val isInitialDetecting by hostViewModel.isInitialHostDetecting.collectAsState()
+    val isIdeActive by hostViewModel.isIdeHostActive.collectAsState()
+    val isIdeRunning by hostViewModel.isIdeRunning.collectAsState()
+    val isIdeInstalled by hostViewModel.isIdeInstalled.collectAsState()
+    val isCliActive by hostViewModel.isCliHostActive.collectAsState()
+    val isCliInstalled by hostViewModel.isCliInstalled.collectAsState()
+    val isAppActive by hostViewModel.isAppHostActive.collectAsState()
+    val isAppRunning by hostViewModel.isAppRunning.collectAsState()
+    val isAppInstalled by hostViewModel.isAppInstalled.collectAsState()
+    val isExtensionActive by hostViewModel.isExtensionHostActive.collectAsState()
+    val isExtensionRunning by hostViewModel.isExtensionRunning.collectAsState()
+    val isExtensionInstalled by hostViewModel.isExtensionInstalled.collectAsState()
+    val ideDetailedStatus by hostViewModel.ideDetailedStatus.collectAsState()
+    val appDetailedStatus by hostViewModel.appDetailedStatus.collectAsState()
+    val cliDetailedStatus by hostViewModel.cliDetailedStatus.collectAsState()
+    val extensionDetailedStatus by hostViewModel.extensionDetailedStatus.collectAsState()
     val config by viewModel.config.collectAsState()
-    val hostVersions by viewModel.hostVersionUpdates.collectAsState()
-    val operatingHostKeys by viewModel.operatingHostKeys.collectAsState()
-    val refreshingHostKeys by viewModel.refreshingHostKeys.collectAsState()
+    val hostVersions by hostViewModel.hostVersionUpdates.collectAsState()
+    val operatingHostKeys by hostViewModel.operatingHostKeys.collectAsState()
+    val refreshingHostKeys by hostViewModel.refreshingHostKeys.collectAsState()
     val proxyMetrics by viewModel.proxySummaryMetrics.collectAsState()
     val scrollState = rememberScrollState()
     val address = "127.0.0.1:$actualPort"
@@ -202,13 +204,13 @@ fun OverviewScreen(
                         isAppActive -> s.hostAppActiveDesc
                         else -> s.hostAppOfficialDirectDesc
                     },
-                    onToggle = { viewModel.toggleAppHost() },
+                    onToggle = { hostViewModel.toggleAppHost() },
                     actionLabel = if (isAppRunning) s.hostRestart else if (isAppInstalled) s.hostLaunch else null,
-                    onAction = if (isAppInstalled) ({ viewModel.requestRestartOrLaunchApp(isAppRunning) }) else null,
-                    onKill = if (isAppRunning) ({ viewModel.requestKillApp() }) else null,
+                    onAction = if (isAppInstalled) ({ hostViewModel.requestRestartOrLaunchApp(isAppRunning) }) else null,
+                    onKill = if (isAppRunning) ({ hostViewModel.requestKillApp() }) else null,
                     killLabel = s.hostKill,
-                    onRefresh = { viewModel.refreshHost("app", forceVersionCheck = true) },
-                    onConfigurePath = { viewModel.openHostPathDialog("app", s.hostAppTitle) },
+                    onRefresh = { hostViewModel.refreshHost("app", forceVersionCheck = true) },
+                    onConfigurePath = { hostViewModel.openHostPathDialog("app", s.hostAppTitle) },
                     customPath = config.customHostPaths["app"],
                     isLoading = "app" in operatingHostKeys,
                     isRefreshing = "app" in refreshingHostKeys
@@ -250,13 +252,13 @@ fun OverviewScreen(
                         isIdeActive -> s.hostIdeActiveDesc
                         else -> s.hostOfficialDirectDesc
                     },
-                    onToggle = { viewModel.toggleIdeHost() },
+                    onToggle = { hostViewModel.toggleIdeHost() },
                     actionLabel = if (isIdeRunning) s.hostRestart else if (isIdeInstalled) s.hostLaunch else null,
-                    onAction = if (isIdeInstalled) ({ viewModel.requestRestartOrLaunchIde(isIdeRunning) }) else null,
-                    onKill = if (isIdeRunning) ({ viewModel.requestKillIde() }) else null,
+                    onAction = if (isIdeInstalled) ({ hostViewModel.requestRestartOrLaunchIde(isIdeRunning) }) else null,
+                    onKill = if (isIdeRunning) ({ hostViewModel.requestKillIde() }) else null,
                     killLabel = s.hostKill,
-                    onRefresh = { viewModel.refreshHost("ide", forceVersionCheck = true) },
-                    onConfigurePath = { viewModel.openHostPathDialog("ide", s.hostIdeTitle) },
+                    onRefresh = { hostViewModel.refreshHost("ide", forceVersionCheck = true) },
+                    onConfigurePath = { hostViewModel.openHostPathDialog("ide", s.hostIdeTitle) },
                     customPath = config.customHostPaths["ide"],
                     isLoading = "ide" in operatingHostKeys,
                     isRefreshing = "ide" in refreshingHostKeys
@@ -298,13 +300,13 @@ fun OverviewScreen(
                         isExtensionActive -> s.hostExtensionActiveDesc
                         else -> s.hostExtensionOfficialDirectDesc
                     },
-                    onToggle = { viewModel.toggleExtensionHost() },
+                    onToggle = { hostViewModel.toggleExtensionHost() },
                     actionLabel = if (isExtensionRunning) s.hostRestart else if (isExtensionInstalled) s.hostLaunch else null,
-                    onAction = if (isExtensionInstalled) ({ viewModel.requestRestartOrLaunchExtension(isExtensionRunning) }) else null,
-                    onKill = if (isExtensionRunning) ({ viewModel.requestKillExtension() }) else null,
+                    onAction = if (isExtensionInstalled) ({ hostViewModel.requestRestartOrLaunchExtension(isExtensionRunning) }) else null,
+                    onKill = if (isExtensionRunning) ({ hostViewModel.requestKillExtension() }) else null,
                     killLabel = s.hostKill,
-                    onRefresh = { viewModel.refreshHost("extension", forceVersionCheck = true) },
-                    onConfigurePath = { viewModel.openHostPathDialog("extension", s.hostExtensionTitle) },
+                    onRefresh = { hostViewModel.refreshHost("extension", forceVersionCheck = true) },
+                    onConfigurePath = { hostViewModel.openHostPathDialog("extension", s.hostExtensionTitle) },
                     customPath = config.customHostPaths["extension"],
                     isLoading = "extension" in operatingHostKeys,
                     isRefreshing = "extension" in refreshingHostKeys
@@ -342,11 +344,11 @@ fun OverviewScreen(
                         isCliActive -> s.hostCliActiveDesc
                         else -> s.hostCliOfficialDirectDesc
                     },
-                    onToggle = { viewModel.toggleCliHost() },
+                    onToggle = { hostViewModel.toggleCliHost() },
                     actionLabel = s.hostCopyCliLaunchCommand,
-                    onAction = { viewModel.copyCliLaunchCommand() },
-                    onRefresh = { viewModel.refreshHost("cli", forceVersionCheck = true) },
-                    onConfigurePath = { viewModel.openHostPathDialog("cli", s.hostCliTitle) },
+                    onAction = { hostViewModel.copyCliLaunchCommand() },
+                    onRefresh = { hostViewModel.refreshHost("cli", forceVersionCheck = true) },
+                    onConfigurePath = { hostViewModel.openHostPathDialog("cli", s.hostCliTitle) },
                     customPath = config.customHostPaths["cli"],
                     isLoading = "cli" in operatingHostKeys,
                     isRefreshing = "cli" in refreshingHostKeys
@@ -447,8 +449,8 @@ fun OverviewScreen(
                     HostGridState.ONBOARDING -> {
                         HostOnboardingPanel(
                             onExploreAll = { showDiscoveryDialog = true },
-                            onConfigurePath = { viewModel.openHostPathDialog("extension", s.hostExtensionTitle) },
-                            onCopyCliCommand = { viewModel.copyCliLaunchCommand() }
+                            onConfigurePath = { hostViewModel.openHostPathDialog("extension", s.hostExtensionTitle) },
+                            onCopyCliCommand = { hostViewModel.copyCliLaunchCommand() }
                         )
                     }
 
@@ -579,7 +581,7 @@ fun OverviewScreen(
         ).distinct().forEach { endpoint ->
             ExternalEnvironmentNoticeBanner(
                 endpoint = endpoint,
-                onMigrate = { viewModel.migrateSharedHostEnvironment() }
+                onMigrate = { hostViewModel.migrateSharedHostEnvironment() }
             )
         }
 
@@ -595,29 +597,29 @@ fun OverviewScreen(
                         title = s.hostExtensionTitle,
                         subtitle = s.hostExtensionSubtitle,
                         isInstalled = isExtensionInstalled,
-                        onConfigurePath = { viewModel.openHostPathDialog("extension", s.hostExtensionTitle) }
+                        onConfigurePath = { hostViewModel.openHostPathDialog("extension", s.hostExtensionTitle) }
                     ),
                     HostDiscoveryItemState(
                         key = "app",
                         title = s.hostAppTitle,
                         subtitle = s.hostAppSubtitle,
                         isInstalled = isAppInstalled,
-                        onConfigurePath = { viewModel.openHostPathDialog("app", s.hostAppTitle) }
+                        onConfigurePath = { hostViewModel.openHostPathDialog("app", s.hostAppTitle) }
                     ),
                     HostDiscoveryItemState(
                         key = "ide",
                         title = s.hostIdeTitle,
                         subtitle = s.hostIdeSubtitle,
                         isInstalled = isIdeInstalled,
-                        onConfigurePath = { viewModel.openHostPathDialog("ide", s.hostIdeTitle) }
+                        onConfigurePath = { hostViewModel.openHostPathDialog("ide", s.hostIdeTitle) }
                     ),
                     HostDiscoveryItemState(
                         key = "cli",
                         title = s.hostCliTitle,
                         subtitle = s.hostCliSubtitle,
                         isInstalled = isCliInstalled,
-                        onCopyCommand = { viewModel.copyCliLaunchCommand() },
-                        onConfigurePath = { viewModel.openHostPathDialog("cli", s.hostCliTitle) }
+                        onCopyCommand = { hostViewModel.copyCliLaunchCommand() },
+                        onConfigurePath = { hostViewModel.openHostPathDialog("cli", s.hostCliTitle) }
                     )
                 ),
                 onDismiss = { showDiscoveryDialog = false }

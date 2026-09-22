@@ -38,15 +38,17 @@ import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
 import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
 import com.yuzhiqiang.antigravity.ui.components.tour.SpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
-import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
 
 
 private fun exportAccountsToFile(
-    viewModel: AppViewModel,
+    viewModel: AccountViewModel,
     s: Strings
 ) {
     try {
@@ -63,13 +65,13 @@ private fun exportAccountsToFile(
                     permissionPolicy = AtomicFileWriter.PermissionPolicy.OWNER_ONLY,
                     disallowSymlinks = true
                 ).getOrThrow()
-                viewModel.showNotice(s.accountsExportSuccessNotice(count, finalFile.name), NoticeKind.SUCCESS)
+                UiEventBus.showNotice(s.accountsExportSuccessNotice(count, finalFile.name), NoticeKind.SUCCESS)
             } catch (e: Exception) {
-                viewModel.showNotice(s.accountsExportFailedNotice(e.message ?: s.commonUnknown), NoticeKind.ERROR)
+                UiEventBus.showNotice(s.accountsExportFailedNotice(e.message ?: s.commonUnknown), NoticeKind.ERROR)
             }
         }
     } catch (e: Exception) {
-        viewModel.showNotice(s.accountsExportFailedNotice(e.message ?: s.commonUnknown), NoticeKind.ERROR)
+        UiEventBus.showNotice(s.accountsExportFailedNotice(e.message ?: s.commonUnknown), NoticeKind.ERROR)
     }
 }
 
@@ -87,7 +89,7 @@ internal fun AccountsTopBar(
     onOpenQuotaRefreshConfigDialog: () -> Unit,
     isPrivacyMode: Boolean,
     onTogglePrivacyMode: () -> Unit,
-    viewModel: AppViewModel,
+    viewModel: AccountViewModel,
     s: Strings,
     onOpenClaudeScreeningDialog: () -> Unit = {},
     tourManager: SpotlightTourManager = LocalSpotlightTourManager.current,
@@ -422,7 +424,7 @@ internal fun AccountsTopBar(
                                                 viewModel.accounts.value.count { it.tokens.refreshToken.isNotBlank() }
                                             val exportedJson = viewModel.exportAccountsJson()
                                             if (copyToClipboard(exportedJson)) {
-                                                viewModel.showNotice(
+                                                UiEventBus.showNotice(
                                                     s.accountsExportCopiedNotice(count),
                                                     NoticeKind.SUCCESS
                                                 )

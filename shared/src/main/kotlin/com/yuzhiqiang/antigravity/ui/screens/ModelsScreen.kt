@@ -29,6 +29,8 @@ import com.yuzhiqiang.antigravity.ui.dialogs.*
 import com.yuzhiqiang.antigravity.ui.components.PageHeader
 import com.yuzhiqiang.antigravity.ui.components.StudioGlassSurface
 import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.ModelViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.HostViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
@@ -43,17 +45,19 @@ import kotlinx.coroutines.launch
 @Composable
 fun ModelsScreen(
     viewModel: AppViewModel,
+    modelViewModel: ModelViewModel = org.koin.compose.viewmodel.koinViewModel(),
+    hostViewModel: HostViewModel = org.koin.compose.viewmodel.koinViewModel(),
     modifier: Modifier = Modifier
 ) {
     val tourManager = LocalSpotlightTourManager.current
     val accounts by viewModel.accounts.collectAsState()
     val config by viewModel.config.collectAsState()
-    val officialModels by viewModel.officialModels.collectAsState()
-    val officialModelsError by viewModel.officialModelsError.collectAsState()
-    val isFetchingOfficial by viewModel.isFetchingOfficialModels.collectAsState()
+    val officialModels by modelViewModel.officialModels.collectAsState()
+    val officialModelsError by modelViewModel.officialModelsError.collectAsState()
+    val isFetchingOfficial by modelViewModel.isFetchingOfficialModels.collectAsState()
     val openProviderEditorRequest by viewModel.openProviderEditorRequest.collectAsState()
-    val modelTestStatuses by viewModel.modelTestStatuses.collectAsState()
-    val providerTestingIds by viewModel.providerTestingIds.collectAsState()
+    val modelTestStatuses by modelViewModel.modelTestStatuses.collectAsState()
+    val providerTestingIds by modelViewModel.providerTestingIds.collectAsState()
     val scope = rememberCoroutineScope()
 
     var selectedTabId by remember { mutableStateOf("official") }
@@ -245,8 +249,8 @@ fun ModelsScreen(
                             val startTime = System.currentTimeMillis()
                             try {
                                 isOfficialTestSuccess = false
-                                viewModel.fetchOfficialModels().join()
-                                val errorMessage = viewModel.officialModelsError.value
+                                modelViewModel.fetchOfficialModels().join()
+                                val errorMessage = modelViewModel.officialModelsError.value
                                 val duration = "${System.currentTimeMillis() - startTime}ms"
                                 if (errorMessage == null) {
                                     officialTestSummaryText = s.modelsTestSuccess(duration)
@@ -264,7 +268,7 @@ fun ModelsScreen(
                             }
                         }
                     },
-                    onRefresh = { viewModel.fetchOfficialModels() },
+                    onRefresh = { modelViewModel.fetchOfficialModels() },
                     onViewRawJson = {
                         debugDialogTitle = s.modelsRawJsonTitle
                         debugDialogJson =
@@ -275,13 +279,13 @@ fun ModelsScreen(
                         debugDialogJson =
                             com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe.getFormattedModifiedJson(
                                 config = config,
-                                proxyPort = viewModel.actualProxyPort.value
+                                proxyPort = hostViewModel.actualProxyPort.value
                             )
                     },
                     onToggleGroup = { group ->
                         val allIds = group.variants.map { it.model.catalogModelId }.toSet()
                         val isCurrentlyDisabled = allIds.any { it in config.disabledOfficialCatalogModelIds }
-                        viewModel.toggleOfficialModelGroup(allIds, isCurrentlyDisabled)
+                        modelViewModel.toggleOfficialModelGroup(allIds, isCurrentlyDisabled)
                     },
                     onEditPolicy = { catalogModelId ->
                         policyEditingTarget = CompressionPolicyTargetType.OFFICIAL_CATALOG_MODEL to catalogModelId
@@ -329,14 +333,14 @@ fun ModelsScreen(
                                     confirmLabel = s.commonDelete,
                                     isDestructive = true,
                                     onConfirm = {
-                                        viewModel.deleteProvider(currentProvider.id)
+                                        modelViewModel.deleteProvider(currentProvider.id)
                                         selectedTabId = "official"
                                     }
                                 )
                             )
                         },
                         onTestProvider = {
-                            viewModel.testProviderModels(currentProvider.id)
+                            modelViewModel.testProviderModels(currentProvider.id)
                         },
                         onEditSingleModel = { model ->
                             editingProvider = currentProvider
@@ -351,16 +355,16 @@ fun ModelsScreen(
                                     confirmLabel = s.commonDelete,
                                     isDestructive = true,
                                     onConfirm = {
-                                        viewModel.deleteSingleModel(model.bindingId)
+                                        modelViewModel.deleteSingleModel(model.bindingId)
                                     }
                                 )
                             )
                         },
                         onTestSingleModel = { model ->
-                            viewModel.testSingleModel(model, currentProvider)
+                            modelViewModel.testSingleModel(model, currentProvider)
                         },
                         onToggleModelEnabled = { model ->
-                            viewModel.toggleCustomModel(model.bindingId)
+                            modelViewModel.toggleCustomModel(model.bindingId)
                         },
                         onEditPolicy = { bindingId ->
                             policyEditingTarget = CompressionPolicyTargetType.PROVIDER_MODEL_BINDING to bindingId
@@ -407,9 +411,9 @@ fun ModelsScreen(
                     val updated = models.firstOrNull { model ->
                         model.providerModelId == editingSingleModel?.providerModelId
                     }
-                    updated?.let(viewModel::updateSingleModel) == true
+                    updated?.let(modelViewModel::updateSingleModel) == true
                 } else {
-                    viewModel.saveProvider(provider, models)
+                    modelViewModel.saveProvider(provider, models)
                 }
                 if (saved) {
                     showAddProviderDialog = false
@@ -474,7 +478,7 @@ fun ModelsScreen(
             isCustomModel = isCustomModel,
             onDismiss = { policyEditingTarget = null },
             onSave = { policy ->
-                viewModel.saveCompressionPolicy(targetType, targetId, policy)
+                modelViewModel.saveCompressionPolicy(targetType, targetId, policy)
                 policyEditingTarget = null
             }
         )

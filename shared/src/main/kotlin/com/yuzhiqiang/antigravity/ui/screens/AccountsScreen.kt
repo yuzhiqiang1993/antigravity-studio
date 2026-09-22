@@ -63,6 +63,8 @@ import com.yuzhiqiang.antigravity.ui.dialogs.QuotaRefreshConfigDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.AccountPoolRelayConfigDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.ClaudeScreeningDialog
 import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.HostViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.presentation.NavTab
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
@@ -92,32 +94,35 @@ enum class AccountsSortMode {
 @Composable
 fun AccountsScreen(
     viewModel: AppViewModel,
+    accountViewModel: AccountViewModel = org.koin.compose.viewmodel.koinViewModel(),
+    hostViewModel: HostViewModel = org.koin.compose.viewmodel.koinViewModel(),
+    activityViewModel: com.yuzhiqiang.antigravity.ui.presentation.ActivityViewModel = org.koin.compose.viewmodel.koinViewModel(),
     modifier: Modifier = Modifier
 ) {
     val s = com.yuzhiqiang.antigravity.i18n.currentStrings()
     val tourManager = LocalSpotlightTourManager.current
-    val accounts by viewModel.accounts.collectAsState()
-    val activeAccount by viewModel.activeAccount.collectAsState()
-    val appCliActiveEmail by viewModel.appCliActiveEmail.collectAsState(initial = null)
-    val ideActiveEmail by viewModel.ideActiveEmail.collectAsState(initial = null)
-    val quotas by viewModel.accountQuotas.collectAsState()
-    val isRefreshingQuotas by viewModel.isRefreshingQuotas.collectAsState()
-    val isPrivacyMode by viewModel.isPrivacyMode.collectAsState()
-    val config by viewModel.config.collectAsState()
-    val refreshingAccountIds by viewModel.refreshingAccountIds.collectAsState(initial = emptySet())
-    val isIdeRunning by viewModel.isIdeRunning.collectAsState()
-    val isAppRunning by viewModel.isAppRunning.collectAsState()
-    val isIdeInstalled by viewModel.isIdeInstalled.collectAsState()
-    val isAppInstalled by viewModel.isAppInstalled.collectAsState()
-    val isCliInstalled by viewModel.isCliInstalled.collectAsState()
-    val isAccountSwitching by viewModel.isAccountSwitching.collectAsState()
-    val hostServingAccounts by viewModel.hostServingAccounts.collectAsState()
-    val sessionServingAccounts by viewModel.sessionServingAccounts.collectAsState()
+    val accounts by accountViewModel.accounts.collectAsState()
+    val activeAccount by accountViewModel.activeAccount.collectAsState()
+    val appCliActiveEmail by accountViewModel.appCliActiveEmail.collectAsState(initial = null)
+    val ideActiveEmail by accountViewModel.ideActiveEmail.collectAsState(initial = null)
+    val quotas by accountViewModel.accountQuotas.collectAsState()
+    val isRefreshingQuotas by accountViewModel.isRefreshingQuotas.collectAsState()
+    val isPrivacyMode by activityViewModel.isPrivacyMode.collectAsState()
+    val config by accountViewModel.config.collectAsState()
+    val refreshingAccountIds by accountViewModel.refreshingAccountIds.collectAsState(initial = emptySet())
+    val isIdeRunning by hostViewModel.isIdeRunning.collectAsState()
+    val isAppRunning by hostViewModel.isAppRunning.collectAsState()
+    val isIdeInstalled by hostViewModel.isIdeInstalled.collectAsState()
+    val isAppInstalled by hostViewModel.isAppInstalled.collectAsState()
+    val isCliInstalled by hostViewModel.isCliInstalled.collectAsState()
+    val isAccountSwitching by accountViewModel.isAccountSwitching.collectAsState()
+    val hostServingAccounts by accountViewModel.hostServingAccounts.collectAsState()
+    val sessionServingAccounts by accountViewModel.sessionServingAccounts.collectAsState()
     val lastSwitchApplyToIde = config.lastSwitchApplyToIde
     val lastSwitchApplyToAppCli = config.lastSwitchApplyToAppCli
 
     LaunchedEffect(Unit) {
-        viewModel.syncHostAccounts()
+        accountViewModel.syncHostAccounts()
     }
 
     var showClaudeScreeningDialog by remember { mutableStateOf(false) }
@@ -161,7 +166,7 @@ fun AccountsScreen(
     val servingAccountId = hostServingAccounts[dashboardHostAccount?.id]
     val topRelayAccounts = remember(accounts, quotas, config.accountPoolRelayConfig, dashboardHostAccount, hostServingAccounts) {
         if (isRelayEnabled) {
-            viewModel.getTopRelayBackupAccounts(dashboardHostAccount?.id)
+            accountViewModel.getTopRelayBackupAccounts(dashboardHostAccount?.id)
         } else {
             emptyList()
         }
@@ -249,12 +254,12 @@ fun AccountsScreen(
                 onSortModeChange = { sortMode = it },
                 onAddAccountClick = { showAddDialog = true },
                 isRefreshingQuotas = isRefreshingQuotas,
-                onRefreshAllQuotas = { viewModel.refreshAllQuotas() },
+                onRefreshAllQuotas = { accountViewModel.refreshAllQuotas() },
                 config = config,
                 onOpenQuotaRefreshConfigDialog = { showQuotaRefreshConfigDialog = true },
                 isPrivacyMode = isPrivacyMode,
-                onTogglePrivacyMode = { viewModel.togglePrivacyMode() },
-                viewModel = viewModel,
+                onTogglePrivacyMode = { activityViewModel.togglePrivacyMode() },
+                viewModel = accountViewModel,
                 s = s,
                 onOpenClaudeScreeningDialog = { showClaudeScreeningDialog = true },
                 tourManager = tourManager,
@@ -270,7 +275,7 @@ fun AccountsScreen(
                             isRelaying = isCurrentlyRelaying,
                             isPrivacyMode = isPrivacyMode,
                             onOpenSettings = { showAccountPoolRelayConfigDialog = true },
-                            onToggleEnabled = { viewModel.toggleAccountPoolRelay(it) },
+                            onToggleEnabled = { accountViewModel.toggleAccountPoolRelay(it) },
                             wrapInCard = false,
                             modifier = Modifier.tourAnchor(TourStep.ACCOUNTS_SCHEDULING, tourManager)
                         )
@@ -388,7 +393,7 @@ fun AccountsScreen(
                                                     boundSessionCount = boundSessionCount,
                                                     isInPool = isInPool,
                                                     onResetToHost = if (isServingThis && isCurrentlyRelaying && isFailoverRelay) {
-                                                        { viewModel.resetRelayToHostActive() }
+                                                        { accountViewModel.resetRelayToHostActive() }
                                                     } else null,
                                                     relayStandbyLabel = standbyLabel,
                                                     isSwitching = isAccountSwitching,
@@ -398,29 +403,29 @@ fun AccountsScreen(
                                                         }
                                                     },
                                                     onRefresh = {
-                                                        viewModel.refreshSingleAccountQuota(acc.id)
-                                                        viewModel.refreshAccountTokens(acc.email)
+                                                        accountViewModel.refreshSingleAccountQuota(acc.id)
+                                                        accountViewModel.refreshAccountTokens(acc.email)
                                                     },
                                                     onCopyEmail = {
-                                                        viewModel.showNotice(s.accountsCopiedEmail, NoticeKind.SUCCESS)
+                                                        UiEventBus.showNotice(s.accountsCopiedEmail, NoticeKind.SUCCESS)
                                                     },
                                                     onCopyToken = {
                                                         if (copyToClipboard(acc.tokens.refreshToken)) {
-                                                            viewModel.showNotice(s.accountsCopyToken, NoticeKind.SUCCESS)
+                                                            UiEventBus.showNotice(s.accountsCopyToken, NoticeKind.SUCCESS)
                                                         }
                                                     },
                                                     onConfigureProxy = {
                                                         accountToConfigureProxy = acc
                                                     },
                                                     onDelete = {
-                                                        viewModel.showConfirmDialog(
+                                                        UiEventBus.showConfirmDialog(
                                                             UiEventBus.ConfirmDialogState(
                                                                 title = s.accountsDeleteConfirmTitle,
                                                                 message = s.accountsDeleteConfirmMsg(acc.email),
                                                                 confirmLabel = s.accountsDeleteConfirmBtn,
                                                                 isDestructive = true,
                                                                 onConfirm = {
-                                                                    viewModel.removeAccount(acc.id)
+                                                                    accountViewModel.removeAccount(acc.id)
                                                                 }
                                                             )
                                                         )
@@ -442,14 +447,14 @@ fun AccountsScreen(
 
     if (showAddDialog) {
         AddAccountDialog(
-            viewModel = viewModel,
+            viewModel = accountViewModel,
             onDismiss = { showAddDialog = false }
         )
     }
 
     if (showQuotaRefreshConfigDialog) {
         QuotaRefreshConfigDialog(
-            viewModel = viewModel,
+            viewModel = accountViewModel,
             onDismiss = { showQuotaRefreshConfigDialog = false }
         )
     }
@@ -466,7 +471,7 @@ fun AccountsScreen(
             quotas = quotas,
             isPrivacyMode = isPrivacyMode,
             onSave = { newConfig ->
-                viewModel.saveAccountPoolRelayConfig(newConfig)
+                accountViewModel.saveAccountPoolRelayConfig(newConfig)
             },
             onDismiss = { showAccountPoolRelayConfigDialog = false }
         )
@@ -474,7 +479,7 @@ fun AccountsScreen(
 
     if (showClaudeScreeningDialog) {
         ClaudeScreeningDialog(
-            viewModel = viewModel,
+            accountViewModel = accountViewModel,
             accounts = accounts,
             isPrivacyMode = isPrivacyMode,
             onDismiss = { showClaudeScreeningDialog = false }
@@ -499,9 +504,9 @@ fun AccountsScreen(
             onConfirm = { applyToIde, applyToAppCli, restartIde, restartApp, rememberChoice ->
                 if (!isAccountSwitching) {
                     if (rememberChoice) {
-                        viewModel.saveLastSwitchChoice(applyToIde, applyToAppCli)
+                        accountViewModel.saveLastSwitchChoice(applyToIde, applyToAppCli)
                     }
-                    viewModel.switchAccount(targetAcc, applyToIde, applyToAppCli, restartIde, restartApp)
+                    accountViewModel.switchAccount(targetAcc, applyToIde, applyToAppCli, restartIde, restartApp)
                     accountToSwitch = null
                 }
             },
@@ -518,7 +523,7 @@ fun AccountsScreen(
             account = acc,
             onDismiss = { accountToConfigureProxy = null },
             onSave = { newConfig ->
-                viewModel.updateAccountProxyConfig(acc.id, newConfig)
+                accountViewModel.updateAccountProxyConfig(acc.id, newConfig)
                 accountToConfigureProxy = null
             }
         )

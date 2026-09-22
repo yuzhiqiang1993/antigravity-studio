@@ -32,7 +32,7 @@ import com.yuzhiqiang.antigravity.ui.components.StudioSegmentedControl
 import com.yuzhiqiang.antigravity.ui.components.StudioTabItem
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
 import com.yuzhiqiang.antigravity.ui.components.StudioTextField
-import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 
 private enum class IntervalUnit(val multiplierSeconds: Int) {
@@ -147,7 +147,7 @@ private fun IntervalPresetChip(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QuotaRefreshConfigDialog(
-    viewModel: AppViewModel,
+    viewModel: AccountViewModel,
     onDismiss: () -> Unit
 ) {
     val s = strings()

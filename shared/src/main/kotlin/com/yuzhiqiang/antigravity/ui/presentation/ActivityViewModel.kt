@@ -22,4 +22,5 @@ class ActivityViewModel(
     fun setActivityPage(page: Int) = delegate.setPage(page)
     fun setActivityPageSize(size: Int) = delegate.setPageSize(size)
     fun jumpToLatestActivityPage() = delegate.jumpToLatestPage()
+    fun togglePrivacyMode() = delegate.togglePrivacyMode()
 }

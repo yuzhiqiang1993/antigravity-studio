@@ -87,4 +87,26 @@ val appModule = module {
             sessionRepository = get()
         )
     }
+    viewModel {
+        com.yuzhiqiang.antigravity.ui.presentation.HostViewModel(
+            configStore = get(),
+            proxyServer = get()
+        )
+    }
+    viewModel {
+        com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel(
+            configStore = get(),
+            accountStore = get(),
+            googleAuthService = get(),
+            accountPoolManager = get(),
+            quotaFetchService = get()
+        )
+    }
+    viewModel {
+        com.yuzhiqiang.antigravity.ui.presentation.ModelViewModel(
+            configStore = get(),
+            accountStore = get(),
+            googleAuthService = get()
+        )
+    }
 }

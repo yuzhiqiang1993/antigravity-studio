@@ -35,7 +35,8 @@ import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.ui.components.StudioCard
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
 import com.yuzhiqiang.antigravity.ui.components.StudioTextField
-import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
@@ -53,7 +54,7 @@ private fun pickJsonFile(s: com.yuzhiqiang.antigravity.i18n.Strings = com.yuzhiq
 
 @Composable
 fun AddAccountDialog(
-    viewModel: AppViewModel,
+    viewModel: AccountViewModel,
     onDismiss: () -> Unit
 ) {
     val s = strings()
@@ -159,7 +160,7 @@ fun AddAccountDialog(
                             onSubmitManualCallback = { callbackUrl ->
                                 val success = viewModel.submitManualOAuthCallback(callbackUrl)
                                 if (!success) {
-                                    viewModel.showNotice(s.accountsAddInvalidAuthCode, NoticeKind.ERROR)
+                                    UiEventBus.showNotice(s.accountsAddInvalidAuthCode, NoticeKind.ERROR)
                                 }
                             },
                             onCancel = {

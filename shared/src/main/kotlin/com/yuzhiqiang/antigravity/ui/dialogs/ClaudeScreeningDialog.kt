@@ -33,7 +33,9 @@ import com.yuzhiqiang.antigravity.services.account.AccountClaudeScreeningState
 import com.yuzhiqiang.antigravity.services.account.ClaudeScreeningService
 import com.yuzhiqiang.antigravity.services.account.ClaudeScreeningStatus
 import com.yuzhiqiang.antigravity.ui.components.*
-import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.ModelViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioBadgeColors
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
@@ -42,7 +44,8 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun ClaudeScreeningDialog(
-    viewModel: AppViewModel,
+    accountViewModel: AccountViewModel,
+    modelViewModel: ModelViewModel = org.koin.compose.viewmodel.koinViewModel(),
     accounts: List<AccountInfo>,
     isPrivacyMode: Boolean,
     onDismiss: () -> Unit
@@ -50,11 +53,11 @@ fun ClaudeScreeningDialog(
     val s = currentStrings()
     val isDark = MaterialTheme.isDark
     val scope = rememberCoroutineScope()
-    val progress by viewModel.claudeScreeningService.progress.collectAsState()
-    val officialModels by viewModel.officialModels.collectAsState()
+    val progress by accountViewModel.claudeScreeningService.progress.collectAsState()
+    val officialModels by modelViewModel.officialModels.collectAsState()
     val probeModels by OfficialCatalogProbe.officialModelsFlow.collectAsState()
-    val isFetchingOfficialModels by viewModel.isFetchingOfficialModels.collectAsState()
-    val officialModelsError by viewModel.officialModelsError.collectAsState()
+    val isFetchingOfficialModels by modelViewModel.isFetchingOfficialModels.collectAsState()
+    val officialModelsError by modelViewModel.officialModelsError.collectAsState()
 
     val availableClaudeModels = remember(officialModels, probeModels) {
         val combined = officialModels.ifEmpty { probeModels }.ifEmpty { OfficialCatalogProbe.lastParsedModels }
@@ -66,9 +69,9 @@ fun ClaudeScreeningDialog(
 
     LaunchedEffect(Unit) {
         if (availableClaudeModels.isEmpty() && !isFetchingOfficialModels) {
-            viewModel.fetchOfficialClaudeModels()
+            accountViewModel.fetchOfficialClaudeModels()
         }
-        viewModel.claudeScreeningService.prepareScreening(
+        accountViewModel.claudeScreeningService.prepareScreening(
             accounts = accounts,
             defaultRounds = testRounds,
             modelCount = availableClaudeModels.size.coerceAtLeast(1)
@@ -80,7 +83,7 @@ fun ClaudeScreeningDialog(
             val allIds = availableClaudeModels.map { it.id }.toSet()
             val validSelected = selectedModelIds.filter { it in allIds }.toSet()
             selectedModelIds = if (validSelected.isNotEmpty()) validSelected else allIds
-            viewModel.claudeScreeningService.prepareScreening(
+            accountViewModel.claudeScreeningService.prepareScreening(
                 accounts = accounts,
                 defaultRounds = testRounds,
                 modelCount = selectedModelIds.size.coerceAtLeast(1)
@@ -211,8 +214,8 @@ fun ClaudeScreeningDialog(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 11.sp
                                     )
-                                    IconButton(
-                                        onClick = { viewModel.fetchOfficialClaudeModels() },
+                                     IconButton(
+                                        onClick = { accountViewModel.fetchOfficialClaudeModels() },
                                         modifier = Modifier.size(24.dp)
                                     ) {
                                         Icon(
@@ -234,14 +237,14 @@ fun ClaudeScreeningDialog(
                                                     if (selectedModelIds.size > 1) {
                                                         val next = selectedModelIds - modelOption.id
                                                         selectedModelIds = next
-                                                        viewModel.claudeScreeningService.prepareScreening(accounts, testRounds, next.size)
+                                                        accountViewModel.claudeScreeningService.prepareScreening(accounts, testRounds, next.size)
                                                     } else {
-                                                        viewModel.showNotice(s.accountsClaudeScreeningSelectAtLeastOneModel, NoticeKind.WARNING)
+                                                        UiEventBus.showNotice(s.accountsClaudeScreeningSelectAtLeastOneModel, NoticeKind.WARNING)
                                                     }
                                                 } else {
                                                     val next = selectedModelIds + modelOption.id
                                                     selectedModelIds = next
-                                                    viewModel.claudeScreeningService.prepareScreening(accounts, testRounds, next.size)
+                                                    accountViewModel.claudeScreeningService.prepareScreening(accounts, testRounds, next.size)
                                                 }
                                             }
                                         },
@@ -291,7 +294,7 @@ fun ClaudeScreeningDialog(
                                 onClick = {
                                     if (!progress.isRunning) {
                                         testRounds = r
-                                        viewModel.claudeScreeningService.prepareScreening(accounts, r, selectedModelIds.size)
+                                        accountViewModel.claudeScreeningService.prepareScreening(accounts, r, selectedModelIds.size)
                                     }
                                 },
                                 enabled = !progress.isRunning,
@@ -329,7 +332,7 @@ fun ClaudeScreeningDialog(
                             checked = allSelected,
                             onCheckedChange = {
                                 if (!progress.isRunning) {
-                                    viewModel.claudeScreeningService.setAllSelected(it)
+                                    accountViewModel.claudeScreeningService.setAllSelected(it)
                                 }
                             },
                             enabled = !progress.isRunning
@@ -398,7 +401,7 @@ fun ClaudeScreeningDialog(
                                     checked = state.isSelected,
                                     onCheckedChange = {
                                         if (!progress.isRunning) {
-                                            viewModel.claudeScreeningService.toggleAccountSelection(acc.id, it)
+                                            accountViewModel.claudeScreeningService.toggleAccountSelection(acc.id, it)
                                         }
                                     },
                                     enabled = !progress.isRunning
@@ -561,8 +564,8 @@ fun ClaudeScreeningDialog(
                             text = s.accountsClaudeScreeningApply,
                             onClick = {
                                 scope.launch {
-                                    val count = viewModel.claudeScreeningService.applyScreeningResults().getOrDefault(0)
-                                    viewModel.showNotice("已保存 $count 个账号的检测结果", NoticeKind.SUCCESS)
+                                    val count = accountViewModel.claudeScreeningService.applyScreeningResults().getOrDefault(0)
+                                    UiEventBus.showNotice("已保存 $count 个账号的检测结果", NoticeKind.SUCCESS)
                                 }
                             }
                         )
@@ -580,7 +583,7 @@ fun ClaudeScreeningDialog(
                             StudioButton(
                                 text = s.accountsClaudeScreeningStop,
                                 icon = Icons.Outlined.Stop,
-                                onClick = { viewModel.stopClaudeScreening() },
+                                onClick = { accountViewModel.stopClaudeScreening() },
                                 containerColor = MaterialTheme.colorScheme.error
                             )
                         } else {
@@ -590,7 +593,7 @@ fun ClaudeScreeningDialog(
                                 onClick = {
                                     val targetModels = availableClaudeModels
                                         .filter { selectedModelIds.contains(it.id) }
-                                    viewModel.startClaudeScreening(
+                                    accountViewModel.startClaudeScreening(
                                         accounts = accounts,
                                         selectedModels = targetModels,
                                         rounds = testRounds
