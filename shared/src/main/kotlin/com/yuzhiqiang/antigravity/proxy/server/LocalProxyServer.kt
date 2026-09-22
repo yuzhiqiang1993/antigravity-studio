@@ -757,12 +757,14 @@ class LocalProxyServer(
         internal fun isTrustedOrigin(origin: String?): Boolean {
             if (origin.isNullOrBlank() || origin.trim().lowercase() == "null") return true
             val lower = origin.trim().lowercase()
-            return lower.startsWith("http://127.0.0.1") ||
-                    lower.startsWith("http://localhost") ||
-                    lower.startsWith("https://127.0.0.1") ||
-                    lower.startsWith("https://localhost") ||
-                    lower.startsWith("vscode-webview://") ||
-                    lower.startsWith("chrome-extension://")
+            // 扩展来源沿用既有兼容策略，HTTP(S) 必须精确匹配 host，不能匹配字符串前缀。
+            if (lower.startsWith("vscode-webview://") || lower.startsWith("chrome-extension://")) return true
+            val uri = try { java.net.URI(lower) } catch (_: java.net.URISyntaxException) { return false }
+            if (uri.scheme !in setOf("http", "https") || uri.rawUserInfo != null ||
+                !uri.rawPath.isNullOrEmpty() || uri.rawQuery != null || uri.rawFragment != null ||
+                uri.port != -1 && uri.port !in 1..65535 || uri.rawAuthority?.endsWith(':') == true
+            ) return false
+            return uri.host in setOf("localhost", "127.0.0.1", "[::1]")
         }
 
         internal fun applyCorsHeaders(call: ApplicationCall) {

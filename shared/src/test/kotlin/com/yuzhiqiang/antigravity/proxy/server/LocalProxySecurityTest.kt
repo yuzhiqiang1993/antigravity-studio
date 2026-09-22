@@ -48,6 +48,19 @@ class LocalProxySecurityTest {
     }
 
     @Test
+    fun originRequiresExactLoopbackHostAndValidAuthority() {
+        listOf("http://localhost.evil.example", "http://127.0.0.1.evil.example",
+            "https://localhost@evil.example", "http://user@localhost", "http://localhost/path",
+            "http://localhost?x=1", "http://localhost#x", "http://localhost:abc",
+            "http://localhost:", "http://localhost:65536", "http://localhost:0", "http://[::1").forEach {
+            assertFalse(LocalProxyServer.isTrustedOrigin(it), it)
+        }
+        listOf("http://localhost", "https://127.0.0.1:443", "http://[::1]:8080", "HTTP://LOCALHOST:1234").forEach {
+            assertTrue(LocalProxyServer.isTrustedOrigin(it), it)
+        }
+    }
+
+    @Test
     fun testLocalProxyBlocksUntrustedHostAndOrigin() {
         val root = File.createTempFile("security-test-", ".dir").apply {
             delete()
@@ -77,6 +90,13 @@ class LocalProxySecurityTest {
                     mapOf("Origin" to "https://malicious.com")
                 )
                 assertEquals(403, evilOriginCode)
+
+                val (suffixOriginCode, suffixHeaders) = sendRawRequest(
+                    port, "OPTIONS", "/v1/chat/completions",
+                    mapOf("Origin" to "http://localhost.evil.example")
+                )
+                assertEquals(403, suffixOriginCode)
+                assertNull(suffixHeaders["access-control-allow-origin"])
 
                 // 4. DNS Rebinding 恶意 Host 头 -> 403 Forbidden
                 val (rebindCode, _) = sendRawRequest(
