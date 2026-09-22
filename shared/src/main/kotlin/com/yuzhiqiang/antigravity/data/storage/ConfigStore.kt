@@ -46,6 +46,7 @@ class ConfigStore(
     val currentConfig: AppConfig
         get() = _configState.value
 
+    @Synchronized
     fun loadConfig(): AppConfig {
         _loadError.value = null
         configuredPathError?.let { error ->

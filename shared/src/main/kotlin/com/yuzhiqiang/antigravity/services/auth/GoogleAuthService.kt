@@ -26,7 +26,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -80,6 +82,7 @@ class GoogleAuthService(
     private val isClosed = java.util.concurrent.atomic.AtomicBoolean(false)
     private var currentOAuthDeferred: CompletableDeferred<String>? = null
     private var currentOAuthServer: EmbeddedServer<*, *>? = null
+    private val refreshMutexes = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
 
     fun submitManualCallback(urlOrCode: String): Boolean {
         val trimmed = urlOrCode.trim()
@@ -153,8 +156,11 @@ class GoogleAuthService(
                 "&access_type=offline" +
                 "&prompt=consent"
 
-        val codeDeferred = CompletableDeferred<String>()
-        currentOAuthDeferred = codeDeferred
+        val codeDeferred = synchronized(oauthLifecycleLock) {
+            val deferred = CompletableDeferred<String>()
+            currentOAuthDeferred = deferred
+            deferred
+        }
         var server: EmbeddedServer<*, *>? = null
 
         try {
@@ -212,7 +218,10 @@ class GoogleAuthService(
             }
 
             val accountInfo = AccountInfo(
-                id = "acc_${userInfo.email.hashCode().toUInt().toString(16)}",
+                id = "acc_" + java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(userInfo.email.lowercase().toByteArray())
+                    .take(8)
+                    .joinToString("") { "%02x".format(it) },
                 profile = AccountProfile(
                     email = userInfo.email,
                     name = userInfo.name,
@@ -260,7 +269,10 @@ class GoogleAuthService(
         val picture = userInfoResult.getOrNull()?.picture
 
         val accountInfo = AccountInfo(
-            id = "acc_${email.hashCode().toUInt().toString(16)}",
+            id = "acc_" + java.security.MessageDigest.getInstance("SHA-256")
+                .digest(email.lowercase().toByteArray())
+                .take(8)
+                .joinToString("") { "%02x".format(it) },
             profile = AccountProfile(
                 email = email,
                 name = name,
@@ -359,55 +371,59 @@ class GoogleAuthService(
      * 使用 Refresh Token 刷新获取新的 Access Token
      */
     suspend fun refreshAccessToken(refreshToken: String, account: com.yuzhiqiang.antigravity.domain.model.account.AccountInfo? = null): Result<OAuthTokens> = withContext(Dispatchers.IO) {
-        try {
-            val jitter = kotlin.random.Random.nextLong(200L, 800L)
-            kotlinx.coroutines.delay(jitter)
-            val client = if (account != null) {
-                com.yuzhiqiang.antigravity.network.AccountHttpClientRegistry.getApiClient(account)
-            } else {
-                httpClient
-            }
-            val responseText: String = client.submitForm(
-                url = TOKEN_URL,
-                formParameters = Parameters.build {
-                    append("client_id", CLIENT_ID)
-                    append("client_secret", CLIENT_SECRET)
-                    append("refresh_token", refreshToken)
-                    append("grant_type", "refresh_token")
+        val mutexKey = account?.email ?: refreshToken
+        val mutex = refreshMutexes.getOrPut(mutexKey) { Mutex() }
+        mutex.withLock {
+            try {
+                val jitter = kotlin.random.Random.nextLong(200L, 800L)
+                kotlinx.coroutines.delay(jitter)
+                val client = if (account != null) {
+                    com.yuzhiqiang.antigravity.network.AccountHttpClientRegistry.getApiClient(account)
+                } else {
+                    httpClient
                 }
-            ).body()
+                val responseText: String = client.submitForm(
+                    url = TOKEN_URL,
+                    formParameters = Parameters.build {
+                        append("client_id", CLIENT_ID)
+                        append("client_secret", CLIENT_SECRET)
+                        append("refresh_token", refreshToken)
+                        append("grant_type", "refresh_token")
+                    }
+                ).body()
 
-            val root = json.parseToJsonElement(responseText) as? JsonObject
-                ?: return@withContext Result.failure(IllegalStateException("Google Token 响应非合法 JSON"))
+                val root = json.parseToJsonElement(responseText) as? JsonObject
+                    ?: return@withContext Result.failure(IllegalStateException("Google Token 响应非合法 JSON"))
 
-            val errorMsg = root["error_description"]?.jsonPrimitive?.contentOrNull
-                ?: root["error"]?.jsonPrimitive?.contentOrNull
-            if (errorMsg != null) {
-                return@withContext Result.failure(IllegalStateException("Token 已失效或已被 Google 撤销 ($errorMsg)"))
-            }
+                val errorMsg = root["error_description"]?.jsonPrimitive?.contentOrNull
+                    ?: root["error"]?.jsonPrimitive?.contentOrNull
+                if (errorMsg != null) {
+                    return@withContext Result.failure(IllegalStateException("Token 已失效或已被 Google 撤销 ($errorMsg)"))
+                }
 
-            val accessToken = root["access_token"]?.jsonPrimitive?.contentOrNull
-                ?: return@withContext Result.failure(IllegalStateException("Google 响应中缺少 access_token"))
-            val newRefreshToken = root["refresh_token"]?.jsonPrimitive?.contentOrNull ?: refreshToken
-            val expiresIn = root["expires_in"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 3600L
-            val tokenType = root["token_type"]?.jsonPrimitive?.contentOrNull ?: "Bearer"
-            val idToken = root["id_token"]?.jsonPrimitive?.contentOrNull
+                val accessToken = root["access_token"]?.jsonPrimitive?.contentOrNull
+                    ?: return@withContext Result.failure(IllegalStateException("Google 响应中缺少 access_token"))
+                val newRefreshToken = root["refresh_token"]?.jsonPrimitive?.contentOrNull ?: refreshToken
+                val expiresIn = root["expires_in"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 3600L
+                val tokenType = root["token_type"]?.jsonPrimitive?.contentOrNull ?: "Bearer"
+                val idToken = root["id_token"]?.jsonPrimitive?.contentOrNull
 
 
-            val expiryTimestamp = System.currentTimeMillis() / 1000L + expiresIn
-            Result.success(
-                OAuthTokens(
-                    accessToken = accessToken,
-                    refreshToken = newRefreshToken,
-                    expiryTimestamp = expiryTimestamp,
-                    tokenType = tokenType,
-                    idToken = idToken
+                val expiryTimestamp = System.currentTimeMillis() / 1000L + expiresIn
+                Result.success(
+                    OAuthTokens(
+                        accessToken = accessToken,
+                        refreshToken = newRefreshToken,
+                        expiryTimestamp = expiryTimestamp,
+                        tokenType = tokenType,
+                        idToken = idToken
+                    )
                 )
-            )
-        } catch (error: kotlinx.coroutines.CancellationException) {
-            throw error
-        } catch (e: Exception) {
-            Result.failure(IllegalStateException(e.message ?: "刷新 OAuth Token 失败", e))
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (e: Exception) {
+                Result.failure(IllegalStateException(e.message ?: "刷新 OAuth Token 失败", e))
+            }
         }
     }
 

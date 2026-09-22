@@ -607,7 +607,10 @@ class ClaudeScreeningService(
                                         if (!tokenRefreshed && account.tokens.refreshToken.isNotBlank() && attemptCount < 2) {
                                             tokenRefreshed = true
                                             onProgress(currentStep, totalSteps, "遇到 401，正在刷新 Token...")
-                                            val refreshResult = googleAuthService.refreshAccessToken(account.tokens.refreshToken)
+                                            val latestRefreshToken = accountStore.currentAccounts()
+                                                .firstOrNull { it.email == account.email }?.tokens?.refreshToken
+                                                ?: account.tokens.refreshToken
+                                            val refreshResult = googleAuthService.refreshAccessToken(latestRefreshToken)
                                             if (refreshResult.isSuccess) {
                                                 val newTokens = refreshResult.getOrThrow()
                                                 token = newTokens.accessToken
