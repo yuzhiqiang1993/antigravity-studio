@@ -139,6 +139,12 @@ interface SettingsStrings {
     val settingsUsageAndLogsTitle: String
     val settingsStorageCardTitle: String
     val settingsActivityHistoryCleared: String
+    val settingsActivityPersistenceTitle: String
+    val settingsActivityPersistenceDesc: String
+    val settingsActivityRetentionTitle: String
+    fun settingsActivityRetentionDesc(databaseSize: String): String
+    val settingsActivityClearDatabase: String
+    val settingsCustomPricingFileDialogTitle: String
 
     // Doctor Diagnostics
 }
@@ -293,6 +299,12 @@ object SettingsStringsZh : SettingsStrings {
     override val settingsUsageAndLogsTitle = "用量与日志"
     override val settingsStorageCardTitle = "数据存储"
     override val settingsActivityHistoryCleared = "已清空本地历史调用日志"
+    override val settingsActivityPersistenceTitle = "本地调用日志持久化 (Room)"
+    override val settingsActivityPersistenceDesc = "利用本地 Room/SQLite 数据库持久化保存请求链路与测速历史，重启后依然可查"
+    override val settingsActivityRetentionTitle = "日志最多保留天数"
+    override fun settingsActivityRetentionDesc(databaseSize: String) = "超出设定天数的历史数据将自动清理（当前数据库文件：$databaseSize）"
+    override val settingsActivityClearDatabase = "清空数据库"
+    override val settingsCustomPricingFileDialogTitle = "选择 LiteLLM 定价 JSON 文件"
 
 }
 
@@ -455,5 +467,11 @@ object SettingsStringsEn : SettingsStrings {
     override val settingsUsageAndLogsTitle = "Usage & Activity Logs"
     override val settingsStorageCardTitle = "Data Storage"
     override val settingsActivityHistoryCleared = "Local activity history logs cleared"
+    override val settingsActivityPersistenceTitle = "Persist local activity logs (Room)"
+    override val settingsActivityPersistenceDesc = "Save request traces and speed test history in a local Room/SQLite database, available after restart"
+    override val settingsActivityRetentionTitle = "Maximum log retention days"
+    override fun settingsActivityRetentionDesc(databaseSize: String) = "History older than the retention period is automatically deleted (current database size: $databaseSize)"
+    override val settingsActivityClearDatabase = "Clear database"
+    override val settingsCustomPricingFileDialogTitle = "Select LiteLLM pricing JSON file"
 
 }

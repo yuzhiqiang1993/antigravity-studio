@@ -167,6 +167,8 @@ interface ActivityStrings {
     val activityErrorSourceStudioAdapter: String
     val activityErrorSourceStudioProxy: String
     val activityDetailCopyJson: String
+    val activityDetailCopyCurl: String
+    val activityDetailCurlCopied: String
     val activityDetailCopyError: String
     val activityRetryCount: String
     fun activityRetryBadge(count: Int): String
@@ -396,6 +398,8 @@ object ActivityStringsZh : ActivityStrings {
     override val activityErrorSourceStudioAdapter = "Studio 协议适配"
     override val activityErrorSourceStudioProxy = "Studio 代理内部"
     override val activityDetailCopyJson = "复制完整 JSON"
+    override val activityDetailCopyCurl = "复制 cURL"
+    override val activityDetailCurlCopied = "已复制 cURL 调试命令"
     override val activityDetailCopyError = "复制错误信息"
     override val activityRetryCount = "重试次数"
     override fun activityRetryBadge(count: Int) = "重试 $count 次"
@@ -628,6 +632,8 @@ object ActivityStringsEn : ActivityStrings {
     override val activityErrorSourceStudioAdapter = "Studio protocol adapter"
     override val activityErrorSourceStudioProxy = "Studio proxy internals"
     override val activityDetailCopyJson = "Copy Full JSON"
+    override val activityDetailCopyCurl = "Copy cURL"
+    override val activityDetailCurlCopied = "cURL debug command copied"
     override val activityDetailCopyError = "Copy Error Message"
     override val activityRetryCount = "Retry Count"
     override fun activityRetryBadge(count: Int) = "Retry ×$count"

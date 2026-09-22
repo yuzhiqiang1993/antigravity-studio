@@ -197,7 +197,7 @@ fun ClaudeScreeningDialog(
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                     Text(
-                                        text = "正在从官方账号同步模型...",
+                                        text = s.accountsClaudeScreeningSyncingModels,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.primary,
                                         fontSize = 11.sp
@@ -209,7 +209,7 @@ fun ClaudeScreeningDialog(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = "暂无官方 Claude 模型",
+                                        text = s.accountsClaudeScreeningNoModels,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 11.sp
@@ -220,7 +220,7 @@ fun ClaudeScreeningDialog(
                                     ) {
                                         Icon(
                                             Icons.Outlined.Refresh,
-                                            contentDescription = "重新拉取官方模型",
+                                            contentDescription = s.accountsClaudeScreeningRefreshModels,
                                             modifier = Modifier.size(15.dp),
                                             tint = MaterialTheme.colorScheme.primary
                                         )
@@ -300,7 +300,7 @@ fun ClaudeScreeningDialog(
                                 enabled = !progress.isRunning,
                                 label = {
                                     Text(
-                                        text = if (r == 3) "3次 (推荐)" else "${r}次",
+                                        text = s.accountsClaudeScreeningRoundOption(r, r == 3),
                                         fontSize = 11.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                                     )
@@ -338,7 +338,7 @@ fun ClaudeScreeningDialog(
                             enabled = !progress.isRunning
                         )
                         Text(
-                            text = "选择待检测账号 (${progress.totalCount}/${accounts.size})",
+                            text = s.accountsClaudeScreeningSelectAccounts(progress.totalCount, accounts.size),
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -446,7 +446,7 @@ fun ClaudeScreeningDialog(
                             when (state.status) {
                                 ClaudeScreeningStatus.PENDING -> {
                                     Text(
-                                        text = "待测试",
+                                        text = s.accountsClaudeScreeningStatusPending,
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -514,7 +514,7 @@ fun ClaudeScreeningDialog(
                                                     tint = MaterialTheme.colorScheme.tertiary
                                                 )
                                                 Text(
-                                                    text = "偶发限流",
+                                                    text = s.accountsClaudeScreeningStatusOccasionalRateLimit,
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = MaterialTheme.colorScheme.onTertiaryContainer
@@ -539,7 +539,7 @@ fun ClaudeScreeningDialog(
                                                     tint = MaterialTheme.colorScheme.error
                                                 )
                                                 Text(
-                                                    text = if (state.isRateLimited) "首次限流" else s.accountsClaudeScreeningStatusFailed,
+                                                    text = if (state.isRateLimited) s.accountsClaudeScreeningStatusFirstRateLimit else s.accountsClaudeScreeningStatusFailed,
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = MaterialTheme.colorScheme.onErrorContainer
@@ -565,7 +565,7 @@ fun ClaudeScreeningDialog(
                             onClick = {
                                 scope.launch {
                                     val count = accountViewModel.claudeScreeningService.applyScreeningResults().getOrDefault(0)
-                                    UiEventBus.showNotice("已保存 $count 个账号的检测结果", NoticeKind.SUCCESS)
+                                    UiEventBus.showNotice(s.accountsClaudeScreeningResultsSaved(count), NoticeKind.SUCCESS)
                                 }
                             }
                         )
@@ -575,7 +575,7 @@ fun ClaudeScreeningDialog(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         StudioOutlinedButton(
-                            text = if (progress.isRunning) "后台运行" else s.commonClose,
+                            text = if (progress.isRunning) s.accountsClaudeScreeningRunInBackground else s.commonClose,
                             onClick = onDismiss
                         )
 

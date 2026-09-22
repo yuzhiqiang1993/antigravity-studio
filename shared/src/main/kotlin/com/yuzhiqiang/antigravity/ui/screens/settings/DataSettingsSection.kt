@@ -146,7 +146,7 @@ fun DataSettingsSection(
                         }
                         OutlinedButton(
                             onClick = {
-                                val picked = pickPricingJsonFile()
+                                val picked = pickPricingJsonFile(s.settingsCustomPricingFileDialogTitle)
                                 if (picked != null) {
                                     onUpdateCustomPricing(picked)
                                 }
@@ -184,8 +184,8 @@ fun DataSettingsSection(
                 // 日志持久化开关
                 SettingRow(
                     icon = Icons.Outlined.BarChart,
-                    title = "本地调用日志持久化 (Room)",
-                    description = "利用本地 Room/SQLite 数据库持久化保存请求链路与测速历史，重启后依然可查",
+                    title = s.settingsActivityPersistenceTitle,
+                    description = s.settingsActivityPersistenceDesc,
                     modifier = Modifier.padding(vertical = 2.dp)
                 ) {
                     StudioSwitch(
@@ -200,8 +200,8 @@ fun DataSettingsSection(
                     // 日志保留天数 (1~30天，默认7天)
                     SettingRow(
                         icon = Icons.Outlined.Folder,
-                        title = "日志最多保留天数",
-                        description = "超出设定天数的历史数据将自动清理（当前数据库文件：${com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager.getDatabaseFileSizeFormatted()}）",
+                        title = s.settingsActivityRetentionTitle,
+                        description = s.settingsActivityRetentionDesc(com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager.getDatabaseFileSizeFormatted()),
                         modifier = Modifier.padding(vertical = 4.dp)
                     ) {
                         Row(
@@ -221,7 +221,7 @@ fun DataSettingsSection(
                                     )
                                 ) {
                                     Text(
-                                        text = "${days}天",
+                                        text = s.formatCountdownDays(days.toLong()),
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
                                     )
                                 }
@@ -234,7 +234,7 @@ fun DataSettingsSection(
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                             ) {
                                 Text(
-                                    text = "清空数据库",
+                                    text = s.settingsActivityClearDatabase,
                                     style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.error)
                                 )
                             }
@@ -247,6 +247,6 @@ fun DataSettingsSection(
 
 }
 
-private fun pickPricingJsonFile(): String? {
-    return DesktopPlatformService.pickFile("选择 LiteLLM 定价 JSON 文件", "json")?.absolutePath
+private fun pickPricingJsonFile(title: String): String? {
+    return DesktopPlatformService.pickFile(title, "json")?.absolutePath
 }

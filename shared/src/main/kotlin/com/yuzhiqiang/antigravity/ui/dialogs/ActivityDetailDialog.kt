@@ -532,7 +532,7 @@ fun ActivityDetailDialog(
                             onClick = {
                                 val curlCmd = CurlCommandGenerator.generate(log)
                                 if (copyToClipboard(curlCmd)) {
-                                    onCopyNotice("已复制 cURL 调试命令")
+                                    onCopyNotice(s.activityDetailCurlCopied)
                                 }
                             },
                             modifier = Modifier.height(32.dp),
@@ -546,7 +546,7 @@ fun ActivityDetailDialog(
                             )
                             Spacer(Modifier.width(5.dp))
                             Text(
-                                text = "复制 cURL",
+                                text = s.activityDetailCopyCurl,
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)
                             )
                         }

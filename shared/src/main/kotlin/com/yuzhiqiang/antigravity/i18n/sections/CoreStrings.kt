@@ -62,6 +62,16 @@ interface CoreStrings {
     fun accountsClaudeScreeningStatusTesting(current: Int, total: Int): String
     val accountsClaudeScreeningStatusSuccess: String
     val accountsClaudeScreeningStatusFailed: String
+    val accountsClaudeScreeningSyncingModels: String
+    val accountsClaudeScreeningNoModels: String
+    val accountsClaudeScreeningRefreshModels: String
+    fun accountsClaudeScreeningRoundOption(rounds: Int, recommended: Boolean): String
+    fun accountsClaudeScreeningSelectAccounts(selected: Int, total: Int): String
+    val accountsClaudeScreeningStatusPending: String
+    val accountsClaudeScreeningStatusOccasionalRateLimit: String
+    val accountsClaudeScreeningStatusFirstRateLimit: String
+    fun accountsClaudeScreeningResultsSaved(count: Int): String
+    val accountsClaudeScreeningRunInBackground: String
     val accountsClaudeStatusAvailable: String
     val accountsClaudeStatusRestricted: String
     val accountsClaudeStatusUntested: String
