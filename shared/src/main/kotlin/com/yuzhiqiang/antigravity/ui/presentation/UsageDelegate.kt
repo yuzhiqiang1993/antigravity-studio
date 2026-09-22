@@ -15,9 +15,10 @@ import kotlinx.coroutines.launch
  */
 class UsageDelegate(
     private val scope: CoroutineScope,
-    private val usageRepository: UsageRepository,
-    private val showNotice: (String, NoticeKind) -> Unit
+    private val usageRepository: UsageRepository
 ) {
+    private fun showNotice(message: String, kind: NoticeKind) = UiEventBus.showNotice(message, kind)
+
     val usageStats: StateFlow<DeepUsageStats> = usageRepository.usageStats
     val isRefreshing: StateFlow<Boolean> = usageRepository.isRefreshing
     val isInitialLoading: StateFlow<Boolean> = usageRepository.isInitialLoading

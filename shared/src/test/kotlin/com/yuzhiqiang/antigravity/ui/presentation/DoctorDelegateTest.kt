@@ -35,7 +35,6 @@ class DoctorDelegateTest {
                 isDoctorRunningFlow = isRunningFlow,
                 doctorReportFlow = reportFlow,
                 showDoctorDialogFlow = dialogFlow,
-                showNotice = { _, _ -> },
                 onOpenAddProvider = { openAddProviderCalled = true },
                 onOpenNetworkSettings = {},
                 onRefreshHostStatus = { refreshHostStatusCalled = true }
@@ -68,7 +67,6 @@ class DoctorDelegateTest {
                 isDoctorRunningFlow = isRunningFlow,
                 doctorReportFlow = reportFlow,
                 showDoctorDialogFlow = dialogFlow,
-                showNotice = { _, _ -> },
                 onOpenAddProvider = {},
                 onOpenNetworkSettings = { openNetworkSettingsCalled = true },
                 onRefreshHostStatus = {}
@@ -101,7 +99,6 @@ class DoctorDelegateTest {
                 isDoctorRunningFlow = isRunningFlow,
                 doctorReportFlow = reportFlow,
                 showDoctorDialogFlow = dialogFlow,
-                showNotice = { _, kind -> noticeKind = kind },
                 onOpenAddProvider = {},
                 onOpenNetworkSettings = {},
                 onRefreshHostStatus = { refreshHostStatusCalled = true }
@@ -113,8 +110,9 @@ class DoctorDelegateTest {
             // 无论执行成败，运行状态必须在 finally 中彻底复位，杜绝假死
             assertFalse(isRunningFlow.value, "isDoctorRunningFlow must be reset to false after autoFix finishes")
             assertTrue(refreshHostStatusCalled, "Should refresh host status")
-            assertNotNull(noticeKind, "Notice must be shown to the user")
+            assertNotNull(UiEventBus.notice.value, "Notice must be shown to the user")
             assertNotNull(reportFlow.value, "Doctor report must be re-diagnosed and updated")
+            UiEventBus.dismissNotice()
         }
     }
 }

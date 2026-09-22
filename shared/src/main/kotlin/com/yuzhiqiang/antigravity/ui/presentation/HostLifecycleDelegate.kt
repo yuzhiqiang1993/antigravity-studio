@@ -20,9 +20,7 @@ import kotlinx.coroutines.launch
 class HostLifecycleDelegate(
     private val scope: CoroutineScope,
     private val configStore: ConfigStore,
-    private val proxyServer: LocalProxyServer,
-    private val showNotice: (String, NoticeKind) -> Unit,
-    private val showConfirmDialog: (AppViewModel.ConfirmDialogState) -> Unit
+    private val proxyServer: LocalProxyServer
 ) {
     private val _ideDetailedStatus = MutableStateFlow(
         HostDetailedStatus(
@@ -81,6 +79,9 @@ class HostLifecycleDelegate(
     val refreshingHostKeys: StateFlow<Set<String>> = _refreshingHostKeys.asStateFlow()
 
     val hostVersionUpdates = com.yuzhiqiang.antigravity.host.version.HostVersionChecker.versionUpdates
+
+    private fun showNotice(message: String, kind: NoticeKind) = UiEventBus.showNotice(message, kind)
+    private fun showConfirmDialog(state: UiEventBus.ConfirmDialogState) = UiEventBus.showConfirmDialog(state)
 
     fun refreshHost(hostKey: String, actualPort: Int, forceVersionCheck: Boolean = true) {
         scope.launch(Dispatchers.IO) {
@@ -229,7 +230,7 @@ class HostLifecycleDelegate(
         if (needsUpdate) {
             val endpoint = currentStatus.configuredEndpoint ?: s.commonUnknown
             showConfirmDialog(
-                AppViewModel.ConfirmDialogState(
+                UiEventBus.ConfirmDialogState(
                     title = s.hostIdeUpdateConfirmTitle,
                     message = if (isRunning) {
                         s.hostIdeUpdateConfirmMessageRunning(endpoint, actualPort)
@@ -252,7 +253,7 @@ class HostLifecycleDelegate(
         }
         if (shouldBeActive) {
             showConfirmDialog(
-                AppViewModel.ConfirmDialogState(
+                UiEventBus.ConfirmDialogState(
                     title = s.hostIdeEnableConfirmTitle,
                     message = if (isRunning) s.hostIdeEnableConfirmMessageRunning else s.hostIdeEnableConfirmMessageStopped,
                     confirmLabel = s.hostEnable,
@@ -263,7 +264,7 @@ class HostLifecycleDelegate(
             )
         } else {
             showConfirmDialog(
-                AppViewModel.ConfirmDialogState(
+                UiEventBus.ConfirmDialogState(
                     title = s.hostIdeDisableConfirmTitle,
                     message = if (isRunning) s.hostIdeDisableConfirmMessageRunning else s.hostIdeDisableConfirmMessageStopped,
                     confirmLabel = s.hostDisable,
@@ -340,7 +341,7 @@ class HostLifecycleDelegate(
         if (needsUpdate) {
             val endpoint = currentStatus.configuredEndpoint ?: s.commonUnknown
             showConfirmDialog(
-                AppViewModel.ConfirmDialogState(
+                UiEventBus.ConfirmDialogState(
                     title = s.hostAppUpdateConfirmTitle,
                     message = if (isRunning) {
                         s.hostAppUpdateConfirmMessageRunning(endpoint, actualPort)
@@ -363,7 +364,7 @@ class HostLifecycleDelegate(
         }
         if (shouldBeActive) {
             showConfirmDialog(
-                AppViewModel.ConfirmDialogState(
+                UiEventBus.ConfirmDialogState(
                     title = s.hostAppEnableConfirmTitle,
                     message = if (isRunning) s.hostAppEnableConfirmMessageRunning else s.hostAppEnableConfirmMessageStopped,
                     confirmLabel = s.hostEnable,
@@ -374,7 +375,7 @@ class HostLifecycleDelegate(
             )
         } else {
             showConfirmDialog(
-                AppViewModel.ConfirmDialogState(
+                UiEventBus.ConfirmDialogState(
                     title = s.hostAppDisableConfirmTitle,
                     message = if (isRunning) s.hostAppDisableConfirmMessageRunning else s.hostAppDisableConfirmMessageStopped,
                     confirmLabel = s.hostDisable,
@@ -439,7 +440,7 @@ class HostLifecycleDelegate(
         if (needsUpdate) {
             val endpoint = currentStatus.configuredEndpoint ?: s.commonUnknown
             showConfirmDialog(
-                AppViewModel.ConfirmDialogState(
+                UiEventBus.ConfirmDialogState(
                     title = s.hostCliUpdateConfirmTitle,
                     message = s.hostCliUpdateConfirmMessage(endpoint, actualPort),
                     confirmLabel = s.hostUpdateAction,
@@ -458,7 +459,7 @@ class HostLifecycleDelegate(
         }
         if (shouldBeActive) {
             showConfirmDialog(
-                AppViewModel.ConfirmDialogState(
+                UiEventBus.ConfirmDialogState(
                     title = s.hostCliEnableConfirmTitle,
                     message = s.hostCliEnableConfirmMessage,
                     confirmLabel = s.hostEnable,
@@ -469,7 +470,7 @@ class HostLifecycleDelegate(
             )
         } else {
             showConfirmDialog(
-                AppViewModel.ConfirmDialogState(
+                UiEventBus.ConfirmDialogState(
                     title = s.hostCliDisableConfirmTitle,
                     message = s.hostCliDisableConfirmMessage,
                     confirmLabel = s.hostDisable,
@@ -506,7 +507,7 @@ class HostLifecycleDelegate(
 
     fun requestMigrateSharedEnvironment(actualPort: Int) {
         showConfirmDialog(
-            AppViewModel.ConfirmDialogState(
+            UiEventBus.ConfirmDialogState(
                 title = s.hostMigrateSharedEnvironment,
                 message = s.hostMigrateSharedEnvironmentConfirmMessage,
                 confirmLabel = s.hostMigrateSharedEnvironment,
@@ -561,7 +562,7 @@ class HostLifecycleDelegate(
         if (needsUpdate) {
             val endpoint = currentStatus.configuredEndpoint ?: s.commonUnknown
             showConfirmDialog(
-                AppViewModel.ConfirmDialogState(
+                UiEventBus.ConfirmDialogState(
                     title = s.hostExtensionUpdateConfirmTitle,
                     message = if (isRunning) {
                         s.hostExtensionUpdateConfirmMessageRunning(endpoint, actualPort)
@@ -584,7 +585,7 @@ class HostLifecycleDelegate(
         }
         if (shouldBeActive) {
             showConfirmDialog(
-                AppViewModel.ConfirmDialogState(
+                UiEventBus.ConfirmDialogState(
                     title = s.hostExtensionEnableConfirmTitle,
                     message = if (isRunning) s.hostExtensionEnableConfirmMessageRunning else s.hostExtensionEnableConfirmMessageStopped,
                     confirmLabel = s.hostEnable,
@@ -595,7 +596,7 @@ class HostLifecycleDelegate(
             )
         } else {
             showConfirmDialog(
-                AppViewModel.ConfirmDialogState(
+                UiEventBus.ConfirmDialogState(
                     title = s.hostExtensionDisableConfirmTitle,
                     message = if (isRunning) s.hostExtensionDisableConfirmMessageRunning else s.hostExtensionDisableConfirmMessageStopped,
                     confirmLabel = s.hostDisable,
@@ -667,7 +668,7 @@ class HostLifecycleDelegate(
             else -> hostKey
         }
         showConfirmDialog(
-            AppViewModel.ConfirmDialogState(
+            UiEventBus.ConfirmDialogState(
                 title = if (hostKey == "ide") s.hostForceResetConfirmTitle(hostName) else s.hostLaunchResetConfirmTitle(hostName),
                 message = if (hostKey == "ide") s.hostForceResetConfirmMessage(hostName) else s.hostLaunchResetConfirmMessage(hostName),
                 confirmLabel = s.hostForceReset,

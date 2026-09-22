@@ -27,24 +27,28 @@ import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
 import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
 import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.ActivityViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
+import org.koin.compose.viewmodel.koinViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActivityScreen(
     viewModel: AppViewModel,
+    activityViewModel: ActivityViewModel = koinViewModel(),
     modifier: Modifier = Modifier
 ) {
     val s = strings()
     val tourManager = LocalSpotlightTourManager.current
     val config by viewModel.config.collectAsState()
-    val logs by viewModel.activityLogs.collectAsState()
+    val logs by activityViewModel.activityLogs.collectAsState()
     val officialModels by viewModel.officialModels.collectAsState()
-    val isPrivacyMode by viewModel.isPrivacyMode.collectAsState()
-    val currentPage by viewModel.activityCurrentPage.collectAsState()
-    val pageSize by viewModel.activityPageSize.collectAsState()
-    val dbTotalCount by viewModel.activityTotalCount.collectAsState()
+    val isPrivacyMode by activityViewModel.isPrivacyMode.collectAsState()
+    val currentPage by activityViewModel.currentPage.collectAsState()
+    val pageSize by activityViewModel.pageSize.collectAsState()
+    val dbTotalCount by activityViewModel.totalCount.collectAsState()
     val autoScroll = config.activityAutoScroll
     val listState = rememberLazyListState()
     var searchQuery by remember { mutableStateOf("") }
@@ -145,7 +149,7 @@ fun ActivityScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
-                            onClick = { viewModel.setActivityAutoScroll(!autoScroll) },
+                            onClick = { activityViewModel.setActivityAutoScroll(!autoScroll) },
                             modifier = Modifier.height(com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens.Sizes.topButtonHeight),
                             shape = RoundedCornerShape(com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens.CornerRadius.sm),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
@@ -284,7 +288,7 @@ fun ActivityScreen(
                                             isDebugMode = config.isDebugMode,
                                             isPrivacyMode = isPrivacyMode,
                                             isSelected = selectedLog?.id == log.id,
-                                            onCopyNotice = { viewModel.showNotice(it) }
+                                            onCopyNotice = { UiEventBus.showNotice(it) }
                                         )
                                     }
                                 }
@@ -304,7 +308,7 @@ fun ActivityScreen(
                                         com.yuzhiqiang.antigravity.ui.dialogs.ActivityDetailDialog(
                                             log = log,
                                             onDismiss = { selectedLog = null },
-                                            onCopyNotice = { viewModel.showNotice(it) },
+                                            onCopyNotice = { UiEventBus.showNotice(it) },
                                             onOpenNetworkSettings = viewModel::openNetworkSettings,
                                             isDebugMode = config.isDebugMode,
                                             isPrivacyMode = isPrivacyMode,
@@ -322,7 +326,7 @@ fun ActivityScreen(
                                 com.yuzhiqiang.antigravity.ui.dialogs.ActivityDetailDialog(
                                     log = log,
                                     onDismiss = { selectedLog = null },
-                                    onCopyNotice = { viewModel.showNotice(it) },
+                                    onCopyNotice = { UiEventBus.showNotice(it) },
                                     onOpenNetworkSettings = viewModel::openNetworkSettings,
                                     isDebugMode = config.isDebugMode,
                                     isPrivacyMode = isPrivacyMode
@@ -340,9 +344,9 @@ fun ActivityScreen(
                     pageSize = pageSize,
                     totalRecords = effectiveTotal,
                     s = s,
-                    onPageChange = viewModel::setActivityPage,
-                    onPageSizeChange = viewModel::setActivityPageSize,
-                    onBackToLive = viewModel::jumpToLatestActivityPage
+                    onPageChange = activityViewModel::setActivityPage,
+                    onPageSizeChange = activityViewModel::setActivityPageSize,
+                    onBackToLive = activityViewModel::jumpToLatestActivityPage
                 )
             }
         }
@@ -363,7 +367,7 @@ fun ActivityScreen(
             confirmLabel = s.activityClear,
             isDestructive = true,
             onConfirm = {
-                viewModel.clearActivityLogs()
+                activityViewModel.clearActivityLogs()
                 selectedLog = null
                 resetActivityFilters()
                 showClearConfirmDialog = false

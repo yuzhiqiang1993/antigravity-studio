@@ -10,6 +10,7 @@ import com.yuzhiqiang.antigravity.update.model.AppVersion
 import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
 import com.yuzhiqiang.antigravity.update.model.UpdateState
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,8 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 class UpdateDelegate(
     private val scope: CoroutineScope,
-    private val configStore: ConfigStore,
-    private val showNotice: (String, NoticeKind) -> Unit
+    private val configStore: ConfigStore
 ) {
     private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
@@ -47,6 +47,8 @@ class UpdateDelegate(
 
     private val _updateRestrictedError = MutableStateFlow<String?>(null)
     val updateRestrictedError: StateFlow<String?> = _updateRestrictedError.asStateFlow()
+
+    private fun showNotice(message: String, kind: NoticeKind) = UiEventBus.showNotice(message, kind)
 
     private val s get() = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
     private var downloadJob: Job? = null

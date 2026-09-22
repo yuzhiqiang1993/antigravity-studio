@@ -40,8 +40,7 @@ class ProviderModelDelegateCompressionPolicyTest {
             configStore = configStore,
             accountStore = accountStore,
             googleAuthService = GoogleAuthService(),
-            configFlow = configStore.configState,
-            showNotice = { _, _ -> }
+            configFlow = configStore.configState
         )
     }
 

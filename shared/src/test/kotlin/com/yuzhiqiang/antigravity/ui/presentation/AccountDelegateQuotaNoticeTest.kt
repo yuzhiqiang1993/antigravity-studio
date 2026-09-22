@@ -67,20 +67,22 @@ class AccountDelegateQuotaNoticeTest {
             isAccountSwitchingFlow = MutableStateFlow(false),
             isOAuthAuthorizingFlow = MutableStateFlow(false),
             oauthAuthUrlFlow = MutableStateFlow(null),
-            showNotice = { msg, kind -> notices.add(msg to kind) },
             onRefreshHostStatus = {},
             onFetchOfficialModels = { testScope.launch {} }
         )
 
         // 1. 自动/定时/静默调用 (isManual = false)
+        UiEventBus.dismissNotice()
         delegate.refreshSingleAccountQuota("acc_test", isManual = false)
         delay(600)
-        assertTrue(notices.isEmpty(), "自动或定时刷新配额时，绝对不能弹出任何通知")
+        assertTrue(UiEventBus.notice.value == null, "自动或定时刷新配额时，绝对不能弹出任何通知")
 
         // 2. 手动调用 (isManual = true)
+        UiEventBus.dismissNotice()
         delegate.refreshSingleAccountQuota("acc_test", isManual = true)
         delay(600)
-        assertTrue(notices.isNotEmpty(), "手动刷新配额时，必须弹出对应通知")
+        assertTrue(UiEventBus.notice.value != null, "手动刷新配额时，必须弹出对应通知")
+        UiEventBus.dismissNotice()
     }
 
     @Test
@@ -105,19 +107,21 @@ class AccountDelegateQuotaNoticeTest {
             isAccountSwitchingFlow = MutableStateFlow(false),
             isOAuthAuthorizingFlow = MutableStateFlow(false),
             oauthAuthUrlFlow = MutableStateFlow(null),
-            showNotice = { msg, kind -> notices.add(msg to kind) },
             onRefreshHostStatus = {},
             onFetchOfficialModels = { testScope.launch {} }
         )
 
         // 1. 自动调用 (isManual = false)
+        UiEventBus.dismissNotice()
         delegate.refreshAllQuotas(isManual = false)
         delay(600)
-        assertTrue(notices.isEmpty(), "自动刷新全部配额时，绝对不能弹出通知")
+        assertTrue(UiEventBus.notice.value == null, "自动刷新全部配额时，绝对不能弹出通知")
 
         // 2. 手动调用 (isManual = true)
+        UiEventBus.dismissNotice()
         delegate.refreshAllQuotas(isManual = true)
         delay(600)
-        assertTrue(notices.isNotEmpty(), "手动刷新全部配额时，必须弹出通知")
+        assertTrue(UiEventBus.notice.value != null, "手动刷新全部配额时，必须弹出通知")
+        UiEventBus.dismissNotice()
     }
 }

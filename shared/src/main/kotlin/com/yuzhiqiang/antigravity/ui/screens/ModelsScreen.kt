@@ -29,6 +29,7 @@ import com.yuzhiqiang.antigravity.ui.dialogs.*
 import com.yuzhiqiang.antigravity.ui.components.PageHeader
 import com.yuzhiqiang.antigravity.ui.components.StudioGlassSurface
 import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
 import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
@@ -319,7 +320,7 @@ fun ModelsScreen(
                         },
                         onDeleteProvider = {
                             viewModel.showConfirmDialog(
-                                AppViewModel.ConfirmDialogState(
+                                UiEventBus.ConfirmDialogState(
                                     title = s.modelsDeleteProviderConfirmTitle,
                                     message = s.modelsDeleteProviderConfirmMessage(
                                         currentProvider.name,
@@ -344,7 +345,7 @@ fun ModelsScreen(
                         },
                         onDeleteSingleModel = { model ->
                             viewModel.showConfirmDialog(
-                                AppViewModel.ConfirmDialogState(
+                                UiEventBus.ConfirmDialogState(
                                     title = s.modelsDeleteModelConfirmTitle,
                                     message = s.modelsDeleteModelConfirmMessage(model.effectiveName),
                                     confirmLabel = s.commonDelete,

@@ -19,6 +19,8 @@ import com.yuzhiqiang.antigravity.ui.presentation.NavTab
 import com.yuzhiqiang.antigravity.ui.screens.models.resolveOfficialGeminiTitleOptions
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
+import com.yuzhiqiang.antigravity.session.ui.presentation.SessionViewModel
+import org.koin.compose.viewmodel.koinViewModel
 
 /**
  * Antigravity Studio 桌面端原生态会话管理主屏 (SessionScreen)
@@ -26,10 +28,11 @@ import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 @Composable
 fun SessionScreen(
     viewModel: AppViewModel,
+    sessionViewModel: SessionViewModel = koinViewModel(),
     modifier: Modifier = Modifier
 ) {
     val s = strings()
-    val state by viewModel.sessionUiState.collectAsState()
+    val state by sessionViewModel.uiState.collectAsState()
     val appConfig by viewModel.config.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
     val officialModels by viewModel.officialModels.collectAsState()
@@ -86,7 +89,7 @@ fun SessionScreen(
         // 2. 会话管理列表（自适应全宽展示）
         SessionMasterList(
             state = state,
-            onIntent = viewModel::onSessionIntent,
+            onIntent = sessionViewModel::onIntent,
             onOpenRenameDialog = { renameTargetSession = it },
             onOpenMoveWorkspaceDialog = { moveWorkspaceTargetSessions = listOf(it) },
             onOpenBatchMoveWorkspaceDialog = { moveWorkspaceTargetSessions = it },
@@ -113,11 +116,11 @@ fun SessionScreen(
             onUpdateAiTitleModel = viewModel::updateAiTitleModel,
             onDismiss = { renameTargetSession = null },
             onConfirmRename = { newTitle ->
-                viewModel.onSessionIntent(SessionIntent.RenameSession(targetSession.id, newTitle))
+                sessionViewModel.onIntent(SessionIntent.RenameSession(targetSession.id, newTitle))
                 renameTargetSession = null
             },
             onTriggerAiSuggest = {
-                viewModel.onSessionIntent(SessionIntent.SuggestAiTitle(targetSession.id))
+                sessionViewModel.onIntent(SessionIntent.SuggestAiTitle(targetSession.id))
             }
         )
     }
@@ -143,9 +146,9 @@ fun SessionScreen(
             onDismiss = { moveWorkspaceTargetSessions = null },
             onConfirmMove = { newWorkspacePath ->
                 if (targetSessions.size == 1) {
-                    viewModel.onSessionIntent(SessionIntent.MoveWorkspace(targetSessions.first().id, newWorkspacePath))
+                    sessionViewModel.onIntent(SessionIntent.MoveWorkspace(targetSessions.first().id, newWorkspacePath))
                 } else {
-                    viewModel.onSessionIntent(SessionIntent.BatchMoveWorkspace(targetSessions.map { it.id }, newWorkspacePath))
+                    sessionViewModel.onIntent(SessionIntent.BatchMoveWorkspace(targetSessions.map { it.id }, newWorkspacePath))
                 }
                 moveWorkspaceTargetSessions = null
             }
@@ -158,11 +161,11 @@ fun SessionScreen(
             allSessions = state.sessions,
             onDismiss = { showCleanupRuleDialog = false },
             onApplyRule = { newRule ->
-                viewModel.onSessionIntent(SessionIntent.UpdateCleanupRule(newRule))
+                sessionViewModel.onIntent(SessionIntent.UpdateCleanupRule(newRule))
                 showCleanupRuleDialog = false
             },
             onResetRule = {
-                viewModel.onSessionIntent(SessionIntent.ResetCleanupRule)
+                sessionViewModel.onIntent(SessionIntent.ResetCleanupRule)
                 showCleanupRuleDialog = false
             }
         )
@@ -172,7 +175,7 @@ fun SessionScreen(
         SessionDeleteConfirmDialog(
             targetIds = targetIds,
             onConfirm = {
-                viewModel.onSessionIntent(SessionIntent.ConfirmDeleteSessions(targetIds))
+                sessionViewModel.onIntent(SessionIntent.ConfirmDeleteSessions(targetIds))
                 showDeleteConfirmIds = null
             },
             onDismiss = { showDeleteConfirmIds = null }

@@ -38,8 +38,7 @@ class ProviderModelDelegate(
     private val configStore: ConfigStore,
     private val accountStore: AccountStore,
     private val googleAuthService: GoogleAuthService,
-    private val configFlow: StateFlow<AppConfig>,
-    private val showNotice: (String, NoticeKind) -> Unit
+    private val configFlow: StateFlow<AppConfig>
 ) {
     private val officialModelsFlow = MutableStateFlow<List<OfficialCatalogModel>>(emptyList())
     val officialModels: StateFlow<List<OfficialCatalogModel>> = officialModelsFlow.asStateFlow()
@@ -55,6 +54,8 @@ class ProviderModelDelegate(
 
     private val providerTestingIdsFlow = MutableStateFlow<Set<String>>(emptySet())
     val providerTestingIds: StateFlow<Set<String>> = providerTestingIdsFlow.asStateFlow()
+
+    private fun showNotice(message: String, kind: NoticeKind) = UiEventBus.showNotice(message, kind)
 
     private val s get() = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
 

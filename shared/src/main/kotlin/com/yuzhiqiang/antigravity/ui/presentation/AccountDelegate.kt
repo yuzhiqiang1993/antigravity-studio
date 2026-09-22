@@ -38,12 +38,13 @@ class AccountDelegate(
     private val isAccountSwitchingFlow: MutableStateFlow<Boolean>,
     private val isOAuthAuthorizingFlow: MutableStateFlow<Boolean>,
     private val oauthAuthUrlFlow: MutableStateFlow<String?>,
-    private val showNotice: (String, NoticeKind) -> Unit,
     private val onRefreshHostStatus: () -> Unit,
     private val onFetchOfficialModels: () -> Job,
     private val servingAccountIdsProvider: (() -> Set<String>)? = null,
     private val backupAccountsProvider: (() -> List<AccountInfo>)? = null
 ) {
+
+    private fun showNotice(message: String, kind: NoticeKind) = UiEventBus.showNotice(message, kind)
 
     private val accountSwitchRequestActive = AtomicBoolean(false)
     private val s get() = com.yuzhiqiang.antigravity.i18n.I18nManager.strings

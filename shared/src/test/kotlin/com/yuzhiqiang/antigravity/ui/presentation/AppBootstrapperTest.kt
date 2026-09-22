@@ -48,9 +48,9 @@ class AppBootstrapperTest {
         val quotaFetchService = QuotaFetchService()
         val tokenRenewalManager = TokenRenewalManager(accountStore, googleAuthService, testScope)
         val quotaPoller = QuotaPoller(quotaFetchService, testScope)
-        val usageDelegate = UsageDelegate(testScope, usageRepository) { _, _ -> }
+        val usageDelegate = UsageDelegate(testScope, usageRepository)
         val sessionRepository = SessionRepositoryImpl(DefaultAppDispatchers(), customUserHome = tempRoot)
-        val sessionDelegate = SessionDelegate(testScope, sessionRepository, DefaultAppDispatchers()) { _, _ -> }
+        val sessionDelegate = SessionDelegate(testScope, sessionRepository, DefaultAppDispatchers())
 
         val hotSwitchCoordinator = HotSwitchCoordinator(accountStore, { configStore.currentConfig.customHostPaths }, { 0 }, googleAuthService)
         val accountDelegate = AccountDelegate(
@@ -66,7 +66,6 @@ class AppBootstrapperTest {
             isAccountSwitchingFlow = MutableStateFlow(false),
             isOAuthAuthorizingFlow = MutableStateFlow(false),
             oauthAuthUrlFlow = MutableStateFlow(null),
-            showNotice = { _, _ -> },
             onRefreshHostStatus = {},
             onFetchOfficialModels = { testScope.launch {} }
         )
@@ -118,9 +117,9 @@ class AppBootstrapperTest {
             val quotaFetchService = QuotaFetchService()
             val tokenRenewalManager = TokenRenewalManager(accountStore, googleAuthService, testScope)
             val quotaPoller = QuotaPoller(quotaFetchService, testScope)
-            val usageDelegate = UsageDelegate(testScope, usageRepository) { _, _ -> }
+            val usageDelegate = UsageDelegate(testScope, usageRepository)
             val sessionRepository = SessionRepositoryImpl(DefaultAppDispatchers(), customUserHome = tempRoot)
-            val sessionDelegate = SessionDelegate(testScope, sessionRepository, DefaultAppDispatchers()) { _, _ -> }
+            val sessionDelegate = SessionDelegate(testScope, sessionRepository, DefaultAppDispatchers())
 
             val hotSwitchCoordinator = HotSwitchCoordinator(accountStore, { configStore.currentConfig.customHostPaths }, { 0 }, googleAuthService)
             val accountDelegate = AccountDelegate(
@@ -136,7 +135,6 @@ class AppBootstrapperTest {
                 isAccountSwitchingFlow = MutableStateFlow(false),
                 isOAuthAuthorizingFlow = MutableStateFlow(false),
                 oauthAuthUrlFlow = MutableStateFlow(null),
-                showNotice = { _, _ -> },
                 onRefreshHostStatus = {},
                 onFetchOfficialModels = { testScope.launch {} }
             )
@@ -189,9 +187,9 @@ class AppBootstrapperTest {
             val quotaFetchService = QuotaFetchService()
             val tokenRenewalManager = TokenRenewalManager(accountStore, googleAuthService, testScope)
             val quotaPoller = QuotaPoller(quotaFetchService, testScope)
-            val usageDelegate = UsageDelegate(testScope, usageRepository) { _, _ -> }
+            val usageDelegate = UsageDelegate(testScope, usageRepository)
             val sessionRepository = SessionRepositoryImpl(DefaultAppDispatchers(), customUserHome = tempRoot)
-            val sessionDelegate = SessionDelegate(testScope, sessionRepository, DefaultAppDispatchers()) { _, _ -> }
+            val sessionDelegate = SessionDelegate(testScope, sessionRepository, DefaultAppDispatchers())
 
             val hotSwitchCoordinator = HotSwitchCoordinator(accountStore, { configStore.currentConfig.customHostPaths }, { 0 }, googleAuthService)
             val accountDelegate = AccountDelegate(
@@ -207,7 +205,6 @@ class AppBootstrapperTest {
                 isAccountSwitchingFlow = MutableStateFlow(false),
                 isOAuthAuthorizingFlow = MutableStateFlow(false),
                 oauthAuthUrlFlow = MutableStateFlow(null),
-                showNotice = { _, _ -> },
                 onRefreshHostStatus = {},
                 onFetchOfficialModels = { testScope.launch {} }
             )
@@ -261,9 +258,9 @@ class AppBootstrapperTest {
             val quotaFetchService = QuotaFetchService()
             val tokenRenewalManager = TokenRenewalManager(accountStore, googleAuthService, testScope)
             val quotaPoller = QuotaPoller(quotaFetchService, testScope)
-            val usageDelegate = UsageDelegate(testScope, usageRepository) { _, _ -> }
+            val usageDelegate = UsageDelegate(testScope, usageRepository)
             val sessionRepository = SessionRepositoryImpl(DefaultAppDispatchers(), customUserHome = tempRoot)
-            val sessionDelegate = SessionDelegate(testScope, sessionRepository, DefaultAppDispatchers()) { _, _ -> }
+            val sessionDelegate = SessionDelegate(testScope, sessionRepository, DefaultAppDispatchers())
 
             val hotSwitchCoordinator = HotSwitchCoordinator(accountStore, { configStore.currentConfig.customHostPaths }, { 0 }, googleAuthService)
             val accountDelegate = AccountDelegate(
@@ -279,7 +276,6 @@ class AppBootstrapperTest {
                 isAccountSwitchingFlow = MutableStateFlow(false),
                 isOAuthAuthorizingFlow = MutableStateFlow(false),
                 oauthAuthUrlFlow = MutableStateFlow(null),
-                showNotice = { _, _ -> },
                 onRefreshHostStatus = {},
                 onFetchOfficialModels = { testScope.launch {} }
             )

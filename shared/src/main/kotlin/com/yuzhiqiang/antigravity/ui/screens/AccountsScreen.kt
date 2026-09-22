@@ -63,6 +63,7 @@ import com.yuzhiqiang.antigravity.ui.dialogs.QuotaRefreshConfigDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.AccountPoolRelayConfigDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.ClaudeScreeningDialog
 import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.presentation.NavTab
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
@@ -413,7 +414,7 @@ fun AccountsScreen(
                                                     },
                                                     onDelete = {
                                                         viewModel.showConfirmDialog(
-                                                            AppViewModel.ConfirmDialogState(
+                                                            UiEventBus.ConfirmDialogState(
                                                                 title = s.accountsDeleteConfirmTitle,
                                                                 message = s.accountsDeleteConfirmMsg(acc.email),
                                                                 confirmLabel = s.accountsDeleteConfirmBtn,

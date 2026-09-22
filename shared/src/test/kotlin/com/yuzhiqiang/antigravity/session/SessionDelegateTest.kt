@@ -49,8 +49,7 @@ class SessionDelegateTest {
             val delegate = SessionDelegate(
                 scope = testScope,
                 sessionRepository = repository,
-                dispatchers = DefaultAppDispatchers(),
-                showNotice = { _, _ -> }
+                dispatchers = DefaultAppDispatchers()
             )
 
             // 等待 sessionsFlow 首次发射并同步
@@ -107,8 +106,7 @@ class SessionDelegateTest {
             val delegate = SessionDelegate(
                 scope = testScope,
                 sessionRepository = repository,
-                dispatchers = DefaultAppDispatchers(),
-                showNotice = { _, _ -> }
+                dispatchers = DefaultAppDispatchers()
             )
             delegate.uiState.first { it.sessions.size >= 2 }
 
@@ -166,8 +164,7 @@ class SessionDelegateTest {
             val delegate = SessionDelegate(
                 scope = testScope,
                 sessionRepository = repository,
-                dispatchers = DefaultAppDispatchers(),
-                showNotice = { _, _ -> }
+                dispatchers = DefaultAppDispatchers()
             )
             delegate.uiState.first { it.sessions.any { s -> s.id == id1 } }
 
@@ -228,11 +225,7 @@ class SessionDelegateTest {
             val delegate = SessionDelegate(
                 scope = testScope,
                 sessionRepository = repository,
-                dispatchers = DefaultAppDispatchers(),
-                showNotice = { msg, kind ->
-                    noticeMessage = msg
-                    noticeKind = kind
-                }
+                dispatchers = DefaultAppDispatchers()
             )
 
             // 等待会话数据加载完成
@@ -245,10 +238,13 @@ class SessionDelegateTest {
             // 触发 CopySessionId 意图
             delegate.onIntent(SessionIntent.CopySessionId(id1))
 
-            // 验证 notice 被成功唤起
-            assertNotNull(noticeMessage, "复制成功后必须弹出 Toast 提示")
-            assertEquals(com.yuzhiqiang.antigravity.ui.components.NoticeKind.SUCCESS, noticeKind)
+            // 验证 notice 被成功唤起 (now through UiEventBus)
+            val noticeState = com.yuzhiqiang.antigravity.ui.presentation.UiEventBus.notice.value
+            assertNotNull(noticeState, "复制成功后必须弹出 Toast 提示")
+            assertEquals(com.yuzhiqiang.antigravity.ui.components.NoticeKind.SUCCESS, noticeState!!.kind)
         } finally {
+            // 清理 UiEventBus 状态
+            com.yuzhiqiang.antigravity.ui.presentation.UiEventBus.dismissNotice()
             testScope.cancel()
         }
     }
@@ -264,8 +260,7 @@ class SessionDelegateTest {
             val delegate = SessionDelegate(
                 scope = testScope,
                 sessionRepository = repository,
-                dispatchers = DefaultAppDispatchers(),
-                showNotice = { _, _ -> }
+                dispatchers = DefaultAppDispatchers()
             )
             delegate.onIntent(SessionIntent.SearchQueryChanged("hello"))
             assertEquals("hello", delegate.uiState.value.currentFilter.query)
@@ -305,8 +300,7 @@ class SessionDelegateTest {
                 val delegate = SessionDelegate(
                     scope = testScope,
                     sessionRepository = repository,
-                    dispatchers = DefaultAppDispatchers(),
-                    showNotice = { _, _ -> }
+                    dispatchers = DefaultAppDispatchers()
                 )
                 delegate.uiState.first { it.sessions.any { s -> s.id == sessionId } }
 
@@ -362,8 +356,7 @@ class SessionDelegateTest {
             val delegate = SessionDelegate(
                 scope = testScope,
                 sessionRepository = repository,
-                dispatchers = DefaultAppDispatchers(),
-                showNotice = { _, _ -> }
+                dispatchers = DefaultAppDispatchers()
             )
             delegate.uiState.first { it.sessions.size >= 2 }
 

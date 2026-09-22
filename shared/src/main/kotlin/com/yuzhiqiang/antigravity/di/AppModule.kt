@@ -66,4 +66,25 @@ val appModule = module {
             sessionRepository = get()
         )
     }
+    viewModel {
+        com.yuzhiqiang.antigravity.ui.presentation.UsageViewModel(
+            usageRepository = get(),
+            configStore = get()
+        )
+    }
+    viewModel {
+        com.yuzhiqiang.antigravity.ui.presentation.ActivityViewModel(
+            configStore = get()
+        )
+    }
+    viewModel {
+        com.yuzhiqiang.antigravity.ui.presentation.UpdateViewModel(
+            configStore = get()
+        )
+    }
+    viewModel {
+        com.yuzhiqiang.antigravity.session.ui.presentation.SessionViewModel(
+            sessionRepository = get()
+        )
+    }
 }

@@ -34,7 +34,7 @@ class UsageDelegateTest {
     @Test
     fun testDefaultAutoRefreshIntervalIs60Seconds() {
         val repository = UsageRepository(customRootDir = tempDir)
-        val delegate = UsageDelegate(testScope, repository) { _, _ -> }
+        val delegate = UsageDelegate(testScope, repository)
 
         assertEquals(
             60,

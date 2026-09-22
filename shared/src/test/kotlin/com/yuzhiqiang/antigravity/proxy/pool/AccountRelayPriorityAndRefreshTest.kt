@@ -94,7 +94,6 @@ class AccountRelayPriorityAndRefreshTest {
             isAccountSwitchingFlow = MutableStateFlow(false),
             isOAuthAuthorizingFlow = MutableStateFlow(false),
             oauthAuthUrlFlow = MutableStateFlow(null),
-            showNotice = { _, _ -> },
             onRefreshHostStatus = {},
             onFetchOfficialModels = { Job() },
             servingAccountIdsProvider = { currentServingIds },

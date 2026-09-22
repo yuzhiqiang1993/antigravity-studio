@@ -14,11 +14,12 @@ class DoctorDelegate(
     private val isDoctorRunningFlow: MutableStateFlow<Boolean>,
     private val doctorReportFlow: MutableStateFlow<DoctorReport?>,
     private val showDoctorDialogFlow: MutableStateFlow<Boolean>,
-    private val showNotice: (String, NoticeKind) -> Unit,
     private val onOpenAddProvider: () -> Unit,
     private val onOpenNetworkSettings: () -> Unit = {},
     private val onRefreshHostStatus: () -> Unit
 ) {
+
+    private fun showNotice(message: String, kind: NoticeKind) = UiEventBus.showNotice(message, kind)
 
     fun openDoctorDialog() {
         showDoctorDialogFlow.value = true

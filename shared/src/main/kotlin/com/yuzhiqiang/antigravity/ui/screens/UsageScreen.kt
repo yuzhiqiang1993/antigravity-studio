@@ -31,26 +31,27 @@ import com.yuzhiqiang.antigravity.ui.components.StudioGlassSurface
 import com.yuzhiqiang.antigravity.ui.components.StudioSlidingTabLayout
 import com.yuzhiqiang.antigravity.ui.components.StudioTabItem
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
-import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.UsageViewModel
 import com.yuzhiqiang.antigravity.ui.screens.usage.*
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
+import org.koin.compose.viewmodel.koinViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UsageScreen(
-    viewModel: AppViewModel,
+    viewModel: UsageViewModel = koinViewModel(),
     modifier: Modifier = Modifier
 ) {
     val s = strings()
     val stats by viewModel.usageStats.collectAsState()
-    val isRefreshing by viewModel.isRefreshingUsage.collectAsState()
-    val isInitialLoading by viewModel.isUsageInitialLoading.collectAsState()
-    val currentTimeRange by viewModel.usageTimeRange.collectAsState()
-    val customDateRange by viewModel.usageCustomDateRange.collectAsState()
-    val selectedSources by viewModel.usageSelectedSources.collectAsState()
-    val selectedModel by viewModel.usageSelectedModel.collectAsState()
-    val autoRefreshInterval by viewModel.usageAutoRefreshInterval.collectAsState()
+    val isRefreshing by viewModel.isRefreshing.collectAsState()
+    val isInitialLoading by viewModel.isInitialLoading.collectAsState()
+    val currentTimeRange by viewModel.selectedTimeRange.collectAsState()
+    val customDateRange by viewModel.customDateRange.collectAsState()
+    val selectedSources by viewModel.selectedSources.collectAsState()
+    val selectedModel by viewModel.selectedModel.collectAsState()
+    val autoRefreshInterval by viewModel.autoRefreshInterval.collectAsState()
 
     val isCustomRange = currentTimeRange == UsageTimeRange.CUSTOM
     val activeCustomRange = customDateRange?.takeIf { isCustomRange && it.startDate.isNotBlank() }
@@ -128,7 +129,7 @@ fun UsageScreen(
                             if (range == UsageTimeRange.CUSTOM) {
                                 showDateRangeDialog = true
                             } else {
-                                viewModel.setUsageTimeRange(range)
+                                viewModel.setTimeRange(range)
                             }
                         },
                         tabHeight = 34.dp,
@@ -169,7 +170,7 @@ fun UsageScreen(
                             text = s.usageModelAll,
                             isSelected = !isModelCustom,
                             onClick = {
-                                viewModel.setUsageSelectedModel("all")
+                                viewModel.setSelectedModel("all")
                                 showModelDropdown = false
                             }
                         )
@@ -181,7 +182,7 @@ fun UsageScreen(
                                     subtitle = if (modelOpt.callCount > 0) "${modelOpt.callCount} calls" else null,
                                     isSelected = selectedModel == modelOpt.id,
                                     onClick = {
-                                        viewModel.setUsageSelectedModel(modelOpt.id)
+                                        viewModel.setSelectedModel(modelOpt.id)
                                         showModelDropdown = false
                                     }
                                 )
@@ -222,7 +223,7 @@ fun UsageScreen(
                             text = s.usageSourceAll,
                             checked = selectedSources.contains("all") || selectedSources.isEmpty(),
                             onCheckedChange = {
-                                viewModel.toggleUsageSource("all")
+                                viewModel.toggleSource("all")
                             }
                         )
                         com.yuzhiqiang.antigravity.ui.components.StudioMenuDivider()
@@ -230,28 +231,28 @@ fun UsageScreen(
                             text = s.usageSourceApp,
                             checked = selectedSources.contains("standalone") && !selectedSources.contains("all"),
                             onCheckedChange = {
-                                viewModel.toggleUsageSource("standalone")
+                                viewModel.toggleSource("standalone")
                             }
                         )
                         com.yuzhiqiang.antigravity.ui.components.StudioDropdownCheckboxItem(
                             text = s.usageSourceIde,
                             checked = selectedSources.contains("ide") && !selectedSources.contains("all"),
                             onCheckedChange = {
-                                viewModel.toggleUsageSource("ide")
+                                viewModel.toggleSource("ide")
                             }
                         )
                         com.yuzhiqiang.antigravity.ui.components.StudioDropdownCheckboxItem(
                             text = s.usageSourceCli,
                             checked = selectedSources.contains("cli") && !selectedSources.contains("all"),
                             onCheckedChange = {
-                                viewModel.toggleUsageSource("cli")
+                                viewModel.toggleSource("cli")
                             }
                         )
                         com.yuzhiqiang.antigravity.ui.components.StudioDropdownCheckboxItem(
                             text = s.usageSourceVsCode,
                             checked = selectedSources.contains("vscode") && !selectedSources.contains("all"),
                             onCheckedChange = {
-                                viewModel.toggleUsageSource("vscode")
+                                viewModel.toggleSource("vscode")
                             }
                         )
                     }
@@ -286,7 +287,7 @@ fun UsageScreen(
                                 text = itemLabel,
                                 isSelected = autoRefreshInterval == intervalSec,
                                 onClick = {
-                                    viewModel.setUsageAutoRefreshInterval(intervalSec)
+                                    viewModel.setAutoRefreshInterval(intervalSec)
                                     showAutoRefreshDropdown = false
                                 }
                             )
@@ -301,7 +302,7 @@ fun UsageScreen(
                     val isHovered by interactionSource.collectIsHoveredAsState()
 
                     Surface(
-                        onClick = { viewModel.refreshUsageStats(force = true) },
+                        onClick = { viewModel.refresh(force = true) },
                         shape = RoundedCornerShape(8.dp),
                         color = when {
                             isHovered -> if (isDark) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer
@@ -388,10 +389,10 @@ fun UsageScreen(
             initialTimeRange = currentTimeRange,
             initialCustomRange = customDateRange,
             onSelectPresetRange = { preset ->
-                viewModel.setUsageTimeRange(preset)
+                viewModel.setTimeRange(preset)
             },
             onConfirmCustomRange = { customRange ->
-                viewModel.setUsageTimeRange(UsageTimeRange.CUSTOM, customRange)
+                viewModel.setTimeRange(UsageTimeRange.CUSTOM, customRange)
             },
             onDismiss = { showDateRangeDialog = false }
         )

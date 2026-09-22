@@ -151,21 +151,8 @@ class AppViewModel(
     private val _showDoctorDialog = MutableStateFlow(false)
     val showDoctorDialog: StateFlow<Boolean> = _showDoctorDialog.asStateFlow()
 
-    private val _notice = MutableStateFlow<NoticeState?>(null)
-    val notice: StateFlow<NoticeState?> = _notice.asStateFlow()
-
-    data class ConfirmDialogState(
-        val title: String,
-        val message: String,
-        val confirmLabel: String? = null,
-        val cancelLabel: String? = null,
-        val isDestructive: Boolean = false,
-        val onConfirm: () -> Unit,
-        val onDismiss: (() -> Unit)? = null
-    )
-
-    private val _confirmDialog = MutableStateFlow<ConfirmDialogState?>(null)
-    val confirmDialog: StateFlow<ConfirmDialogState?> = _confirmDialog.asStateFlow()
+    val notice: StateFlow<NoticeState?> get() = UiEventBus.notice
+    val confirmDialog: StateFlow<UiEventBus.ConfirmDialogState?> get() = UiEventBus.confirmDialog
 
 
     private val providerModelDelegate = ProviderModelDelegate(
@@ -173,8 +160,7 @@ class AppViewModel(
         configStore = configStore,
         accountStore = accountStore,
         googleAuthService = googleAuthService,
-        configFlow = config,
-        showNotice = ::showNotice
+        configFlow = config
     )
 
     val officialModels: StateFlow<List<OfficialCatalogModel>> get() = providerModelDelegate.officialModels
@@ -186,9 +172,7 @@ class AppViewModel(
     val hostDelegate = HostLifecycleDelegate(
         scope = viewModelScope,
         configStore = configStore,
-        proxyServer = proxyServer,
-        showNotice = ::showNotice,
-        showConfirmDialog = ::showConfirmDialog
+        proxyServer = proxyServer
     )
 
     val ideDetailedStatus: StateFlow<com.yuzhiqiang.antigravity.host.model.HostDetailedStatus> get() = hostDelegate.ideDetailedStatus
@@ -230,8 +214,7 @@ class AppViewModel(
 
     val updateDelegate = UpdateDelegate(
         scope = viewModelScope,
-        configStore = configStore,
-        showNotice = ::showNotice
+        configStore = configStore
     )
 
     val updateState get() = updateDelegate.updateState
@@ -261,30 +244,11 @@ class AppViewModel(
     private val usageDelegate by lazy {
         UsageDelegate(
             scope = viewModelScope,
-            usageRepository = usageRepository,
-            showNotice = ::showNotice
+            usageRepository = usageRepository
         )
     }
 
-    val usageStats get() = usageDelegate.usageStats
-    val isRefreshingUsage get() = usageDelegate.isRefreshing
-    val isUsageInitialLoading get() = usageDelegate.isInitialLoading
-    val usageTimeRange get() = usageDelegate.selectedTimeRange
-    val usageCustomDateRange get() = usageDelegate.customDateRange
-    val usageSelectedSources get() = usageDelegate.selectedSources
-    val usageSelectedModel get() = usageDelegate.selectedModel
-    val usageAutoRefreshInterval get() = usageDelegate.autoRefreshInterval
 
-    fun refreshUsageStats(force: Boolean = true) = usageDelegate.refresh(force)
-    fun setUsageTimeRange(
-        timeRange: UsageTimeRange,
-        customRange: CustomDateRange? = null
-    ) =
-        usageDelegate.setTimeRange(timeRange, customRange)
-
-    fun toggleUsageSource(source: String) = usageDelegate.toggleSource(source)
-    fun setUsageSelectedModel(model: String?) = usageDelegate.setSelectedModel(model)
-    fun setUsageAutoRefreshInterval(seconds: Int) = usageDelegate.setAutoRefreshInterval(seconds)
     fun updateCustomPricingPath(path: String?) {
         val trimmed = path?.trim()?.takeIf { it.isNotEmpty() }
         viewModelScope.launch {
@@ -303,7 +267,6 @@ class AppViewModel(
             isDoctorRunningFlow = _isDoctorRunning,
             doctorReportFlow = _doctorReport,
             showDoctorDialogFlow = _showDoctorDialog,
-            showNotice = ::showNotice,
             onOpenAddProvider = {
                 selectTab(NavTab.MODELS)
                 requestOpenProviderEditor()
@@ -328,7 +291,6 @@ class AppViewModel(
         isAccountSwitchingFlow = _isAccountSwitching,
         isOAuthAuthorizingFlow = _isOAuthAuthorizing,
         oauthAuthUrlFlow = _oauthAuthUrl,
-        showNotice = ::showNotice,
         onRefreshHostStatus = ::refreshHostStatus,
         onFetchOfficialModels = providerModelDelegate::fetchOfficialModels,
         servingAccountIdsProvider = { accountPoolManager.hostServingAccounts.value.values.toSet() },
@@ -341,8 +303,7 @@ class AppViewModel(
     private val sessionDelegate = SessionDelegate(
         scope = viewModelScope,
         sessionRepository = sessionRepository,
-        dispatchers = DefaultAppDispatchers(),
-        showNotice = ::showNotice
+        dispatchers = DefaultAppDispatchers()
     )
     val sessionUiState: StateFlow<SessionUiState> get() = sessionDelegate.uiState
     fun onSessionIntent(intent: SessionIntent) = sessionDelegate.onIntent(intent)
@@ -571,11 +532,11 @@ class AppViewModel(
     fun refreshHost(hostKey: String, forceVersionCheck: Boolean = true) = hostDelegate.refreshHost(hostKey, actualProxyPort.value, forceVersionCheck)
 
     fun showNotice(message: String, kind: NoticeKind = NoticeKind.SUCCESS) {
-        _notice.value = NoticeState(message = message, kind = kind)
+        UiEventBus.showNotice(message, kind)
     }
 
     fun dismissNotice() {
-        _notice.value = null
+        UiEventBus.dismissNotice()
     }
 
     data class HostPathDialogState(
@@ -632,12 +593,12 @@ class AppViewModel(
         }
     }
 
-    fun showConfirmDialog(state: ConfirmDialogState) {
-        _confirmDialog.value = state
+    fun showConfirmDialog(state: UiEventBus.ConfirmDialogState) {
+        UiEventBus.showConfirmDialog(state)
     }
 
     fun dismissConfirmDialog() {
-        _confirmDialog.value = null
+        UiEventBus.dismissConfirmDialog()
     }
 
     fun startProxy() {
@@ -671,7 +632,7 @@ class AppViewModel(
     fun requestRestartOrLaunchIde(isIdeRunning: Boolean) {
         if (isIdeRunning) {
             showConfirmDialog(
-                ConfirmDialogState(
+            UiEventBus.ConfirmDialogState(
                     title = s.hostRestartConfirmTitle(s.hostIdeTitle),
                     message = s.hostRestartConfirmMessage(s.hostIdeTitle),
                     confirmLabel = s.hostRestart,
@@ -689,7 +650,7 @@ class AppViewModel(
     fun launchIde() = hostDelegate.launchIde(actualProxyPort.value)
     fun requestKillIde() {
         showConfirmDialog(
-            ConfirmDialogState(
+            UiEventBus.ConfirmDialogState(
                 title = s.hostKillConfirmTitle(s.hostIdeTitle),
                 message = s.hostKillConfirmMessage(s.hostIdeTitle),
                 confirmLabel = s.hostKill,
@@ -715,7 +676,7 @@ class AppViewModel(
     fun requestRestartOrLaunchApp(isAppRunning: Boolean) {
         if (isAppRunning) {
             showConfirmDialog(
-                ConfirmDialogState(
+            UiEventBus.ConfirmDialogState(
                     title = s.hostRestartConfirmTitle(s.hostAppTitle),
                     message = s.hostRestartConfirmMessage(s.hostAppTitle),
                     confirmLabel = s.hostRestart,
@@ -733,7 +694,7 @@ class AppViewModel(
     fun launchApp() = hostDelegate.launchApp(actualProxyPort.value)
     fun requestKillApp() {
         showConfirmDialog(
-            ConfirmDialogState(
+            UiEventBus.ConfirmDialogState(
                 title = s.hostKillConfirmTitle(s.hostAppTitle),
                 message = s.hostKillConfirmMessage(s.hostAppTitle),
                 confirmLabel = s.hostKill,
@@ -748,7 +709,7 @@ class AppViewModel(
     fun requestRestartOrLaunchExtension(isExtensionRunning: Boolean) {
         if (isExtensionRunning) {
             showConfirmDialog(
-                ConfirmDialogState(
+            UiEventBus.ConfirmDialogState(
                     title = s.hostRestartConfirmTitle(s.hostExtensionTitle),
                     message = s.hostRestartConfirmMessage(s.hostExtensionTitle),
                     confirmLabel = s.hostRestart,
@@ -766,7 +727,7 @@ class AppViewModel(
     fun launchExtension() = hostDelegate.launchExtension(actualProxyPort.value)
     fun requestKillExtension() {
         showConfirmDialog(
-            ConfirmDialogState(
+            UiEventBus.ConfirmDialogState(
                 title = s.hostKillConfirmTitle(s.hostExtensionTitle),
                 message = s.hostKillConfirmMessage(s.hostExtensionTitle),
                 confirmLabel = s.hostKill,

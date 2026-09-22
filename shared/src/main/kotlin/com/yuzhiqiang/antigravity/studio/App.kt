@@ -27,6 +27,7 @@ import com.yuzhiqiang.antigravity.ui.dialogs.DoctorDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.UpdateDialog
 import com.yuzhiqiang.antigravity.update.model.AppVersion
 import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.presentation.NavTab
 import com.yuzhiqiang.antigravity.ui.screens.AccountsScreen
 import com.yuzhiqiang.antigravity.ui.screens.ActivityScreen
@@ -52,8 +53,8 @@ fun App(
     val config by viewModel.config.collectAsState()
     val currentTab by viewModel.currentTab.collectAsState()
     val showDoctor by viewModel.showDoctorDialog.collectAsState()
-    val notice by viewModel.notice.collectAsState()
-    val confirmState by viewModel.confirmDialog.collectAsState()
+    val notice by UiEventBus.notice.collectAsState()
+    val confirmState by UiEventBus.confirmDialog.collectAsState()
     val hostPathDialogState by viewModel.hostPathDialogState.collectAsState()
     val showUpdateDialog by viewModel.showUpdateDialog.collectAsState()
     val showUpdateRestrictedDialog by viewModel.showUpdateRestrictedDialog.collectAsState()
@@ -150,7 +151,7 @@ fun App(
                                         NavTab.OVERVIEW -> OverviewScreen(viewModel = viewModel)
                                         NavTab.ACCOUNTS -> AccountsScreen(viewModel = viewModel)
                                         NavTab.MODELS -> ModelsScreen(viewModel = viewModel)
-                                        NavTab.USAGE -> UsageScreen(viewModel = viewModel)
+                                        NavTab.USAGE -> UsageScreen()
                                         NavTab.ACTIVITY -> ActivityScreen(viewModel = viewModel)
                                         NavTab.SESSIONS -> SessionScreen(viewModel = viewModel)
                                         NavTab.SETTINGS -> SettingsScreen(viewModel = viewModel)
@@ -162,7 +163,7 @@ fun App(
                         // 全局 Toast 通知
                         AppSnackbarHost(
                             notice = notice,
-                            onDismiss = { viewModel.dismissNotice() },
+                            onDismiss = { UiEventBus.dismissNotice() },
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
                     }
@@ -187,7 +188,7 @@ fun App(
                         onConfirm = state.onConfirm,
                         onDismiss = {
                             state.onDismiss?.invoke()
-                            viewModel.dismissConfirmDialog()
+                            UiEventBus.dismissConfirmDialog()
                         }
                     )
                 }
@@ -236,7 +237,7 @@ fun App(
                         manager = tourManager,
                         onComplete = {
                             viewModel.completeOnboarding()
-                            viewModel.showNotice(currentStrings.onboardingCompletedToast, com.yuzhiqiang.antigravity.ui.components.NoticeKind.SUCCESS)
+                            UiEventBus.showNotice(currentStrings.onboardingCompletedToast, com.yuzhiqiang.antigravity.ui.components.NoticeKind.SUCCESS)
                         }
                     )
                 }

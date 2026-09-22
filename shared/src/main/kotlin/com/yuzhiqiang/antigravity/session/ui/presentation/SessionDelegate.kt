@@ -6,6 +6,7 @@ import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.session.domain.model.*
 import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -30,9 +31,10 @@ import java.util.concurrent.atomic.AtomicInteger
 class SessionDelegate(
     private val scope: CoroutineScope,
     private val sessionRepository: SessionRepository,
-    private val dispatchers: AppDispatchers,
-    private val showNotice: (String, NoticeKind) -> Unit
+    private val dispatchers: AppDispatchers
 ) {
+
+    private fun showNotice(message: String, kind: NoticeKind) = UiEventBus.showNotice(message, kind)
 
     private val _uiState = MutableStateFlow(SessionUiState())
     val uiState: StateFlow<SessionUiState> = _uiState.asStateFlow()
