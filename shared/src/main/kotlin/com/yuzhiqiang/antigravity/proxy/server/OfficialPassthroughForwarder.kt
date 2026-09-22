@@ -77,7 +77,7 @@ internal class OfficialPassthroughForwarder(
         } else {
             servingAccount ?: hostAccount
         }
-        val activeStrategy = if (isPoolEnabled) accountPoolManager?.activeStrategy else null
+        val activeStrategy = if (isPoolEnabled) accountPoolManager.activeStrategy else null
         val isDifferentAccount = currentAccount != null && hostAccount != null && currentAccount.id != hostAccount.id
         var isRelayed = isDifferentAccount
         val isFailoverRelayed = isDifferentAccount && (activeStrategy == null || activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY)
@@ -85,8 +85,8 @@ internal class OfficialPassthroughForwarder(
         val fallbackEmail = if (currentAccount == null && hostAccount == null) {
             com.yuzhiqiang.antigravity.services.auth.HostAccountDetector.detectSharedExternalProfile()?.email
         } else null
-        val effectiveAccountId = if (isRelayed) currentAccount?.id else (hostAccount?.id ?: fallbackEmail)
-        val effectiveAccountEmail = if (isRelayed) currentAccount?.email else (hostAccount?.email ?: fallbackEmail)
+        val effectiveAccountId = if (isRelayed) currentAccount.id else (hostAccount?.id ?: fallbackEmail)
+        val effectiveAccountEmail = if (isRelayed) currentAccount.email else (hostAccount?.email ?: fallbackEmail)
         val hostEmail = hostAccount?.email ?: fallbackEmail
 
         val routeTag = when {
@@ -236,7 +236,7 @@ internal class OfficialPassthroughForwarder(
                 var retryNeeded = false
                 try {
                     val overrideToken = if ((isRelayed || tokenRefreshed || (hostAccount == null && currentAccount != null)) && currentAccount != null) {
-                        currentAccount?.tokens?.accessToken
+                        currentAccount.tokens.accessToken
                     } else {
                         null
                     }
