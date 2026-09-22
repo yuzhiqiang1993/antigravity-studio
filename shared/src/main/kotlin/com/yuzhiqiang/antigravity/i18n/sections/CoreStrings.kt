@@ -63,6 +63,13 @@ interface CoreStrings {
     val accountsClaudeStatusAvailable: String
     val accountsClaudeStatusRestricted: String
     val accountsClaudeStatusUntested: String
+    val commonFetchFailed: String
+    fun claudeModelFetchFailed(error: String): String
+    fun claudeModelSyncSuccess(count: Int): String
+    val claudeModelSyncEmpty: String
+    fun claudeScreeningCompleteSuccess(count: Int): String
+    val claudeScreeningCompleteNone: String
+    val claudeScreeningStopped: String
     val accountsProxyConfigTitle: String
     val accountsProxyConfigDesc: String
     val accountsProxyInheritGlobal: String

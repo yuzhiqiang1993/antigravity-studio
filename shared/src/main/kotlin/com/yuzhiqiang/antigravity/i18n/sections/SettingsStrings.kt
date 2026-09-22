@@ -138,6 +138,7 @@ interface SettingsStrings {
     val settingsCollectNonChatLogsDesc: String
     val settingsUsageAndLogsTitle: String
     val settingsStorageCardTitle: String
+    val settingsActivityHistoryCleared: String
 
     // Doctor Diagnostics
 }
@@ -291,6 +292,7 @@ object SettingsStringsZh : SettingsStrings {
     override val settingsCollectNonChatLogsDesc = "默认仅收集模型对话与代码补全生成日志；开启后将额外记录模型目录拉取、埋点打点与配额同步等系统请求"
     override val settingsUsageAndLogsTitle = "用量与日志"
     override val settingsStorageCardTitle = "数据存储"
+    override val settingsActivityHistoryCleared = "已清空本地历史调用日志"
 
 }
 
@@ -452,5 +454,6 @@ object SettingsStringsEn : SettingsStrings {
         "By default, only AI chat and code completions are recorded. Enable to also capture system calls like catalog queries, metrics, and quota syncs."
     override val settingsUsageAndLogsTitle = "Usage & Activity Logs"
     override val settingsStorageCardTitle = "Data Storage"
+    override val settingsActivityHistoryCleared = "Local activity history logs cleared"
 
 }

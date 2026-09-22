@@ -413,9 +413,11 @@ class AppViewModel(
 
     fun saveAccountPoolRelayConfig(relayConfig: AccountPoolRelayConfig) {
         val wasEnabled = configStore.currentConfig.accountPoolRelayConfig.enabled
-        configStore.saveConfig(
-            configStore.currentConfig.copy(accountPoolRelayConfig = relayConfig)
-        )
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            configStore.saveConfig(
+                configStore.currentConfig.copy(accountPoolRelayConfig = relayConfig)
+            )
+        }
         accountPoolManager.checkAndRestoreHostRelay()
         val notice = when {
             wasEnabled && !relayConfig.enabled -> s.accountsRelayDisabledNotice
@@ -465,14 +467,14 @@ class AppViewModel(
         return viewModelScope.launch(Dispatchers.IO) {
             val res = claudeScreeningService.fetchOfficialClaudeModels(account)
             if (res.isFailure) {
-                val err = res.exceptionOrNull()?.message ?: "拉取失败"
-                showNotice("拉取官方 Claude 模型失败: $err", NoticeKind.ERROR)
+                val err = res.exceptionOrNull()?.message ?: s.commonFetchFailed
+                showNotice(s.claudeModelFetchFailed(err), NoticeKind.ERROR)
             } else {
                 val count = res.getOrDefault(emptyList()).size
                 if (count > 0) {
-                    showNotice("已同步 $count 个官方 Claude 族模型", NoticeKind.SUCCESS)
+                    showNotice(s.claudeModelSyncSuccess(count), NoticeKind.SUCCESS)
                 } else {
-                    showNotice("官方账号未返回任何 Claude 族模型", NoticeKind.WARNING)
+                    showNotice(s.claudeModelSyncEmpty, NoticeKind.WARNING)
                 }
             }
         }
@@ -490,9 +492,9 @@ class AppViewModel(
             rounds = rounds,
             onComplete = { successCount, _ ->
                 val msg = if (successCount > 0) {
-                    "Claude 检测完成：$successCount 个账号可用"
+                    s.claudeScreeningCompleteSuccess(successCount)
                 } else {
-                    "Claude 检测完成：未发现可用账号"
+                    s.claudeScreeningCompleteNone
                 }
                 showNotice(msg, if (successCount > 0) NoticeKind.SUCCESS else NoticeKind.WARNING)
             }
@@ -501,7 +503,7 @@ class AppViewModel(
 
     fun stopClaudeScreening() {
         claudeScreeningService.stopScreening()
-        showNotice("已停止 Claude 检测", NoticeKind.INFO)
+        showNotice(s.claudeScreeningStopped, NoticeKind.INFO)
     }
 
     fun selectTab(tab: NavTab) {
@@ -611,18 +613,22 @@ class AppViewModel(
     }
 
     fun updateDefaultSwitchTarget(target: String) {
-        configStore.updateConfig { current ->
-            current.copy(defaultSwitchTarget = target)
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            configStore.updateConfig { current ->
+                current.copy(defaultSwitchTarget = target)
+            }
         }
     }
 
     fun saveLastSwitchChoice(applyToIde: Boolean, applyToAppCli: Boolean) {
-        configStore.updateConfig { current ->
-            current.copy(
-                defaultSwitchTarget = DefaultSwitchTarget.REMEMBER_LAST.value,
-                lastSwitchApplyToIde = applyToIde,
-                lastSwitchApplyToAppCli = applyToAppCli
-            )
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            configStore.updateConfig { current ->
+                current.copy(
+                    defaultSwitchTarget = DefaultSwitchTarget.REMEMBER_LAST.value,
+                    lastSwitchApplyToIde = applyToIde,
+                    lastSwitchApplyToAppCli = applyToAppCli
+                )
+            }
         }
     }
 
@@ -809,15 +815,21 @@ class AppViewModel(
 
     fun updateLanguage(lang: AppLanguage) {
         I18nManager.currentLanguage = lang
-        configStore.updateConfig { it.copy(language = lang.code) }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            configStore.updateConfig { it.copy(language = lang.code) }
+        }
     }
 
     fun updateThemeMode(mode: String) {
-        configStore.updateConfig { it.copy(themeMode = mode) }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            configStore.updateConfig { it.copy(themeMode = mode) }
+        }
     }
 
     fun updateThemePalette(palette: String) {
-        configStore.updateConfig { it.copy(themePalette = palette) }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            configStore.updateConfig { it.copy(themePalette = palette) }
+        }
     }
 
     fun updateAiTitleModel(model: String) {
@@ -919,7 +931,7 @@ class AppViewModel(
     fun clearActivityHistoryDatabase() {
         viewModelScope.launch {
             com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager.clearAll()
-            showNotice("已清空本地历史调用日志", NoticeKind.SUCCESS)
+            showNotice(s.settingsActivityHistoryCleared, NoticeKind.SUCCESS)
         }
     }
 

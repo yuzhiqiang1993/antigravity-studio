@@ -193,7 +193,8 @@ class AccountDelegate(
                 if (activeChanged) {
                     quotaPoller.refreshActiveAccountsNow()
                 }
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
             }
         }
     }
