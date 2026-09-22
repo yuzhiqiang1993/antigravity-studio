@@ -119,15 +119,6 @@ internal class OfficialPassthroughResponseHandler(
             if (logId != null) {
                 val durationMs = timing.elapsedMs()
                 val failure = deliveryError
-                ActivityRecorder.finishActivity(
-                    id = logId,
-                    statusCode = if (failure == null) status else 502,
-                    durationMs = durationMs,
-                    errorMessage = failure?.message,
-                    errorSource = failure?.let { StreamErrorSource.STUDIO_PROXY.name },
-                    isStreaming = false,
-                    speedUnmeasurableReason = SpeedUnmeasurableReason.NON_STREAMING
-                )
                 ActivityStatisticsWorker.observationScope.launch {
                     val json = responseBodyString?.let { text ->
                         runCatching { OfficialPassthroughJson.catalog.parseToJsonElement(text) }.getOrNull()

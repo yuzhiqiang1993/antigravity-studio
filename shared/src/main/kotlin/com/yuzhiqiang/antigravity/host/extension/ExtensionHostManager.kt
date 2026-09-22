@@ -388,6 +388,11 @@ object ExtensionHostManager {
                     Runtime.getRuntime().exec(arrayOf("taskkill", "/PID", pid.toString(), "/F")).waitFor()
                 } else {
                     Runtime.getRuntime().exec(arrayOf("kill", "-15", pid.toString())).waitFor()
+                    Thread.sleep(3000)
+                    val checkProcess = Runtime.getRuntime().exec(arrayOf("kill", "-0", pid.toString()))
+                    if (checkProcess.waitFor() == 0) {
+                        Runtime.getRuntime().exec(arrayOf("kill", "-9", pid.toString())).waitFor()
+                    }
                 }
             }
         }

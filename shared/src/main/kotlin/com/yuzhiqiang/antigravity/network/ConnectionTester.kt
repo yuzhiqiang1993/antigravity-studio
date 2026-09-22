@@ -335,10 +335,8 @@ object ConnectionTester {
                 try {
                     val stream = responseConnection.errorStream ?: responseConnection.inputStream
                     val errorBody = stream?.use { input ->
-                        val bytes = input.readNBytes(4 * 1024 * 1024 + 1)
-                        bytes.toString(Charsets.UTF_8).let { body ->
-                            if (bytes.size > 4 * 1024 * 1024) body.take(4 * 1024 * 1024) + "..." else body
-                        }
+                        val bytes = input.readNBytes(4 * 1024)
+                        bytes.toString(Charsets.UTF_8)
                     } ?: ""
                     if (errorBody.isNotBlank()) {
                         if (errorBody.length > 120) errorBody.take(120) + "..." else errorBody

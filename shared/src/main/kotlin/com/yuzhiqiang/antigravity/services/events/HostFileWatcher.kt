@@ -138,7 +138,7 @@ object HostFileWatcher {
         failedRegistrations: MutableSet<Path>
     ) {
         var lastDirectoryScanTime = 0L
-        var pendingEvent: PendingFileEvent? = null
+        var pendingEvents: MutableMap<String, PendingFileEvent> = mutableMapOf()
 
         while (isCurrentRun(scope, currentWatchService)) {
             val now = System.currentTimeMillis()
@@ -153,10 +153,10 @@ object HostFileWatcher {
 
             val key = pollWatchKey(currentWatchService)
             if (key != null) {
-                pendingEvent = collectLatestFileEvent(key, pendingEvent)
+                collectFileEvents(key, pendingEvents)
                 resetWatchKey(key, registeredKeys)
             }
-            pendingEvent = emitDebouncedEvent(pendingEvent, System.currentTimeMillis())
+            pendingEvents = emitDebouncedEvents(pendingEvents, System.currentTimeMillis())
         }
     }
 
@@ -197,13 +197,12 @@ object HostFileWatcher {
         }
     }
 
-    private fun collectLatestFileEvent(
+    private fun collectFileEvents(
         key: WatchKey,
-        currentPendingEvent: PendingFileEvent?
-    ): PendingFileEvent? {
-        val directory = key.watchable() as? Path ?: return currentPendingEvent
+        pendingEvents: MutableMap<String, PendingFileEvent>
+    ) {
+        val directory = key.watchable() as? Path ?: return
         val eventTime = System.currentTimeMillis()
-        var latestEvent = currentPendingEvent
 
         key.pollEvents().forEach { event ->
             if (event.kind() == StandardWatchEventKinds.OVERFLOW) {
@@ -217,13 +216,12 @@ object HostFileWatcher {
             }
 
             val fullPath = directory.resolve(relativePath).toAbsolutePath().normalize()
-            latestEvent = PendingFileEvent(
+            pendingEvents[fileName] = PendingFileEvent(
                 path = fullPath,
                 fileName = fileName,
                 lastModifiedAt = eventTime
             )
         }
-        return latestEvent
     }
 
     private fun resetWatchKey(
@@ -242,21 +240,26 @@ object HostFileWatcher {
         }
     }
 
-    private fun emitDebouncedEvent(
-        pendingEvent: PendingFileEvent?,
+    private fun emitDebouncedEvents(
+        pendingEvents: MutableMap<String, PendingFileEvent>,
         now: Long
-    ): PendingFileEvent? {
-        if (pendingEvent == null || now - pendingEvent.lastModifiedAt < DEBOUNCE_MILLIS) {
-            return pendingEvent
-        }
+    ): MutableMap<String, PendingFileEvent> {
+        if (pendingEvents.isEmpty()) return pendingEvents
 
-        HostEventHub.emit(
-            HostEvent.FileModified(
-                path = pendingEvent.path.toString(),
-                fileName = pendingEvent.fileName
-            )
-        )
-        return null
+        val iterator = pendingEvents.iterator()
+        while (iterator.hasNext()) {
+            val (_, event) = iterator.next()
+            if (now - event.lastModifiedAt >= DEBOUNCE_MILLIS) {
+                HostEventHub.emit(
+                    HostEvent.FileModified(
+                        path = event.path.toString(),
+                        fileName = event.fileName
+                    )
+                )
+                iterator.remove()
+            }
+        }
+        return pendingEvents
     }
 
     private fun isCurrentRun(

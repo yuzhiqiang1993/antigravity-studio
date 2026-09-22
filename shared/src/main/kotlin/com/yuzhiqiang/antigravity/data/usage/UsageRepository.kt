@@ -67,7 +67,10 @@ class UsageRepository(
     val conversations: StateFlow<List<ConversationUsageData>> = _conversations.asStateFlow()
     private val sourceMtimes = mutableMapOf<String, Long>()
     private var diskCacheDirty = false
-    private val aggregationStateLock = Any()
+    private val aggregationMutex = Mutex()
+    // loadDiskCache 在 init 中调用，无法使用 suspend 的 Mutex.withLock，
+    // init 阶段尚无并发访问，此处 synchronized 仅保证内存可见性。
+    private val aggregationSyncLock = Any()
     private var maxEntryTimestamp = -1L
 
     private val _usageStats = MutableStateFlow(DeepUsageStats())
@@ -125,7 +128,7 @@ class UsageRepository(
      * 切换时间范围：顶部选中状态立即生效，底部数据在后台异步极速聚合后顺滑刷新。
      */
     suspend fun setTimeRange(timeRange: UsageTimeRange, customRange: CustomDateRange? = null) {
-        val (rev, request) = synchronized(aggregationStateLock) {
+        val (rev, request) = aggregationMutex.withLock {
             _selectedTimeRange.value = timeRange
             _customDateRange.value = customRange
             aggregationRevision.incrementAndGet() to captureAggregationRequest()
@@ -144,7 +147,7 @@ class UsageRepository(
      */
     suspend fun setSelectedSources(sources: Set<String>) {
         val nextSources = if (sources.isEmpty()) setOf("all") else sources.toSet()
-        val (rev, request) = synchronized(aggregationStateLock) {
+        val (rev, request) = aggregationMutex.withLock {
             _selectedSources.value = nextSources
             aggregationRevision.incrementAndGet() to captureAggregationRequest()
         }
@@ -162,7 +165,7 @@ class UsageRepository(
      */
     suspend fun setSelectedModel(model: String?) {
         val nextModel = if (model.isNullOrBlank() || model == "all") "all" else model
-        val (rev, request) = synchronized(aggregationStateLock) {
+        val (rev, request) = aggregationMutex.withLock {
             _selectedModel.value = nextModel
             aggregationRevision.incrementAndGet() to captureAggregationRequest()
         }
@@ -234,7 +237,7 @@ class UsageRepository(
                 val conversationsChanged = merged != previousConversations
                 if (conversationsChanged) {
                     val nextMaxEntryTimestamp = findMaxEntryTimestamp(merged)
-                    synchronized(aggregationStateLock) {
+                    aggregationMutex.withLock {
                         _conversations.value = merged
                         maxEntryTimestamp = nextMaxEntryTimestamp
                         dataRevision.incrementAndGet()
@@ -257,7 +260,7 @@ class UsageRepository(
                     diskCacheDirty = !saveDiskCache(merged, sourceMtimes)
                 }
 
-                val (shouldAggregate, rev, request) = synchronized(aggregationStateLock) {
+                val (shouldAggregate, rev, request) = aggregationMutex.withLock {
                     val currentRequest = captureAggregationRequest()
                     val shouldRecompute = force || conversationsChanged || requiresClockRefresh(currentRequest.input) ||
                             currentRequest.nowInstant.toEpochMilli() < lastAggregationAt ||
@@ -289,7 +292,7 @@ class UsageRepository(
     }
 
     suspend fun recomputeStats() {
-        val (rev, request) = synchronized(aggregationStateLock) {
+        val (rev, request) = aggregationMutex.withLock {
             aggregationRevision.incrementAndGet() to captureAggregationRequest()
         }
         withContext(Dispatchers.Default) {
@@ -351,12 +354,12 @@ class UsageRepository(
         else -> false
     }
 
-    private fun publishAggregation(
+    private suspend fun publishAggregation(
         revision: Long,
         request: AggregationRequest,
         stats: DeepUsageStats
     ): Boolean {
-        return synchronized(aggregationStateLock) {
+        return aggregationMutex.withLock {
             val currentInput = captureAggregationRequest().input
             if (revision != aggregationRevision.get() || request.input != currentInput) {
                 false
@@ -416,7 +419,8 @@ class UsageRepository(
             }
             val restoredConversations = cache.conversations
                 .distinctBy { sourceKey(it.appSource, it.conversationId) }
-            val request = synchronized(aggregationStateLock) {
+            // loadDiskCache 在 init 中调用 (非 suspend)，无法使用 Mutex.withLock，使用 synchronized 保证内存可见性
+            val request = synchronized(aggregationSyncLock) {
                 _conversations.value = restoredConversations
                 maxEntryTimestamp = findMaxEntryTimestamp(restoredConversations)
                 if (restoredConversations.isNotEmpty()) {
@@ -427,7 +431,7 @@ class UsageRepository(
             sourceMtimes.clear()
             sourceMtimes.putAll(cache.sourceMtimes)
             val stats = aggregate(request)
-            synchronized(aggregationStateLock) {
+            synchronized(aggregationSyncLock) {
                 _usageStats.value = stats
                 lastAggregationInput = request.input
                 lastAggregationAt = stats.generatedAt

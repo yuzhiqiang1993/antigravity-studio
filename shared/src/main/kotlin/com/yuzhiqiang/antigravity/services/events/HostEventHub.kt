@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.services.events
 
+import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -19,6 +20,8 @@ object HostEventHub {
      * 发布事件（线程安全、非阻塞）
      */
     fun emit(event: HostEvent) {
-        _events.tryEmit(event)
+        if (!_events.tryEmit(event)) {
+            AppLog.w("HostEventHub") { "事件缓冲区已满，丢弃事件: $event" }
+        }
     }
 }

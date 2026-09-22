@@ -13,6 +13,9 @@ import java.net.Proxy
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
 
@@ -255,7 +258,13 @@ object LanguageServerRpcNotifier {
      * 优先复用 30s 内已验证的活跃端点，未命中时优先广播 Global LS（负责 cascade 全局对话），并发竞速探活。
      */
     suspend fun broadcastHotReload(sessionId: String, newTitle: String) {
-        val payload = """{"cascade_id":"$sessionId","annotations":{"title":"$newTitle"},"merge_annotations":true}"""
+        val payload = buildJsonObject {
+            put("cascade_id", sessionId)
+            putJsonObject("annotations") {
+                put("title", newTitle)
+            }
+            put("merge_annotations", true)
+        }.toString()
 
         // 1. 优先快通道：若缓存中存在有效端点，直接推送并物理剔除已过期的死进程端点
         val now = System.currentTimeMillis()
@@ -308,8 +317,12 @@ object LanguageServerRpcNotifier {
                 }
 
             if (activeEndpoint != null) {
-                val deletePayload = """{"cascade_id":"$sessionId"}"""
-                val updatePayload = """{"cascade_id":"$sessionId","annotations":{"title":""},"merge_annotations":false}"""
+                val deletePayload = buildJsonObject { put("cascade_id", sessionId) }.toString()
+                val updatePayload = buildJsonObject {
+                    put("cascade_id", sessionId)
+                    putJsonObject("annotations") { put("title", "") }
+                    put("merge_annotations", false)
+                }.toString()
                 val success = trySendRpc(activeEndpoint.protocol, activeEndpoint.port, activeEndpoint.csrfToken, "DeleteCascadeTrajectory", deletePayload) ||
                         trySendRpc(activeEndpoint.protocol, activeEndpoint.port, activeEndpoint.csrfToken, "UpdateConversationAnnotations", updatePayload)
                 if (success) {
