@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -205,32 +206,35 @@ internal fun AccountsTopBar(
                                 )
                             }
 
-                            DropdownMenu(
+                            StudioDropdownMenu(
                                 expanded = sortMenuExpanded,
                                 onDismissRequest = { sortMenuExpanded = false }
                             ) {
-                                DropdownMenuItem(
-                                    text = { Text(s.accountsSortByDefault) },
+                                StudioDropdownMenuItem(
+                                    text = s.accountsSortByDefault,
+                                    isSelected = sortMode == AccountsSortMode.DEFAULT,
                                     onClick = {
                                         onSortModeChange(AccountsSortMode.DEFAULT)
                                         sortMenuExpanded = false
                                     },
                                     leadingIcon = {
-                                        Icon(Icons.AutoMirrored.Outlined.Sort, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.AutoMirrored.Outlined.Sort, contentDescription = null, modifier = Modifier.size(15.dp))
                                     }
                                 )
-                                DropdownMenuItem(
-                                    text = { Text(s.accountsSortChipLabel) },
+                                StudioDropdownMenuItem(
+                                    text = s.accountsSortChipLabel,
+                                    isSelected = sortMode == AccountsSortMode.QUOTA_DESC,
                                     onClick = {
                                         onSortModeChange(AccountsSortMode.QUOTA_DESC)
                                         sortMenuExpanded = false
                                     },
                                     leadingIcon = {
-                                        Icon(Icons.AutoMirrored.Outlined.TrendingDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.AutoMirrored.Outlined.TrendingDown, contentDescription = null, modifier = Modifier.size(15.dp))
                                     }
                                 )
-                                DropdownMenuItem(
-                                    text = { Text(s.accountsSortByClaudeAvailability) },
+                                StudioDropdownMenuItem(
+                                    text = s.accountsSortByClaudeAvailability,
+                                    isSelected = sortMode == AccountsSortMode.CLAUDE_AVAILABILITY,
                                     onClick = {
                                         onSortModeChange(AccountsSortMode.CLAUDE_AVAILABILITY)
                                         sortMenuExpanded = false
@@ -239,19 +243,20 @@ internal fun AccountsTopBar(
                                         Icon(
                                             painter = painterResource(Res.drawable.ic_claude),
                                             contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
+                                            modifier = Modifier.size(15.dp),
                                             tint = Color.Unspecified
                                         )
                                     }
                                 )
-                                DropdownMenuItem(
-                                    text = { Text(s.accountsSortByEmailAsc) },
+                                StudioDropdownMenuItem(
+                                    text = s.accountsSortByEmailAsc,
+                                    isSelected = sortMode == AccountsSortMode.EMAIL_ASC,
                                     onClick = {
                                         onSortModeChange(AccountsSortMode.EMAIL_ASC)
                                         sortMenuExpanded = false
                                     },
                                     leadingIcon = {
-                                        Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(15.dp))
                                     }
                                 )
                             }
@@ -260,30 +265,30 @@ internal fun AccountsTopBar(
 
                     // 右侧功能图标组: [MD3 添加按钮] + [辅助图标组]
                     Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.sm - 2.dp)
-                ) {
-                    // MD3 主按钮: 添加账号 (Studio 统一 Primary 品牌色)
-                    StudioTooltip(text = s.accountsAddAccountTooltip) {
-                        Button(
-                            onClick = { onAddAccountClick() },
-                            modifier = Modifier.height(StudioDesignTokens.Sizes.topButtonHeight),
-                            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
-                            contentPadding = PaddingValues(horizontal = AppTokens.Spacing.content, vertical = 0.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize)
-                            )
-                            Spacer(modifier = Modifier.width(AppTokens.Spacing.xs))
-                            Text(
-                                text = s.accountsAddAccount,
-                                fontSize = StudioDesignTokens.TextSize.body,
-                                fontWeight = FontWeight.Bold
-                            )
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.sm - 2.dp)
+                    ) {
+                        // MD3 主按钮: 添加账号 (Studio 统一 Primary 品牌色)
+                        StudioTooltip(text = s.accountsAddAccountTooltip) {
+                            Button(
+                                onClick = { onAddAccountClick() },
+                                modifier = Modifier.height(StudioDesignTokens.Sizes.topButtonHeight),
+                                shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
+                                contentPadding = PaddingValues(horizontal = AppTokens.Spacing.content, vertical = 0.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize)
+                                )
+                                Spacer(modifier = Modifier.width(AppTokens.Spacing.xs))
+                                Text(
+                                    text = s.accountsAddAccount,
+                                    fontSize = StudioDesignTokens.TextSize.body,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
-                    }
 
                     // 辅助功能胶囊工具条: [Claude 测试] [刷新] [定时刷新] [脱敏] [导出]
                     Surface(

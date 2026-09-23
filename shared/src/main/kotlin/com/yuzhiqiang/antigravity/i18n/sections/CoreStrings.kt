@@ -159,6 +159,7 @@ interface CoreStrings {
 
     // Aggregate Capacity Pool & Relay Runway
     val accountsAggregatePoolTitle: String
+    val accountsAggregatePoolShortTitle: String
     val accountsRelayTooltip: String
     val accountsRelayDisabledGuide: String
     fun accountsRelayDetectAccounts(count: Int): String
@@ -177,6 +178,7 @@ interface CoreStrings {
     val accountsPoolStrategySticky: String
     val accountsPoolStatusRelayStandby: String
     val accountsPoolStatusRelaying: String
+    val accountsPoolNoStandby: String
     val accountsPoolStatusRoundRobin: String
     val accountsPoolStatusSticky: String
     val accountsPoolRunwayRoundRobinTag: String
@@ -185,6 +187,19 @@ interface CoreStrings {
     fun accountsPoolRunwayStickyDesc(count: Int): String
     fun accountsPoolStrategyTooltip(strategyName: String): String
     val accountsPoolRoleActive: String
+    val accountsPoolDisabledStatus: String
+    fun accountsPoolBindingCount(count: Int): String
+    val accountsPoolBindingDetails: String
+    fun accountsPoolBindingAccountCount(count: Int): String
+
+    // Pool Total Quota Runway
+    val accountsPoolQuotaFiveHourLabel: String
+    val accountsPoolQuotaWeeklyLabel: String
+    val accountsPoolQuotaOverview: String
+    val accountsPoolQuotaKnownOnly: String
+    val accountsPoolQuotaNoData: String
+    val accountsPoolQuotaAverageLabel: String
+    fun accountsPoolQuotaSampleCount(count: Int): String
 
     // Overview & Proxy Card
     val overviewProxyCardTitle: String

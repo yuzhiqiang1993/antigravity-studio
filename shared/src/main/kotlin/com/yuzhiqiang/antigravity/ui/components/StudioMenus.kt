@@ -16,6 +16,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -48,24 +49,60 @@ fun StudioDropdownMenu(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val bg = if (isDark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface
-    val borderClr = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.4f else 0.8f)
+    val bg = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface
+    val borderClr = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.45f else 0.75f)
 
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         offset = offset,
-        modifier = modifier
-            .widthIn(min = 120.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(bg)
-            .border(1.dp, borderClr, RoundedCornerShape(8.dp)),
+        shape = RoundedCornerShape(10.dp),
+        containerColor = bg,
+        shadowElevation = 10.dp,
+        tonalElevation = 0.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, borderClr),
+        modifier = modifier.widthIn(min = 120.dp),
         properties = PopupProperties(focusable = true)
     ) {
         Column(
             modifier = Modifier.padding(vertical = 4.dp, horizontal = 4.dp),
             content = content
         )
+    }
+}
+
+/**
+ * 桌面端高质感统一气泡浮层容器 (StudioPopover)：
+ * 专为富内容卡片、数据仪表、复杂面板量身打造。
+ * - 12dp 平滑圆角
+ * - 纯净微边框与层次分明的背景底色 (0 脏色 TonalElevation)
+ * - 细腻的 12.dp 柔和环境投影
+ */
+@Composable
+fun StudioPopover(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    offset: DpOffset = DpOffset(0.dp, 6.dp),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val bg = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface
+    val borderClr = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.45f else 0.75f)
+
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        offset = offset,
+        shape = RoundedCornerShape(12.dp),
+        containerColor = bg,
+        shadowElevation = 12.dp,
+        tonalElevation = 0.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, borderClr),
+        modifier = modifier,
+        properties = PopupProperties(focusable = true)
+    ) {
+        content()
     }
 }
 
@@ -85,6 +122,7 @@ fun StudioDropdownMenuItem(
     trailingIcon: (@Composable () -> Unit)? = null,
     subtitle: String? = null,
     isSelected: Boolean = false,
+    showCheckSlot: Boolean = false,
     isDestructive: Boolean = false,
     enabled: Boolean = true
 ) {
@@ -92,26 +130,41 @@ fun StudioDropdownMenuItem(
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
-    val textColor = when {
-        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-        isDestructive -> MaterialTheme.colorScheme.error
-        isSelected -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurface
-    }
+    val textColor by animateColorAsState(
+        targetValue = when {
+            !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+            isDestructive -> MaterialTheme.colorScheme.error
+            isSelected -> MaterialTheme.colorScheme.primary
+            isHovered -> if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
+            else -> if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155)
+        },
+        animationSpec = tween(durationMillis = 100),
+        label = "itemTextColor"
+    )
+
+    val iconColor by animateColorAsState(
+        targetValue = when {
+            !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+            isDestructive -> MaterialTheme.colorScheme.error
+            isSelected -> MaterialTheme.colorScheme.primary
+            isHovered -> if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
+            else -> if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+        },
+        animationSpec = tween(durationMillis = 100),
+        label = "itemIconColor"
+    )
 
     val targetItemBg = when {
         !enabled -> Color.Transparent
-        isHovered -> if (isDestructive) {
-            MaterialTheme.colorScheme.errorContainer.copy(alpha = if (isDark) 0.35f else 0.8f)
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.5f else 0.8f)
-        }
-
+        isHovered && isDestructive -> if (isDark) MaterialTheme.colorScheme.error.copy(alpha = 0.16f) else MaterialTheme.colorScheme.error.copy(alpha = 0.08f)
+        isHovered && isSelected -> if (isDark) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+        isHovered -> if (isDark) Color(0xFF334155).copy(alpha = 0.65f) else Color(0xFF0F172A).copy(alpha = 0.055f)
+        isSelected -> if (isDark) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
         else -> Color.Transparent
     }
     val animatedItemBg by animateColorAsState(
         targetValue = targetItemBg,
-        animationSpec = tween(durationMillis = 150),
+        animationSpec = tween(durationMillis = 100, easing = androidx.compose.animation.core.FastOutSlowInEasing),
         label = "StudioDropdownMenuItemBg"
     )
 
@@ -138,7 +191,25 @@ fun StudioDropdownMenuItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            leadingIcon?.invoke()
+            if (showCheckSlot) {
+                Box(
+                    modifier = Modifier.size(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isSelected) {
+                        androidx.compose.material3.Icon(
+                            imageVector = androidx.compose.material.icons.Icons.Outlined.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            } else if (leadingIcon != null) {
+                CompositionLocalProvider(LocalContentColor provides iconColor) {
+                    leadingIcon.invoke()
+                }
+            }
             Column(verticalArrangement = Arrangement.Center) {
                 Text(
                     text = text,
@@ -178,7 +249,7 @@ fun StudioDropdownMenuItem(
             }
             if (trailingIcon != null) {
                 trailingIcon.invoke()
-            } else if (isSelected) {
+            } else if (isSelected && !showCheckSlot) {
                 androidx.compose.material3.Icon(
                     imageVector = androidx.compose.material.icons.Icons.Outlined.Check,
                     contentDescription = null,
@@ -210,20 +281,27 @@ fun StudioDropdownCheckboxItem(
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
-    val textColor = when {
-        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-        checked -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurface
-    }
+    val textColor by animateColorAsState(
+        targetValue = when {
+            !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+            checked -> MaterialTheme.colorScheme.primary
+            isHovered -> if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
+            else -> if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155)
+        },
+        animationSpec = tween(durationMillis = 100),
+        label = "checkboxTextColor"
+    )
 
     val targetItemBg = when {
         !enabled -> Color.Transparent
-        isHovered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.5f else 0.8f)
+        isHovered && checked -> if (isDark) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+        isHovered -> if (isDark) Color(0xFF334155).copy(alpha = 0.65f) else Color(0xFF0F172A).copy(alpha = 0.055f)
+        checked -> if (isDark) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
         else -> Color.Transparent
     }
     val animatedItemBg by animateColorAsState(
         targetValue = targetItemBg,
-        animationSpec = tween(durationMillis = 150),
+        animationSpec = tween(durationMillis = 100, easing = androidx.compose.animation.core.FastOutSlowInEasing),
         label = "StudioDropdownCheckboxItemBg"
     )
 

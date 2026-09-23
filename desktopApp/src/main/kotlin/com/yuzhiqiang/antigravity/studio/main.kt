@@ -123,8 +123,8 @@ internal fun configureDesktopSystemProperties() {
     com.yuzhiqiang.antigravity.network.PlatformNetworkConfig.applySystemProperties()
 }
 
-private const val MIN_WINDOW_WIDTH = 1160
-private const val MIN_WINDOW_HEIGHT = 680
+private const val MIN_WINDOW_WIDTH = 1280
+private const val MIN_WINDOW_HEIGHT = 720
 
 fun main() {
     configureDesktopSystemProperties()

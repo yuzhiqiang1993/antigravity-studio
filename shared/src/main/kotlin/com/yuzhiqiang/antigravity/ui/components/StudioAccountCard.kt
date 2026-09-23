@@ -685,8 +685,7 @@ fun StudioAccountCard(
                                     Icon(
                                         imageVector = Icons.Outlined.Key,
                                         contentDescription = null,
-                                        modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize)
                                     )
                                 },
                                 onClick = {
@@ -703,8 +702,7 @@ fun StudioAccountCard(
                                         Icon(
                                             imageVector = Icons.Outlined.Dns,
                                             contentDescription = null,
-                                            modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize)
                                         )
                                     },
                                     onClick = {
@@ -722,8 +720,7 @@ fun StudioAccountCard(
                                         Icon(
                                             imageVector = Icons.Outlined.Restore,
                                             contentDescription = null,
-                                            modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize)
                                         )
                                     },
                                     onClick = {
@@ -743,8 +740,7 @@ fun StudioAccountCard(
                                     Icon(
                                         imageVector = Icons.Outlined.Delete,
                                         contentDescription = null,
-                                        modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
-                                        tint = MaterialTheme.colorScheme.error
+                                        modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize)
                                     )
                                 },
                                 onClick = {

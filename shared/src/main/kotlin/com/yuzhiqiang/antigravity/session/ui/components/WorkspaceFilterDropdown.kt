@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import com.yuzhiqiang.antigravity.ui.components.StudioPopover
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -157,15 +158,10 @@ internal fun WorkspaceFilterDropdown(
         }
     }
 
-    DropdownMenu(
+    StudioPopover(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
-        modifier = Modifier
-            .width(480.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(bg)
-            .border(1.dp, borderClr, RoundedCornerShape(12.dp)),
-        properties = PopupProperties(focusable = true)
+        modifier = Modifier.width(480.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // 搜索框

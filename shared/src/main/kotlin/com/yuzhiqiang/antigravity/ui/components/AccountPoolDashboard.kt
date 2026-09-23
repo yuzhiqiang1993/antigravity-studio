@@ -8,10 +8,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.AltRoute
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,14 +29,14 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.logging.AppLog
-
+import com.yuzhiqiang.antigravity.ui.presentation.PoolFamilyQuotaSummary
+import com.yuzhiqiang.antigravity.ui.presentation.PoolQuotaAggregator
+import com.yuzhiqiang.antigravity.ui.presentation.PoolWindowQuota
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.statusColors
 
 /**
- * 账号池调度紧凑看板（AccountPoolDashboard）
- * 专精呈现多策略（主备接力、负载均衡、会话隔离）自适应调度指标与账号流转。
- * 支持独立卡片模式与顶栏内嵌微胶囊模式（inlineMode）。
+ * 账号页调度状态栏：控制中枢、状态微胶囊、按需查看的微型双轨仪表。
  */
 @Composable
 fun AccountPoolDashboard(
@@ -51,465 +50,97 @@ fun AccountPoolDashboard(
     isPrivacyMode: Boolean,
     onOpenSettings: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
+    onSelectStrategy: ((AccountPoolRelayStrategy) -> Unit)? = null,
+    boundAccountCounts: Map<String, Int> = emptyMap(),
     modifier: Modifier = Modifier,
     wrapInCard: Boolean = true
 ) {
-    val s = strings()
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val strategy = relayConfig.strategy
-
-    // 提取当前备用账号 (接力中展示当前代跑账号；非接力展示唯一的首选待命账号)
-    val currentBackupAccount = if (isRelaying && servingAccount != null) {
-        servingAccount
-    } else {
-        standbyAccounts.firstOrNull()
-    }
-
-    // 辅助提取账号在保状态下的最小余量百分比 (涵盖 5 小时主力与周额度短板)
-    fun getAccountRemainingPercent(acc: AccountInfo): Int? {
-        val snapshot = quotas[acc.id] ?: return null
-        val checkQuotas = snapshot.relayCheckQuotas()
-        if (checkQuotas.isEmpty()) return null
-        val minFraction = checkQuotas.map { it.remainingFraction }.minOrNull() ?: return null
-        return (minFraction * 100).toInt().coerceIn(0, 100)
-    }
-
-    // 计算当前参与调度的健康账号集合 (排除黑名单且配额 > 阈值)
-    val healthyPoolAccounts = remember(accounts, quotas, relayConfig) {
-        accounts.filter { acc ->
-            if (relayConfig.excludedAccountIds.contains(acc.id)) return@filter false
-            val snapshot = quotas[acc.id] ?: return@filter true
-            val checkQuotas = snapshot.relayCheckQuotas()
-            if (checkQuotas.isEmpty()) return@filter true
-            val thresholdFraction = if (relayConfig.enablePreemptiveRelay && relayConfig.preemptiveThresholdPercent > 0) {
-                relayConfig.preemptiveThresholdPercent / 100.0
-            } else {
-                0.0
-            }
-            checkQuotas.all { !it.isExhausted && it.remainingFraction > thresholdFraction && it.percentage > (thresholdFraction * 100).toInt() }
-        }
-    }
-
-    // 策略显示名
-    val strategyName = when (strategy) {
-        AccountPoolRelayStrategy.FAILOVER_RELAY -> s.accountsPoolStrategyRelay
-        AccountPoolRelayStrategy.ROUND_ROBIN -> s.accountsPoolStrategyRoundRobin
-        AccountPoolRelayStrategy.STICKY_SESSION -> s.accountsPoolStrategySticky
+    val summaries = remember(accounts, quotas, relayConfig.excludedAccountIds) {
+        PoolQuotaAggregator.calculate(
+            accounts = accounts,
+            quotas = quotas,
+            excludedAccountIds = relayConfig.excludedAccountIds.toSet()
+        )
     }
 
     val content = @Composable {
-        if (!relayConfig.enabled) {
-            // 未开启状态：优雅引导条
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        horizontal = StudioDesignTokens.Padding.topBarHorizontal,
-                        vertical = 8.dp
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                // 1. 左侧：图标 + 标题 + "未开启" 徽标 + "检测到 X 个账号"
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    StudioTooltip(text = s.accountsRelayTooltip) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.6f else 0.8f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.AltRoute,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-
-                            Text(
-                                text = s.accountsAggregatePoolTitle,
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp
-                                ),
-                                maxLines = 1,
-                                softWrap = false,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-
-                    // 状态徽标微胶囊: 未开启
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.5.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
-                            )
-                            Text(
-                                text = s.accountsBadgeDisabled,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                maxLines = 1,
-                                softWrap = false,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = s.accountsRelayDetectAccounts(accounts.size),
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 12.sp
-                        ),
-                        maxLines = 1,
-                        softWrap = false,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                    )
-                }
-
-                // 2. 中间：价值引导说明
-                Text(
-                    text = s.accountsRelayDisabledGuide,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Normal
-                    ),
-                    maxLines = 1,
-                    softWrap = false,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                    modifier = Modifier.padding(horizontal = 8.dp)
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = StudioDesignTokens.Padding.topBarHorizontal,
+                    vertical = 6.dp
                 )
-
-                // 3. 右侧：[调度配置] + [开启调度]
+        ) {
+            val availableWidth = maxWidth
+            if (availableWidth >= 700.dp) {
+                // 正常桌面窗口：左侧控制中枢与状态胶囊紧凑平铺在同一行，绝不换行，右侧双轨仪表靠右
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // 次级按钮：调度配置 (呼出配置弹窗)
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.5f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.3f else 0.45f)),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onOpenSettings)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f, fill = false)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = s.accountsRelayConfigureBtn,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        PoolControls(
+                            relayConfig = relayConfig,
+                            onOpenSettings = onOpenSettings,
+                            onToggleEnabled = onToggleEnabled,
+                            onSelectStrategy = onSelectStrategy
+                        )
+                        PoolStatus(
+                            accounts = accounts,
+                            strategy = relayConfig.strategy,
+                            enabled = relayConfig.enabled,
+                            servingAccount = servingAccount,
+                            standbyAccounts = standbyAccounts,
+                            isRelaying = isRelaying,
+                            isPrivacyMode = isPrivacyMode,
+                            boundAccountCounts = boundAccountCounts
+                        )
                     }
 
-                    // 主要按钮：开启调度 (一键直开)
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onToggleEnabled(true) }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Bolt,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = s.accountsRelayEnableBtn,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                        VerticalDivider(
+                            modifier = Modifier.height(26.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                        PoolQuotaAction(summaries)
                     }
                 }
-            }
-        } else {
-            // 已开启状态：极简精致三段式跑道
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        horizontal = StudioDesignTokens.Padding.topBarHorizontal,
-                        vertical = 8.dp
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                // 1. 左侧：标识 + 策略微胶囊（去除多余徽标，纯粹干净）
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    StudioTooltip(text = s.accountsRelayTooltip) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.AltRoute,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-
-                            Text(
-                                text = s.accountsAggregatePoolTitle,
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp
-                                ),
-                                maxLines = 1,
-                                softWrap = false,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-
-                    // 策略胶囊 (可点击直达配置)
-                    StudioTooltip(text = s.accountsPoolStrategyTooltip(strategyName)) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.5f else 0.65f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onOpenSettings)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = strategyName,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Icon(
-                                    imageVector = Icons.Outlined.Tune,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                    modifier = Modifier.size(11.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 2. 中间：自适应核心指标跑道 (全局居中，去除多余修饰性标签与多余数量角标)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    when (strategy) {
-                        AccountPoolRelayStrategy.FAILOVER_RELAY -> {
-                            // 主备接力：展示单一备用待命或接力代跑账号（全自动榨干换号，无需冗余指标）
-                            if (currentBackupAccount != null) {
-                                val isCurrentServing = isRelaying && servingAccount?.id == currentBackupAccount.id
-                                val currentEmail = if (isPrivacyMode) AppLog.maskEmail(currentBackupAccount.email) else currentBackupAccount.email
-                                RelayAccountPill(
-                                    role = if (isCurrentServing) s.accountsBadgeRelayServing else s.accountsPipelineRolePrimaryStandby,
-                                    email = currentEmail,
-                                    quotaPercent = getAccountRemainingPercent(currentBackupAccount),
-                                    isActive = isCurrentServing,
-                                    isDark = isDark
-                                )
-                            }
-                        }
-
-                        AccountPoolRelayStrategy.ROUND_ROBIN -> {
-                            // 负载均衡：全池协同健康账号数 + 活跃账号胶囊（纯粹直接）
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.45f),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                                ) {
-                                    Text(
-                                        text = s.accountsPoolRunwayRoundRobinDesc(healthyPoolAccounts.size),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Medium
-                                        ),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-
-                                if (servingAccount != null) {
-                                    val servingEmail = if (isPrivacyMode) AppLog.maskEmail(servingAccount.email) else servingAccount.email
-                                    RelayAccountPill(
-                                        role = s.accountsPoolRoleActive,
-                                        email = servingEmail,
-                                        quotaPercent = getAccountRemainingPercent(servingAccount),
-                                        isActive = true,
-                                        isDark = isDark
-                                    )
-                                }
-                            }
-                        }
-
-                        AccountPoolRelayStrategy.STICKY_SESSION -> {
-                            // 会话隔离：隔离池账号数胶囊（纯粹直接）
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.45f),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                                ) {
-                                    Text(
-                                        text = s.accountsPoolRunwayStickyDesc(healthyPoolAccounts.size),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Medium
-                                        ),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 3. 右侧控制动作区：[⚙ 调度配置] + [⏻ 停用调度] (优雅中性次级按钮，拒绝粗暴大红)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // 次级按钮：调度配置
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.5f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.3f else 0.45f)),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onOpenSettings)
+            } else {
+                // 极小窄窗口场景：结构规整的双行
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = s.accountsRelayConfigureBtn,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        PoolControls(
+                            relayConfig = relayConfig,
+                            onOpenSettings = onOpenSettings,
+                            onToggleEnabled = onToggleEnabled,
+                            onSelectStrategy = onSelectStrategy,
+                            showTitle = availableWidth >= 520.dp
+                        )
+                        PoolQuotaAction(summaries)
                     }
-
-                    // 停用调度按钮 (与配置按钮保持统一的中性质感，微弱暗红点缀，绝不抢戏)
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.5f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.3f else 0.45f)),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onToggleEnabled(false) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.PowerSettingsNew,
-                                contentDescription = null,
-                                tint = MaterialTheme.statusColors.error.copy(alpha = 0.85f),
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = s.accountsRelayDisableBtn,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false,
-                                color = MaterialTheme.statusColors.error.copy(alpha = 0.85f)
-                            )
-                        }
-                    }
+                    PoolStatus(
+                        accounts = accounts,
+                        strategy = relayConfig.strategy,
+                        enabled = relayConfig.enabled,
+                        servingAccount = servingAccount,
+                        standbyAccounts = standbyAccounts,
+                        isRelaying = isRelaying,
+                        isPrivacyMode = isPrivacyMode,
+                        boundAccountCounts = boundAccountCounts
+                    )
                 }
             }
         }
@@ -530,86 +161,551 @@ fun AccountPoolDashboard(
 }
 
 /**
- * 极简账号胶囊（RelayAccountPill）
- * 结构：[角色徽标] [单行邮箱] [电量百分比]
- * 采用严格的单行防挤压保护与微圆角设计，纯粹呈现状态，排版优雅清爽。
+ * 调度控制中枢：标题 + StudioSwitch 微型开关 + 策略选择胶囊 + 设置微按钮
  */
 @Composable
-private fun RelayAccountPill(
-    role: String,
-    email: String,
-    quotaPercent: Int? = null,
-    isActive: Boolean = false,
-    isDark: Boolean
+private fun PoolControls(
+    relayConfig: AccountPoolRelayConfig,
+    onOpenSettings: () -> Unit,
+    onToggleEnabled: (Boolean) -> Unit,
+    onSelectStrategy: ((AccountPoolRelayStrategy) -> Unit)?,
+    showTitle: Boolean = true
 ) {
-    val status = MaterialTheme.statusColors
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = if (isActive) status.successContainer.copy(alpha = if (isDark) 0.55f else 0.70f)
-        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.45f),
-        border = BorderStroke(
-            1.dp,
-            if (isActive) status.success.copy(alpha = if (isDark) 0.45f else 0.35f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-        )
+    val s = strings()
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val strategyName = when (relayConfig.strategy) {
+        AccountPoolRelayStrategy.FAILOVER_RELAY -> s.accountsPoolStrategyRelay
+        AccountPoolRelayStrategy.ROUND_ROBIN -> s.accountsPoolStrategyRoundRobin
+        AccountPoolRelayStrategy.STICKY_SESSION -> s.accountsPoolStrategySticky
+    }
+    var showStrategyMenu by remember { mutableStateOf(false) }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        // 标题与图标
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            // 角色微徽标
-            Surface(
-                shape = RoundedCornerShape(4.dp),
-                color = if (isActive) status.success.copy(alpha = if (isDark) 0.28f else 0.16f)
-                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-            ) {
-                Text(
-                    text = role,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (relayConfig.enabled) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.6f else 0.8f)
                     ),
-                    maxLines = 1,
-                    softWrap = false,
-                    color = if (isActive) status.onSuccessContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.AltRoute,
+                    contentDescription = null,
+                    tint = if (relayConfig.enabled) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    modifier = Modifier.size(13.dp)
                 )
             }
-
-            // 邮箱单行防挤压截断 (max 180dp)
             Text(
-                text = email,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
+                text = if (showTitle) s.accountsAggregatePoolTitle else s.accountsAggregatePoolShortTitle,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.5.sp
                 ),
                 maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.widthIn(max = 180.dp)
+                color = MaterialTheme.colorScheme.onSurface
             )
+        }
 
-            // 余量百分比（永不折行）
-            if (quotaPercent != null) {
-                Text(
-                    text = "${quotaPercent}%",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    softWrap = false,
-                    maxLines = 1,
-                    color = if (quotaPercent > 20) {
-                        if (isActive) status.success else MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        status.error
+        // 精致桌面端微型开关 (38dp x 22dp)
+        StudioSwitch(
+            checked = relayConfig.enabled,
+            onCheckedChange = onToggleEnabled
+        )
+
+        // 策略下拉切换微胶囊 (高度 28dp)
+        Box {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.45f else 0.65f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.4f else 0.5f)),
+                modifier = Modifier
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable {
+                        if (onSelectStrategy == null) onOpenSettings() else showStrategyMenu = true
                     }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = strategyName,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.5.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                    Icon(
+                        imageVector = Icons.Default.ArrowDropDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+
+            if (showStrategyMenu && onSelectStrategy != null) {
+                StudioDropdownMenu(
+                    expanded = showStrategyMenu,
+                    onDismissRequest = { showStrategyMenu = false }
+                ) {
+                    AccountPoolRelayStrategy.values().forEach { strategy ->
+                        val label = when (strategy) {
+                            AccountPoolRelayStrategy.FAILOVER_RELAY -> s.accountsPoolStrategyRelay
+                            AccountPoolRelayStrategy.ROUND_ROBIN -> s.accountsPoolStrategyRoundRobin
+                            AccountPoolRelayStrategy.STICKY_SESSION -> s.accountsPoolStrategySticky
+                        }
+                        val isSelected = strategy == relayConfig.strategy
+                        StudioDropdownMenuItem(
+                            text = label,
+                            isSelected = isSelected,
+                            showCheckSlot = true,
+                            onClick = {
+                                showStrategyMenu = false
+                                onSelectStrategy.invoke(strategy)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // 规则配置微按钮 (高度 28dp)
+        StudioTooltip(text = s.accountsRelayConfigureBtn) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.5f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.45f)),
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onOpenSettings)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = s.accountsRelayConfigureBtn,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 调度实时状态微胶囊 (告别裸露悬空文本)
+ */
+@Composable
+private fun PoolStatus(
+    accounts: List<AccountInfo>,
+    strategy: AccountPoolRelayStrategy,
+    enabled: Boolean,
+    servingAccount: AccountInfo?,
+    standbyAccounts: List<AccountInfo>,
+    isRelaying: Boolean,
+    isPrivacyMode: Boolean,
+    boundAccountCounts: Map<String, Int>,
+    modifier: Modifier = Modifier
+) {
+    val s = strings()
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val status = MaterialTheme.statusColors
+
+    Box(modifier = modifier, contentAlignment = Alignment.CenterStart) {
+        when {
+            !enabled -> {
+                StatusPill(
+                    text = s.accountsPoolDisabledStatus,
+                    leadingDotColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                )
+            }
+            strategy == AccountPoolRelayStrategy.FAILOVER_RELAY -> {
+                val servingEmail = servingAccount?.email?.let {
+                    if (isPrivacyMode) AppLog.maskEmail(it) else it
+                }
+                val standbyEmail = standbyAccounts.firstOrNull()?.email?.let {
+                    if (isPrivacyMode) AppLog.maskEmail(it) else it
+                }
+
+                if (isRelaying && servingEmail != null) {
+                    StatusPill(
+                        text = "${s.accountsPoolStatusRelaying} · $servingEmail",
+                        leadingDotColor = status.success,
+                        backgroundColor = status.successContainer.copy(alpha = if (isDark) 0.45f else 0.65f),
+                        borderColor = status.success.copy(alpha = 0.4f),
+                        textColor = status.onSuccessContainer
+                    )
+                } else if (standbyAccounts.isEmpty()) {
+                    StatusPill(
+                        text = s.accountsPoolNoStandby,
+                        leadingDotColor = status.warning,
+                        backgroundColor = status.warningContainer.copy(alpha = if (isDark) 0.45f else 0.65f),
+                        borderColor = status.warning.copy(alpha = 0.45f),
+                        textColor = status.onWarningContainer
+                    )
+                } else {
+                    StudioTooltip(
+                        text = if (standbyEmail != null) {
+                            "${s.accountsPipelineRolePrimaryStandby} · $standbyEmail"
+                        } else null
+                    ) {
+                        StatusPill(
+                            text = s.accountsPoolStatusRelayStandby,
+                            leadingDotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
+                        )
+                    }
+                }
+            }
+            strategy == AccountPoolRelayStrategy.ROUND_ROBIN -> {
+                StatusPill(
+                    text = s.accountsPoolStatusRoundRobin,
+                    leadingDotColor = MaterialTheme.colorScheme.primary
+                )
+            }
+            else -> {
+                var showBindings by remember { mutableStateOf(false) }
+                val bindingCount = boundAccountCounts.values.sum()
+                Box {
+                    StatusPill(
+                        text = s.accountsPoolBindingCount(bindingCount),
+                        leadingDotColor = Color(0xFF8B5CF6),
+                        trailingContent = {
+                            Icon(
+                                imageVector = Icons.Default.ArrowDropDown,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        onClick = { showBindings = true }
+                    )
+
+                    StudioPopover(
+                        expanded = showBindings,
+                        onDismissRequest = { showBindings = false },
+                        modifier = Modifier.width(310.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = s.accountsPoolBindingDetails,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            )
+                            if (boundAccountCounts.isEmpty()) {
+                                Text(
+                                    text = s.accountsPoolBindingCount(0),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    boundAccountCounts.entries.sortedByDescending { it.value }.forEach { (accountId, count) ->
+                                        val email = accounts.firstOrNull { it.id == accountId }?.email
+                                        val emailLabel = email?.let {
+                                            if (isPrivacyMode) AppLog.maskEmail(it) else it
+                                        } ?: s.commonUnknown
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.45f),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = emailLabel,
+                                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Text(
+                                                    text = s.accountsPoolBindingAccountCount(count),
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 11.sp
+                                                    ),
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 统一状态胶囊基类 (28dp 高度，6dp 微圆角，带状态微光小圆点)
+ */
+@Composable
+private fun StatusPill(
+    text: String,
+    modifier: Modifier = Modifier,
+    leadingDotColor: Color? = null,
+    backgroundColor: Color? = null,
+    borderColor: Color? = null,
+    textColor: Color? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null
+) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val defaultBg = backgroundColor ?: MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.40f else 0.55f)
+    val defaultBorder = borderColor ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.45f)
+    val defaultText = textColor ?: MaterialTheme.colorScheme.onSurface
+
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = defaultBg,
+        border = BorderStroke(1.dp, defaultBorder),
+        modifier = modifier
+            .height(28.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (leadingDotColor != null) {
+                Box(
+                    modifier = Modifier
+                        .size(5.5.dp)
+                        .clip(CircleShape)
+                        .background(leadingDotColor)
+                )
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                color = defaultText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (trailingContent != null) {
+                trailingContent()
+            }
+        }
+    }
+}
+
+/**
+ * 微型双轨仪表胶囊：带微型彩色进度条与百分比，点击弹出全景大盘
+ */
+@Composable
+private fun PoolQuotaAction(
+    summaries: List<PoolFamilyQuotaSummary>,
+    modifier: Modifier = Modifier
+) {
+    var showQuotaDetails by remember { mutableStateOf(false) }
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val gemini = summaries.firstOrNull { it.family == "gemini" }?.fiveHour
+    val claude = summaries.firstOrNull { it.family == "claude" }?.fiveHour
+
+    Box(modifier = modifier) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.50f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.45f)),
+            modifier = Modifier
+                .width(280.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { showQuotaDetails = true }
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.5.dp)
+                ) {
+                    PoolFiveHourSummaryRow(
+                        label = "Gemini",
+                        quota = gemini,
+                        accent = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+                    )
+                    PoolFiveHourSummaryRow(
+                        label = "Claude",
+                        quota = claude,
+                        accent = if (isDark) Color(0xFFFB923C) else Color(0xFFD97706)
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Default.ArrowDropDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    modifier = Modifier.size(15.dp)
                 )
             }
         }
+
+        StudioPopover(
+            expanded = showQuotaDetails,
+            onDismissRequest = { showQuotaDetails = false }
+        ) {
+            PoolQuotaRunway(summaries)
+        }
+    }
+}
+
+/**
+ * 仪表胶囊单行：品牌名 + 微型进度条 + 点数/总点数 + 百分比
+ */
+@Composable
+private fun PoolFiveHourSummaryRow(
+    label: String,
+    quota: PoolWindowQuota?,
+    accent: Color
+) {
+    val s = strings()
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val percent = quota?.overallPercentage ?: 0
+    val quotaColor = getQuotaBarColor(percent, isDark)
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        // 品牌微圆点 + 品牌名
+        Row(
+            modifier = Modifier.width(52.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(accent)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp
+                ),
+                color = accent,
+                maxLines = 1
+            )
+        }
+
+        Text(
+            text = s.accountsPoolQuotaFiveHourLabel,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+            maxLines = 1
+        )
+
+        // 微型进度条 (宽度 42dp, 高度 4.5dp)
+        MiniQuotaBar(
+            percent = percent,
+            modifier = Modifier.width(42.dp)
+        )
+
+        // 分子/分母点数 (等宽对齐)
+        Text(
+            text = quota?.let { "${it.remainingPercentSum}/${it.maxPercentSum}" } ?: s.accountsPoolQuotaNoData,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+            textAlign = androidx.compose.ui.text.style.TextAlign.End
+        )
+
+        // 百分比高亮
+        Text(
+            text = quota?.let { "${it.overallPercentage}%" } ?: "",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            color = quotaColor,
+            maxLines = 1,
+            modifier = Modifier.width(30.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.End
+        )
+    }
+}
+
+/**
+ * 微型进度条
+ */
+@Composable
+private fun MiniQuotaBar(
+    percent: Int,
+    modifier: Modifier = Modifier
+) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val fillColor = getQuotaBarColor(percent, isDark)
+    val trackColor = if (isDark) Color(0xFF334155).copy(alpha = 0.8f) else Color(0xFFE2E8F0)
+    val fraction = (percent / 100f).coerceIn(0f, 1f)
+
+    Box(
+        modifier = modifier
+            .height(4.5.dp)
+            .clip(RoundedCornerShape(2.5.dp))
+            .background(trackColor)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(fraction)
+                .clip(RoundedCornerShape(2.5.dp))
+                .background(fillColor)
+        )
+    }
+}
+
+private fun getQuotaBarColor(percent: Int, isDark: Boolean): Color {
+    return when {
+        percent > 50 -> if (isDark) Color(0xFF34D399) else Color(0xFF10B981) // 翡翠绿
+        percent > 20 -> if (isDark) Color(0xFFFBBF24) else Color(0xFFF59E0B) // 琥珀黄
+        else -> if (isDark) Color(0xFFF87171) else Color(0xFFEF4444) // 警示红
     }
 }

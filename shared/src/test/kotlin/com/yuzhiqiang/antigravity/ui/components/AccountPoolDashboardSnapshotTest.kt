@@ -19,9 +19,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
+import com.yuzhiqiang.antigravity.i18n.LocalStrings
+import com.yuzhiqiang.antigravity.i18n.StringsEn
+import com.yuzhiqiang.antigravity.i18n.StringsZh
 import com.yuzhiqiang.antigravity.ui.theme.AntigravityTheme
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
+import com.yuzhiqiang.antigravity.ui.presentation.PoolQuotaAggregator
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
 import kotlin.test.Test
@@ -53,6 +58,21 @@ class AccountPoolDashboardSnapshotTest {
         renderSingleAccount("dark")
     }
 
+    @Test
+    fun renderCompactSnapshotsLight() {
+        renderCompact("light")
+    }
+
+    @Test
+    fun renderCompactSnapshotsDark() {
+        renderCompact("dark")
+    }
+
+    @Test
+    fun renderCompactSnapshotsEnglish() {
+        renderCompact("light", isEnglish = true)
+    }
+
     private fun render(themeMode: String) {
         val accounts = mockAccounts()
         val quotas = mockQuotas(accounts)
@@ -61,7 +81,7 @@ class AccountPoolDashboardSnapshotTest {
 
         val scene = ImageComposeScene(
             width = 2200,
-            height = 1800,
+            height = 2400,
             density = Density(2f)
         ) {
             val isDarkTheme = themeMode == "dark"
@@ -144,6 +164,7 @@ class AccountPoolDashboardSnapshotTest {
                             standbyAccounts = standbyAccounts,
                             isRelaying = false,
                             isPrivacyMode = false,
+                            boundAccountCounts = mapOf(accounts[1].id to 1),
                             onOpenSettings = {},
                             onToggleEnabled = {}
                         )
@@ -289,7 +310,7 @@ class AccountPoolDashboardSnapshotTest {
             "demo033@lab.test",
             "long.account.demo@lab.test",
             "demo028@lab.test"
-        )
+        ) + (5..16).map { "sample$it@example.com" }
         return emails.mapIndexed { index, email ->
             AccountInfo(
                 id = "acc_$index",
@@ -307,7 +328,7 @@ class AccountPoolDashboardSnapshotTest {
     private fun mockQuotas(accounts: List<AccountInfo>): Map<String, AccountQuotaSnapshot> {
         val percents = listOf(73, 87, 92, 96)
         return accounts.mapIndexed { index, account ->
-            val pct = percents.getOrElse(index) { 50 }
+            val pct = percents.getOrElse(index) { 94 }
             account.id to AccountQuotaSnapshot(
                 accountId = account.id,
                 email = account.email,
@@ -344,6 +365,110 @@ class AccountPoolDashboardSnapshotTest {
             )
         )
     )
+
+    private fun renderCompact(themeMode: String, isEnglish: Boolean = false) {
+        val accounts = mockAccounts()
+        val quotas = mockQuotas(accounts)
+        val scene = ImageComposeScene(
+            width = 1040,
+            height = 1900,
+            density = Density(2f)
+        ) {
+            AntigravityTheme(themeMode = themeMode) {
+                CompositionLocalProvider(LocalStrings provides if (isEnglish) StringsEn else StringsZh) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AccountPoolDashboard(
+                            accounts = accounts,
+                            quotas = quotas,
+                            relayConfig = AccountPoolRelayConfig(
+                                enabled = true,
+                                strategy = AccountPoolRelayStrategy.STICKY_SESSION
+                            ),
+                            hostAccount = accounts.first(),
+                            servingAccount = null,
+                            standbyAccounts = accounts.drop(1),
+                            isRelaying = false,
+                            isPrivacyMode = false,
+                            boundAccountCounts = mapOf(accounts[1].id to 2, accounts[2].id to 1),
+                            onOpenSettings = {},
+                            onToggleEnabled = {}
+                        )
+                        AccountPoolDashboard(
+                            accounts = accounts,
+                            quotas = quotas,
+                            relayConfig = AccountPoolRelayConfig(
+                                enabled = true,
+                                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY
+                            ),
+                            hostAccount = accounts.first(),
+                            servingAccount = accounts[1],
+                            standbyAccounts = accounts.drop(1),
+                            isRelaying = true,
+                            isPrivacyMode = true,
+                            onOpenSettings = {},
+                            onToggleEnabled = {}
+                        )
+                        AccountPoolDashboard(
+                            accounts = accounts,
+                            quotas = quotas,
+                            relayConfig = AccountPoolRelayConfig(
+                                enabled = true,
+                                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY
+                            ),
+                            hostAccount = accounts.first(),
+                            servingAccount = null,
+                            standbyAccounts = emptyList(),
+                            isRelaying = false,
+                            isPrivacyMode = true,
+                            onOpenSettings = {},
+                            onToggleEnabled = {}
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            // 选项浮层演示
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                shadowElevation = 8.dp,
+                                modifier = Modifier.width(160.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(4.dp)) {
+                                    StudioDropdownMenuItem(text = "主备接力", isSelected = false, showCheckSlot = true, onClick = {})
+                                    StudioDropdownMenuItem(text = "会话隔离", isSelected = true, showCheckSlot = true, onClick = {})
+                                    StudioDropdownMenuItem(text = "负载均衡", isSelected = false, showCheckSlot = true, onClick = {})
+                                }
+                            }
+
+                            // 配额大盘浮层演示
+                            StudioCard(modifier = Modifier.weight(1f)) {
+                                PoolQuotaRunway(PoolQuotaAggregator.calculate(accounts, quotas))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        try {
+            val data = scene.render().encodeToData(EncodedImageFormat.PNG) ?: error("PNG 编码失败")
+            val target = File("build/dashboard_compact_${if (isEnglish) "en_" else ""}$themeMode.png")
+            target.parentFile?.mkdirs()
+            target.writeBytes(data.bytes)
+            assertTrue(target.length() > 5_000, "窄窗口快照应包含完整状态栏与配额详情")
+        } finally {
+            scene.close()
+        }
+    }
 
     @Composable
     private fun SimulatedTopBar(

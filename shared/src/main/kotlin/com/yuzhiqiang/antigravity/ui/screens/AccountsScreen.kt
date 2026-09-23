@@ -251,7 +251,15 @@ fun AccountsScreen(
             // 导览处于账号相关步骤时必须渲染看板，以便让 Step 5 (ACCOUNTS_SCHEDULING) 能精准聚焦锚点
             val shouldShowRelayDashboard = accounts.size >= 2 || (tourManager.isActive && tourManager.currentStep.tab == NavTab.ACCOUNTS)
 
-            // 2. 现代毛玻璃浮岛顶栏操作栏 (两行一体化合并：上行检索工具，下行账号调度，零卡片缝隙)
+            val poolQuotaSummaries = remember(accounts, quotas, config.accountPoolRelayConfig.excludedAccountIds) {
+                com.yuzhiqiang.antigravity.ui.presentation.PoolQuotaAggregator.calculate(
+                    accounts = accounts,
+                    quotas = quotas,
+                    excludedAccountIds = config.accountPoolRelayConfig.excludedAccountIds.toSet()
+                )
+            }
+
+            // 2. 现代毛玻璃浮岛顶栏操作栏 (两行一体化合并：上行检索工具与配额大盘，下行账号调度，零卡片缝隙)
             AccountsTopBar(
                 searchQuery = searchQuery,
                 onSearchQueryChange = { searchQuery = it },
@@ -279,8 +287,10 @@ fun AccountsScreen(
                             standbyAccounts = topRelayAccounts,
                             isRelaying = isCurrentlyRelaying,
                             isPrivacyMode = isPrivacyMode,
+                            boundAccountCounts = boundCounts,
                             onOpenSettings = { showAccountPoolRelayConfigDialog = true },
                             onToggleEnabled = { accountViewModel.toggleAccountPoolRelay(it) },
+                            onSelectStrategy = { accountViewModel.updateRelayStrategy(it) },
                             wrapInCard = false,
                             modifier = Modifier.tourAnchor(TourStep.ACCOUNTS_SCHEDULING, tourManager)
                         )
@@ -299,9 +309,7 @@ fun AccountsScreen(
                 val columns = if (viewMode == AccountsViewMode.GRID) {
                     when {
                         availableWidth >= 1480.dp -> 4 // 宽屏/4K: 4 列
-                        availableWidth >= 880.dp -> 3 // 正常桌面窗口: 一行显示 3 个
-                        availableWidth >= 580.dp -> 2 // 分屏窗口: 2 列
-                        else -> 1                      // 紧凑窄窗口: 1 列
+                        else -> 3                      // 正常桌面及最小宽度下统一保持 3 列，杜绝 2 列拉伸
                     }
                 } else {
                     1 // 列表模式始终单列全宽
@@ -582,5 +590,3 @@ private fun EmptyAccountsCard(onAddClick: () -> Unit) {
         }
     }
 }
-
-

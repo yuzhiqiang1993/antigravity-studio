@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
+import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -99,6 +100,7 @@ class AccountViewModel(private val runtime: AppRuntime) : ViewModel() {
     // --- 接力方法 ---
     fun saveAccountPoolRelayConfig(relayConfig: AccountPoolRelayConfig) = runtime.saveRelayConfig { relayConfig }
     fun toggleAccountPoolRelay(enabled: Boolean) = runtime.saveRelayConfig { it.copy(enabled = enabled) }
+    fun updateRelayStrategy(strategy: AccountPoolRelayStrategy) = runtime.saveRelayConfig { it.copy(strategy = strategy) }
 
     fun resetRelayToHostActive() {
         accountPoolManager.resetToHostActive()
