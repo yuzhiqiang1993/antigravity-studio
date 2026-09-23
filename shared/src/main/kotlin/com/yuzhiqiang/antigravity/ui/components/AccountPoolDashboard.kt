@@ -38,6 +38,7 @@ import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
 import com.yuzhiqiang.antigravity.session.domain.model.displayName
+import com.yuzhiqiang.antigravity.ui.animation.StudioCircularGauge
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.presentation.PoolFamilyQuotaSummary
 import com.yuzhiqiang.antigravity.ui.presentation.PoolQuotaAggregator
@@ -87,7 +88,7 @@ fun AccountPoolDashboard(
         ) {
             val availableWidth = maxWidth
             if (availableWidth >= 700.dp) {
-                // 正常桌面窗口：左侧控制中枢与状态胶囊紧凑平铺在同一行，绝不换行，右侧设置与双轨仪表靠右
+                // 正常桌面窗口：左侧控制中枢、状态微胶囊与配置按钮紧凑平铺在同一行，右侧双轨仪表靠右
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -115,19 +116,10 @@ fun AccountPoolDashboard(
                             sessions = sessions,
                             snapshots = quotas.values.toList()
                         )
+                        PoolSettingsButton(onOpenSettings = onOpenSettings)
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        PoolSettingsButton(onOpenSettings = onOpenSettings)
-                        VerticalDivider(
-                            modifier = Modifier.height(26.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
-                        PoolQuotaAction(summaries)
-                    }
+                    PoolQuotaAction(summaries)
                 }
             } else {
                 // 极小窄窗口场景：结构规整的双行
@@ -143,30 +135,26 @@ fun AccountPoolDashboard(
                             onSelectStrategy = onSelectStrategy,
                             showTitle = availableWidth >= 520.dp
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            PoolSettingsButton(onOpenSettings = onOpenSettings)
-                            VerticalDivider(
-                                modifier = Modifier.height(26.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            )
-                            PoolQuotaAction(summaries)
-                        }
+                        PoolQuotaAction(summaries)
                     }
-                    PoolStatus(
-                        accounts = accounts,
-                        relayConfig = relayConfig,
-                        servingAccount = servingAccount,
-                        standbyAccounts = standbyAccounts,
-                        isRelaying = isRelaying,
-                        isPrivacyMode = isPrivacyMode,
-                        boundAccountCounts = boundAccountCounts,
-                        sessionServingAccounts = sessionServingAccounts,
-                        sessions = sessions,
-                        snapshots = quotas.values.toList()
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PoolStatus(
+                            accounts = accounts,
+                            relayConfig = relayConfig,
+                            servingAccount = servingAccount,
+                            standbyAccounts = standbyAccounts,
+                            isRelaying = isRelaying,
+                            isPrivacyMode = isPrivacyMode,
+                            boundAccountCounts = boundAccountCounts,
+                            sessionServingAccounts = sessionServingAccounts,
+                            sessions = sessions,
+                            snapshots = quotas.values.toList()
+                        )
+                        PoolSettingsButton(onOpenSettings = onOpenSettings)
+                    }
                 }
             }
         }
@@ -352,7 +340,8 @@ internal data class AssignedSessionUiModel(
     val clientSource: String?,
     val accountId: String,
     val accountEmail: String?,
-    val updatedAtEpochMillis: Long
+    val updatedAtEpochMillis: Long,
+    val isSubagent: Boolean = false
 )
 
 /**
@@ -360,6 +349,35 @@ internal data class AssignedSessionUiModel(
  */
 private fun AccountQuotaSnapshot?.effectiveFiveHourRatio(): Int? =
     this?.primaryQuotas()?.firstOrNull()?.percentage ?: this?.models?.firstOrNull { it.window == QuotaWindow.FIVE_HOUR }?.percentage
+
+private fun isSubagentFast(sessionId: String): Boolean {
+    if (sessionId.isBlank()) return false
+    val userHome = System.getProperty("user.home") ?: ""
+    val brainDir = java.io.File(userHome, ".gemini/antigravity/brain/$sessionId")
+    if (brainDir.exists()) {
+        val transcript = java.io.File(brainDir, ".system_generated/logs/transcript.jsonl")
+        if (transcript.exists() && transcript.length() > 0L) {
+            try {
+                transcript.useLines { lines ->
+                    var count = 0
+                    for (line in lines) {
+                        if (line.contains("reply to your parent") ||
+                            line.contains("You are a specialized") ||
+                            line.contains("You are an agent") ||
+                            line.contains("pipeline coordinator") ||
+                            (line.contains("**Task**:") && line.contains("**Additional Context**:"))
+                        ) {
+                            return true
+                        }
+                        count++
+                        if (count >= 5) break
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
+    }
+    return false
+}
 
 /**
  * 调度实时状态微胶囊与详情浮层
@@ -514,8 +532,13 @@ private fun PoolStatus(
                         val sessionsMap = sessions.associateBy { it.id }
                         sessionToAccount.map { (sessionId, accId) ->
                             val summary = sessionsMap[sessionId]
-                            val title = summary?.title?.takeIf { it.isNotBlank() } ?: sessionId
+                            val isSubagent = summary?.isSubagent ?: isSubagentFast(sessionId)
                             val clientSource = summary?.sourceType?.displayName(summary.hostDetail)
+                            val title = when {
+                                summary != null && summary.title.isNotBlank() && summary.title != sessionId -> summary.title
+                                isSubagent -> s.accountsPoolSubagentTitle(sessionId.take(8))
+                                else -> sessionId
+                            }
                             val account = accounts.firstOrNull { it.id == accId }
                             AssignedSessionUiModel(
                                 sessionId = sessionId,
@@ -523,7 +546,8 @@ private fun PoolStatus(
                                 clientSource = clientSource,
                                 accountId = accId,
                                 accountEmail = account?.email,
-                                updatedAtEpochMillis = summary?.updatedAtEpochMillis ?: 0L
+                                updatedAtEpochMillis = summary?.updatedAtEpochMillis ?: 0L,
+                                isSubagent = isSubagent
                             )
                         }.sortedByDescending { it.updatedAtEpochMillis }
                     }
@@ -1113,6 +1137,23 @@ internal fun SessionIsolationPopoverContent(
                                             )
                                         }
                                     }
+                                    if (item.isSubagent) {
+                                        Surface(
+                                            shape = RoundedCornerShape(4.dp),
+                                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (isDark) 0.45f else 0.65f),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f))
+                                        ) {
+                                            Text(
+                                                text = s.accountsPoolBadgeSubagent,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                            )
+                                        }
+                                    }
                                     StudioTooltip(text = item.title) {
                                         Text(
                                             text = item.title,
@@ -1351,7 +1392,7 @@ private fun StatusPill(
 }
 
 /**
- * 微型双轨仪表胶囊：带微型彩色进度条与百分比，点击弹出全景大盘
+ * 微型双轨仪表胶囊：高度严格对齐顶栏 28dp 规范，并排展示 Gemini/Claude 健康度圆环与百分比，点击弹出全景大盘
  */
 @Composable
 private fun PoolQuotaAction(
@@ -1360,45 +1401,72 @@ private fun PoolQuotaAction(
 ) {
     var showQuotaDetails by remember { mutableStateOf(false) }
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val s = strings()
     val gemini = summaries.firstOrNull { it.family == "gemini" }?.fiveHour
     val claude = summaries.firstOrNull { it.family == "claude" }?.fiveHour
 
+    val tooltipText = buildString {
+        append(s.accountsPoolQuotaOverview)
+        val details = mutableListOf<String>()
+        if (gemini != null) {
+            details.add("Gemini ${gemini.remainingPercentSum}/${gemini.maxPercentSum} (${gemini.overallPercentage}%)")
+        }
+        if (claude != null) {
+            details.add("Claude ${claude.remainingPercentSum}/${claude.maxPercentSum} (${claude.overallPercentage}%)")
+        }
+        if (details.isNotEmpty()) {
+            append(" · ")
+            append(details.joinToString(" · "))
+        }
+    }
+
     Box(modifier = modifier) {
-        Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.50f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.45f)),
-            modifier = Modifier
-                .width(280.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .clickable { showQuotaDetails = true }
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+        StudioTooltip(text = tooltipText) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.50f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.45f)),
+                modifier = Modifier
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { showQuotaDetails = true }
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.5.dp)
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    PoolFiveHourSummaryRow(
+                    // Gemini 紧凑微指标
+                    PoolModelCompactIndicator(
                         label = "Gemini",
                         quota = gemini,
-                        accent = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+                        accent = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7),
+                        isDark = isDark
                     )
-                    PoolFiveHourSummaryRow(
+
+                    // 优雅细分割线
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(11.dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.5f))
+                    )
+
+                    // Claude 紧凑微指标
+                    PoolModelCompactIndicator(
                         label = "Claude",
                         quota = claude,
-                        accent = if (isDark) Color(0xFFFB923C) else Color(0xFFD97706)
+                        accent = if (isDark) Color(0xFFFB923C) else Color(0xFFD97706),
+                        isDark = isDark
+                    )
+
+                    Icon(
+                        imageVector = Icons.Default.ArrowDropDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        modifier = Modifier.size(14.dp)
                     )
                 }
-                Icon(
-                    imageVector = Icons.Default.ArrowDropDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier.size(15.dp)
-                )
             }
         }
 
@@ -1412,120 +1480,69 @@ private fun PoolQuotaAction(
 }
 
 /**
- * 仪表胶囊单行：品牌名 + 微型进度条 + 点数/总点数 + 百分比
+ * 顶栏单模型微指标：品牌彩色点 + 名称 + 百分比 + 环形进度圈
  */
 @Composable
-private fun PoolFiveHourSummaryRow(
+private fun PoolModelCompactIndicator(
     label: String,
     quota: PoolWindowQuota?,
-    accent: Color
+    accent: Color,
+    isDark: Boolean
 ) {
-    val s = strings()
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val percent = quota?.overallPercentage ?: 0
     val quotaColor = getQuotaBarColor(percent, isDark)
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        // 品牌微圆点 + 品牌名
-        Row(
-            modifier = Modifier.width(52.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.5.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(5.dp)
-                    .clip(CircleShape)
-                    .background(accent)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp
-                ),
-                color = accent,
-                maxLines = 1
-            )
-        }
+        // 品牌微圆点
+        Box(
+            modifier = Modifier
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(accent)
+        )
 
+        // 品牌名
         Text(
-            text = s.accountsPoolQuotaFiveHourLabel,
+            text = label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 11.sp
             ),
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
             maxLines = 1
         )
 
-        // 微型进度条 (宽度 42dp, 高度 4.5dp)
-        MiniQuotaBar(
-            percent = percent,
-            modifier = Modifier.width(42.dp)
-        )
-
-        // 分子/分母点数 (等宽对齐)
+        // 百分比
         Text(
-            text = quota?.let { "${it.remainingPercentSum}/${it.maxPercentSum}" } ?: s.accountsPoolQuotaNoData,
+            text = quota?.let { "$percent%" } ?: "--",
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = FontFamily.Monospace,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.SemiBold
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-            textAlign = androidx.compose.ui.text.style.TextAlign.End
-        )
-
-        // 百分比高亮
-        Text(
-            text = quota?.let { "${it.overallPercentage}%" } ?: "",
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.5.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
             ),
-            color = quotaColor,
-            maxLines = 1,
-            modifier = Modifier.width(30.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.End
+            color = if (quota != null) quotaColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            maxLines = 1
         )
-    }
-}
 
-/**
- * 微型进度条
- */
-@Composable
-private fun MiniQuotaBar(
-    percent: Int,
-    modifier: Modifier = Modifier
-) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val fillColor = getQuotaBarColor(percent, isDark)
-    val trackColor = if (isDark) Color(0xFF334155).copy(alpha = 0.8f) else Color(0xFFE2E8F0)
-    val fraction = (percent / 100f).coerceIn(0f, 1f)
-
-    Box(
-        modifier = modifier
-            .height(4.5.dp)
-            .clip(RoundedCornerShape(2.5.dp))
-            .background(trackColor)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .fillMaxWidth(fraction)
-                .clip(RoundedCornerShape(2.5.dp))
-                .background(fillColor)
-        )
+        // 环形进度圈
+        if (quota != null) {
+            StudioCircularGauge(
+                percentage = percent,
+                barColor = quotaColor,
+                size = 13.dp,
+                strokeWidth = 2.dp
+            )
+        } else {
+            StudioCircularGauge(
+                percentage = 0,
+                barColor = Color.Transparent,
+                size = 13.dp,
+                strokeWidth = 2.dp
+            )
+        }
     }
 }
 

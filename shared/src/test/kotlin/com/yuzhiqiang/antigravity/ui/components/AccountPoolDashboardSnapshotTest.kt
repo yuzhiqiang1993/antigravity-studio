@@ -335,7 +335,8 @@ class AccountPoolDashboardSnapshotTest {
                                         clientSource = "Antigravity 2.0",
                                         accountId = accounts[1].id,
                                         accountEmail = accounts[1].email,
-                                        updatedAtEpochMillis = 1774315200000L
+                                        updatedAtEpochMillis = 1774315200000L,
+                                        isSubagent = false
                                     ),
                                     AssignedSessionUiModel(
                                         sessionId = "89ab32c1-12de-4f56-a789-0123456789ab",
@@ -343,14 +344,24 @@ class AccountPoolDashboardSnapshotTest {
                                         clientSource = "VS Code",
                                         accountId = accounts[0].id,
                                         accountEmail = accounts[0].email,
-                                        updatedAtEpochMillis = 1774313400000L
+                                        updatedAtEpochMillis = 1774313400000L,
+                                        isSubagent = true
+                                    ),
+                                    AssignedSessionUiModel(
+                                        sessionId = "32ac21fc-fade-4262-9ec4-a2dcd0851a54",
+                                        title = "子代理任务 (32ac21fc)",
+                                        clientSource = "Antigravity 2.0",
+                                        accountId = accounts[1].id,
+                                        accountEmail = accounts[1].email,
+                                        updatedAtEpochMillis = 1774311600000L,
+                                        isSubagent = true
                                     )
                                 )
                                 SessionIsolationPopoverContent(
                                     assignedSessions = assignedSessions,
-                                    boundAccountCounts = mapOf(accounts[1].id to 2),
+                                    boundAccountCounts = mapOf(accounts[1].id to 3),
                                     accounts = accounts,
-                                    bindingCount = 2,
+                                    bindingCount = 3,
                                     isPrivacyMode = false,
                                     isDark = isDarkTheme
                                 )

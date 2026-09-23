@@ -88,6 +88,14 @@ private fun PoolFamilyCard(
     val cardBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.45f)
     val cardBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.55f)
 
+    val validAccountCount = summary?.fiveHour?.validAccountCount
+        ?: summary?.weekly?.validAccountCount
+        ?: 0
+    val exhaustedCount = maxOf(
+        summary?.fiveHour?.exhaustedAccountCount ?: 0,
+        summary?.weekly?.exhaustedAccountCount ?: 0
+    )
+
     Surface(
         shape = RoundedCornerShape(8.dp),
         color = cardBg,
@@ -98,7 +106,7 @@ private fun PoolFamilyCard(
             modifier = Modifier.padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // 卡片 Header：彩色圆点 + 品牌名 + 健康度药丸
+            // 卡片 Header：彩色圆点 + 品牌名 + 账号规模药丸徽章
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -106,11 +114,11 @@ private fun PoolFamilyCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(6.dp)
+                            .size(7.dp)
                             .clip(CircleShape)
                             .background(accent)
                     )
@@ -124,28 +132,47 @@ private fun PoolFamilyCard(
                     )
                 }
 
-                if (summary?.fiveHour != null) {
-                    val percent = summary.fiveHour.overallPercentage
-                    val badgeColor = getQuotaColor(percent, isDark)
+                if (validAccountCount > 0) {
+                    val isExhaustedAlert = exhaustedCount > 0
+                    val badgeBorder = if (isExhaustedAlert) {
+                        (if (isDark) Color(0xFFF87171) else Color(0xFFEF4444)).copy(alpha = 0.4f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.3f else 0.5f)
+                    }
+                    val badgeBg = if (isExhaustedAlert) {
+                        (if (isDark) Color(0xFFF87171) else Color(0xFFEF4444)).copy(alpha = if (isDark) 0.18f else 0.10f)
+                    } else {
+                        MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.4f else 0.6f)
+                    }
+                    val badgeTextColor = if (isExhaustedAlert) {
+                        if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f)
+                    }
+
                     Surface(
                         shape = RoundedCornerShape(4.dp),
-                        color = badgeColor.copy(alpha = if (isDark) 0.22f else 0.14f),
-                        border = BorderStroke(0.5.dp, badgeColor.copy(alpha = 0.4f))
+                        color = badgeBg,
+                        border = BorderStroke(0.5.dp, badgeBorder)
                     ) {
                         Text(
-                            text = "${s.accountsPoolQuotaAverageLabel} ${percent}%",
+                            text = if (isExhaustedAlert) {
+                                "${s.accountsPoolQuotaSampleCount(validAccountCount)} · $exhaustedCount 耗尽"
+                            } else {
+                                s.accountsPoolQuotaSampleCount(validAccountCount)
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                                 fontSize = 10.5.sp
                             ),
-                            color = badgeColor,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                            color = badgeTextColor,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }
             }
 
-            // 双周期指标列
+            // 双周期指标子卡片
             if (summary == null) {
                 Text(
                     text = s.accountsPoolQuotaNoData,
@@ -156,15 +183,15 @@ private fun PoolFamilyCard(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    PoolMetricColumn(
+                    PoolWindowTile(
                         label = s.accountsPoolQuotaFiveHourLabel,
                         quota = summary.fiveHour,
                         isDark = isDark,
                         modifier = Modifier.weight(1f)
                     )
-                    PoolMetricColumn(
+                    PoolWindowTile(
                         label = s.accountsPoolQuotaWeeklyLabel,
                         quota = summary.weekly,
                         isDark = isDark,
@@ -177,7 +204,7 @@ private fun PoolFamilyCard(
 }
 
 @Composable
-private fun PoolMetricColumn(
+private fun PoolWindowTile(
     label: String,
     quota: PoolWindowQuota?,
     isDark: Boolean,
@@ -186,50 +213,61 @@ private fun PoolMetricColumn(
     val s = strings()
     val percent = quota?.overallPercentage ?: 0
     val quotaColor = getQuotaColor(percent, isDark)
+    val tileBg = if (isDark) Color(0xFF1E293B).copy(alpha = 0.45f) else Color(0xFFFFFFFF).copy(alpha = 0.65f)
+    val tileBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.45f)
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        // 周期与微型进度条
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = tileBg,
+        border = BorderStroke(0.5.dp, tileBorder),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            // 进度条
+            // 周期与健康度百分比
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = quota?.let { "$percent%" } ?: "--",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = quotaColor
+                )
+            }
+
+            // 微型进度条
             MiniLinearBar(
                 percent = percent,
                 barColor = quotaColor,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.fillMaxWidth()
             )
-        }
 
-        // 点数总计 (等宽字体)
-        Text(
-            text = quota?.let { "${it.remainingPercentSum}% / ${it.maxPercentSum}%" }
-                ?: s.accountsPoolQuotaNoData,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1
-        )
-
-        // 账号数
-        if (quota != null) {
+            // 点数总计 (分子/分母，去除冗余的重复百分号)
             Text(
-                text = s.accountsPoolQuotaSampleCount(quota.validAccountCount),
+                text = quota?.let { "${it.remainingPercentSum} / ${it.maxPercentSum}" }
+                    ?: s.accountsPoolQuotaNoData,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 10.5.sp
                 ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                 maxLines = 1
             )
         }
