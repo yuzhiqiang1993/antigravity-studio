@@ -590,8 +590,10 @@ fun OverviewScreen(
             )
         }
 
-        // 底部生态联动卡片：推荐搭配 Antigravity Cockpit 插件
-        EcosystemCockpitBanner()
+        // 底部生态联动卡片：仅在用户安装了 IDE 且未安装 Cockpit 插件时显示，避免干扰用户
+        if (isIdeInstalled) {
+            EcosystemCockpitBanner(isIdeInstalled = isIdeInstalled)
+        }
 
         // 宿主生态全景对话框
         if (showDiscoveryDialog) {
@@ -618,7 +620,7 @@ fun OverviewScreen(
                         title = s.hostExtensionTitle,
                         subtitle = s.hostExtensionSubtitle,
                         isInstalled = isExtensionInstalled,
-                        downloadUrl = "https://antigravity.google",
+                        downloadUrl = "http://antigravity.google/docs/ide/extensions",
                         onConfigurePath = { hostViewModel.openHostPathDialog("extension", s.hostExtensionTitle) }
                     ),
                     HostDiscoveryItemState(
@@ -639,13 +641,15 @@ fun OverviewScreen(
 
 @Composable
 private fun EcosystemCockpitBanner(
+    isIdeInstalled: Boolean,
     modifier: Modifier = Modifier
 ) {
     val s = strings()
     val isDark = MaterialTheme.isDark
     val isInstalled = remember { com.yuzhiqiang.antigravity.host.ide.CockpitPluginDetector.isInstalled() }
     var isDismissed by remember { mutableStateOf(false) }
-    if (isInstalled || isDismissed) return
+    // 只有检测到用户安装了 IDE 并且没安装插件时，才显示此横幅，否则不打扰用户
+    if (!isIdeInstalled || isInstalled || isDismissed) return
 
     val brandColor = MaterialTheme.colorScheme.primary
     val cardBg = if (isDark) {

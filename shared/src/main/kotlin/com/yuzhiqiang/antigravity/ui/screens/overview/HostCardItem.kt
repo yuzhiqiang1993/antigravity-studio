@@ -291,32 +291,88 @@ fun HostCardItem(
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontFamily = FontFamily.Monospace
                                             ),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
                                         )
-
-                                        if (data.hasVersionUpdate && !data.latestVersion.isNullOrBlank()) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(5.dp)
-                                                    .clip(CircleShape)
-                                                    .background(AppStatusColors.error)
-                                            )
-                                        }
                                     }
                                 }
                             }
                         }
 
-                        if (!data.subtitle.isNullOrBlank()) {
-                            Text(
-                                text = data.subtitle,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 11.5.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        // 副标题与新版本升级微胶囊（优雅融入 Header，彻底消除破坏卡片排版的大横条）
+                        if (!data.subtitle.isNullOrBlank() || (data.hasVersionUpdate && !data.latestVersion.isNullOrBlank())) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (!data.subtitle.isNullOrBlank()) {
+                                    Text(
+                                        text = data.subtitle,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 11.5.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                if (data.hasVersionUpdate && !data.latestVersion.isNullOrBlank()) {
+                                    val targetVerText = if (data.latestVersion.startsWith("v", ignoreCase = true)) data.latestVersion else "v${data.latestVersion}"
+                                    val updateInteractionSource = remember { MutableInteractionSource() }
+                                    val isUpdateHovered by updateInteractionSource.collectIsHoveredAsState()
+
+                                    val accentColor = primaryColor
+                                    val pillBg by animateColorAsState(
+                                        targetValue = if (isUpdateHovered) {
+                                            accentColor.copy(alpha = if (isDark) 0.20f else 0.12f)
+                                        } else {
+                                            accentColor.copy(alpha = if (isDark) 0.10f else 0.06f)
+                                        },
+                                        animationSpec = tween(150),
+                                        label = "UpdatePillBg"
+                                    )
+                                    val pillBorderColor by animateColorAsState(
+                                        targetValue = if (isUpdateHovered) {
+                                            accentColor.copy(alpha = if (isDark) 0.50f else 0.35f)
+                                        } else {
+                                            accentColor.copy(alpha = if (isDark) 0.25f else 0.16f)
+                                        },
+                                        animationSpec = tween(150),
+                                        label = "UpdatePillBorder"
+                                    )
+
+                                    Surface(
+                                        shape = RoundedCornerShape(AppTokens.Radius.pill),
+                                        color = pillBg,
+                                        border = BorderStroke(0.6.dp, pillBorderColor),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(AppTokens.Radius.pill))
+                                            .hoverable(updateInteractionSource)
+                                            .pointerHoverIcon(if (data.versionUpdateUrl != null) PointerIcon.Hand else PointerIcon.Default)
+                                            .clickable(
+                                                enabled = data.versionUpdateUrl != null,
+                                                interactionSource = updateInteractionSource,
+                                                indication = null
+                                            ) {
+                                                data.versionUpdateUrl?.let { url ->
+                                                    DesktopPlatformService.openBrowser(url)
+                                                }
+                                            }
+                                    ) {
+                                        Text(
+                                            text = s.hostVersionUpdateAvailable(targetVerText),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            color = accentColor,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -326,82 +382,6 @@ fun HostCardItem(
                     tone = data.statusTone,
                     pulse = (data.statusTone == BadgeTone.SUCCESS)
                 )
-            }
-
-            // 1.5 独立版本更新提示条
-            if (data.hasVersionUpdate && !data.latestVersion.isNullOrBlank()) {
-                val targetVerText = if (data.latestVersion.startsWith("v", ignoreCase = true)) data.latestVersion else "v${data.latestVersion}"
-                val updateInteractionSource = remember { MutableInteractionSource() }
-                val isUpdateHovered by updateInteractionSource.collectIsHoveredAsState()
-
-                val status = AppStatusColors
-                val bannerBg = if (isUpdateHovered) status.errorContainer.copy(alpha = if (isDark) 0.85f else 0.85f) else status.errorContainer.copy(alpha = if (isDark) 0.60f else 0.50f)
-                val bannerBorderColor = if (isUpdateHovered) status.error.copy(alpha = 0.65f) else status.error.copy(alpha = 0.35f)
-                val bannerTextColor = status.onErrorContainer
-
-                Surface(
-                    shape = RoundedCornerShape(AppTokens.Radius.small),
-                    color = bannerBg,
-                    border = BorderStroke(1.dp, bannerBorderColor),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(AppTokens.Radius.small))
-                        .hoverable(updateInteractionSource)
-                        .pointerHoverIcon(if (data.versionUpdateUrl != null) PointerIcon.Hand else PointerIcon.Default)
-                        .clickable(
-                            enabled = data.versionUpdateUrl != null,
-                            interactionSource = updateInteractionSource,
-                            indication = null
-                        ) {
-                            data.versionUpdateUrl?.let { url ->
-                                DesktopPlatformService.openBrowser(url)
-                            }
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(status.error),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(2.5.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.85f))
-                            )
-                        }
-
-                        Text(
-                            text = s.hostVersionUpdateAvailable(targetVerText),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = bannerTextColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-
-                        Spacer(modifier = Modifier.weight(1f))
-
-                        if (data.versionUpdateUrl != null) {
-                            Icon(
-                                imageVector = Icons.Outlined.ArrowOutward,
-                                contentDescription = null,
-                                tint = bannerTextColor.copy(alpha = 0.85f),
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
-                    }
-                }
             }
 
             // 2. 核心代理模式状态嵌板 (Sub-surface Glass Plate: 清晰层次、消除双 Badge 杂乱感)
