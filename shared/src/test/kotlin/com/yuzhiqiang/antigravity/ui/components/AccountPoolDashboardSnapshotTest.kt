@@ -13,6 +13,8 @@ import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
+import com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType
+import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -164,7 +166,33 @@ class AccountPoolDashboardSnapshotTest {
                             standbyAccounts = standbyAccounts,
                             isRelaying = false,
                             isPrivacyMode = false,
-                            boundAccountCounts = mapOf(accounts[1].id to 1),
+                            boundAccountCounts = mapOf(accounts[1].id to 2),
+                            sessionServingAccounts = mapOf(
+                                "sess-frontend-opt:gemini" to accounts[1].id,
+                                "sess-backend-api:claude" to accounts[1].id
+                            ),
+                            sessions = listOf(
+                                SessionSummary(
+                                    id = "sess-frontend-opt",
+                                    title = "优化会话隔离交互与设置图标位置",
+                                    sourceType = SessionSourceType.VSCODE,
+                                    workspacePath = "/workspace/project",
+                                    workspaceName = "antigravity-studio-core",
+                                    stepCount = 12,
+                                    updatedAtEpochMillis = 1774315200000L,
+                                    createdAtEpochMillis = 1774311600000L
+                                ),
+                                SessionSummary(
+                                    id = "sess-backend-api",
+                                    title = "跨端账号调度与配额聚合计算",
+                                    sourceType = SessionSourceType.IDE,
+                                    workspacePath = "/workspace/project",
+                                    workspaceName = "antigravity-studio-core",
+                                    stepCount = 8,
+                                    updatedAtEpochMillis = 1774313400000L,
+                                    createdAtEpochMillis = 1774308000000L
+                                )
+                            ),
                             onOpenSettings = {},
                             onToggleEnabled = {}
                         )

@@ -123,6 +123,7 @@ fun AccountsScreen(
     val isAccountSwitching by accountViewModel.isAccountSwitching.collectAsState()
     val hostServingAccounts by accountViewModel.hostServingAccounts.collectAsState()
     val sessionServingAccounts by accountViewModel.sessionServingAccounts.collectAsState()
+    val sessions by accountViewModel.sessions.collectAsState(initial = emptyList())
     val lastSwitchApplyToIde = config.lastSwitchApplyToIde
     val lastSwitchApplyToAppCli = config.lastSwitchApplyToAppCli
 
@@ -293,6 +294,8 @@ fun AccountsScreen(
                             isRelaying = isCurrentlyRelaying,
                             isPrivacyMode = isPrivacyMode,
                             boundAccountCounts = boundCounts,
+                            sessionServingAccounts = sessionServingAccounts,
+                            sessions = sessions,
                             onOpenSettings = { showAccountPoolRelayConfigDialog = true },
                             onToggleEnabled = { accountViewModel.toggleAccountPoolRelay(it) },
                             onSelectStrategy = { accountViewModel.updateRelayStrategy(it) },

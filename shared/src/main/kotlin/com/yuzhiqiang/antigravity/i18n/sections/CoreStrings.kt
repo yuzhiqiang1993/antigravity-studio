@@ -191,6 +191,10 @@ interface CoreStrings {
     fun accountsPoolBindingCount(count: Int): String
     val accountsPoolBindingDetails: String
     fun accountsPoolBindingAccountCount(count: Int): String
+    val accountsPoolNoAssignedSessions: String
+    val accountsPoolNoAssignedSessionsHint: String
+    val accountsPoolAssignedSessionIdCopied: String
+    fun accountsPoolAssignedToAccount(email: String): String
 
     // Pool Total Quota Runway
     val accountsPoolQuotaFiveHourLabel: String
