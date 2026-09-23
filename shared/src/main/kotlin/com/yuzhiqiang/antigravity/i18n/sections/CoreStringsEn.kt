@@ -198,6 +198,8 @@ object CoreStringsEn : CoreStrings {
     override val accountsPoolNoAssignedSessionsHint = "Independent accounts will be allocated automatically when starting new chats"
     override val accountsPoolAssignedSessionIdCopied = "Session ID copied"
     override fun accountsPoolAssignedToAccount(email: String) = "Assigned to $email"
+    override val accountsPoolBadgeSubagent = "Subagent"
+    override fun accountsPoolSubagentTitle(shortId: String) = "Subagent ($shortId)"
 
     // Relay dispatch details popover
     override val accountsPoolRelayDetails = "Relay Dispatch Details"

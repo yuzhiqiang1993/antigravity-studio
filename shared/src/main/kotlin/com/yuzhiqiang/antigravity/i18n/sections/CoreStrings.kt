@@ -195,6 +195,8 @@ interface CoreStrings {
     val accountsPoolNoAssignedSessionsHint: String
     val accountsPoolAssignedSessionIdCopied: String
     fun accountsPoolAssignedToAccount(email: String): String
+    val accountsPoolBadgeSubagent: String
+    fun accountsPoolSubagentTitle(shortId: String): String
 
     // Relay dispatch details popover
     val accountsPoolRelayDetails: String

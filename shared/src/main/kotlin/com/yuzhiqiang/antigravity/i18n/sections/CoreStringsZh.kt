@@ -197,6 +197,8 @@ object CoreStringsZh : CoreStrings {
     override val accountsPoolNoAssignedSessionsHint = "发起新对话后，系统将自动分配独立账号"
     override val accountsPoolAssignedSessionIdCopied = "已复制会话 ID"
     override fun accountsPoolAssignedToAccount(email: String) = "分配给 $email"
+    override val accountsPoolBadgeSubagent = "子代理"
+    override fun accountsPoolSubagentTitle(shortId: String) = "子代理任务 ($shortId)"
 
     // Relay dispatch details popover
     override val accountsPoolRelayDetails = "接力调度详情"

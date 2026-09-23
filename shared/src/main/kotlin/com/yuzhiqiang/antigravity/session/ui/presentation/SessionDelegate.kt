@@ -52,19 +52,20 @@ class SessionDelegate(
         scope.launch(dispatchers.default) {
             sessionRepository.sessionsFlow.collect { rawSessions ->
                 _uiState.update { state ->
-                    val ideCount = rawSessions.count { it.sourceType == SessionSourceType.IDE }
-                    val appCount = rawSessions.count { it.sourceType == SessionSourceType.STANDALONE_APP }
-                    val cliCount = rawSessions.count { it.sourceType == SessionSourceType.CLI }
-                    val vscodeCount = rawSessions.count {
+                    val mainSessions = rawSessions.filterNot { it.isSubagent }
+                    val ideCount = mainSessions.count { it.sourceType == SessionSourceType.IDE }
+                    val appCount = mainSessions.count { it.sourceType == SessionSourceType.STANDALONE_APP }
+                    val cliCount = mainSessions.count { it.sourceType == SessionSourceType.CLI }
+                    val vscodeCount = mainSessions.count {
                         it.sourceType == SessionSourceType.VSCODE || @Suppress("DEPRECATION") (it.sourceType == SessionSourceType.VSCODE_EXTENSION)
                     }
-                    val intellijCount = rawSessions.count { it.sourceType == SessionSourceType.INTELLIJ_IDEA }
-                    val androidStudioCount = rawSessions.count { it.sourceType == SessionSourceType.ANDROID_STUDIO }
-                    val xcodeCount = rawSessions.count { it.sourceType == SessionSourceType.XCODE }
-                    val zedCount = rawSessions.count { it.sourceType == SessionSourceType.ZED }
-                    val jetbrainsCount = rawSessions.count { it.sourceType == SessionSourceType.JETBRAINS }
+                    val intellijCount = mainSessions.count { it.sourceType == SessionSourceType.INTELLIJ_IDEA }
+                    val androidStudioCount = mainSessions.count { it.sourceType == SessionSourceType.ANDROID_STUDIO }
+                    val xcodeCount = mainSessions.count { it.sourceType == SessionSourceType.XCODE }
+                    val zedCount = mainSessions.count { it.sourceType == SessionSourceType.ZED }
+                    val jetbrainsCount = mainSessions.count { it.sourceType == SessionSourceType.JETBRAINS }
 
-                    val filtered = applyFilterAndSort(rawSessions, state.activeSourceTab, state.currentFilter)
+                    val filtered = applyFilterAndSort(mainSessions, state.activeSourceTab, state.currentFilter)
                     val isSearching = state.currentFilter.query.isNotBlank()
                     val groups = if (state.currentFilter.groupByPath) {
                         computeGroups(filtered, state.collapsedGroupKeys, isSearching = isSearching)
@@ -93,7 +94,7 @@ class SessionDelegate(
                         jetbrainsCount = jetbrainsCount,
                         zedCount = zedCount,
                         extensionCount = vscodeCount,
-                        sessions = rawSessions,
+                        sessions = mainSessions,
                         filteredSessions = filtered,
                         groups = groups,
                         activeSession = activeUpdated,

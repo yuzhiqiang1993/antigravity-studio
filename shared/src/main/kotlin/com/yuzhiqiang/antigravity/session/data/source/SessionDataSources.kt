@@ -121,7 +121,7 @@ class SessionDataSource(
                 vsCodeMap = vsCodeMap
             )
         }
-        return allSummaries.filterNot { it.isSubagent }
+        return allSummaries
     }
 
     private fun resolveSessionSummary(
@@ -168,6 +168,8 @@ class SessionDataSource(
         } else {
             !hasPhysicalDb && effectiveTranscriptFile == null
         }
+
+        val isSubagent = isSubagentSession(sessionId, appFallback, effectiveTranscriptFile, sessionBrainDir)
 
         // 获取最后修改时间 (优先使用官方权威索引中的业务时间戳，无索引时才回退到物理文件时间；绝对不可读 .db-wal 防止 SQLite 连接污染时间)
         var mtime = 0L
@@ -257,7 +259,10 @@ class SessionDataSource(
         }
 
         val isZh = I18nManager.currentLanguage == AppLanguage.ZH_CN
-        val defaultSessionTitle = if (isZh) "会话 ${sessionId.take(8)}" else "Session ${sessionId.take(8)}"
+        val defaultSessionTitle = when {
+            isSubagent -> if (isZh) "子代理任务 ${sessionId.take(8)}" else "Subagent ${sessionId.take(8)}"
+            else -> if (isZh) "会话 ${sessionId.take(8)}" else "Session ${sessionId.take(8)}"
+        }
 
         // 最终防御性清洗：绝不允许裸 XML 标签作为标题输出
         if (resolvedTitle?.contains("<") == true || resolvedTitle?.contains(">") == true) {
@@ -323,8 +328,6 @@ class SessionDataSource(
         } else {
             ""
         }
-
-        val isSubagent = isSubagentSession(sessionId, appFallback, effectiveTranscriptFile, sessionBrainDir)
 
         // 四级梯次识别流水线 (The 4-Tier Resolution Pipeline)
         val cleanSessionId = sessionId.lowercase()
