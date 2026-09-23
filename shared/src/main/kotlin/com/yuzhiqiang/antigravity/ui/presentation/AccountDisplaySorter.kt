@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.ui.screens.AccountsSortMode
@@ -8,8 +9,8 @@ import com.yuzhiqiang.antigravity.ui.screens.AccountsSortMode
 /**
  * 账号列表展示排序器（纯函数模型）。
  *
- * 负责根据宿主活跃登录态（IDE / App & CLI）、自动换号接力优先级以及用户选择的排序模式，
- * 计算最终在 UI 呈现的账号卡片列表。从 Compose 视图层彻底解耦复杂的打分算法。
+ * 负责根据当前调度模式中真正正在消耗额度的账号（接力代跑中、会话绑定中、负载均衡成员）、
+ * 宿主活跃登录态以及用户选择的排序模式，计算最终在 UI 呈现的账号卡片列表。
  */
 object AccountDisplaySorter {
 
@@ -24,8 +25,9 @@ object AccountDisplaySorter {
         isRelayEnabled: Boolean,
         topRelayAccounts: List<AccountInfo>,
         servingAccountIds: Set<String> = emptySet(),
-        strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY,
+        strategy: AccountPoolRelayStrategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
         boundAccountIds: Set<String> = emptySet(),
+        boundAccountCounts: Map<String, Int> = emptyMap(),
         poolAccountIds: Set<String> = emptySet()
     ): List<AccountInfo> {
         val query = searchQuery.trim().lowercase()
@@ -45,65 +47,96 @@ object AccountDisplaySorter {
             if (poolAccountIds.isNotEmpty()) poolAccountIds else standbyAccountIds
         } else emptySet()
 
-        fun hostActiveRank(acc: AccountInfo): Int {
+        fun isHost(acc: AccountInfo): Boolean {
             val isIde = !ideActiveEmail.isNullOrBlank() && acc.email.equals(ideActiveEmail, ignoreCase = true)
             val isAppCli = !appCliActiveEmail.isNullOrBlank() && acc.email.equals(appCliActiveEmail, ignoreCase = true)
+            if (isIde || isAppCli) return true
+            return !hasExplicitHostLogin && ((effectiveHostAccount != null && acc.id == effectiveHostAccount.id) || acc.isActive)
+        }
 
-            // 1. 优先展示 App&CLI, IDE 正在登录的账号
-            if (isIde && isAppCli) return 0 // 多宿主共同活跃排第 1 位
-            if (isIde) return 1             // IDE 登录
-            if (isAppCli) return 2          // App & CLI 登录
+        fun hostRank(acc: AccountInfo): Int {
+            val isIde = !ideActiveEmail.isNullOrBlank() && acc.email.equals(ideActiveEmail, ignoreCase = true)
+            val isAppCli = !appCliActiveEmail.isNullOrBlank() && acc.email.equals(appCliActiveEmail, ignoreCase = true)
+            if (isIde && isAppCli) return 0
+            if (isIde) return 1
+            if (isAppCli) return 2
+            return 3
+        }
 
-            // 若宿主未检测到任何明确的 IDE/CLI 登录，则以系统主账号作为兜底展示
-            if (!hasExplicitHostLogin && ((effectiveHostAccount != null && acc.id == effectiveHostAccount.id) || acc.isActive)) {
-                return 2
+        /**
+         * 调度消耗额度优先级打分：
+         * 数字越小，代表当前正在活跃消耗额度，越靠前展示。
+         */
+        fun servingConsumptionRank(acc: AccountInfo): Int {
+            if (!isRelayEnabled) {
+                // 未开启调度：由宿主活跃登录账号排在最前
+                return if (isHost(acc)) hostRank(acc) else 10
             }
 
-            if (isRelayEnabled) {
-                when (strategy) {
-                    com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY -> {
-                        // 主备接力模式：优先展示正在执行接力的账号（紧随宿主之后）
-                        if (acc.id in activeServingAccountIds) return 3
-                        // 然后展示当前选举出的待命接力账号
-                        if (acc.id in standbyAccountIds) return 4
-                        // 备用候选池其他账号
-                        if (acc.id in effectivePoolAccountIds) return 5
+            return when (strategy) {
+                AccountPoolRelayStrategy.FAILOVER_RELAY -> {
+                    when {
+                        // 1. 正在接力代跑中，真正正在消耗额度的账号排第一首位！
+                        acc.id in activeServingAccountIds -> 0
+                        // 2. 宿主账号（正常服务或已挂起）
+                        isHost(acc) -> 1 + hostRank(acc)
+                        // 3. 首选待命账号（准备接力）
+                        acc.id in standbyAccountIds -> 5
+                        // 4. 备用池其他成员
+                        acc.id in effectivePoolAccountIds -> 6
+                        else -> 10
                     }
-                    com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> {
-                        // 负载均衡模式：在池健康账号排第 3（全池协同成员）
-                        if (acc.id in effectivePoolAccountIds) return 3
+                }
+                AccountPoolRelayStrategy.STICKY_SESSION -> {
+                    val count = boundAccountCounts[acc.id] ?: if (acc.id in boundAccountIds) 1 else 0
+                    when {
+                        // 1. 已绑定会话、正在处理会话请求消耗额度的账号排在最前！
+                        count > 0 -> 0
+                        // 2. 宿主活跃账号
+                        isHost(acc) -> 1 + hostRank(acc)
+                        // 3. 待分配候选账号
+                        acc.id in effectivePoolAccountIds -> 5
+                        else -> 10
                     }
-                    com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> {
-                        // 会话隔离模式：已绑定会话的账号排第 3，待分配候选账号排第 4
-                        if (acc.id in boundAccountIds) return 3
-                        if (acc.id in effectivePoolAccountIds) return 4
+                }
+                AccountPoolRelayStrategy.ROUND_ROBIN -> {
+                    when {
+                        // 1. 宿主活跃账号
+                        isHost(acc) -> hostRank(acc)
+                        // 2. 参与请求均匀分发的在池健康账号
+                        acc.id in effectivePoolAccountIds -> 4
+                        else -> 10
                     }
                 }
             }
+        }
 
-            // 其他账号正常展示
-            return 6
+        fun getBoundCount(acc: AccountInfo): Int {
+            return boundAccountCounts[acc.id] ?: if (acc.id in boundAccountIds) 1 else 0
         }
 
         return when (sortMode) {
             AccountsSortMode.DEFAULT -> {
                 list.sortedWith(
-                    compareBy<AccountInfo> { hostActiveRank(it) }
+                    compareBy<AccountInfo> { servingConsumptionRank(it) }
+                        .thenByDescending { getBoundCount(it) } // 会话隔离下，绑定会话数多的排更前
                         .thenByDescending { it.isActive }
+                        .thenByDescending { quotas[it.id]?.lowestQuotaPct() ?: 0 }
                         .thenBy { it.addedAt }
                 )
             }
 
             AccountsSortMode.QUOTA_DESC -> {
                 list.sortedWith(
-                    compareBy<AccountInfo> { hostActiveRank(it) }
+                    compareBy<AccountInfo> { servingConsumptionRank(it) }
+                        .thenByDescending { getBoundCount(it) }
                         .thenByDescending { quotas[it.id]?.lowestQuotaPct() ?: 0 }
                 )
             }
 
             AccountsSortMode.CLAUDE_AVAILABILITY -> {
                 list.sortedWith(
-                    compareBy<AccountInfo> { hostActiveRank(it) }
+                    compareBy<AccountInfo> { servingConsumptionRank(it) }
                         .thenByDescending {
                             when (it.claudeStatus) {
                                 ClaudeStatus.AVAILABLE -> 3
@@ -112,6 +145,7 @@ object AccountDisplaySorter {
                                 ClaudeStatus.RESTRICTED -> 0
                             }
                         }
+                        .thenByDescending { getBoundCount(it) }
                         .thenByDescending { quotas[it.id]?.lowestQuotaPct() ?: 0 }
                         .thenBy { it.addedAt }
                 )
@@ -119,7 +153,7 @@ object AccountDisplaySorter {
 
             AccountsSortMode.EMAIL_ASC -> {
                 list.sortedWith(
-                    compareBy<AccountInfo> { hostActiveRank(it) }
+                    compareBy<AccountInfo> { servingConsumptionRank(it) }
                         .thenBy { it.email.lowercase() }
                 )
             }

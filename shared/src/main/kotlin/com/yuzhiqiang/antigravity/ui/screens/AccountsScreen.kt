@@ -13,6 +13,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -220,6 +224,7 @@ fun AccountsScreen(
             servingAccountIds = servingAccountIds,
             strategy = config.accountPoolRelayConfig.strategy,
             boundAccountIds = boundCounts.keys,
+            boundAccountCounts = boundCounts,
             poolAccountIds = poolAccountIds
         )
     }
@@ -315,21 +320,19 @@ fun AccountsScreen(
                     1 // 列表模式始终单列全宽
                 }
 
-                val accountRows = remember(displayAccounts, columns) {
-                    displayAccounts.chunked(columns)
-                }
-
-                LazyColumn(
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(columns),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = 6.dp, bottom = if (isRelayEnabled) 64.dp else 0.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     if (accounts.isEmpty()) {
-                        item(key = "empty_accounts") {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "empty_accounts") {
                             EmptyAccountsCard(onAddClick = { showAddDialog = true })
                         }
                     } else if (displayAccounts.isEmpty()) {
-                        item(key = "empty_search") {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "empty_search") {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -347,109 +350,100 @@ fun AccountsScreen(
                         }
                     } else {
                         items(
-                            items = accountRows,
-                            key = { row -> row.joinToString("_") { it.id } }
-                        ) { rowAccounts ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            items = displayAccounts,
+                            key = { it.id }
+                        ) { acc ->
+                            Box(
+                                modifier = Modifier
+                                    .animateItem()
+                                    .fillMaxWidth()
                             ) {
-                                for (i in 0 until columns) {
-                                    if (i < rowAccounts.size) {
-                                        val acc = rowAccounts[i]
-                                        key(acc.id) {
-                                            val matchesIde = !ideActiveEmail.isNullOrBlank() && acc.email.equals(
-                                                ideActiveEmail,
-                                                ignoreCase = true
-                                            )
-                                            val matchesAppCli = !appCliActiveEmail.isNullOrBlank() && acc.email.equals(
-                                                appCliActiveEmail,
-                                                ignoreCase = true
-                                            )
+                                val matchesIde = !ideActiveEmail.isNullOrBlank() && acc.email.equals(
+                                    ideActiveEmail,
+                                    ignoreCase = true
+                                )
+                                val matchesAppCli = !appCliActiveEmail.isNullOrBlank() && acc.email.equals(
+                                    appCliActiveEmail,
+                                    ignoreCase = true
+                                )
 
-                                            val currentStrategy = if (isRelayEnabled) config.accountPoolRelayConfig.strategy else null
-                                            val isFailoverRelay = currentStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY
-                                            val isInPool = isRelayEnabled && acc.id !in excludedAccountIds
+                                val currentStrategy = if (isRelayEnabled) config.accountPoolRelayConfig.strategy else null
+                                val isFailoverRelay = currentStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY
+                                val isInPool = isRelayEnabled && acc.id !in excludedAccountIds
 
-                                            val isServingThis = isRelayEnabled && isFailoverRelay && acc.id in hostServingAccounts.values
-                                            val hasExplicitHost = !ideActiveEmail.isNullOrBlank() || !appCliActiveEmail.isNullOrBlank()
-                                            val isFallbackHost = !hasExplicitHost && ((effectiveHostAccount != null && acc.id == effectiveHostAccount.id) || acc.isActive)
-                                            val isHostAccount = matchesIde || matchesAppCli || isFallbackHost
-                                            val isHostSuspended = isRelayEnabled && isFailoverRelay && isHostAccount &&
-                                                    (hostServingAccounts[acc.id] != null && hostServingAccounts[acc.id] != acc.id)
+                                val isServingThis = isRelayEnabled && isFailoverRelay && acc.id in hostServingAccounts.values
+                                val hasExplicitHost = !ideActiveEmail.isNullOrBlank() || !appCliActiveEmail.isNullOrBlank()
+                                val isFallbackHost = !hasExplicitHost && ((effectiveHostAccount != null && acc.id == effectiveHostAccount.id) || acc.isActive)
+                                val isHostAccount = matchesIde || matchesAppCli || isFallbackHost
+                                val isHostSuspended = isRelayEnabled && isFailoverRelay && isHostAccount &&
+                                        (hostServingAccounts[acc.id] != null && hostServingAccounts[acc.id] != acc.id)
 
-                                            val standbyLabel = when {
-                                                !isRelayEnabled || isHostAccount || isServingThis || !isFailoverRelay -> null
-                                                currentRelayAccount != null && acc.id == currentRelayAccount.id -> s.accountsBadgeStandbyReady
-                                                nextRelayAccount != null && acc.id == nextRelayAccount.id -> s.accountsBadgeStandbyReady
-                                                else -> null
-                                            }
+                                val currentRelayAccount = topRelayAccounts.firstOrNull()
+                                val nextRelayAccount = topRelayAccounts.drop(1).firstOrNull()
 
-                                            val boundSessionCount = if (isRelayEnabled && currentStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION) {
-                                                boundCounts[acc.id] ?: 0
-                                            } else 0
-
-                                            Box(
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                StudioAccountCard(
-                                                    account = acc,
-                                                    quotaSnapshot = quotas[acc.id],
-                                                    isRefreshing = refreshingAccountIds.contains(acc.id),
-                                                    isPrivacyMode = isPrivacyMode,
-                                                    isIdeActive = matchesIde,
-                                                    isAppCliActive = matchesAppCli,
-                                                    isAppActive = isFallbackHost,
-                                                    isRelayServing = isServingThis,
-                                                    isHostSuspended = isHostSuspended,
-                                                    strategy = currentStrategy,
-                                                    boundSessionCount = boundSessionCount,
-                                                    isInPool = isInPool,
-                                                    onResetToHost = if (isServingThis && isCurrentlyRelaying && isFailoverRelay) {
-                                                        { accountViewModel.resetRelayToHostActive() }
-                                                    } else null,
-                                                    relayStandbyLabel = standbyLabel,
-                                                    isSwitching = isAccountSwitching,
-                                                    onSetActive = {
-                                                        if (!isAccountSwitching) {
-                                                            accountToSwitch = acc
-                                                        }
-                                                    },
-                                                    onRefresh = {
-                                                        accountViewModel.refreshSingleAccountQuota(acc.id)
-                                                        accountViewModel.refreshAccountTokens(acc.email)
-                                                    },
-                                                    onCopyEmail = {
-                                                        UiEventBus.showNotice(s.accountsCopiedEmail, NoticeKind.SUCCESS)
-                                                    },
-                                                    onCopyToken = {
-                                                        if (copyToClipboard(acc.tokens.refreshToken)) {
-                                                            UiEventBus.showNotice(s.accountsCopyToken, NoticeKind.SUCCESS)
-                                                        }
-                                                    },
-                                                    onConfigureProxy = {
-                                                        accountToConfigureProxy = acc
-                                                    },
-                                                    onDelete = {
-                                                        UiEventBus.showConfirmDialog(
-                                                            UiEventBus.ConfirmDialogState(
-                                                                title = s.accountsDeleteConfirmTitle,
-                                                                message = s.accountsDeleteConfirmMsg(acc.email),
-                                                                confirmLabel = s.accountsDeleteConfirmBtn,
-                                                                isDestructive = true,
-                                                                onConfirm = {
-                                                                    accountViewModel.removeAccount(acc.id)
-                                                                }
-                                                            )
-                                                        )
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    } else {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                    }
+                                val standbyLabel = when {
+                                    !isRelayEnabled || isHostAccount || isServingThis || !isFailoverRelay -> null
+                                    currentRelayAccount != null && acc.id == currentRelayAccount.id -> s.accountsBadgeStandbyReady
+                                    nextRelayAccount != null && acc.id == nextRelayAccount.id -> s.accountsBadgeStandbyReady
+                                    else -> null
                                 }
+
+                                val boundSessionCount = if (isRelayEnabled && currentStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION) {
+                                    boundCounts[acc.id] ?: 0
+                                } else 0
+
+                                StudioAccountCard(
+                                    account = acc,
+                                    quotaSnapshot = quotas[acc.id],
+                                    isRefreshing = refreshingAccountIds.contains(acc.id),
+                                    isPrivacyMode = isPrivacyMode,
+                                    isIdeActive = matchesIde,
+                                    isAppCliActive = matchesAppCli,
+                                    isAppActive = isFallbackHost,
+                                    isRelayServing = isServingThis,
+                                    isHostSuspended = isHostSuspended,
+                                    strategy = currentStrategy,
+                                    boundSessionCount = boundSessionCount,
+                                    isInPool = isInPool,
+                                    onResetToHost = if (isServingThis && isCurrentlyRelaying && isFailoverRelay) {
+                                        { accountViewModel.resetRelayToHostActive() }
+                                    } else null,
+                                    relayStandbyLabel = standbyLabel,
+                                    isSwitching = isAccountSwitching,
+                                    onSetActive = {
+                                        if (!isAccountSwitching) {
+                                            accountToSwitch = acc
+                                        }
+                                    },
+                                    onRefresh = {
+                                        accountViewModel.refreshSingleAccountQuota(acc.id)
+                                        accountViewModel.refreshAccountTokens(acc.email)
+                                    },
+                                    onCopyEmail = {
+                                        UiEventBus.showNotice(s.accountsCopiedEmail, NoticeKind.SUCCESS)
+                                    },
+                                    onCopyToken = {
+                                        if (copyToClipboard(acc.tokens.refreshToken)) {
+                                            UiEventBus.showNotice(s.accountsCopyToken, NoticeKind.SUCCESS)
+                                        }
+                                    },
+                                    onConfigureProxy = {
+                                        accountToConfigureProxy = acc
+                                    },
+                                    onDelete = {
+                                        UiEventBus.showConfirmDialog(
+                                            UiEventBus.ConfirmDialogState(
+                                                title = s.accountsDeleteConfirmTitle,
+                                                message = s.accountsDeleteConfirmMsg(acc.email),
+                                                confirmLabel = s.accountsDeleteConfirmBtn,
+                                                isDestructive = true,
+                                                onConfirm = {
+                                                    accountViewModel.removeAccount(acc.id)
+                                                }
+                                            )
+                                        )
+                                    }
+                                )
                             }
                         }
                     }

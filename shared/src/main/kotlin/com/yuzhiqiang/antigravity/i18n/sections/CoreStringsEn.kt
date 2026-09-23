@@ -179,7 +179,7 @@ object CoreStringsEn : CoreStrings {
     override val accountsPoolStrategyRelay = "Failover Relay"
     override val accountsPoolStrategyRoundRobin = "Round Robin"
     override val accountsPoolStrategySticky = "Sticky Session"
-    override val accountsPoolStatusRelayStandby = "No failover active"
+    override val accountsPoolStatusRelayStandby = "Standing by"
     override val accountsPoolStatusRelaying = "Failover active"
     override val accountsPoolNoStandby = "No standby account"
     override val accountsPoolStatusRoundRobin = "Round robin enabled"

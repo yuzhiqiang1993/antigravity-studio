@@ -98,8 +98,8 @@ class AccountDisplaySorterTest {
             servingAccountIds = setOf(accServing.id)
         )
 
-        assertEquals("app@example.com", sorted[0].email, "第 1 位应为宿主账号")
-        assertEquals("serving@example.com", sorted[1].email, "第 2 位应为正在执行接力的账号")
+        assertEquals("serving@example.com", sorted[0].email, "第 1 位应为正在执行接力消耗额度的账号")
+        assertEquals("app@example.com", sorted[1].email, "第 2 位应为宿主账号")
         assertEquals("standby@example.com", sorted[2].email, "第 3 位应为待命账号")
         assertEquals("normal1@example.com", sorted[3].email, "第 4 位应为普通账号")
         assertEquals("normal2@example.com", sorted[4].email, "第 5 位应为普通账号")
@@ -151,8 +151,8 @@ class AccountDisplaySorterTest {
         )
 
         // 即使普通账号配额是 100%，接力账号 (89%) 和待命账号 (96%) 也应排在普通账号前方
-        assertEquals("host@example.com", sorted[0].email, "第 1 位应为宿主账号")
-        assertEquals("demo038@lab.test", sorted[1].email, "第 2 位应为正在执行接力的账号")
+        assertEquals("demo038@lab.test", sorted[0].email, "第 1 位应为正在执行接力消耗额度的账号")
+        assertEquals("host@example.com", sorted[1].email, "第 2 位应为宿主账号")
         assertEquals("standby@example.com", sorted[2].email, "第 3 位应为待命账号")
         assertEquals("highquota@example.com", sorted[3].email, "第 4 位应为普通账号（即使额度最高）")
     }
@@ -274,8 +274,8 @@ class AccountDisplaySorterTest {
             boundAccountIds = setOf("bound")
         )
 
-        assertEquals("host@example.com", sorted[0].email, "宿主排第 1")
-        assertEquals("bound@example.com", sorted[1].email, "已绑定会话账号排第 2")
+        assertEquals("bound@example.com", sorted[0].email, "已绑定会话、正在消耗额度的账号排第 1")
+        assertEquals("host@example.com", sorted[1].email, "宿主排第 2")
         assertEquals("idle@example.com", sorted[2].email, "待分配候选账号排第 3")
         assertEquals("normal@example.com", sorted[3].email, "普通账号排第 4")
     }
@@ -338,8 +338,8 @@ class AccountDisplaySorterTest {
             poolAccountIds = setOf("bound", "idle")
         )
 
-        assertEquals("host@example.com", sorted[0].email, "宿主排第 1")
-        assertEquals("bound@example.com", sorted[1].email, "已绑定会话账号排第 2")
+        assertEquals("bound@example.com", sorted[0].email, "已绑定会话、正在消耗额度的账号排第 1")
+        assertEquals("host@example.com", sorted[1].email, "宿主排第 2")
         assertEquals("idle@example.com", sorted[2].email, "在池待分配候选账号排第 3")
         assertEquals("ex@example.com", sorted[3].email, "被排除账号排最后")
     }

@@ -178,7 +178,7 @@ object CoreStringsZh : CoreStrings {
     override val accountsPoolStrategyRelay = "主备接力"
     override val accountsPoolStrategyRoundRobin = "负载均衡"
     override val accountsPoolStrategySticky = "会话隔离"
-    override val accountsPoolStatusRelayStandby = "暂无接力"
+    override val accountsPoolStatusRelayStandby = "正在待命"
     override val accountsPoolStatusRelaying = "正在接力"
     override val accountsPoolNoStandby = "暂无待命账号"
     override val accountsPoolStatusRoundRobin = "负载均衡已开启"
