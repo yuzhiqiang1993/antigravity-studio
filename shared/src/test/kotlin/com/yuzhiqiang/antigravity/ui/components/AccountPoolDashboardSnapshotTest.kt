@@ -82,8 +82,8 @@ class AccountPoolDashboardSnapshotTest {
         val standbyAccounts = listOf(accounts[1])
 
         val scene = ImageComposeScene(
-            width = 2200,
-            height = 2400,
+            width = 2400,
+            height = 3600,
             density = Density(2f)
         ) {
             val isDarkTheme = themeMode == "dark"
@@ -308,6 +308,86 @@ class AccountPoolDashboardSnapshotTest {
                                 )
                             }
                         )
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        // 10. 三类调度详情 Popover 弹窗直接展开视觉渲染
+                        Text(
+                            text = "—— 调度详情浮层视觉自检 (三类模式详情) ——",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            // 会话隔离浮层 (500dp)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                modifier = Modifier.width(500.dp)
+                            ) {
+                                val assignedSessions = listOf(
+                                    AssignedSessionUiModel(
+                                        sessionId = "43434ef2-efe6-44c8-83b0-9e232dd0a5e3",
+                                        title = "UI and Interaction Redesign for Session Popover",
+                                        clientSource = "Antigravity 2.0",
+                                        accountId = accounts[1].id,
+                                        accountEmail = accounts[1].email,
+                                        updatedAtEpochMillis = 1774315200000L
+                                    ),
+                                    AssignedSessionUiModel(
+                                        sessionId = "89ab32c1-12de-4f56-a789-0123456789ab",
+                                        title = "跨端账号调度与配额聚合计算优化实践方案",
+                                        clientSource = "VS Code",
+                                        accountId = accounts[0].id,
+                                        accountEmail = accounts[0].email,
+                                        updatedAtEpochMillis = 1774313400000L
+                                    )
+                                )
+                                SessionIsolationPopoverContent(
+                                    assignedSessions = assignedSessions,
+                                    boundAccountCounts = mapOf(accounts[1].id to 2),
+                                    accounts = accounts,
+                                    bindingCount = 2,
+                                    isPrivacyMode = false,
+                                    isDark = isDarkTheme
+                                )
+                            }
+
+                            // 主备接力浮层 (480dp)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                modifier = Modifier.width(480.dp)
+                            ) {
+                                RelayDispatchPopoverContent(
+                                    servingAccount = accounts.first(),
+                                    standbyAccounts = standbyAccounts,
+                                    summaries = quotas.values.toList(),
+                                    isRelaying = false,
+                                    isPrivacyMode = false,
+                                    threshold = 15,
+                                    isDark = isDarkTheme
+                                )
+                            }
+                        }
+
+                        // 负载均衡浮层 (480dp)
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                            modifier = Modifier.width(480.dp)
+                        ) {
+                            RoundRobinPoolPopoverContent(
+                                accounts = accounts,
+                                summaries = quotas.values.toList(),
+                                relayConfig = AccountPoolRelayConfig(enabled = true, strategy = AccountPoolRelayStrategy.ROUND_ROBIN),
+                                isPrivacyMode = false,
+                                isDark = isDarkTheme
+                            )
+                        }
                     }
                 }
             }

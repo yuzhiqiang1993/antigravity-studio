@@ -196,6 +196,27 @@ interface CoreStrings {
     val accountsPoolAssignedSessionIdCopied: String
     fun accountsPoolAssignedToAccount(email: String): String
 
+    // Relay dispatch details popover
+    val accountsPoolRelayDetails: String
+    val accountsPoolRelayServingSection: String
+    val accountsPoolRelayStandbySection: String
+    val accountsPoolRelayServingHostDesc: String
+    val accountsPoolRelayServingRelayDesc: String
+    fun accountsPoolRelayStandbyCount(count: Int): String
+    val accountsPoolRelayNoStandbyDesc: String
+    fun accountsPoolRelayRuleTip(threshold: Int): String
+    val accountsPoolPrimaryBadge: String
+    val accountsPoolRelayingBadge: String
+
+    // Round Robin details popover
+    val accountsPoolRoundRobinDetails: String
+    val accountsPoolRoundRobinMembersSection: String
+    fun accountsPoolRoundRobinMemberCount(count: Int): String
+    val accountsPoolRoundRobinRuleTip: String
+    val accountsPoolRoundRobinNoMembers: String
+    val accountsPoolStatusReady: String
+    fun accountsPoolQuotaRemaining(percent: Int): String
+
     // Pool Total Quota Runway
     val accountsPoolQuotaFiveHourLabel: String
     val accountsPoolQuotaWeeklyLabel: String

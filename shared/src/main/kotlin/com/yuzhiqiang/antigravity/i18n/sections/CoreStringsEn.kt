@@ -199,6 +199,27 @@ object CoreStringsEn : CoreStrings {
     override val accountsPoolAssignedSessionIdCopied = "Session ID copied"
     override fun accountsPoolAssignedToAccount(email: String) = "Assigned to $email"
 
+    // Relay dispatch details popover
+    override val accountsPoolRelayDetails = "Relay Dispatch Details"
+    override val accountsPoolRelayServingSection = "Currently Serving"
+    override val accountsPoolRelayStandbySection = "Standby Queue"
+    override val accountsPoolRelayServingHostDesc = "Primary account serving all active traffic"
+    override val accountsPoolRelayServingRelayDesc = "Primary depleted, standby account currently relaying"
+    override fun accountsPoolRelayStandbyCount(count: Int) = if (count <= 1) "1 in standby" else "$count in standby"
+    override val accountsPoolRelayNoStandbyDesc = "No standby accounts. Enable relay on accounts below."
+    override fun accountsPoolRelayRuleTip(threshold: Int) = "Auto-relays when serving account drops below $threshold% or on rate limit (429)"
+    override val accountsPoolPrimaryBadge = "Primary"
+    override val accountsPoolRelayingBadge = "Relaying"
+
+    // Round Robin details popover
+    override val accountsPoolRoundRobinDetails = "Load Balancing Pool"
+    override val accountsPoolRoundRobinMembersSection = "Active Pool Members"
+    override fun accountsPoolRoundRobinMemberCount(count: Int) = if (count <= 1) "1 healthy account" else "$count healthy accounts"
+    override val accountsPoolRoundRobinRuleTip = "Requests are balanced across healthy accounts with auto-cooldown on rate limits"
+    override val accountsPoolRoundRobinNoMembers = "No healthy accounts available"
+    override val accountsPoolStatusReady = "Ready"
+    override fun accountsPoolQuotaRemaining(percent: Int) = "$percent% left"
+
     // Pool Total Quota Runway
     override val accountsPoolQuotaFiveHourLabel = "5h"
     override val accountsPoolQuotaWeeklyLabel = "Weekly"

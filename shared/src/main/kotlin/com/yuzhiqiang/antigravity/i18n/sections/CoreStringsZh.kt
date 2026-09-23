@@ -198,6 +198,27 @@ object CoreStringsZh : CoreStrings {
     override val accountsPoolAssignedSessionIdCopied = "已复制会话 ID"
     override fun accountsPoolAssignedToAccount(email: String) = "分配给 $email"
 
+    // Relay dispatch details popover
+    override val accountsPoolRelayDetails = "接力调度详情"
+    override val accountsPoolRelayServingSection = "当前服务账号"
+    override val accountsPoolRelayStandbySection = "待命备用队列"
+    override val accountsPoolRelayServingHostDesc = "主账号健康承载日常请求"
+    override val accountsPoolRelayServingRelayDesc = "主账号额度告急，已自动切换为此账号接力服务"
+    override fun accountsPoolRelayStandbyCount(count: Int) = "$count 个账号待命中"
+    override val accountsPoolRelayNoStandbyDesc = "池内暂无待命备用账号，可在下方为其他账号开启“允许接力”"
+    override fun accountsPoolRelayRuleTip(threshold: Int) = "服务账号额度低于 $threshold% 或遇到限流（429）时，按序自动接力"
+    override val accountsPoolPrimaryBadge = "主账号"
+    override val accountsPoolRelayingBadge = "接力中"
+
+    // Round Robin details popover
+    override val accountsPoolRoundRobinDetails = "负载均衡池详情"
+    override val accountsPoolRoundRobinMembersSection = "参与均衡调度的成员"
+    override fun accountsPoolRoundRobinMemberCount(count: Int) = "$count 个健康账号"
+    override val accountsPoolRoundRobinRuleTip = "并发请求在健康账号间轮询分摊，单号限流时自动冷却重路由"
+    override val accountsPoolRoundRobinNoMembers = "当前池内暂无可用健康账号"
+    override val accountsPoolStatusReady = "就绪"
+    override fun accountsPoolQuotaRemaining(percent: Int) = "剩余 $percent%"
+
     // Pool Total Quota Runway
     override val accountsPoolQuotaFiveHourLabel = "5h"
     override val accountsPoolQuotaWeeklyLabel = "周"
