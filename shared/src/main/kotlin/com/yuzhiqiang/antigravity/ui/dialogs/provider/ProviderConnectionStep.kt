@@ -68,6 +68,13 @@ fun ProviderConnectionStep(
     modifier: Modifier = Modifier
 ) {
     val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val scrollState = rememberScrollState()
+    LaunchedEffect(fetchError) {
+        if (fetchError != null) {
+            withFrameNanos { }
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
     var protocolMenuExpanded by remember { mutableStateOf(false) }
     var showApiKey by remember { mutableStateOf(false) }
     var showAdvancedEndpoints by remember {
@@ -93,7 +100,7 @@ fun ProviderConnectionStep(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 24.dp, vertical = 18.dp)
     ) {
         Row(

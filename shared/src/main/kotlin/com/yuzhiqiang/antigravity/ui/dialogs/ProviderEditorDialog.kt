@@ -180,8 +180,9 @@ fun ProviderEditorDialog(
                 val adapter = AdapterFactory.getAdapter(protocol)
                 val catalogResult = adapter.fetchModelCatalog(tempProvider)
                 val discoveredList = catalogResult.models
-                val models = discoveredList.map { it.id }
-                if (models.isNotEmpty() || initialModels.isNotEmpty()) {
+                if (catalogResult.errorMessage != null) {
+                    fetchError = s.providerFetchFailedWithError(catalogResult.errorMessage)
+                } else if (discoveredList.isNotEmpty()) {
                     fetchedModelConfigs = ProviderModelConfigMapper.mergeDiscoveredCatalogConfigs(
                         discoveredList = discoveredList,
                         initialModels = initialModels
@@ -189,9 +190,7 @@ fun ProviderEditorDialog(
                     selectedModelIds = initialModels.map { it.providerModelId }.toSet()
                     currentStep = ProviderEditStep.SELECT_MODELS
                 } else {
-                    fetchError = catalogResult.errorMessage?.let {
-                        s.providerModelsResponseUnavailable(it)
-                    } ?: s.providerFetchFailedCheckUrlKey
+                    fetchError = s.providerFetchFailedCheckUrlKey
                 }
             } catch (error: CancellationException) {
                 throw error
