@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.ui.presentation.PoolFamilyQuotaSummary
 import com.yuzhiqiang.antigravity.ui.presentation.PoolWindowQuota
+import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 
 /**
  * 账号池总配额全景大盘 (卡片化微型仪表面板)：
@@ -301,9 +302,5 @@ private fun MiniLinearBar(
 }
 
 private fun getQuotaColor(percent: Int, isDark: Boolean): Color {
-    return when {
-        percent > 50 -> if (isDark) Color(0xFF34D399) else Color(0xFF10B981)
-        percent > 20 -> if (isDark) Color(0xFFFBBF24) else Color(0xFFF59E0B)
-        else -> if (isDark) Color(0xFFF87171) else Color(0xFFEF4444)
-    }
+    return StudioThemeColors.quotaColor(percent, isDark)
 }

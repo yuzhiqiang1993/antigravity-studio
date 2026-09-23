@@ -484,4 +484,118 @@ class AccountPoolRelayStrategyTest {
         assertTrue(poolManager.sessionServingAccounts.value.isEmpty(), "停用调度后会话绑定映射必须被安全清除")
         assertTrue(poolManager.hostServingAccounts.value.isEmpty(), "停用调度后接力代跑映射必须保持为空")
     }
+
+    @Test
+    fun testStickySessionWithoutSessionIdDoesNotCreateBinding() {
+        configStore.updateConfig {
+            it.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    strategy = AccountPoolRelayStrategy.STICKY_SESSION
+                )
+            )
+        }
+        poolManager.quotasProvider = {
+            mapOf(hostAccount.id to mockSnapshot(hostAccount.id, 100))
+        }
+
+        // 无 sessionId，即使带有 clientSource = "Antigravity 2.0"，绝不创建绑定
+        val serving = poolManager.getOrSelectServingAccount(
+            hostAccount = hostAccount,
+            clientSource = "Antigravity 2.0",
+            sessionId = null
+        )
+        assertNotNull(serving)
+        assertTrue(poolManager.sessionServingAccounts.value.isEmpty(), "无会话ID的请求严禁退化生成伪会话绑定")
+    }
+
+    @Test
+    fun testStickySessionAuxiliaryTaskDoesNotPolluteSessionBindings() {
+        configStore.updateConfig {
+            it.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    strategy = AccountPoolRelayStrategy.STICKY_SESSION
+                )
+            )
+        }
+        poolManager.quotasProvider = {
+            mapOf(hostAccount.id to mockSnapshot(hostAccount.id, 100))
+        }
+
+        // 1. 未绑定会话时的后台辅助任务（如临时标题生成），不会产生新的独立会话绑定
+        val serving = poolManager.getOrSelectServingAccount(
+            hostAccount = hostAccount,
+            sessionId = "temp-uuid-title-gen",
+            isAuxiliaryTask = true
+        )
+        assertNotNull(serving)
+        assertTrue(poolManager.sessionServingAccounts.value.isEmpty(), "后台辅助任务严禁创建独立会话绑定")
+
+        // 2. 正常会话绑定后，该会话发起的辅助任务（如搜索/终端判断）应直接复用已绑定的账号
+        val realSessionAccount = poolManager.getOrSelectServingAccount(
+            hostAccount = hostAccount,
+            sessionId = "real-session-1",
+            isAuxiliaryTask = false
+        )
+        assertNotNull(realSessionAccount)
+        assertEquals(1, poolManager.sessionServingAccounts.value.size)
+
+        val auxSessionAccount = poolManager.getOrSelectServingAccount(
+            hostAccount = hostAccount,
+            sessionId = "real-session-1",
+            isAuxiliaryTask = true
+        )
+        assertEquals(realSessionAccount.id, auxSessionAccount?.id, "辅助任务应无缝复用所属会话已绑定的账号")
+        assertEquals(1, poolManager.sessionServingAccounts.value.size)
+    }
+
+    @Test
+    fun testStickySessionSubagentInheritsParentAccount() {
+        configStore.updateConfig {
+            it.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    strategy = AccountPoolRelayStrategy.STICKY_SESSION
+                )
+            )
+        }
+        poolManager.quotasProvider = {
+            mapOf(
+                hostAccount.id to mockSnapshot(hostAccount.id, 100),
+                backup1.id to mockSnapshot(backup1.id, 100),
+                backup2.id to mockSnapshot(backup2.id, 100)
+            )
+        }
+
+        val parentSessionId = "parent-task-session-123"
+        val subagentSessionId = "subagent-worker-456"
+
+        // 注册父子会话关系
+        com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.registerParent(
+            childSessionId = subagentSessionId,
+            parentSessionId = parentSessionId
+        )
+
+        // 1. 父会话发起请求，分配账号
+        val parentServing = poolManager.getOrSelectServingAccount(
+            hostAccount = hostAccount,
+            sessionId = parentSessionId,
+            modelId = "gemini-2.5-pro"
+        )
+        assertNotNull(parentServing)
+
+        // 2. 子代理发起请求，应自动继承父会话绑定的账号
+        val subagentServing = poolManager.getOrSelectServingAccount(
+            hostAccount = hostAccount,
+            sessionId = subagentSessionId,
+            modelId = "gemini-2.5-pro"
+        )
+        assertNotNull(subagentServing)
+        assertEquals(parentServing.id, subagentServing.id, "子代理会话必须优先继承宿主父会话的绑定账号")
+
+        // 验证两者都正确在映射表中指向同一个账号
+        assertEquals(parentServing.id, poolManager.sessionServingAccounts.value["$parentSessionId:gemini"])
+        assertEquals(parentServing.id, poolManager.sessionServingAccounts.value["$subagentSessionId:gemini"])
+    }
 }

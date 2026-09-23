@@ -98,8 +98,8 @@ class AccountDisplaySorterTest {
             servingAccountIds = setOf(accServing.id)
         )
 
-        assertEquals("serving@example.com", sorted[0].email, "第 1 位应为正在执行接力消耗额度的账号")
-        assertEquals("app@example.com", sorted[1].email, "第 2 位应为宿主账号")
+        assertEquals("app@example.com", sorted[0].email, "第 1 位应为当前已登录的宿主账号")
+        assertEquals("serving@example.com", sorted[1].email, "第 2 位应为正在执行接力消耗额度的账号")
         assertEquals("standby@example.com", sorted[2].email, "第 3 位应为待命账号")
         assertEquals("normal1@example.com", sorted[3].email, "第 4 位应为普通账号")
         assertEquals("normal2@example.com", sorted[4].email, "第 5 位应为普通账号")
@@ -150,11 +150,11 @@ class AccountDisplaySorterTest {
             servingAccountIds = setOf(accServing.id)
         )
 
-        // 即使普通账号配额是 100%，接力账号 (89%) 和待命账号 (96%) 也应排在普通账号前方
-        assertEquals("demo038@lab.test", sorted[0].email, "第 1 位应为正在执行接力消耗额度的账号")
-        assertEquals("host@example.com", sorted[1].email, "第 2 位应为宿主账号")
+        // 宿主排第 1，接力账号 (89%) 和待命账号 (96%) 排第 2、第 3，普通账号排第 4（即使额度最高）
+        assertEquals("host@example.com", sorted[0].email, "第 1 位应为当前已登录的宿主账号")
+        assertEquals("demo038@lab.test", sorted[1].email, "第 2 位应为正在执行接力消耗额度的账号")
         assertEquals("standby@example.com", sorted[2].email, "第 3 位应为待命账号")
-        assertEquals("highquota@example.com", sorted[3].email, "第 4 位应为普通账号（即使额度最高）")
+        assertEquals("highquota@example.com", sorted[4 - 1].email, "第 4 位应为普通账号（即使额度最高）")
     }
 
     @Test
@@ -274,8 +274,8 @@ class AccountDisplaySorterTest {
             boundAccountIds = setOf("bound")
         )
 
-        assertEquals("bound@example.com", sorted[0].email, "已绑定会话、正在消耗额度的账号排第 1")
-        assertEquals("host@example.com", sorted[1].email, "宿主排第 2")
+        assertEquals("host@example.com", sorted[0].email, "宿主账号永远排第 1")
+        assertEquals("bound@example.com", sorted[1].email, "已绑定会话、正在消耗额度的账号紧随宿主之后排第 2")
         assertEquals("idle@example.com", sorted[2].email, "待分配候选账号排第 3")
         assertEquals("normal@example.com", sorted[3].email, "普通账号排第 4")
     }
@@ -338,8 +338,8 @@ class AccountDisplaySorterTest {
             poolAccountIds = setOf("bound", "idle")
         )
 
-        assertEquals("bound@example.com", sorted[0].email, "已绑定会话、正在消耗额度的账号排第 1")
-        assertEquals("host@example.com", sorted[1].email, "宿主排第 2")
+        assertEquals("host@example.com", sorted[0].email, "宿主账号永远排第 1")
+        assertEquals("bound@example.com", sorted[1].email, "已绑定会话、正在消耗额度的账号紧随宿主之后排第 2")
         assertEquals("idle@example.com", sorted[2].email, "在池待分配候选账号排第 3")
         assertEquals("ex@example.com", sorted[3].email, "被排除账号排最后")
     }
@@ -378,6 +378,66 @@ class AccountDisplaySorterTest {
         assertEquals("Sort by Email", en.accountsSortByEmailAsc)
         assertEquals("Sort alphabetically by account email", en.accountsSortByEmailAscTooltip)
         assertEquals("Claude screening running in background (3/10), click to view progress", en.accountsClaudeScreeningRunningTooltip(3, 10))
+    }
+
+    @Test
+    fun testHostAccountIsAlwaysAtFrontRegardlessOfStrategyAndRelayOrBoundAccounts() {
+        val accHost = createDummyAccount("host", "host@example.com")
+        val accServingOrBound = createDummyAccount("target", "target@example.com")
+        val accCandidate = createDummyAccount("candidate", "candidate@example.com")
+        val accNormal = createDummyAccount("normal", "normal@example.com")
+
+        val accounts = listOf(accNormal, accCandidate, accServingOrBound, accHost)
+
+        // 1. FAILOVER_RELAY: 宿主排第 1，接力代跑账号排第 2
+        val sortedFailover = AccountDisplaySorter.calculateDisplayAccounts(
+            accounts = accounts,
+            searchQuery = "",
+            sortMode = AccountsSortMode.DEFAULT,
+            quotas = emptyMap(),
+            effectiveHostAccount = accHost,
+            ideActiveEmail = "host@example.com",
+            appCliActiveEmail = null,
+            isRelayEnabled = true,
+            topRelayAccounts = listOf(accCandidate),
+            servingAccountIds = setOf(accServingOrBound.id),
+            strategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY
+        )
+        assertEquals("host@example.com", sortedFailover[0].email, "FAILOVER_RELAY 下宿主账号必须排在最前方")
+        assertEquals("target@example.com", sortedFailover[1].email, "FAILOVER_RELAY 下接力代跑账号必须紧随宿主排第 2")
+
+        // 2. STICKY_SESSION: 宿主排第 1，会话命中账号排第 2
+        val sortedSticky = AccountDisplaySorter.calculateDisplayAccounts(
+            accounts = accounts,
+            searchQuery = "",
+            sortMode = AccountsSortMode.DEFAULT,
+            quotas = emptyMap(),
+            effectiveHostAccount = accHost,
+            ideActiveEmail = "host@example.com",
+            appCliActiveEmail = null,
+            isRelayEnabled = true,
+            topRelayAccounts = listOf(accCandidate),
+            strategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION,
+            boundAccountIds = setOf(accServingOrBound.id)
+        )
+        assertEquals("host@example.com", sortedSticky[0].email, "STICKY_SESSION 下宿主账号必须排在最前方")
+        assertEquals("target@example.com", sortedSticky[1].email, "STICKY_SESSION 下会话命中账号必须紧随宿主排第 2")
+
+        // 3. ROUND_ROBIN: 宿主排第 1，池内成员排其后
+        val sortedRoundRobin = AccountDisplaySorter.calculateDisplayAccounts(
+            accounts = accounts,
+            searchQuery = "",
+            sortMode = AccountsSortMode.DEFAULT,
+            quotas = emptyMap(),
+            effectiveHostAccount = accHost,
+            ideActiveEmail = "host@example.com",
+            appCliActiveEmail = null,
+            isRelayEnabled = true,
+            topRelayAccounts = listOf(accServingOrBound, accCandidate),
+            strategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN,
+            poolAccountIds = setOf(accServingOrBound.id, accCandidate.id)
+        )
+        assertEquals("host@example.com", sortedRoundRobin[0].email, "ROUND_ROBIN 下宿主账号必须排在最前方")
     }
 }
 

@@ -65,47 +65,49 @@ object AccountDisplaySorter {
 
         /**
          * 调度消耗额度优先级打分：
-         * 数字越小，代表当前正在活跃消耗额度，越靠前展示。
+         * 数字越小，代表展示优先级越高。
+         *
+         * 核心铁律：不管是什么策略，都要确保目前已登录的宿主账号在最前方（Rank 0..3），
+         * 紧接着才是接力代跑或会话命中的账号（Rank 10），然后是待命账号与池内成员（Rank 20..30），
+         * 最后是普通未在池账号（Rank 50）。
          */
         fun servingConsumptionRank(acc: AccountInfo): Int {
+            // 1. 目前已登录的宿主账号永远第一优先级置顶
+            if (isHost(acc)) {
+                return hostRank(acc)
+            }
+
             if (!isRelayEnabled) {
-                // 未开启调度：由宿主活跃登录账号排在最前
-                return if (isHost(acc)) hostRank(acc) else 10
+                return 50
             }
 
             return when (strategy) {
                 AccountPoolRelayStrategy.FAILOVER_RELAY -> {
                     when {
-                        // 1. 正在接力代跑中，真正正在消耗额度的账号排第一首位！
-                        acc.id in activeServingAccountIds -> 0
-                        // 2. 宿主账号（正常服务或已挂起）
-                        isHost(acc) -> 1 + hostRank(acc)
+                        // 2. 接力代跑中，真正正在消耗额度的账号紧随宿主之后
+                        acc.id in activeServingAccountIds -> 10
                         // 3. 首选待命账号（准备接力）
-                        acc.id in standbyAccountIds -> 5
+                        acc.id in standbyAccountIds -> 20
                         // 4. 备用池其他成员
-                        acc.id in effectivePoolAccountIds -> 6
-                        else -> 10
+                        acc.id in effectivePoolAccountIds -> 30
+                        else -> 50
                     }
                 }
                 AccountPoolRelayStrategy.STICKY_SESSION -> {
                     val count = boundAccountCounts[acc.id] ?: if (acc.id in boundAccountIds) 1 else 0
                     when {
-                        // 1. 已绑定会话、正在处理会话请求消耗额度的账号排在最前！
-                        count > 0 -> 0
-                        // 2. 宿主活跃账号
-                        isHost(acc) -> 1 + hostRank(acc)
+                        // 2. 已绑定会话、正在处理会话请求消耗额度的账号紧随宿主之后
+                        count > 0 -> 10
                         // 3. 待分配候选账号
-                        acc.id in effectivePoolAccountIds -> 5
-                        else -> 10
+                        acc.id in effectivePoolAccountIds -> 20
+                        else -> 50
                     }
                 }
                 AccountPoolRelayStrategy.ROUND_ROBIN -> {
                     when {
-                        // 1. 宿主活跃账号
-                        isHost(acc) -> hostRank(acc)
-                        // 2. 参与请求均匀分发的在池健康账号
-                        acc.id in effectivePoolAccountIds -> 4
-                        else -> 10
+                        // 2. 参与请求均匀分发的在池健康账号紧随宿主之后
+                        acc.id in effectivePoolAccountIds -> 10
+                        else -> 50
                     }
                 }
             }

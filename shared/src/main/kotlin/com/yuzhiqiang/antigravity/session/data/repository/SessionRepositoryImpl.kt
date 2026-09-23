@@ -87,7 +87,7 @@ class SessionRepositoryImpl(
                 }
             }
 
-            val sorted = allSummaries.sortedWith(
+            val sorted = allSummaries.filter { !it.isSubagent }.sortedWith(
                 compareByDescending<SessionSummary> { it.isPinned }
                     .thenByDescending { it.updatedAtEpochMillis }
             )

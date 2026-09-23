@@ -44,6 +44,7 @@ import com.yuzhiqiang.antigravity.ui.presentation.PoolFamilyQuotaSummary
 import com.yuzhiqiang.antigravity.ui.presentation.PoolQuotaAggregator
 import com.yuzhiqiang.antigravity.ui.presentation.PoolWindowQuota
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
+import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 import com.yuzhiqiang.antigravity.ui.theme.statusColors
 import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 
@@ -530,7 +531,16 @@ private fun PoolStatus(
                     } else {
                         val sessionToAccount = sessionServingAccounts.mapKeys { it.key.substringBeforeLast(':') }
                         val sessionsMap = sessions.associateBy { it.id }
-                        sessionToAccount.map { (sessionId, accId) ->
+                        sessionToAccount.mapNotNull { (sessionId, accId) ->
+                            if (sessionId.isBlank() ||
+                                sessionId.equals("default_session", ignoreCase = true) ||
+                                sessionId.equals("Antigravity 2.0", ignoreCase = true) ||
+                                sessionId.equals("VS Code", ignoreCase = true) ||
+                                sessionId.equals("VS Code Extension", ignoreCase = true) ||
+                                sessionId.equals("CLI", ignoreCase = true)
+                            ) {
+                                return@mapNotNull null
+                            }
                             val summary = sessionsMap[sessionId]
                             val isSubagent = summary?.isSubagent ?: isSubagentFast(sessionId)
                             val clientSource = summary?.sourceType?.displayName(summary.hostDetail)
@@ -1405,23 +1415,8 @@ private fun PoolQuotaAction(
     val gemini = summaries.firstOrNull { it.family == "gemini" }?.fiveHour
     val claude = summaries.firstOrNull { it.family == "claude" }?.fiveHour
 
-    val tooltipText = buildString {
-        append(s.accountsPoolQuotaOverview)
-        val details = mutableListOf<String>()
-        if (gemini != null) {
-            details.add("Gemini ${gemini.remainingPercentSum}/${gemini.maxPercentSum} (${gemini.overallPercentage}%)")
-        }
-        if (claude != null) {
-            details.add("Claude ${claude.remainingPercentSum}/${claude.maxPercentSum} (${claude.overallPercentage}%)")
-        }
-        if (details.isNotEmpty()) {
-            append(" · ")
-            append(details.joinToString(" · "))
-        }
-    }
-
     Box(modifier = modifier) {
-        StudioTooltip(text = tooltipText) {
+        StudioTooltip(text = s.accountsPoolQuotaTooltip) {
             Surface(
                 shape = RoundedCornerShape(6.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.50f),
@@ -1547,9 +1542,5 @@ private fun PoolModelCompactIndicator(
 }
 
 private fun getQuotaBarColor(percent: Int, isDark: Boolean): Color {
-    return when {
-        percent > 50 -> if (isDark) Color(0xFF34D399) else Color(0xFF10B981) // 翡翠绿
-        percent > 20 -> if (isDark) Color(0xFFFBBF24) else Color(0xFFF59E0B) // 琥珀黄
-        else -> if (isDark) Color(0xFFF87171) else Color(0xFFEF4444) // 警示红
-    }
+    return StudioThemeColors.quotaColor(percent, isDark)
 }

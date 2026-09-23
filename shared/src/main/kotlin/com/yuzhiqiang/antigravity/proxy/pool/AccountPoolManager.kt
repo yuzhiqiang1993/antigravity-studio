@@ -84,6 +84,27 @@ class AccountPoolManager(
         _sessionServingAccounts.value = sessionServingAccountsMap.toMap()
     }
 
+    private fun cleanInvalidSessionKeys() {
+        if (sessionServingAccountsMap.isNotEmpty()) {
+            val removed = sessionServingAccountsMap.keys.filter { isInvalidSessionKey(it) }
+            if (removed.isNotEmpty()) {
+                removed.forEach { sessionServingAccountsMap.remove(it) }
+                syncSessionServingAccountsState()
+                AppLog.d(logTag) { "已清洗无效或非持久会话绑定: $removed" }
+            }
+        }
+    }
+
+    private fun isInvalidSessionKey(key: String): Boolean {
+        val rawId = key.substringBeforeLast(':').trim()
+        return rawId.isBlank() ||
+                rawId.equals("default_session", ignoreCase = true) ||
+                rawId.equals("Antigravity 2.0", ignoreCase = true) ||
+                rawId.equals("VS Code", ignoreCase = true) ||
+                rawId.equals("VS Code Extension", ignoreCase = true) ||
+                rawId.equals("CLI", ignoreCase = true)
+    }
+
     private fun setHostServingAccount(hostId: String, servingId: String?, family: String? = null) = synchronized(servingLock) {
         val targetFamily = family ?: "default"
         val key = "$hostId:$targetFamily"
@@ -740,7 +761,8 @@ class AccountPoolManager(
         hostAccount: AccountInfo? = null,
         clientSource: String? = null,
         modelId: String? = null,
-        sessionId: String? = null
+        sessionId: String? = null,
+        isAuxiliaryTask: Boolean = false
     ): AccountInfo? {
         val allAccounts = accountStore.currentAccounts()
         if (allAccounts.isEmpty()) return null
@@ -757,6 +779,7 @@ class AccountPoolManager(
             return effectiveHost
         }
 
+        cleanInvalidSessionKeys()
         restoreRecoveredAccounts()
 
         val config = configStore.currentConfig.accountPoolRelayConfig
@@ -776,23 +799,66 @@ class AccountPoolManager(
             }
 
             AccountPoolRelayStrategy.STICKY_SESSION -> {
-                // 会话隔离：首笔请求即为各会话分配独立账号，并粘性固定
-                val effectiveSessionId = sessionId?.takeIf { it.isNotBlank() }
-                    ?: clientSource?.takeIf { it.isNotBlank() }
-                    ?: "default_session"
-                val sessionKey = "$effectiveSessionId:${family ?: "default"}"
-
                 val routingPool = getHealthyRoutingPool(effectiveHost, modelId)
+
+                // 场景 A：无明确会话 ID 的孤立/单次请求（如单次无状态探测、底层系统调用）：
+                // 绝不伪造或退化使用 clientSource 作为会话 ID，避免污染长期粘性绑定
+                if (sessionId.isNullOrBlank()) {
+                    return routingPool.firstOrNull() ?: selectLastGaspFallbackAccount(effectiveHost, family, modelId)
+                }
+
+                // 场景 B：后台辅助轻量任务（标题生成、联网搜索、终端判断、上下文压缩等）：
+                // 优先直接复用该会话（或其父会话）已绑定的账号；若未绑定，走健康池或保底，绝不创建独立的新会话占用
+                if (isAuxiliaryTask) {
+                    val existingBoundId = sessionServingAccountsMap["$sessionId:${family ?: "default"}"]
+                        ?: sessionServingAccountsMap.entries.firstOrNull { it.key.startsWith("$sessionId:") }?.value
+                    if (existingBoundId != null) {
+                        val boundAccount = routingPool.firstOrNull { it.id == existingBoundId }
+                        if (boundAccount != null) return boundAccount
+                    }
+                    val parentId = com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveParentSessionId(sessionId)
+                    if (!parentId.isNullOrBlank()) {
+                        val parentBoundId = sessionServingAccountsMap["$parentId:${family ?: "default"}"]
+                            ?: sessionServingAccountsMap.entries.firstOrNull { it.key.startsWith("$parentId:") }?.value
+                        if (parentBoundId != null) {
+                            val parentAccount = routingPool.firstOrNull { it.id == parentBoundId }
+                            if (parentAccount != null) return parentAccount
+                        }
+                    }
+                    return routingPool.firstOrNull() ?: selectLastGaspFallbackAccount(effectiveHost, family, modelId)
+                }
+
+                // 场景 C：真实交互会话（包含主会话与子代理会话）：
+                val sessionKey = "$sessionId:${family ?: "default"}"
                 synchronized(servingLock) {
+                    // 1. 检查自身是否已经绑定有效账号
                     val currentBoundId = sessionServingAccountsMap[sessionKey]
                     val currentBoundAccount = if (currentBoundId != null) {
                         routingPool.firstOrNull { it.id == currentBoundId }
                     } else null
 
                     if (currentBoundAccount != null) {
-                        currentBoundAccount
-                    } else if (routingPool.isNotEmpty()) {
-                        // 为该会话分配新账号：优先挑选当前绑定会话数最少、且额度最高的账号 (周额度优先，5小时额度次之)
+                        return currentBoundAccount
+                    }
+
+                    // 2. 子代理会话继承：优先继承其宿主父会话绑定的健康账号
+                    val parentSessionId = com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveParentSessionId(sessionId)
+                    if (!parentSessionId.isNullOrBlank()) {
+                        val parentBoundId = sessionServingAccountsMap["$parentSessionId:${family ?: "default"}"]
+                            ?: sessionServingAccountsMap.entries.firstOrNull { it.key.startsWith("$parentSessionId:") }?.value
+                        if (parentBoundId != null) {
+                            val parentAccount = routingPool.firstOrNull { it.id == parentBoundId }
+                            if (parentAccount != null) {
+                                sessionServingAccountsMap[sessionKey] = parentAccount.id
+                                syncSessionServingAccountsState()
+                                AppLog.i(logTag) { "子代理会话 $sessionId 成功继承父会话 $parentSessionId 的绑定账号: ${parentAccount.email}" }
+                                return parentAccount
+                            }
+                        }
+                    }
+
+                    // 3. 全新独立会话：分配新账号（优先挑选当前绑定数最少且额度最高的账号）
+                    if (routingPool.isNotEmpty()) {
                         val boundCounts = mutableMapOf<String, Int>()
                         for ((_, accId) in sessionServingAccountsMap) {
                             boundCounts[accId] = (boundCounts[accId] ?: 0) + 1

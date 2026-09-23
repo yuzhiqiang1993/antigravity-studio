@@ -172,9 +172,9 @@ class AccountRelayPriorityAndRefreshTest {
             topRelayAccounts = listOf(nextRelayAccount),
             servingAccountIds = setOf(currentRelayAccount.id)
         )
-        assertEquals("acc_relay", displaySorted[0].id, "DisplaySorter 第 1 位应为正在执行接力消耗额度的账号")
-        assertEquals("acc_ide", displaySorted[1].id, "DisplaySorter 第 2 位应为 IDE 正在登录账号")
-        assertEquals("acc_app", displaySorted[2].id, "DisplaySorter 第 3 位应为 App 正在登录账号")
+        assertEquals("acc_ide", displaySorted[0].id, "DisplaySorter 第 1 位应为 IDE 正在登录账号")
+        assertEquals("acc_app", displaySorted[1].id, "DisplaySorter 第 2 位应为 App 正在登录账号")
+        assertEquals("acc_relay", displaySorted[2].id, "DisplaySorter 第 3 位应为正在执行接力消耗额度的账号")
         assertEquals("acc_idle", displaySorted[3].id, "DisplaySorter 第 4 位应为下一个待命接力账号")
     }
 }

@@ -59,12 +59,17 @@ internal class OfficialPassthroughForwarder(
         val isAiChat = isAiChatOrCompletion(path, resolvedModelId)
         val family = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot.resolveModelFamily(resolvedModelId)
         val isPoolEnabled = accountPoolManager?.isRelayEnabled == true
+        val isAuxiliaryTask = compressionDetection.state == com.yuzhiqiang.antigravity.domain.model.ContextCompressionState.TITLE_GENERATION ||
+                compressionDetection.state == com.yuzhiqiang.antigravity.domain.model.ContextCompressionState.WEB_SEARCH ||
+                compressionDetection.state == com.yuzhiqiang.antigravity.domain.model.ContextCompressionState.TERMINAL_CLASSIFIER ||
+                compressionDetection.state == com.yuzhiqiang.antigravity.domain.model.ContextCompressionState.COMPRESSION_TASK
         val servingAccount = if (isAiChat) {
             accountPoolManager?.getOrSelectServingAccount(
                 hostAccount = hostAccount,
                 clientSource = clientSource,
                 modelId = resolvedModelId,
-                sessionId = sessionId
+                sessionId = sessionId,
+                isAuxiliaryTask = isAuxiliaryTask
             )
         } else {
             accountPoolManager?.getActiveServingAccountForControlPlane(
@@ -104,7 +109,7 @@ internal class OfficialPassthroughForwarder(
         val isStreaming = path.contains("streamGenerateContent") ||
                 (call.request.headers[HttpHeaders.Accept]?.contains("text/event-stream") == true)
 
-        if (isAiChat && isPoolEnabled && (currentAccount == null || accountPoolManager?.hasAnyAccountWithFiveHourQuota(family, resolvedModelId, clientSource) == false)) {
+        if (isAiChat && isPoolEnabled && (currentAccount == null || accountPoolManager.hasAnyAccountWithFiveHourQuota(family, resolvedModelId, clientSource) == false)) {
             val familyName = (family ?: "Gemini/Claude").replaceFirstChar { it.uppercase() }
             val errorMessage = s.accountsAllExhaustedError(familyName)
             AppLog.w("Proxy/Forwarder") {
