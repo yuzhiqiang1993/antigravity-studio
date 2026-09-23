@@ -27,6 +27,7 @@ import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
 import com.yuzhiqiang.antigravity.ui.components.StudioOutlinedButton
 import com.yuzhiqiang.antigravity.ui.screens.models.ActionSquareIcon
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 import com.yuzhiqiang.antigravity.ui.theme.isDark
 import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
@@ -36,6 +37,7 @@ data class HostDiscoveryItemState(
     val title: String,
     val subtitle: String,
     val isInstalled: Boolean,
+    val downloadUrl: String? = null,
     val onConfigurePath: (() -> Unit)? = null,
     val onCopyCommand: (() -> Unit)? = null
 )
@@ -112,11 +114,47 @@ fun HostDiscoveryDialog(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
 
+                // 官方下载指引提示横幅
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.12f else 0.06f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = s.hostDiscoveryDialogOfficialHint,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StudioOutlinedButton(
+                            text = s.hostDiscoveryDialogVisitOfficial,
+                            onClick = {
+                                DesktopPlatformService.openBrowser("https://antigravity.google")
+                            },
+                            icon = Icons.Outlined.Download
+                        )
+                    }
+                }
+
                 // 宿主列表
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 420.dp)
+                        .heightIn(max = 380.dp)
                         .verticalScroll(scrollState),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -171,6 +209,15 @@ fun HostDiscoveryDialog(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    if (!item.isInstalled && item.downloadUrl != null) {
+                                        StudioOutlinedButton(
+                                            text = s.hostDownloadAction,
+                                            onClick = {
+                                                DesktopPlatformService.openBrowser(item.downloadUrl)
+                                            },
+                                            icon = Icons.Outlined.Download
+                                        )
+                                    }
                                     if (item.onCopyCommand != null) {
                                         StudioOutlinedButton(
                                             text = s.hostCopyCliLaunchCommand,

@@ -23,10 +23,11 @@ import com.yuzhiqiang.antigravity.ui.theme.isDark
 
 /**
  * 零宿主环境启航面板 (HostOnboardingPanel):
- * 当用户机器上尚未检测到任何已安装宿主时展示，避免呈现 4 个灰色的空状态卡片。
+ * 当用户机器上尚未检测到任何已安装宿主时展示，引导用户前往官方下载或手动接入。
  */
 @Composable
 fun HostOnboardingPanel(
+    onDownloadOfficial: () -> Unit,
     onExploreAll: () -> Unit,
     onConfigurePath: () -> Unit,
     onCopyCliCommand: () -> Unit,
@@ -91,24 +92,34 @@ fun HostOnboardingPanel(
                 }
             }
 
-            // 快捷动作组
-            Row(
+            // 快捷动作组：流式自适应排列
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // 1. 核心主操作：前往官方下载
                 StudioButton(
+                    text = s.hostDownloadOfficial,
+                    onClick = onDownloadOfficial,
+                    icon = Icons.Outlined.Download
+                )
+
+                // 2. 查看接入生态
+                StudioOutlinedButton(
                     text = s.hostDiscoverMoreAction,
                     onClick = onExploreAll,
                     icon = Icons.Outlined.Explore
                 )
 
+                // 3. 配置自定义路径
                 StudioOutlinedButton(
                     text = s.hostConfigurePath,
                     onClick = onConfigurePath,
                     icon = Icons.Outlined.FolderOpen
                 )
 
+                // 4. 复制 CLI 启动命令
                 StudioOutlinedButton(
                     text = s.hostCopyCliLaunchCommand,
                     onClick = onCopyCliCommand,

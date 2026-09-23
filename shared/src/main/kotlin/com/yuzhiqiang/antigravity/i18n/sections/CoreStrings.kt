@@ -223,6 +223,7 @@ interface CoreStrings {
     val accountsPoolQuotaFiveHourLabel: String
     val accountsPoolQuotaWeeklyLabel: String
     val accountsPoolQuotaOverview: String
+    val accountsPoolQuotaTooltip: String
     val accountsPoolQuotaKnownOnly: String
     val accountsPoolQuotaNoData: String
     val accountsPoolQuotaAverageLabel: String
@@ -272,8 +273,12 @@ interface CoreStrings {
     fun hostAvailableExpand(count: Int): String
     val hostOnboardingTitle: String
     val hostOnboardingDesc: String
+    val hostDownloadOfficial: String
+    val hostDownloadAction: String
     val hostDiscoveryDialogTitle: String
     val hostDiscoveryDialogSubtitle: String
+    val hostDiscoveryDialogOfficialHint: String
+    val hostDiscoveryDialogVisitOfficial: String
 
     val hostIdeRunning: String
     val hostIdeReady: String

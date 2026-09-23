@@ -448,6 +448,11 @@ fun OverviewScreen(
 
                     HostGridState.ONBOARDING -> {
                         HostOnboardingPanel(
+                            onDownloadOfficial = {
+                                com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService.openBrowser(
+                                    "https://antigravity.google"
+                                )
+                            },
                             onExploreAll = { showDiscoveryDialog = true },
                             onConfigurePath = { hostViewModel.openHostPathDialog("extension", s.hostExtensionTitle) },
                             onCopyCliCommand = { hostViewModel.copyCliLaunchCommand() }
@@ -593,17 +598,11 @@ fun OverviewScreen(
             HostDiscoveryDialog(
                 items = listOf(
                     HostDiscoveryItemState(
-                        key = "extension",
-                        title = s.hostExtensionTitle,
-                        subtitle = s.hostExtensionSubtitle,
-                        isInstalled = isExtensionInstalled,
-                        onConfigurePath = { hostViewModel.openHostPathDialog("extension", s.hostExtensionTitle) }
-                    ),
-                    HostDiscoveryItemState(
                         key = "app",
                         title = s.hostAppTitle,
                         subtitle = s.hostAppSubtitle,
                         isInstalled = isAppInstalled,
+                        downloadUrl = "https://antigravity.google/product/antigravity-2",
                         onConfigurePath = { hostViewModel.openHostPathDialog("app", s.hostAppTitle) }
                     ),
                     HostDiscoveryItemState(
@@ -611,13 +610,23 @@ fun OverviewScreen(
                         title = s.hostIdeTitle,
                         subtitle = s.hostIdeSubtitle,
                         isInstalled = isIdeInstalled,
+                        downloadUrl = "https://antigravity.google/product/antigravity-ide",
                         onConfigurePath = { hostViewModel.openHostPathDialog("ide", s.hostIdeTitle) }
+                    ),
+                    HostDiscoveryItemState(
+                        key = "extension",
+                        title = s.hostExtensionTitle,
+                        subtitle = s.hostExtensionSubtitle,
+                        isInstalled = isExtensionInstalled,
+                        downloadUrl = "https://antigravity.google",
+                        onConfigurePath = { hostViewModel.openHostPathDialog("extension", s.hostExtensionTitle) }
                     ),
                     HostDiscoveryItemState(
                         key = "cli",
                         title = s.hostCliTitle,
                         subtitle = s.hostCliSubtitle,
                         isInstalled = isCliInstalled,
+                        downloadUrl = "https://antigravity.google",
                         onCopyCommand = { hostViewModel.copyCliLaunchCommand() },
                         onConfigurePath = { hostViewModel.openHostPathDialog("cli", s.hostCliTitle) }
                     )
