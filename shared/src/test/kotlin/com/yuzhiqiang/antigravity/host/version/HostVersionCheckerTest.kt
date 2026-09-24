@@ -224,6 +224,6 @@ class HostVersionCheckerTest {
         assertEquals("2.16.0", state["app"]?.latestVersion)
         assertTrue(state["app"]?.hasUpdate == true)
         assertEquals("2.5.5", state["ide"]?.latestVersion)
-        assertEquals("1.4.0", state["extension"]?.latestVersion)
+        assertEquals("1.5.0", state["extension"]?.latestVersion)
     }
 }

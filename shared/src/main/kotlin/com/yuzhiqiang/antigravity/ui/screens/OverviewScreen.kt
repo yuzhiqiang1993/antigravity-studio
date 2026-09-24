@@ -590,9 +590,9 @@ fun OverviewScreen(
             )
         }
 
-        // 底部生态联动卡片：仅在用户安装了 IDE 且未安装 Cockpit 插件时显示，避免干扰用户
+        // 底部生态联动卡片：仅在用户安装了 IDE 且未安装 Cockpit 插件时显示，避免打扰用户
         if (isIdeInstalled) {
-            EcosystemCockpitBanner(isIdeInstalled = isIdeInstalled)
+            EcosystemCockpitBanner()
         }
 
         // 宿主生态全景对话框
@@ -641,11 +641,12 @@ fun OverviewScreen(
 
 @Composable
 private fun EcosystemCockpitBanner(
-    isIdeInstalled: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hostViewModel: HostViewModel = org.koin.compose.viewmodel.koinViewModel()
 ) {
     val s = strings()
     val isDark = MaterialTheme.isDark
+    val isIdeInstalled by hostViewModel.isIdeInstalled.collectAsState()
     val isInstalled = remember { com.yuzhiqiang.antigravity.host.ide.CockpitPluginDetector.isInstalled() }
     var isDismissed by remember { mutableStateOf(false) }
     // 只有检测到用户安装了 IDE 并且没安装插件时，才显示此横幅，否则不打扰用户

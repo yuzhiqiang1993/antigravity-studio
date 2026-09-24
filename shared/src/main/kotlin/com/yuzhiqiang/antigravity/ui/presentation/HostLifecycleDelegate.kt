@@ -83,49 +83,20 @@ class HostLifecycleDelegate(
     private fun showNotice(message: String, kind: NoticeKind) = UiEventBus.showNotice(message, kind)
     private fun showConfirmDialog(state: UiEventBus.ConfirmDialogState) = UiEventBus.showConfirmDialog(state)
 
+    private val inspector = HostStatusInspector(configStore, proxyServer)
+    private val operations = HostProcessOperations(configStore)
+
     fun refreshHost(hostKey: String, actualPort: Int, forceVersionCheck: Boolean = true) {
         scope.launch(Dispatchers.IO) {
             _refreshingHostKeys.value = _refreshingHostKeys.value + hostKey
             val minDelayJob = launch { kotlinx.coroutines.delay(400L) }
             try {
-                val hostPaths = configStore.currentConfig.customHostPaths
-                val isProxyRunning = proxyServer.isRunning.value
-
+                val status = inspector.inspectSingle(hostKey, actualPort)
                 when (hostKey) {
-                    "ide" -> {
-                        val status = IdeHostManager.inspect(actualPort, isProxyRunning, hostPaths["ide"])
-                        _ideDetailedStatus.value = status
-                        if (status.isRunning) {
-                            com.yuzhiqiang.antigravity.services.events.HostProcessWatcher.trackPids(
-                                "Antigravity IDE",
-                                IdeHostManager.findPids(hostPaths["ide"])
-                            )
-                        }
-                    }
-                    "app" -> {
-                        val status = AppHostManager.inspect(actualPort, isProxyRunning, hostPaths["app"])
-                        _appDetailedStatus.value = status
-                        if (status.isRunning) {
-                            com.yuzhiqiang.antigravity.services.events.HostProcessWatcher.trackPids(
-                                "Antigravity App",
-                                AppHostManager.findPids(hostPaths["app"])
-                            )
-                        }
-                    }
-                    "cli" -> {
-                        val status = CliHostManager.inspect(actualPort, isProxyRunning, hostPaths["cli"])
-                        _cliDetailedStatus.value = status
-                    }
-                    "extension" -> {
-                        val status = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.inspect(actualPort, isProxyRunning, hostPaths["extension"])
-                        _extensionDetailedStatus.value = status
-                        if (status.isRunning) {
-                            com.yuzhiqiang.antigravity.services.events.HostProcessWatcher.trackPids(
-                                "Visual Studio Code",
-                                com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.findPids(hostPaths["extension"])
-                            )
-                        }
-                    }
+                    "ide" -> _ideDetailedStatus.value = status
+                    "app" -> _appDetailedStatus.value = status
+                    "cli" -> _cliDetailedStatus.value = status
+                    "extension" -> _extensionDetailedStatus.value = status
                 }
 
                 if (forceVersionCheck) {
@@ -149,69 +120,45 @@ class HostLifecycleDelegate(
 
     fun refreshHostStatus(actualPort: Int, forceVersionCheck: Boolean = false) {
         scope.launch(Dispatchers.IO) {
-            val hostPaths = configStore.currentConfig.customHostPaths
             val isProxyRunning = proxyServer.isRunning.value
-
-            val ideStatus = IdeHostManager.inspect(actualPort, isProxyRunning, hostPaths["ide"])
-            val appStatus = AppHostManager.inspect(actualPort, isProxyRunning, hostPaths["app"])
-            val cliStatus = CliHostManager.inspect(actualPort, isProxyRunning, hostPaths["cli"])
-            val extensionStatus = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.inspect(actualPort, isProxyRunning, hostPaths["extension"])
+            val result = inspector.inspectAll(actualPort)
 
             // 原子化统一提交，消除多重异步时差导致的 UI 频繁重组与动画闪烁
-            _ideDetailedStatus.value = ideStatus
-            _appDetailedStatus.value = appStatus
-            _cliDetailedStatus.value = cliStatus
-            _extensionDetailedStatus.value = extensionStatus
+            _ideDetailedStatus.value = result.ideStatus
+            _appDetailedStatus.value = result.appStatus
+            _cliDetailedStatus.value = result.cliStatus
+            _extensionDetailedStatus.value = result.extensionStatus
 
-            if (ideStatus.isRunning) {
-                com.yuzhiqiang.antigravity.services.events.HostProcessWatcher.trackPids(
-                    "Antigravity IDE",
-                    IdeHostManager.findPids(hostPaths["ide"])
-                )
-            }
-
-            if (appStatus.isRunning) {
-                com.yuzhiqiang.antigravity.services.events.HostProcessWatcher.trackPids(
-                    "Antigravity App",
-                    AppHostManager.findPids(hostPaths["app"])
-                )
-                if (isProxyRunning && appStatus.isProxyActive) {
-                    val targetEndpoint = "http://127.0.0.1:$actualPort"
-                    scope.launch(Dispatchers.IO) {
-                        runCatching {
-                            com.yuzhiqiang.antigravity.session.data.sync.LanguageServerRpcNotifier.broadcastCloudCodeUrl(
-                                targetEndpoint,
-                                com.yuzhiqiang.antigravity.host.model.HostType.APP
-                            )
-                        }
+            if (result.appStatus.isRunning && isProxyRunning && result.appStatus.isProxyActive) {
+                val targetEndpoint = "http://127.0.0.1:$actualPort"
+                scope.launch(Dispatchers.IO) {
+                    runCatching {
+                        com.yuzhiqiang.antigravity.session.data.sync.LanguageServerRpcNotifier.broadcastCloudCodeUrl(
+                            targetEndpoint,
+                            com.yuzhiqiang.antigravity.host.model.HostType.APP
+                        )
                     }
                 }
             }
 
-            if (extensionStatus.isRunning) {
-                com.yuzhiqiang.antigravity.services.events.HostProcessWatcher.trackPids(
-                    "Visual Studio Code",
-                    com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.findPids(hostPaths["extension"])
-                )
-                if (isProxyRunning && extensionStatus.isProxyActive) {
-                    val targetEndpoint = "http://127.0.0.1:$actualPort"
-                    scope.launch(Dispatchers.IO) {
-                        runCatching {
-                            com.yuzhiqiang.antigravity.session.data.sync.LanguageServerRpcNotifier.broadcastCloudCodeUrl(
-                                targetEndpoint,
-                                com.yuzhiqiang.antigravity.host.model.HostType.EXTENSION
-                            )
-                        }
+            if (result.extensionStatus.isRunning && isProxyRunning && result.extensionStatus.isProxyActive) {
+                val targetEndpoint = "http://127.0.0.1:$actualPort"
+                scope.launch(Dispatchers.IO) {
+                    runCatching {
+                        com.yuzhiqiang.antigravity.session.data.sync.LanguageServerRpcNotifier.broadcastCloudCodeUrl(
+                            targetEndpoint,
+                            com.yuzhiqiang.antigravity.host.model.HostType.EXTENSION
+                        )
                     }
                 }
             }
 
             try {
                 val versions = mapOf(
-                    "ide" to ideStatus.version,
-                    "app" to appStatus.version,
-                    "cli" to cliStatus.version,
-                    "extension" to extensionStatus.version
+                    "ide" to result.ideStatus.version,
+                    "app" to result.appStatus.version,
+                    "cli" to result.cliStatus.version,
+                    "extension" to result.extensionStatus.version
                 )
                 com.yuzhiqiang.antigravity.host.version.HostVersionChecker.checkAllAsync(scope, versions, force = forceVersionCheck)
             } finally {
@@ -697,11 +644,10 @@ class HostLifecycleDelegate(
             try {
                 when (hostKey) {
                     "ide" -> {
-                        val customPath = configStore.currentConfig.customHostPaths["ide"]
-                        val isRunning = IdeHostManager.isRunning(customPath)
-                        IdeHostManager.forceReset()
+                        val isRunning = operations.isIdeRunning()
+                        operations.forceResetIde()
                         if (isRunning) {
-                            IdeHostManager.restart(customPath)
+                            operations.restartIde()
                         }
                         showNotice(s.hostForceResetSuccess(s.hostIdeTitle), NoticeKind.SUCCESS)
                     }
@@ -718,8 +664,7 @@ class HostLifecycleDelegate(
         scope.launch(Dispatchers.IO) {
             _operatingHostKeys.value = _operatingHostKeys.value + "ide"
             try {
-                val customInstallation = configStore.currentConfig.customHostPaths["ide"]
-                val ok = IdeHostManager.restart(customInstallation)
+                val ok = operations.restartIde()
                 if (ok) {
                     showNotice(s.hostRestartSuccess(s.hostIdeTitle), NoticeKind.SUCCESS)
                 } else {
@@ -733,12 +678,12 @@ class HostLifecycleDelegate(
     }
 
     fun launchIde(actualPort: Int) {
-        if (IdeHostManager.isActive(actualPort) && !proxyServer.isRunning.value) {
+        if (operations.isIdeActive(actualPort) && !proxyServer.isRunning.value) {
             showNotice(s.hostLaunchProxyNotRunning(s.hostIdeTitle), NoticeKind.ERROR)
             return
         }
         scope.launch(Dispatchers.IO) {
-            val ok = IdeHostManager.launch(configStore.currentConfig.customHostPaths["ide"])
+            val ok = operations.launchIde()
             if (ok) {
                 showNotice(s.hostLaunchSuccess(s.hostIdeTitle), NoticeKind.SUCCESS)
             } else {
@@ -752,8 +697,7 @@ class HostLifecycleDelegate(
         scope.launch(Dispatchers.IO) {
             _operatingHostKeys.value = _operatingHostKeys.value + "ide"
             try {
-                val customInstallation = configStore.currentConfig.customHostPaths["ide"]
-                val ok = IdeHostManager.terminate(customInstallation, force = true)
+                val ok = operations.killIde()
                 if (ok) {
                     showNotice(s.hostKillSuccess(s.hostIdeTitle), NoticeKind.SUCCESS)
                 } else {
@@ -771,8 +715,7 @@ class HostLifecycleDelegate(
         scope.launch(Dispatchers.IO) {
             _operatingHostKeys.value = _operatingHostKeys.value + "app"
             try {
-                val customInstallation = configStore.currentConfig.customHostPaths["app"]
-                val ok = AppHostManager.restart(customInstallation, actualPort)
+                val ok = operations.restartApp(actualPort)
                 if (ok) {
                     showNotice(s.hostRestartSuccess(s.hostAppTitle), NoticeKind.SUCCESS)
                 } else {
@@ -802,7 +745,7 @@ class HostLifecycleDelegate(
     fun launchApp(actualPort: Int) {
         if (!canLaunchApp()) return
         scope.launch(Dispatchers.IO) {
-            val ok = AppHostManager.launch(configStore.currentConfig.customHostPaths["app"], actualPort)
+            val ok = operations.launchApp(actualPort)
             if (ok) {
                 showNotice(s.hostLaunchSuccess(s.hostAppTitle), NoticeKind.SUCCESS)
             } else {
@@ -816,8 +759,7 @@ class HostLifecycleDelegate(
         scope.launch(Dispatchers.IO) {
             _operatingHostKeys.value = _operatingHostKeys.value + "app"
             try {
-                val customInstallation = configStore.currentConfig.customHostPaths["app"]
-                val ok = AppHostManager.terminate(customInstallation, force = true)
+                val ok = operations.killApp()
                 if (ok) {
                     showNotice(s.hostKillSuccess(s.hostAppTitle), NoticeKind.SUCCESS)
                 } else {
@@ -834,8 +776,7 @@ class HostLifecycleDelegate(
         scope.launch(Dispatchers.IO) {
             _operatingHostKeys.value = _operatingHostKeys.value + "extension"
             try {
-                val customInstallation = configStore.currentConfig.customHostPaths["extension"]
-                val ok = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.restart(customInstallation, actualPort)
+                val ok = operations.restartExtension(actualPort)
                 if (ok) {
                     showNotice(s.hostRestartSuccess(s.hostExtensionTitle), NoticeKind.SUCCESS)
                 } else {
@@ -850,10 +791,7 @@ class HostLifecycleDelegate(
 
     fun launchExtension(actualPort: Int) {
         scope.launch(Dispatchers.IO) {
-            val ok = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.launch(
-                configStore.currentConfig.customHostPaths["extension"],
-                actualPort
-            )
+            val ok = operations.launchExtension(actualPort)
             if (ok) {
                 showNotice(s.hostLaunchSuccess(s.hostExtensionTitle), NoticeKind.SUCCESS)
             } else {
@@ -867,8 +805,7 @@ class HostLifecycleDelegate(
         scope.launch(Dispatchers.IO) {
             _operatingHostKeys.value = _operatingHostKeys.value + "extension"
             try {
-                val customInstallation = configStore.currentConfig.customHostPaths["extension"]
-                val ok = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.terminate(customInstallation, force = true)
+                val ok = operations.killExtension()
                 if (ok) {
                     showNotice(s.hostKillSuccess(s.hostExtensionTitle), NoticeKind.SUCCESS)
                 } else {
