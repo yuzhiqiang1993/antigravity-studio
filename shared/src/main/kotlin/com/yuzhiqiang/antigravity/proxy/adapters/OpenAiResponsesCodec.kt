@@ -211,7 +211,7 @@ object OpenAiResponsesCodec {
             val category = when (type.removePrefix("response.").substringBeforeLast('.')) {
                 "output_text", "refusal", "reasoning_summary_text", "reasoning_text", "function_call_arguments", "output_item" -> type
                 else -> when (type) {
-                    "response.completed", "response.incomplete", "response.failed", "response.created", "response.in_progress", "response.queued" -> type
+                    "response.completed", "response.incomplete", "response.failed", "response.created", "response.in_progress", "response.queued", "keepalive", "response.keepalive", "ping", "response.ping" -> type
                     else -> "other"
                 }
             }
@@ -255,7 +255,8 @@ object OpenAiResponsesCodec {
                 "response.created", "response.queued", "response.in_progress",
                 "response.content_part.added", "response.content_part.done",
                 "response.reasoning_summary_part.added", "response.reasoning_summary_part.done",
-                "response.output_text.annotation.added", "" -> emptyList()
+                "response.output_text.annotation.added",
+                "keepalive", "response.keepalive", "ping", "response.ping", "" -> emptyList()
                 else -> listOf(unsupportedOutput(type))
             }
             logSnapshot(state, chunks, snapshot)

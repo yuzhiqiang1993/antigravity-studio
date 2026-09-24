@@ -293,6 +293,16 @@ class OpenAiResponsesSnapshotTest {
         assertTrue(chunks2.any { it is NeutralStreamChunk.Completed })
     }
 
+    @Test
+    fun keepaliveAndPingEventsAreSilentlyIgnoredWithoutError() {
+        val state = OpenAiResponsesCodec.StreamState()
+        for (type in listOf("keepalive", "response.keepalive", "ping", "response.ping")) {
+            val chunks = parse("""{"type":"$type"}""", state)
+            assertTrue(chunks.isEmpty())
+            assertEquals(1, state.eventCounts[type])
+        }
+    }
+
     private fun parse(data: String, state: OpenAiResponsesCodec.StreamState = OpenAiResponsesCodec.StreamState()) =
         OpenAiResponsesCodec.parseStreamEvent(data, state).getOrThrow()
 
