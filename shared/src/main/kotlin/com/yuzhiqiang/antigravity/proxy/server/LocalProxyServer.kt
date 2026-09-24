@@ -731,16 +731,82 @@ class LocalProxyServer(
         internal fun fastSniffModelId(rawBody: String): String? {
             if (rawBody.isEmpty()) return null
             val headScope = if (rawBody.length > 4096) rawBody.subSequence(0, 4096) else rawBody
-            val headMatch = FAST_MODEL_REGEX.find(headScope)?.groupValues?.get(1)?.trim()?.removePrefix("models/")
-            if (headMatch != null) return headMatch
+            for (match in FAST_MODEL_REGEX.findAll(headScope)) {
+                if (isHeadRootLevel(headScope, match.range.first)) {
+                    return match.groupValues[1].trim().removePrefix("models/")
+                }
+            }
 
             // 头部未命中且长度超过 4096 时，快速嗅探尾部 4096 字符（覆盖 contents/prompt 在前的大报文）
             if (rawBody.length > 4096) {
                 val tailScope = rawBody.subSequence(rawBody.length - 4096, rawBody.length)
-                val tailMatch = FAST_MODEL_REGEX.find(tailScope)?.groupValues?.get(1)?.trim()?.removePrefix("models/")
-                if (tailMatch != null) return tailMatch
+                for (match in FAST_MODEL_REGEX.findAll(tailScope)) {
+                    if (isTailRootLevel(tailScope, match.range.last + 1)) {
+                        return match.groupValues[1].trim().removePrefix("models/")
+                    }
+                }
             }
             return null
+        }
+
+        private fun isHeadRootLevel(scope: CharSequence, targetIndex: Int): Boolean {
+            var braceDepth = 0
+            var bracketDepth = 0
+            var inString = false
+            var escape = false
+            for (i in 0 until targetIndex) {
+                val c = scope[i]
+                if (escape) {
+                    escape = false
+                    continue
+                }
+                if (c == '\\') {
+                    escape = true
+                    continue
+                }
+                if (c == '"') {
+                    inString = !inString
+                    continue
+                }
+                if (inString) continue
+                when (c) {
+                    '{' -> braceDepth++
+                    '}' -> if (braceDepth > 0) braceDepth--
+                    '[' -> bracketDepth++
+                    ']' -> if (bracketDepth > 0) bracketDepth--
+                }
+            }
+            return braceDepth == 1 && bracketDepth == 0
+        }
+
+        private fun isTailRootLevel(scope: CharSequence, afterIndex: Int): Boolean {
+            var braceDepth = 0
+            var bracketDepth = 0
+            var inString = false
+            var escape = false
+            for (i in afterIndex until scope.length) {
+                val c = scope[i]
+                if (escape) {
+                    escape = false
+                    continue
+                }
+                if (c == '\\') {
+                    escape = true
+                    continue
+                }
+                if (c == '"') {
+                    inString = !inString
+                    continue
+                }
+                if (inString) continue
+                when (c) {
+                    '{' -> braceDepth++
+                    '}' -> braceDepth--
+                    '[' -> bracketDepth++
+                    ']' -> bracketDepth--
+                }
+            }
+            return braceDepth == -1 && bracketDepth == 0
         }
 
         internal fun isAllowedHost(hostHeader: String?): Boolean {

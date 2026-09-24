@@ -105,6 +105,14 @@ class LocalProxyServerTest {
         // 3. alternative key 字段支持
         val planModelJson = """{"planModel": "models/gemini-3.7-thinking", "padding": "$largePadding"}"""
         assertEquals("gemini-3.7-thinking", LocalProxyServer.fastSniffModelId(planModelJson))
+
+        // 4. 嵌套工具参数中的 model 字段不应误判为根模型
+        val nestedParamJson = """{"contents": [{"parts": [{"functionCall": {"name": "query", "args": {"model": "nested-gemini"}}}]}], "model": "custom-byok-model"}"""
+        assertEquals("custom-byok-model", LocalProxyServer.fastSniffModelId(nestedParamJson))
+
+        // 5. 纯嵌套参数无根模型时，快速嗅探安全降级返回 null
+        val pureNestedParamJson = """{"contents": [{"parts": [{"functionCall": {"name": "query", "args": {"model": "nested-gemini"}}}]}]}"""
+        assertEquals(null, LocalProxyServer.fastSniffModelId(pureNestedParamJson))
     }
 
     @Test
