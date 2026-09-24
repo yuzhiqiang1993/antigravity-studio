@@ -482,10 +482,6 @@ class AppViewModel(
         withContext(Dispatchers.IO) { configStore.updateConfig { it.copy(aiTitleModel = model) } }
     }
 
-    fun updateAiTitleCloudEnabled(enabled: Boolean) = runtime.saveSetting {
-        withContext(Dispatchers.IO) { configStore.updateConfig { it.copy(aiTitleCloudEnabled = enabled) } }
-    }
-
     fun updateProxyPort(port: Int) {
         if (port !in 1024..65535) {
             showNotice(s.settingsPortInvalid, NoticeKind.ERROR)

@@ -85,8 +85,6 @@ data class AppConfig(
     val customPricingPath: String? = null,
     @SerialName("ai_title_model")
     val aiTitleModel: String = "gemini-3.8-flash-high",
-    @SerialName("ai_title_cloud_enabled")
-    val aiTitleCloudEnabled: Boolean = true,
     @SerialName("has_completed_onboarding")
     val hasCompletedOnboarding: Boolean = false,
     @SerialName("window_state")

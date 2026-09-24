@@ -152,7 +152,7 @@ class SessionDelegate(
             is SessionIntent.RenameSession -> renameSession(intent.sessionId, intent.newTitle)
             is SessionIntent.MoveWorkspace -> moveWorkspace(intent.sessionId, intent.newWorkspacePath)
             is SessionIntent.BatchMoveWorkspace -> batchMoveWorkspace(intent.sessionIds, intent.newWorkspacePath)
-            is SessionIntent.SuggestAiTitle -> suggestAiTitle(intent.sessionId, intent.allowCloud)
+            is SessionIntent.SuggestAiTitle -> suggestAiTitle(intent.sessionId)
             is SessionIntent.TogglePin -> togglePin(intent.sessionId)
             is SessionIntent.CopySessionId -> copySessionId(intent.sessionId)
             is SessionIntent.FixConversations -> fixConversations()
@@ -695,7 +695,7 @@ class SessionDelegate(
         }
     }
 
-    private fun suggestAiTitle(sessionId: String, allowCloud: Boolean? = null) {
+    private fun suggestAiTitle(sessionId: String) {
         _uiState.update {
             it.copy(
                 isGeneratingTitleId = sessionId,
@@ -706,7 +706,7 @@ class SessionDelegate(
         scope.launch(dispatchers.io) {
             val s = currentStrings()
             try {
-                val result = sessionRepository.suggestAiTitle(sessionId, allowCloud = allowCloud)
+                val result = sessionRepository.suggestAiTitle(sessionId)
                 val newTitle = result.getOrNull()
                 if (!newTitle.isNullOrBlank()) {
                     _uiState.update {

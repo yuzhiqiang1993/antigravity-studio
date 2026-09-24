@@ -42,31 +42,20 @@ fun SessionRenameDialog(
     currentAiTitleModel: String = "gemini-3.8-flash-high",
     availableGeminiModels: List<AiTitleModelOption> = DEFAULT_OFFICIAL_GEMINI_TITLE_OPTIONS,
     hasLoggedInAccount: Boolean = true,
-    aiTitleCloudEnabled: Boolean = true,
     onNavigateToAccounts: () -> Unit = {},
     onUpdateAiTitleModel: ((String) -> Unit)? = null,
-    onToggleAiTitleCloud: ((Boolean) -> Unit)? = null,
     onDismiss: () -> Unit,
     onConfirmRename: (String) -> Unit,
-    onTriggerAiSuggest: () -> Unit,
-    onTriggerSuggestWithMode: ((Boolean) -> Unit)? = null
+    onTriggerAiSuggest: () -> Unit
 ) {
     val s = strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     var renameText by remember { mutableStateOf(targetSession.title) }
 
-    val triggerSuggest = { allowCloud: Boolean ->
-        if (onTriggerSuggestWithMode != null) {
-            onTriggerSuggestWithMode(allowCloud)
-        } else {
+    // 1. 打开弹窗时，如果检测到已登录账号，默认自动调用大模型智能提炼
+    LaunchedEffect(targetSession.id, hasLoggedInAccount) {
+        if (hasLoggedInAccount) {
             onTriggerAiSuggest()
-        }
-    }
-
-    // 1. 打开弹窗时，如果启用云端且已登录，或未启用云端（本地模式），自动执行 AI 智能提炼
-    LaunchedEffect(targetSession.id, hasLoggedInAccount, aiTitleCloudEnabled) {
-        if (!aiTitleCloudEnabled || hasLoggedInAccount) {
-            triggerSuggest(aiTitleCloudEnabled)
         }
     }
 
@@ -226,7 +215,7 @@ fun SessionRenameDialog(
                             .weight(1f)
                             .padding(end = 12.dp)
                     ) {
-                        if (aiTitleCloudEnabled && !hasLoggedInAccount) {
+                        if (!hasLoggedInAccount) {
                             Icon(
                                 Icons.Outlined.AccountCircle,
                                 contentDescription = null,
@@ -312,7 +301,7 @@ fun SessionRenameDialog(
                                 }
                             } else {
                                 Text(
-                                    text = if (aiTitleCloudEnabled) s.sessionsRenameAiHint else s.sessionsRenameLocalHint,
+                                    text = s.sessionsRenameAiHint,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -327,153 +316,77 @@ fun SessionRenameDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (aiTitleCloudEnabled) {
-                            var showModelMenu by remember { mutableStateOf(false) }
-                            val activeModel = currentAiTitleModel.ifBlank { "gemini-3.8-flash-high" }
-                            val currentOption = availableGeminiModels.find { it.id == activeModel }
-                            val displayLabel = currentOption?.displayName ?: activeModel
+                        var showModelMenu by remember { mutableStateOf(false) }
+                        val activeModel = currentAiTitleModel.ifBlank { "gemini-3.8-flash-high" }
+                        val currentOption = availableGeminiModels.find { it.id == activeModel }
+                        val displayLabel = currentOption?.displayName ?: activeModel
 
-                            Box {
-                                StudioTooltip(text = s.sessionsRenameModelTooltip(displayLabel)) {
-                                    Surface(
-                                        onClick = { if (!isAiGenerating) showModelMenu = !showModelMenu },
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                                        modifier = Modifier.height(32.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Text(
-                                                text = displayLabel,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                                fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1
-                                            )
-                                            Icon(
-                                                Icons.Outlined.ArrowDropDown,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(14.dp),
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
-
-                                StudioDropdownMenu(
-                                    expanded = showModelMenu,
-                                    onDismissRequest = { showModelMenu = false },
-                                    modifier = Modifier.widthIn(min = 220.dp)
+                        Box {
+                            StudioTooltip(text = s.sessionsRenameModelTooltip(displayLabel)) {
+                                Surface(
+                                    onClick = { if (!isAiGenerating) showModelMenu = !showModelMenu },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                    modifier = Modifier.height(32.dp)
                                 ) {
-                                    availableGeminiModels.forEach { option ->
-                                        StudioDropdownMenuItem(
-                                            text = option.displayName,
-                                            isSelected = activeModel == option.id,
-                                            onClick = {
-                                                onUpdateAiTitleModel?.invoke(option.id)
-                                                showModelMenu = false
-                                                if (hasLoggedInAccount) {
-                                                    triggerSuggest(true)
-                                                }
-                                            }
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = displayLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                        Icon(
+                                            Icons.Outlined.ArrowDropDown,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
                             }
+
+                            StudioDropdownMenu(
+                                expanded = showModelMenu,
+                                onDismissRequest = { showModelMenu = false },
+                                modifier = Modifier.widthIn(min = 220.dp)
+                            ) {
+                                availableGeminiModels.forEach { option ->
+                                    StudioDropdownMenuItem(
+                                        text = option.displayName,
+                                        isSelected = activeModel == option.id,
+                                        onClick = {
+                                            onUpdateAiTitleModel?.invoke(option.id)
+                                            showModelMenu = false
+                                            if (hasLoggedInAccount) {
+                                                onTriggerAiSuggest()
+                                            }
+                                        }
+                                    )
+                                }
+                            }
                         }
 
-                        val canGenerate = if (aiTitleCloudEnabled) {
-                            hasLoggedInAccount && !isAiGenerating
-                        } else {
-                            !isAiGenerating
-                        }
-
-                        val tooltipText = when {
-                            aiTitleCloudEnabled && !hasLoggedInAccount -> s.sessionsRenameAiButtonLoginRequired
-                            isAiGenerating -> s.sessionsRenameAiButtonGenerating
-                            !aiTitleCloudEnabled -> s.sessionsRenameLocalButton
-                            else -> s.sessionsRenameAiButtonGenerate
-                        }
-
+                        val canGenerate = hasLoggedInAccount && !isAiGenerating
                         StudioTooltip(
-                            text = tooltipText,
+                            text = if (!hasLoggedInAccount) s.sessionsRenameAiButtonLoginRequired else if (isAiGenerating) s.sessionsRenameAiButtonGenerating else s.sessionsRenameAiButtonGenerate,
                             enabled = !canGenerate
                         ) {
                             StudioTonalButton(
-                                text = when {
-                                    isAiGenerating -> s.sessionsRenameAiButtonGenerating
-                                    !suggestedTitle.isNullOrBlank() -> s.sessionsRenameAiButtonRegenerate
-                                    aiTitleCloudEnabled -> s.sessionsRenameAiButtonAiGenerate
-                                    else -> s.sessionsRenameLocalButton
-                                },
+                                text = if (isAiGenerating) s.sessionsRenameAiButtonGenerating else if (!suggestedTitle.isNullOrBlank()) s.sessionsRenameAiButtonRegenerate else s.sessionsRenameAiButtonAiGenerate,
                                 icon = if (!isAiGenerating && !suggestedTitle.isNullOrBlank()) Icons.Outlined.Refresh else null,
                                 enabled = canGenerate,
                                 onClick = {
-                                    if (canGenerate) triggerSuggest(aiTitleCloudEnabled)
+                                    if (hasLoggedInAccount) onTriggerAiSuggest()
                                 },
                                 height = 32.dp
                             )
-                        }
-                    }
-                }
-            }
-
-            // 4. 隐私透明与引擎模式说明浮层
-            Surface(
-                shape = RoundedCornerShape(AppTokens.Radius.small),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.45f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = if (aiTitleCloudEnabled) s.sessionsRenameCloudNotice else s.sessionsRenameLocalHint,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (onToggleAiTitleCloud != null) {
-                        Surface(
-                            onClick = {
-                                val next = !aiTitleCloudEnabled
-                                onToggleAiTitleCloud(next)
-                            },
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (aiTitleCloudEnabled) MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.20f else 0.12f)
-                            else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = if (aiTitleCloudEnabled) s.sessionsRenameModeCloud else s.sessionsRenameModeLocal,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
-                                    color = if (aiTitleCloudEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                )
-                                Icon(
-                                    Icons.Outlined.Sync,
-                                    contentDescription = s.sessionsRenameCloudToggleTip,
-                                    modifier = Modifier.size(12.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
                         }
                     }
                 }

@@ -56,12 +56,6 @@ interface SessionStrings {
     val sessionsRenameAiButtonGenerate: String
     val sessionsRenameAiButtonRegenerate: String
     val sessionsRenameAiButtonAiGenerate: String
-    val sessionsRenameCloudNotice: String
-    val sessionsRenameCloudToggleTip: String
-    val sessionsRenameModeCloud: String
-    val sessionsRenameModeLocal: String
-    val sessionsRenameLocalHint: String
-    val sessionsRenameLocalButton: String
 
     // 2. 工作区迁移弹窗
     val sessionsMoveWorkspaceBatchTitle: String
@@ -218,25 +212,19 @@ object SessionStringsZh : SessionStrings {
     override fun sessionsRenameOriginalLabel(original: String) = "原标题: $original"
     override val sessionsRenameInputLabel = "新会话标题"
     override val sessionsRenameInputPlaceholder = "请输入会话标题..."
-    override val sessionsRenameNotLoggedIn = "未登录账号，AI 生成会话功能暂不可用"
-    override val sessionsRenameGoToLogin = "前往登录"
+    override val sessionsRenameNotLoggedIn = "未登录账号，无法使用 AI 起名"
+    override val sessionsRenameGoToLogin = "去登录"
     override val sessionsRenameAiGenerating = "AI 正在阅读对话，起标题中..."
     override val sessionsRenameAiAutoFilled = "已自动填入新标题，可直接保存或修改"
     override fun sessionsRenameAiSuggested(title: String) = "AI 建议: $title"
     override val sessionsRenameAiAdopt = "(点击采纳)"
     override val sessionsRenameAiHint = "不知道叫什么好？让 AI 帮你起一个"
-    override fun sessionsRenameModelTooltip(model: String) = "提炼模型: $model (点击可切换)"
-    override val sessionsRenameAiButtonLoginRequired = "未检测到登录账号，请先登录账号"
-    override val sessionsRenameAiButtonGenerating = "提炼中..."
-    override val sessionsRenameAiButtonGenerate = "✨ 点击让 AI 生成标题"
-    override val sessionsRenameAiButtonRegenerate = "重新提炼"
-    override val sessionsRenameAiButtonAiGenerate = "✨ AI 生成"
-    override val sessionsRenameCloudNotice = "使用云端大模型提炼标题会将工程目标、部分上下文指令与助手摘要发送至 Google Cloud Code（代码块与系统规则已剔除）。关闭后将自动使用 100% 离线的本地语义引擎。"
-    override val sessionsRenameCloudToggleTip = "切换云端大模型 / 本地离线语义提炼模式"
-    override val sessionsRenameModeCloud = "云端模型"
-    override val sessionsRenameModeLocal = "本地离线"
-    override val sessionsRenameLocalHint = "已切换为本地离线语义提炼模式，无需登录账号，不产生任何网络请求"
-    override val sessionsRenameLocalButton = "本地提炼"
+    override fun sessionsRenameModelTooltip(model: String) = "起名模型: $model (点击可切换)"
+    override val sessionsRenameAiButtonLoginRequired = "未登录账号，请先登录"
+    override val sessionsRenameAiButtonGenerating = "起名中..."
+    override val sessionsRenameAiButtonGenerate = "✨ 让 AI 起名"
+    override val sessionsRenameAiButtonRegenerate = "重新起名"
+    override val sessionsRenameAiButtonAiGenerate = "✨ AI 起名"
 
     // 2. 工作区迁移弹窗
     override val sessionsMoveWorkspaceBatchTitle = "批量迁移工作区"
@@ -391,25 +379,19 @@ object SessionStringsEn : SessionStrings {
     override fun sessionsRenameOriginalLabel(original: String) = "Original: $original"
     override val sessionsRenameInputLabel = "New Session Title"
     override val sessionsRenameInputPlaceholder = "Enter session title..."
-    override val sessionsRenameNotLoggedIn = "Not signed in. AI title generation is unavailable."
+    override val sessionsRenameNotLoggedIn = "Not signed in. AI naming is unavailable."
     override val sessionsRenameGoToLogin = "Sign In"
     override val sessionsRenameAiGenerating = "AI is analyzing conversation and generating title..."
     override val sessionsRenameAiAutoFilled = "New title applied. Save or edit as needed."
     override fun sessionsRenameAiSuggested(title: String) = "AI Suggestion: $title"
     override val sessionsRenameAiAdopt = "(Click to adopt)"
     override val sessionsRenameAiHint = "Need ideas? Let AI name this session"
-    override fun sessionsRenameModelTooltip(model: String) = "Distillation Model: $model (click to switch)"
-    override val sessionsRenameAiButtonLoginRequired = "No signed-in account detected. Please sign in first."
-    override val sessionsRenameAiButtonGenerating = "Generating..."
-    override val sessionsRenameAiButtonGenerate = "✨ Let AI Generate Title"
-    override val sessionsRenameAiButtonRegenerate = "Regenerate"
-    override val sessionsRenameAiButtonAiGenerate = "✨ Generate with AI"
-    override val sessionsRenameCloudNotice = "Using Cloud AI to summarize titles will send project goals, partial conversation context, and assistant summaries to Google Cloud Code (code blocks and system rules stripped). When turned off, a 100% offline local semantic engine is used."
-    override val sessionsRenameCloudToggleTip = "Switch between Cloud AI and Local offline semantic engine"
-    override val sessionsRenameModeCloud = "Cloud AI"
-    override val sessionsRenameModeLocal = "Local Offline"
-    override val sessionsRenameLocalHint = "Switched to local offline semantic engine. No account required and no network requests made"
-    override val sessionsRenameLocalButton = "Local Refine"
+    override fun sessionsRenameModelTooltip(model: String) = "Naming Model: $model (click to switch)"
+    override val sessionsRenameAiButtonLoginRequired = "Not signed in. Please sign in first."
+    override val sessionsRenameAiButtonGenerating = "Naming..."
+    override val sessionsRenameAiButtonGenerate = "✨ Name with AI"
+    override val sessionsRenameAiButtonRegenerate = "Rename with AI"
+    override val sessionsRenameAiButtonAiGenerate = "✨ AI Name"
 
     // 2. 工作区迁移弹窗
     override val sessionsMoveWorkspaceBatchTitle = "Batch Move Workspace"

@@ -16,8 +16,6 @@ interface SettingsStrings {
     val settingsThemePaletteDescription: String
     val settingsAiTitleModel: String
     val settingsAiTitleModelDescription: String
-    val settingsAiTitleCloudTitle: String
-    val settingsAiTitleCloudDesc: String
     // Theme Palette (赤橙黄绿青蓝紫 + 白)
     val paletteWhite: String
     val paletteRed: String
@@ -167,8 +165,6 @@ object SettingsStringsZh : SettingsStrings {
     override val settingsThemePaletteDescription = "选择应用核心主题色系 (Material Design 3)"
     override val settingsAiTitleModel = "会话标题提炼模型"
     override val settingsAiTitleModelDescription = "指定由 AI 智能概括会话标题时优先使用的官方 Gemini 模型"
-    override val settingsAiTitleCloudTitle = "允许使用云端模型提炼标题"
-    override val settingsAiTitleCloudDesc = "触发时将工程目标与会话摘要发送至 Google Cloud Code 提炼标题；关闭后自动使用本地离线语义引擎，绝不产生外部网络请求"
     override val paletteWhite = "白曜极简"
     override val paletteRed = "赤霞绯红"
     override val paletteOrange = "橙光落日"
@@ -328,8 +324,6 @@ object SettingsStringsEn : SettingsStrings {
     override val settingsThemePaletteDescription = "Choose core theme color scheme (Material Design 3)"
     override val settingsAiTitleModel = "Session Title Model"
     override val settingsAiTitleModelDescription = "Official Gemini model used for summarizing session titles"
-    override val settingsAiTitleCloudTitle = "Allow Cloud AI Title Generation"
-    override val settingsAiTitleCloudDesc = "Sends project goals and session summaries to Google Cloud Code when generating titles; when disabled, automatically falls back to the 100% offline local semantic engine"
     override val paletteWhite = "Pure White"
     override val paletteRed = "Crimson Red"
     override val paletteOrange = "Sunset Orange"
