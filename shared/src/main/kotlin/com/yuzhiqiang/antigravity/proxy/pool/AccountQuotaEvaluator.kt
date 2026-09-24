@@ -143,7 +143,8 @@ class AccountQuotaEvaluator {
         isRateLimited: Boolean,
         quotas: Map<String, AccountQuotaSnapshot>,
         preemptiveThresholdPercent: Int,
-        accountStore: AccountStore
+        accountStore: AccountStore? = null,
+        accounts: List<AccountInfo> = emptyList()
     ): String {
         val s = currentStrings()
         if (isRateLimited) {
@@ -162,7 +163,8 @@ class AccountQuotaEvaluator {
             return s.accountsRelayReasonThreshold(threshold)
         }
         if (family == "claude") {
-            val acc = accountStore.currentAccounts().firstOrNull { it.id == accountId }
+            val acc = accounts.firstOrNull { it.id == accountId }
+                ?: accountStore?.currentAccounts()?.firstOrNull { it.id == accountId }
             if (acc?.claudeStatus == ClaudeStatus.RESTRICTED) {
                 return "Claude 会话避障调度 (账号受限)"
             }

@@ -1,0 +1,264 @@
+package com.yuzhiqiang.antigravity.proxy.pool
+
+import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
+import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
+import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
+import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
+import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
+import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
+import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
+import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class FailoverRelayAccountSelectorTest {
+
+    private fun createAccount(
+        id: String,
+        email: String,
+        claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED
+    ): AccountInfo {
+        return AccountInfo(
+            id = id,
+            profile = AccountProfile(name = id, email = email),
+            tokens = OAuthTokens(accessToken = "token_$id", refreshToken = "refresh_$id", expiryTimestamp = 9999999999L),
+            claudeStatus = claudeStatus
+        )
+    }
+
+    private fun createSnapshot(account: AccountInfo, pct: Int, family: String = "gemini"): AccountQuotaSnapshot {
+        return AccountQuotaSnapshot(
+            accountId = account.id,
+            email = account.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = family,
+                    label = family,
+                    displayName = family,
+                    buckets = listOf(
+                        ModelQuotaInfo(
+                            id = "$family-5h",
+                            displayName = "五小时额度",
+                            family = family,
+                            window = QuotaWindow.FIVE_HOUR,
+                            remainingFraction = pct / 100.0,
+                            percentage = pct
+                        )
+                    )
+                )
+            )
+        )
+    }
+
+    @Test
+    fun testHealthyHostIsSelectedWhenAboveThresholdAndNotExcluded() {
+        val host = createAccount("host", "host@example.com")
+        val backup = createAccount("backup", "backup@example.com")
+        val allAccounts = listOf(host, backup)
+        val quotas = mapOf(
+            host.id to createSnapshot(host, 100),
+            backup.id to createSnapshot(backup, 100)
+        )
+        val tracker = AccountCooldownTracker()
+        val evaluator = AccountQuotaEvaluator()
+        val selector = FailoverRelayAccountSelector()
+
+        val context = AccountSelectionContext(
+            allAccounts = allAccounts,
+            effectiveHost = host,
+            config = AccountPoolRelayConfig(enabled = true, strategy = AccountPoolRelayStrategy.FAILOVER_RELAY),
+            quotas = quotas,
+            effectiveCooldownMs = 60_000L,
+            modelId = "gemini-2.5-pro",
+            sessionId = null
+        )
+
+        val selected = selector.selectAccount(context, tracker, evaluator)
+        assertNotNull(selected)
+        assertEquals(host.id, selected.id, "健康且未排除的宿主主账号必须直接响应")
+        assertNull(selector.getHostServingAccount(host.id), "宿主直连时接力映射应保持为 null")
+    }
+
+    @Test
+    fun testHostBelowThresholdTriggersRelayToBestCandidate() {
+        val host = createAccount("host", "host@example.com")
+        val backupA = createAccount("backupA", "a@example.com")
+        val backupB = createAccount("backupB", "b@example.com")
+        val allAccounts = listOf(host, backupA, backupB)
+
+        val quotas = mapOf(
+            host.id to createSnapshot(host, 0),
+            backupA.id to createSnapshot(backupA, 80),
+            backupB.id to createSnapshot(backupB, 60)
+        )
+        val tracker = AccountCooldownTracker()
+        val evaluator = AccountQuotaEvaluator()
+        val selector = FailoverRelayAccountSelector()
+
+        val context = AccountSelectionContext(
+            allAccounts = allAccounts,
+            effectiveHost = host,
+            config = AccountPoolRelayConfig(
+                enabled = true,
+                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+                enablePreemptiveRelay = true,
+                preemptiveThresholdPercent = 5
+            ),
+            quotas = quotas,
+            effectiveCooldownMs = 60_000L,
+            modelId = "gemini-2.5-pro",
+            sessionId = null
+        )
+
+        val selected = selector.selectAccount(context, tracker, evaluator)
+        assertNotNull(selected)
+        assertEquals(backupA.id, selected.id, "主号耗尽时应由最高收益备用账号接力")
+        assertEquals(backupA.id, selector.getHostServingAccount(host.id, "gemini"))
+    }
+
+    @Test
+    fun testHostExcludedTriggersRelayEvenWhenHostQuotaIs100() {
+        val host = createAccount("host", "host@example.com")
+        val backup = createAccount("backup", "backup@example.com")
+        val allAccounts = listOf(host, backup)
+
+        val quotas = mapOf(
+            host.id to createSnapshot(host, 100),
+            backup.id to createSnapshot(backup, 100)
+        )
+        val tracker = AccountCooldownTracker()
+        val evaluator = AccountQuotaEvaluator()
+        val selector = FailoverRelayAccountSelector()
+
+        val context = AccountSelectionContext(
+            allAccounts = allAccounts,
+            effectiveHost = host,
+            config = AccountPoolRelayConfig(
+                enabled = true,
+                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+                excludedAccountIds = listOf("host") // 宿主被用户手动排除
+            ),
+            quotas = quotas,
+            effectiveCooldownMs = 60_000L,
+            modelId = "gemini-2.5-pro",
+            sessionId = null
+        )
+
+        val selected = selector.selectAccount(context, tracker, evaluator)
+        assertNotNull(selected)
+        assertEquals(backup.id, selected.id, "当宿主被用户排除在池外时，严禁选用宿主，必须接力至备用账号")
+    }
+
+    @Test
+    fun testHostQuotaRecoveryRestoresHostUnlessExcluded() {
+        val host = createAccount("host", "host@example.com")
+        val backup = createAccount("backup", "backup@example.com")
+        val allAccounts = listOf(host, backup)
+
+        val tracker = AccountCooldownTracker()
+        val selector = FailoverRelayAccountSelector()
+
+        // 模拟正在接力代跑中
+        selector.setHostServingAccount(host.id, backup.id, "gemini")
+        assertEquals(backup.id, selector.getHostServingAccount(host.id, "gemini"))
+
+        // 宿主配额恢复为 90%
+        val healthyQuotas = mapOf(host.id to createSnapshot(host, 90))
+
+        // 场景 1：宿主已被排除，checkAndRestoreHostRelay 坚决不解除接力
+        selector.checkAndRestoreHostRelay(
+            quotas = healthyQuotas,
+            allAccounts = allAccounts,
+            tracker = tracker,
+            effectiveCooldownMs = 60_000L,
+            thresholdFraction = 0.05,
+            thresholdPercent = 5,
+            excludedAccountIds = setOf("host")
+        )
+        assertEquals(backup.id, selector.getHostServingAccount(host.id, "gemini"), "被排除的宿主绝不能被自动恢复直连")
+
+        // 场景 2：宿主未被排除，checkAndRestoreHostRelay 自动解除接力
+        selector.checkAndRestoreHostRelay(
+            quotas = healthyQuotas,
+            allAccounts = allAccounts,
+            tracker = tracker,
+            effectiveCooldownMs = 60_000L,
+            thresholdFraction = 0.05,
+            thresholdPercent = 5,
+            excludedAccountIds = emptySet()
+        )
+        assertNull(selector.getHostServingAccount(host.id, "gemini"), "未排除且额度健康的宿主应自动解除接力代跑")
+    }
+
+    @Test
+    fun testSelectNextAfterFailureSwitchesToNextBackupAndFallsBack() {
+        val host = createAccount("host", "host@example.com")
+        val backup1 = createAccount("backup1", "b1@example.com")
+        val backup2 = createAccount("backup2", "b2@example.com")
+        val allAccounts = listOf(host, backup1, backup2)
+
+        val quotas = mapOf(
+            host.id to createSnapshot(host, 0),
+            backup1.id to createSnapshot(backup1, 80),
+            backup2.id to createSnapshot(backup2, 70)
+        )
+        val tracker = AccountCooldownTracker()
+        val evaluator = AccountQuotaEvaluator()
+        val selector = FailoverRelayAccountSelector()
+
+        val context = AccountSelectionContext(
+            allAccounts = allAccounts,
+            effectiveHost = host,
+            config = AccountPoolRelayConfig(
+                enabled = true,
+                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+                enablePreemptiveRelay = true,
+                preemptiveThresholdPercent = 5
+            ),
+            quotas = quotas,
+            effectiveCooldownMs = 60_000L,
+            modelId = "gemini-2.5-pro",
+            sessionId = null
+        )
+
+        // backup1 遇到 429 故障转移
+        val next = selector.selectNextAfterFailure("backup1", context, tracker, evaluator)
+        assertNotNull(next)
+        assertEquals(backup2.id, next.id, "backup1 故障后应切换至 backup2")
+        assertEquals(backup2.id, selector.getHostServingAccount(host.id, "gemini"))
+    }
+
+    @Test
+    fun testClaudeAvoidsRestrictedHostInFavorOfAvailableBackup() {
+        val host = createAccount("host", "host@example.com", claudeStatus = ClaudeStatus.RESTRICTED)
+        val backup = createAccount("backup", "backup@example.com", claudeStatus = ClaudeStatus.AVAILABLE)
+        val allAccounts = listOf(host, backup)
+
+        val quotas = mapOf(
+            host.id to createSnapshot(host, 80, family = "claude"),
+            backup.id to createSnapshot(backup, 80, family = "claude")
+        )
+        val tracker = AccountCooldownTracker()
+        val evaluator = AccountQuotaEvaluator()
+        val selector = FailoverRelayAccountSelector()
+
+        val context = AccountSelectionContext(
+            allAccounts = allAccounts,
+            effectiveHost = host,
+            config = AccountPoolRelayConfig(enabled = true, strategy = AccountPoolRelayStrategy.FAILOVER_RELAY),
+            quotas = quotas,
+            effectiveCooldownMs = 60_000L,
+            modelId = "claude-3-7-sonnet",
+            sessionId = null
+        )
+
+        val selected = selector.selectAccount(context, tracker, evaluator)
+        assertNotNull(selected)
+        assertEquals(backup.id, selected.id, "Claude 会话下宿主 RESTRICTED 必须让渡给 AVAILABLE 备用号")
+    }
+}

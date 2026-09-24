@@ -1,0 +1,180 @@
+package com.yuzhiqiang.antigravity.proxy.pool
+
+import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
+import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
+import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
+import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
+import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
+import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
+import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
+import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
+import com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class RoundRobinAccountSelectorTest {
+
+    private fun createAccount(id: String, email: String): AccountInfo {
+        return AccountInfo(
+            id = id,
+            profile = AccountProfile(name = id, email = email),
+            tokens = OAuthTokens(accessToken = "token_$id", refreshToken = "refresh_$id", expiryTimestamp = 9999999999L),
+            claudeStatus = ClaudeStatus.UNTESTED
+        )
+    }
+
+    private fun createSnapshot(account: AccountInfo, pct: Int): AccountQuotaSnapshot {
+        return AccountQuotaSnapshot(
+            accountId = account.id,
+            email = account.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "gemini",
+                    displayName = "Gemini",
+                    buckets = listOf(
+                        ModelQuotaInfo(
+                            id = "gemini-5h",
+                            displayName = "五小时额度",
+                            family = "gemini",
+                            window = QuotaWindow.FIVE_HOUR,
+                            remainingFraction = pct / 100.0,
+                            percentage = pct
+                        )
+                    )
+                )
+            )
+        )
+    }
+
+    @Test
+    fun testRoundRobinRotationAcrossHealthyPool() {
+        val acc1 = createAccount("acc1", "acc1@example.com")
+        val acc2 = createAccount("acc2", "acc2@example.com")
+        val acc3 = createAccount("acc3", "acc3@example.com")
+        val allAccounts = listOf(acc1, acc2, acc3)
+
+        val quotas = mapOf(
+            acc1.id to createSnapshot(acc1, 100),
+            acc2.id to createSnapshot(acc2, 100),
+            acc3.id to createSnapshot(acc3, 100)
+        )
+        val tracker = AccountCooldownTracker()
+        val evaluator = AccountQuotaEvaluator()
+        val selector = RoundRobinAccountSelector()
+
+        val context = AccountSelectionContext(
+            allAccounts = allAccounts,
+            effectiveHost = acc1,
+            config = AccountPoolRelayConfig(enabled = true, strategy = AccountPoolRelayStrategy.ROUND_ROBIN),
+            quotas = quotas,
+            effectiveCooldownMs = 60_000L,
+            modelId = "gemini-2.5-pro",
+            sessionId = null
+        )
+
+        // 验证 3 次请求依次轮询到 pool 内的 3 个账号
+        val res1 = selector.selectAccount(context, tracker, evaluator)
+        val res2 = selector.selectAccount(context, tracker, evaluator)
+        val res3 = selector.selectAccount(context, tracker, evaluator)
+
+        assertNotNull(res1)
+        assertNotNull(res2)
+        assertNotNull(res3)
+        val selectedIds = setOf(res1.id, res2.id, res3.id)
+        assertEquals(3, selectedIds.size, "3 次轮询请求应均分覆盖 3 个健康账号")
+    }
+
+    @Test
+    fun testSubagentFollowsParentSessionAccount() {
+        val stickySelector = StickySessionAccountSelector()
+        val selector = RoundRobinAccountSelector(stickySelector)
+
+        val host = createAccount("host", "host@example.com")
+        val backup = createAccount("backup", "backup@example.com")
+        val allAccounts = listOf(host, backup)
+
+        val quotas = mapOf(
+            host.id to createSnapshot(host, 100),
+            backup.id to createSnapshot(backup, 100)
+        )
+        val tracker = AccountCooldownTracker()
+        val evaluator = AccountQuotaEvaluator()
+
+        val parentSid = "parent_task_999"
+        val subagentSid = "${parentSid}_subagent_1"
+        ParentSessionResolver.registerParent(subagentSid, parentSid)
+
+        try {
+            val parentContext = AccountSelectionContext(
+                allAccounts = allAccounts,
+                effectiveHost = host,
+                config = AccountPoolRelayConfig(enabled = true, strategy = AccountPoolRelayStrategy.ROUND_ROBIN),
+                quotas = quotas,
+                effectiveCooldownMs = 60_000L,
+                modelId = "gemini-2.5-pro",
+                sessionId = parentSid
+            )
+
+            // 父会话发起请求，得到一个分配账号并记录在 stickySelector 中
+            val parentSelected = selector.selectAccount(parentContext, tracker, evaluator)
+            assertNotNull(parentSelected)
+
+            // 子代理多次请求，必须均跟随父会话分配到的账号，不参与轮询漂移
+            val subagentContext = parentContext.copy(sessionId = subagentSid)
+            val subagentSelected1 = selector.selectAccount(subagentContext, tracker, evaluator)
+            val subagentSelected2 = selector.selectAccount(subagentContext, tracker, evaluator)
+
+            assertEquals(parentSelected.id, subagentSelected1?.id, "子代理第 1 次必须复用父会话账号")
+            assertEquals(parentSelected.id, subagentSelected2?.id, "子代理第 2 次必须复用父会话账号")
+        } finally {
+            ParentSessionResolver.clearCache()
+        }
+    }
+
+    @Test
+    fun testSelectNextAfterFailureRotatesAndClearsStickyBinding() {
+        val stickySelector = StickySessionAccountSelector()
+        val selector = RoundRobinAccountSelector(stickySelector)
+
+        val acc1 = createAccount("acc1", "acc1@example.com")
+        val acc2 = createAccount("acc2", "acc2@example.com")
+        val acc3 = createAccount("acc3", "acc3@example.com")
+        val allAccounts = listOf(acc1, acc2, acc3)
+
+        // 模拟 acc1 曾绑定在 stickySelector 中
+        stickySelector.bindSession("sess_abc:gemini", acc1.id)
+        assertEquals(acc1.id, stickySelector.getBoundAccountId("sess_abc:gemini"))
+
+        val quotas = mapOf(
+            acc1.id to createSnapshot(acc1, 100),
+            acc2.id to createSnapshot(acc2, 100),
+            acc3.id to createSnapshot(acc3, 100)
+        )
+        val tracker = AccountCooldownTracker()
+        val evaluator = AccountQuotaEvaluator()
+
+        val context = AccountSelectionContext(
+            allAccounts = allAccounts,
+            effectiveHost = acc1,
+            config = AccountPoolRelayConfig(enabled = true, strategy = AccountPoolRelayStrategy.ROUND_ROBIN),
+            quotas = quotas,
+            effectiveCooldownMs = 60_000L,
+            modelId = "gemini-2.5-pro",
+            sessionId = "sess_abc"
+        )
+
+        // acc1 发生 429
+        val next = selector.selectNextAfterFailure("acc1", context, tracker, evaluator)
+        assertNotNull(next)
+        assertTrue(next.id != "acc1", "故障转移必须选择非故障账号")
+
+        // 验证 stickySelector 中 acc1 的旧绑定已被清洗，且 sess_abc 已更新为新账号
+        assertEquals(next.id, stickySelector.getBoundAccountId("sess_abc:gemini"), "失败后会话必须重新绑定到新账号")
+    }
+}
