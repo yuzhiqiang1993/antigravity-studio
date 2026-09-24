@@ -89,11 +89,17 @@ class AccountPoolManager(
 
     private fun cleanInvalidSessionKeys() {
         if (sessionServingAccountsMap.isNotEmpty()) {
-            val removed = sessionServingAccountsMap.keys.filter { isInvalidSessionKey(it) }
+            val removed = sessionServingAccountsMap.keys.filter { key ->
+                val rawId = key.substringBeforeLast(':').trim()
+                isInvalidSessionKey(key) ||
+                    // 清理子代理会话的历史残留绑定记录（子代理应透明复用父会话账号）
+                    com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver
+                        .resolveParentSessionId(rawId) != null
+            }
             if (removed.isNotEmpty()) {
                 removed.forEach { sessionServingAccountsMap.remove(it) }
                 syncSessionServingAccountsState()
-                AppLog.d(logTag) { "已清洗无效或非持久会话绑定: $removed" }
+                AppLog.d(logTag) { "已清洗无效或子代理历史残留会话绑定: $removed" }
             }
         }
     }
@@ -653,15 +659,42 @@ class AccountPoolManager(
         val config = configStore.currentConfig.accountPoolRelayConfig
         val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
 
+        // ── 全局策略：子代理会话穿透为父会话维度 ──
+        // 无论负载均衡 / 会话隔离 / 主备接力，子代理一律跟随父会话的账号绑定，不独立参与调度
+        val parentSessionId = if (!sessionId.isNullOrBlank()) {
+            com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveParentSessionId(sessionId)
+        } else null
+        val isSubagentSession = !parentSessionId.isNullOrBlank()
+        val effectiveSessionId = if (isSubagentSession) parentSessionId!! else sessionId
+
         return when (config.strategy) {
             AccountPoolRelayStrategy.ROUND_ROBIN -> {
                 // 负载均衡：首笔请求即在全健康池（宿主主号 + 备用号）间平滑轮询
                 val routingPool = getHealthyRoutingPool(effectiveHost, modelId)
+
+                // 子代理跟随父会话最近使用的账号（不独立参与轮询）
+                if (isSubagentSession && routingPool.isNotEmpty()) {
+                    val parentKey = "$parentSessionId:${family ?: "default"}"
+                    val parentAccountId = sessionServingAccountsMap[parentKey]
+                    if (parentAccountId != null) {
+                        val parentAccount = routingPool.firstOrNull { it.id == parentAccountId }
+                        if (parentAccount != null) {
+                            AppLog.d(logTag) { "负载均衡：子代理 $sessionId 跟随父会话 $parentSessionId 使用账号 ${parentAccount.email}" }
+                            return parentAccount
+                        }
+                    }
+                }
+
                 if (routingPool.isNotEmpty()) {
                     val idx = (roundRobinCounter.getAndIncrement() and Int.MAX_VALUE) % routingPool.size
-                    routingPool[idx]
+                    val selected = routingPool[idx]
+                    // 记录主会话本次分配到的账号，供后续子代理跟随
+                    if (!effectiveSessionId.isNullOrBlank() && !isSubagentSession) {
+                        sessionServingAccountsMap["$effectiveSessionId:${family ?: "default"}"] = selected.id
+                        syncSessionServingAccountsState()
+                    }
+                    selected
                 } else {
-                    // 全池账号额度均低于安全红线，进入保底榨干模式
                     selectLastGaspFallbackAccount(effectiveHost, family, modelId)
                 }
             }
@@ -678,54 +711,36 @@ class AccountPoolManager(
                 // 场景 B：后台辅助轻量任务（标题生成、联网搜索、终端判断、上下文压缩等）：
                 // 优先直接复用该会话（或其父会话）已绑定的账号；若未绑定，走健康池或保底，绝不创建独立的新会话占用
                 if (isAuxiliaryTask) {
-                    val existingBoundId = sessionServingAccountsMap["$sessionId:${family ?: "default"}"]
-                        ?: sessionServingAccountsMap.entries.firstOrNull { it.key.startsWith("$sessionId:") }?.value
+                    // 统一使用穿透后的 effectiveSessionId（子代理已自动指向父会话）
+                    val effectiveKey = "$effectiveSessionId:${family ?: "default"}"
+                    val existingBoundId = sessionServingAccountsMap[effectiveKey]
+                        ?: sessionServingAccountsMap.entries.firstOrNull { it.key.startsWith("$effectiveSessionId:") }?.value
                     if (existingBoundId != null) {
                         val boundAccount = routingPool.firstOrNull { it.id == existingBoundId }
                         if (boundAccount != null) return boundAccount
                     }
-                    val parentId = com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveParentSessionId(sessionId)
-                    if (!parentId.isNullOrBlank()) {
-                        val parentBoundId = sessionServingAccountsMap["$parentId:${family ?: "default"}"]
-                            ?: sessionServingAccountsMap.entries.firstOrNull { it.key.startsWith("$parentId:") }?.value
-                        if (parentBoundId != null) {
-                            val parentAccount = routingPool.firstOrNull { it.id == parentBoundId }
-                            if (parentAccount != null) return parentAccount
-                        }
-                    }
                     return routingPool.firstOrNull() ?: selectLastGaspFallbackAccount(effectiveHost, family, modelId)
                 }
 
-                // 场景 C：真实交互会话（包含主会话与子代理会话）：
-                val sessionKey = "$sessionId:${family ?: "default"}"
+                // 场景 C：真实交互会话：
+                // 子代理已在全局层穿透为父会话维度，此处直接使用 effectiveSessionId
+                val sessionKey = "$effectiveSessionId:${family ?: "default"}"
+
                 synchronized(servingLock) {
-                    // 1. 检查自身是否已经绑定有效账号
+                    // 1. 检查（父/自身）会话是否已绑定有效账号
                     val currentBoundId = sessionServingAccountsMap[sessionKey]
                     val currentBoundAccount = if (currentBoundId != null) {
                         routingPool.firstOrNull { it.id == currentBoundId }
                     } else null
 
                     if (currentBoundAccount != null) {
+                        if (isSubagentSession) {
+                            AppLog.d(logTag) { "子代理会话 $sessionId 透明复用父会话 $parentSessionId 的绑定账号: ${currentBoundAccount.email}" }
+                        }
                         return currentBoundAccount
                     }
 
-                    // 2. 子代理会话继承：优先继承其宿主父会话绑定的健康账号
-                    val parentSessionId = com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveParentSessionId(sessionId)
-                    if (!parentSessionId.isNullOrBlank()) {
-                        val parentBoundId = sessionServingAccountsMap["$parentSessionId:${family ?: "default"}"]
-                            ?: sessionServingAccountsMap.entries.firstOrNull { it.key.startsWith("$parentSessionId:") }?.value
-                        if (parentBoundId != null) {
-                            val parentAccount = routingPool.firstOrNull { it.id == parentBoundId }
-                            if (parentAccount != null) {
-                                sessionServingAccountsMap[sessionKey] = parentAccount.id
-                                syncSessionServingAccountsState()
-                                AppLog.i(logTag) { "子代理会话 $sessionId 成功继承父会话 $parentSessionId 的绑定账号: ${parentAccount.email}" }
-                                return parentAccount
-                            }
-                        }
-                    }
-
-                    // 3. 全新独立会话：分配新账号（优先挑选当前绑定数最少且额度最高的账号）
+                    // 2. 全新会话（或父会话首次被子代理触发）：分配新账号，以父/自身会话 key 记录
                     if (routingPool.isNotEmpty()) {
                         val boundCounts = mutableMapOf<String, Int>()
                         for ((_, accId) in sessionServingAccountsMap) {
@@ -740,6 +755,9 @@ class AccountPoolManager(
 
                         sessionServingAccountsMap[sessionKey] = candidate.id
                         syncSessionServingAccountsState()
+                        if (isSubagentSession) {
+                            AppLog.i(logTag) { "子代理会话 $sessionId 触发父会话 $parentSessionId 首次绑定账号: ${candidate.email}" }
+                        }
                         candidate
                     } else {
                         // 全池账号额度均低于安全红线，进入保底榨干模式
@@ -940,9 +958,12 @@ class AccountPoolManager(
             if (config.strategy == AccountPoolRelayStrategy.FAILOVER_RELAY) {
                 setHostServingAccount(effectiveHostId, nextAccount.id, family)
             }
-            if (sessionId != null && config.strategy == AccountPoolRelayStrategy.STICKY_SESSION) {
+            // 对所有策略：429 后用穿透后的父会话 key 更新绑定记录
+            if (sessionId != null) {
+                val parentId429 = com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveParentSessionId(sessionId)
+                val effectiveSid = parentId429 ?: sessionId
                 synchronized(servingLock) {
-                    sessionServingAccountsMap["$sessionId:$targetFamily"] = nextAccount.id
+                    sessionServingAccountsMap["$effectiveSid:$targetFamily"] = nextAccount.id
                     syncSessionServingAccountsState()
                 }
             }

@@ -524,7 +524,7 @@ private fun PoolStatus(
             else -> {
                 var showBindings by remember { mutableStateOf(false) }
 
-                // 解析已分配会话列表
+                // 解析已分配会话列表（与会话管理列表一致，过滤掉子代理会话）
                 val assignedSessions = remember(sessionServingAccounts, accounts, sessions) {
                     if (sessionServingAccounts.isEmpty()) {
                         emptyList()
@@ -542,11 +542,17 @@ private fun PoolStatus(
                                 return@mapNotNull null
                             }
                             val summary = sessionsMap[sessionId]
-                            val isSubagent = summary?.isSubagent ?: isSubagentFast(sessionId)
+                            // 三层子代理检测（任一命中即过滤）：
+                            // 1.会话元数据标记 2.transcript特征匹配 3.父子关系数据库查表（终极兜底）
+                            val isSubagent = (summary?.isSubagent == true)
+                                || isSubagentFast(sessionId)
+                                || com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver
+                                    .resolveParentSessionId(sessionId) != null
+                            // 与会话管理列表保持一致：子代理会话不独立展示
+                            if (isSubagent) return@mapNotNull null
                             val clientSource = summary?.sourceType?.displayName(summary.hostDetail)
                             val title = when {
                                 summary != null && summary.title.isNotBlank() && summary.title != sessionId -> summary.title
-                                isSubagent -> s.accountsPoolSubagentTitle(sessionId.take(8))
                                 else -> sessionId
                             }
                             val account = accounts.firstOrNull { it.id == accId }
@@ -557,7 +563,7 @@ private fun PoolStatus(
                                 accountId = accId,
                                 accountEmail = account?.email,
                                 updatedAtEpochMillis = summary?.updatedAtEpochMillis ?: 0L,
-                                isSubagent = isSubagent
+                                isSubagent = false
                             )
                         }.sortedByDescending { it.updatedAtEpochMillis }
                     }

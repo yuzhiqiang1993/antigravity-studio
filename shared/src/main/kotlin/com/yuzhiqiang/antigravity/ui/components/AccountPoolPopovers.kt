@@ -591,23 +591,6 @@ internal fun SessionIsolationPopoverContent(
                                             )
                                         }
                                     }
-                                    if (item.isSubagent) {
-                                        Surface(
-                                            shape = RoundedCornerShape(4.dp),
-                                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (isDark) 0.45f else 0.65f),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f))
-                                        ) {
-                                            Text(
-                                                text = s.accountsPoolBadgeSubagent,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.SemiBold
-                                                ),
-                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                                            )
-                                        }
-                                    }
                                     StudioTooltip(text = item.title) {
                                         Text(
                                             text = item.title,
