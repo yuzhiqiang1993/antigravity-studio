@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.services.auth
 
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,8 +25,16 @@ class TokenRenewalManager(
     private var renewalJob: Job? = null
     private var isRunning = false
 
+    companion object {
+        private const val TAG = "TokenRenewalManager"
+        const val CHECK_INTERVAL_MS = 60_000L // 1 分钟巡检一次
+        const val EXPIRY_BUFFER_SECONDS = 300L // 提前 5 分钟刷新
+    }
+
     private suspend fun tryRecoverFromExternalCredentials(email: String, currentRefreshToken: String): Boolean {
-        val externalAccount = runCatching { officialCredentialsStore.importAccount() }.getOrNull() ?: return false
+        val externalAccount = runCatching { officialCredentialsStore.importAccount() }
+            .onFailure { AppLog.d(TAG) { "尝试从外部凭证恢复失败: ${it.message}" } }
+            .getOrNull() ?: return false
         if (externalAccount.email.equals(email, ignoreCase = true) &&
             externalAccount.tokens.refreshToken.isNotBlank() &&
             externalAccount.tokens.refreshToken != currentRefreshToken
@@ -36,11 +45,6 @@ class TokenRenewalManager(
         return false
     }
 
-    companion object {
-        const val CHECK_INTERVAL_MS = 60_000L // 1 分钟巡检一次
-        const val EXPIRY_BUFFER_SECONDS = 300L // 提前 5 分钟刷新
-    }
-
     fun start() {
         if (isRunning) return
         isRunning = true
@@ -48,7 +52,8 @@ class TokenRenewalManager(
             while (isActive) {
                 try {
                     checkAndRenewTokens()
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    AppLog.w(TAG, e) { "Token 自动巡检异常: ${e.message}" }
                 }
                 delay(CHECK_INTERVAL_MS)
             }
