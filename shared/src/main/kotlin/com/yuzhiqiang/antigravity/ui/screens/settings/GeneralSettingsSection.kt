@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Palette
@@ -51,6 +52,7 @@ fun GeneralSettingsSection(
     onUpdateAutoCheckUpdate: (Boolean) -> Unit,
     onUpdateDefaultSwitchTarget: (String) -> Unit = {},
     onUpdateAiTitleModel: (String) -> Unit = {},
+    onUpdateAiTitleCloudEnabled: (Boolean) -> Unit = {},
     onConfigureHostPath: ((String, String) -> Unit)? = null,
     s: Strings
 ) {
@@ -209,6 +211,21 @@ fun GeneralSettingsSection(
                             }
                         }
                     }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+
+                // 允许使用云端模型提炼标题
+                SettingRow(
+                    icon = Icons.Outlined.Cloud,
+                    title = s.settingsAiTitleCloudTitle,
+                    description = s.settingsAiTitleCloudDesc,
+                    modifier = Modifier.padding(vertical = 2.dp)
+                ) {
+                    StudioSwitch(
+                        checked = config.aiTitleCloudEnabled,
+                        onCheckedChange = onUpdateAiTitleCloudEnabled
+                    )
                 }
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))

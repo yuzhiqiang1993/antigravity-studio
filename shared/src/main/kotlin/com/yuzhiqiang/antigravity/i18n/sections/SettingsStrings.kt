@@ -16,6 +16,8 @@ interface SettingsStrings {
     val settingsThemePaletteDescription: String
     val settingsAiTitleModel: String
     val settingsAiTitleModelDescription: String
+    val settingsAiTitleCloudTitle: String
+    val settingsAiTitleCloudDesc: String
     // Theme Palette (赤橙黄绿青蓝紫 + 白)
     val paletteWhite: String
     val paletteRed: String
@@ -165,6 +167,8 @@ object SettingsStringsZh : SettingsStrings {
     override val settingsThemePaletteDescription = "选择应用核心主题色系 (Material Design 3)"
     override val settingsAiTitleModel = "会话标题提炼模型"
     override val settingsAiTitleModelDescription = "指定由 AI 智能概括会话标题时优先使用的官方 Gemini 模型"
+    override val settingsAiTitleCloudTitle = "允许使用云端模型提炼标题"
+    override val settingsAiTitleCloudDesc = "触发时将工程目标与会话摘要发送至 Google Cloud Code 提炼标题；关闭后自动使用本地离线语义引擎，绝不产生外部网络请求"
     override val paletteWhite = "白曜极简"
     override val paletteRed = "赤霞绯红"
     override val paletteOrange = "橙光落日"
@@ -284,11 +288,11 @@ object SettingsStringsZh : SettingsStrings {
     override val settingsCheckingUpdate = "正在检测..."
     override val settingsLatestVersionBadge = "最新版本"
     override val settingsNewVersionBadge = "可更新"
-    override val settingsDeveloperModeDesc = "显示官方模型原始 JSON、修改后 JSON 等协议调试入口"
+    override val settingsDeveloperModeDesc = "显示官方模型原始 JSON、修改后 JSON 等协议调试入口，并在本地数据库中记录完整请求/响应正文（可能包含提示词、代码或模型输出）"
     override val settingsDeveloperModeEnabled = "已开启开发者调试模式"
     override val settingsDeveloperModeDisabled = "已关闭开发者调试模式"
     override val developerModeDialogTitle = "开发者调试模式"
-    override val developerModeUnlockPrompt = "请输入密码确认开启开发者调试模式："
+    override val developerModeUnlockPrompt = "开启后将启用协议调试入口，并可能将包含提示词、代码片段或模型输出的完整请求/响应正文记录至本地日志。请输入密码确认开启："
     override val developerModeTurnOn = "确认开启"
     override val developerModeTurnOff = "关闭开发者模式"
     override val developerModeWrongPassword = "密码错误，请重新输入"
@@ -300,7 +304,7 @@ object SettingsStringsZh : SettingsStrings {
     override val settingsStorageCardTitle = "数据存储"
     override val settingsActivityHistoryCleared = "已清空本地历史调用日志"
     override val settingsActivityPersistenceTitle = "本地调用日志持久化 (Room)"
-    override val settingsActivityPersistenceDesc = "利用本地 Room/SQLite 数据库持久化保存请求链路与测速历史，重启后依然可查"
+    override val settingsActivityPersistenceDesc = "默认将调用日志持久化至本机 SQLite 数据库（默认保留 7 天，支持 1~30 天滚动清理），重启后依然可查"
     override val settingsActivityRetentionTitle = "日志最多保留天数"
     override fun settingsActivityRetentionDesc(databaseSize: String) = "超出设定天数的历史数据将自动清理（当前数据库文件：$databaseSize）"
     override val settingsActivityClearDatabase = "清空数据库"
@@ -324,6 +328,8 @@ object SettingsStringsEn : SettingsStrings {
     override val settingsThemePaletteDescription = "Choose core theme color scheme (Material Design 3)"
     override val settingsAiTitleModel = "Session Title Model"
     override val settingsAiTitleModelDescription = "Official Gemini model used for summarizing session titles"
+    override val settingsAiTitleCloudTitle = "Allow Cloud AI Title Generation"
+    override val settingsAiTitleCloudDesc = "Sends project goals and session summaries to Google Cloud Code when generating titles; when disabled, automatically falls back to the 100% offline local semantic engine"
     override val paletteWhite = "Pure White"
     override val paletteRed = "Crimson Red"
     override val paletteOrange = "Sunset Orange"
@@ -451,11 +457,13 @@ object SettingsStringsEn : SettingsStrings {
     override val settingsCheckingUpdate = "Checking..."
     override val settingsLatestVersionBadge = "Latest"
     override val settingsNewVersionBadge = "Update"
-    override val settingsDeveloperModeDesc = "Show raw JSON and modified JSON protocol inspection tools"
+    override val settingsDeveloperModeDesc =
+        "Show raw JSON and modified JSON inspection tools, and log full request/response bodies (which may include prompts, code, or model outputs) to local SQLite"
     override val settingsDeveloperModeEnabled = "Developer debug mode enabled"
     override val settingsDeveloperModeDisabled = "Developer debug mode disabled"
     override val developerModeDialogTitle = "Developer Debug Mode"
-    override val developerModeUnlockPrompt = "Enter password to unlock developer debug mode:"
+    override val developerModeUnlockPrompt =
+        "Unlocks raw protocol inspection and records full request/response payloads (which may contain prompts, code snippets, or model outputs) to local logs. Enter password to confirm:"
     override val developerModeTurnOn = "Enable"
     override val developerModeTurnOff = "Disable Developer Mode"
     override val developerModeWrongPassword = "Incorrect password, please try again"
@@ -468,7 +476,8 @@ object SettingsStringsEn : SettingsStrings {
     override val settingsStorageCardTitle = "Data Storage"
     override val settingsActivityHistoryCleared = "Local activity history logs cleared"
     override val settingsActivityPersistenceTitle = "Persist local activity logs (Room)"
-    override val settingsActivityPersistenceDesc = "Save request traces and speed test history in a local Room/SQLite database, available after restart"
+    override val settingsActivityPersistenceDesc =
+        "Persists activity logs to a local SQLite database by default (retained for 7 days by default, configurable 1-30 days), available across restarts"
     override val settingsActivityRetentionTitle = "Maximum log retention days"
     override fun settingsActivityRetentionDesc(databaseSize: String) = "History older than the retention period is automatically deleted (current database size: $databaseSize)"
     override val settingsActivityClearDatabase = "Clear database"

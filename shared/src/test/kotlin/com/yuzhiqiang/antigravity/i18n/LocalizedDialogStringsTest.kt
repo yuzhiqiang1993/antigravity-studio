@@ -68,6 +68,8 @@ class LocalizedDialogStringsTest {
             AdvancedStringsEn.formatCountdownDays(7),
             SettingsStringsEn.settingsActivityClearDatabase,
             SettingsStringsEn.settingsCustomPricingFileDialogTitle,
+            SettingsStringsEn.settingsAiTitleCloudTitle,
+            SettingsStringsEn.settingsAiTitleCloudDesc,
             ActivityStringsEn.activityDetailCopyCurl,
             ActivityStringsEn.activityDetailCurlCopied
         )

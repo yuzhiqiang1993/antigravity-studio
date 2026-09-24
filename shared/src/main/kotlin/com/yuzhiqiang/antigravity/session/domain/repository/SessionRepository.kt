@@ -46,7 +46,8 @@ interface SessionRepository {
     /** 生成/建议智能标题 */
     suspend fun suggestAiTitle(
         sessionId: String,
-        language: com.yuzhiqiang.antigravity.i18n.AppLanguage = com.yuzhiqiang.antigravity.i18n.I18nManager.currentLanguage
+        language: com.yuzhiqiang.antigravity.i18n.AppLanguage = com.yuzhiqiang.antigravity.i18n.I18nManager.currentLanguage,
+        allowCloud: Boolean? = null
     ): Result<String>
 
     /** 切换会话置顶状态 */

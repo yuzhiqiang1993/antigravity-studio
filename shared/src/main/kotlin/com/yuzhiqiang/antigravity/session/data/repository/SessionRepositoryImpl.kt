@@ -25,7 +25,7 @@ class SessionRepositoryImpl(
     customUserHome: File? = null,
     accountStore: AccountStore? = null,
     googleAuthService: GoogleAuthService? = null,
-    configStore: ConfigStore? = null
+    private val configStore: ConfigStore? = null
 ) : SessionRepository {
 
     private val aiTitleService = SessionAiTitleService(accountStore, googleAuthService, configStore)
@@ -246,7 +246,8 @@ class SessionRepositoryImpl(
 
     override suspend fun suggestAiTitle(
         sessionId: String,
-        language: com.yuzhiqiang.antigravity.i18n.AppLanguage
+        language: com.yuzhiqiang.antigravity.i18n.AppLanguage,
+        allowCloud: Boolean?
     ): Result<String> = withContext(dispatchers.io) {
         try {
             val summary = _sessionsFlow.value.find { it.id == sessionId }
@@ -264,6 +265,7 @@ class SessionRepositoryImpl(
             }
 
             val dbFile = File(source.conversationsDir, "$sessionId.db")
+            val effectiveAllowCloud = allowCloud ?: (configStore?.currentConfig?.aiTitleCloudEnabled ?: true)
             val suggested = aiTitleService.suggestTitle(
                 sessionId = sessionId,
                 currentTitle = summary.title,
@@ -273,7 +275,8 @@ class SessionRepositoryImpl(
                 walkthroughFile = if (sessionBrainDir.exists()) File(sessionBrainDir, "walkthrough.md") else null,
                 dbFile = if (dbFile.exists()) dbFile else null,
                 cliHistoryFile = if (summary.sourceType == SessionSourceType.CLI) File(source.rootDir, "history.jsonl") else null,
-                language = language
+                language = language,
+                allowCloud = effectiveAllowCloud
             )
 
             // suggestAiTitle 只负责提炼返回建议标题，严禁在未获用户弹窗确认前直接调用 renameSession 触发物理写盘

@@ -56,6 +56,12 @@ interface SessionStrings {
     val sessionsRenameAiButtonGenerate: String
     val sessionsRenameAiButtonRegenerate: String
     val sessionsRenameAiButtonAiGenerate: String
+    val sessionsRenameCloudNotice: String
+    val sessionsRenameCloudToggleTip: String
+    val sessionsRenameModeCloud: String
+    val sessionsRenameModeLocal: String
+    val sessionsRenameLocalHint: String
+    val sessionsRenameLocalButton: String
 
     // 2. 工作区迁移弹窗
     val sessionsMoveWorkspaceBatchTitle: String
@@ -225,6 +231,12 @@ object SessionStringsZh : SessionStrings {
     override val sessionsRenameAiButtonGenerate = "✨ 点击让 AI 生成标题"
     override val sessionsRenameAiButtonRegenerate = "重新提炼"
     override val sessionsRenameAiButtonAiGenerate = "✨ AI 生成"
+    override val sessionsRenameCloudNotice = "使用云端大模型提炼标题会将工程目标、部分上下文指令与助手摘要发送至 Google Cloud Code（代码块与系统规则已剔除）。关闭后将自动使用 100% 离线的本地语义引擎。"
+    override val sessionsRenameCloudToggleTip = "切换云端大模型 / 本地离线语义提炼模式"
+    override val sessionsRenameModeCloud = "云端模型"
+    override val sessionsRenameModeLocal = "本地离线"
+    override val sessionsRenameLocalHint = "已切换为本地离线语义提炼模式，无需登录账号，不产生任何网络请求"
+    override val sessionsRenameLocalButton = "本地提炼"
 
     // 2. 工作区迁移弹窗
     override val sessionsMoveWorkspaceBatchTitle = "批量迁移工作区"
@@ -392,6 +404,12 @@ object SessionStringsEn : SessionStrings {
     override val sessionsRenameAiButtonGenerate = "✨ Let AI Generate Title"
     override val sessionsRenameAiButtonRegenerate = "Regenerate"
     override val sessionsRenameAiButtonAiGenerate = "✨ Generate with AI"
+    override val sessionsRenameCloudNotice = "Using Cloud AI to summarize titles will send project goals, partial conversation context, and assistant summaries to Google Cloud Code (code blocks and system rules stripped). When turned off, a 100% offline local semantic engine is used."
+    override val sessionsRenameCloudToggleTip = "Switch between Cloud AI and Local offline semantic engine"
+    override val sessionsRenameModeCloud = "Cloud AI"
+    override val sessionsRenameModeLocal = "Local Offline"
+    override val sessionsRenameLocalHint = "Switched to local offline semantic engine. No account required and no network requests made"
+    override val sessionsRenameLocalButton = "Local Refine"
 
     // 2. 工作区迁移弹窗
     override val sessionsMoveWorkspaceBatchTitle = "Batch Move Workspace"

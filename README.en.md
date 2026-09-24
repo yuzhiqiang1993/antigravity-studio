@@ -72,7 +72,11 @@ Common friction points when using Antigravity daily:
 ### 7. Activity Logs & Latency Analytics
 - **Request Inspection**: Inspect local request paths, model names, latency, upstream status codes, and throughput (TPS).
 - **Latency & Speed Analysis**: Aggregate TTFT (Time to First Token), generation speed, and total session duration across models.
-- **Local Privacy**: Logs exist strictly in local memory and clear upon exit. No code, prompts, responses, or API keys are recorded.
+- **Local SQLite Persistence**: Activity logs are persisted by default in a local SQLite database (default retention: 7 days, configurable from 1 to 30 days, with one-click manual cleanup). All request metadata (paths, latencies, status codes, token usage) stays strictly on your machine and is never sent to third-party tracking or cloud telemetry.
+- **Developer Debug Mode**: When Developer Mode is enabled in Settings for diagnosing protocol issues, full request and response payloads may be written to local debug logs. Note that payloads may contain your prompts, code snippets, or model outputs. It is recommended to keep this disabled during normal use.
+- **Session AI Title Generation Privacy**:
+  - **Cloud Model Mode**: When AI title suggestion is triggered and cloud mode is enabled, session task intents and assistant summaries are sent to Google Cloud Code for summarization (system instructions, code blocks, and metadata are stripped locally beforehand).
+  - **Offline Local Fallback**: When accounts are not logged in, network is disconnected, or "Local Offline Mode" is chosen in Settings or the dialog, the app falls back to a 100% offline heuristic parser with zero network requests.
 
 ![Activity Logs](img/zh/activity_logs.png)
 ![Model Speed Stats](img/zh/logs_model_speed_stats.png)

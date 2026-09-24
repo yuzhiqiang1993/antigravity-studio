@@ -144,7 +144,8 @@ Quality Contrast Examples:
         cliHistoryFile: File?,
         planFile: File? = null,
         walkthroughFile: File? = null,
-        language: AppLanguage = I18nManager.currentLanguage
+        language: AppLanguage = I18nManager.currentLanguage,
+        allowCloud: Boolean = configStore?.currentConfig?.aiTitleCloudEnabled ?: true
     ): String {
         return try {
             // 1. 抽取会话代表性文本上下文（工程核心文档 + 实质性用户诉求 + 最终成果摘要）
@@ -159,12 +160,14 @@ Quality Contrast Examples:
                 language = language
             )
 
-            // 2. 若存在可用账号凭据，尝试调用云端真实大模型 LLM 生成高质量标题（带 9 秒总超时）
-            val llmTitle = withTimeoutOrNull(9_000L) {
-                tryGenerateWithLlm(contextText, currentTitle, language)
-            }
-            if (!llmTitle.isNullOrBlank() && !llmTitle.equals(currentTitle?.trim(), ignoreCase = true)) {
-                return llmTitle
+            // 2. 若允许云端生成且存在可用账号凭据，尝试调用云端真实大模型 LLM 生成高质量标题（带 9 秒总超时）
+            if (allowCloud) {
+                val llmTitle = withTimeoutOrNull(9_000L) {
+                    tryGenerateWithLlm(contextText, currentTitle, language)
+                }
+                if (!llmTitle.isNullOrBlank() && !llmTitle.equals(currentTitle?.trim(), ignoreCase = true)) {
+                    return llmTitle
+                }
             }
 
             // 3. 降级走本地高阶语义提炼引擎（优先复用工程文档标题、结构化清洗、动宾提取、智能重组）

@@ -112,15 +112,20 @@ fun SessionScreen(
             currentAiTitleModel = appConfig.aiTitleModel,
             availableGeminiModels = availableGeminiModels,
             hasLoggedInAccount = hasLoggedInAccount,
+            aiTitleCloudEnabled = appConfig.aiTitleCloudEnabled,
             onNavigateToAccounts = onNavigateToAccounts,
             onUpdateAiTitleModel = viewModel::updateAiTitleModel,
+            onToggleAiTitleCloud = viewModel::updateAiTitleCloudEnabled,
             onDismiss = { renameTargetSession = null },
             onConfirmRename = { newTitle ->
                 sessionViewModel.onIntent(SessionIntent.RenameSession(targetSession.id, newTitle))
                 renameTargetSession = null
             },
             onTriggerAiSuggest = {
-                sessionViewModel.onIntent(SessionIntent.SuggestAiTitle(targetSession.id))
+                sessionViewModel.onIntent(SessionIntent.SuggestAiTitle(targetSession.id, appConfig.aiTitleCloudEnabled))
+            },
+            onTriggerSuggestWithMode = { allowCloud ->
+                sessionViewModel.onIntent(SessionIntent.SuggestAiTitle(targetSession.id, allowCloud))
             }
         )
     }

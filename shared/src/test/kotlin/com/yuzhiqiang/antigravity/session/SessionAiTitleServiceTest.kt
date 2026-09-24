@@ -165,5 +165,34 @@ class SessionAiTitleServiceTest {
         assertTrue(SessionStringsEn.sessionsClear.isNotBlank())
         assertTrue(SessionStringsZh.sessionsUnknownError.isNotBlank())
         assertTrue(SessionStringsEn.sessionsUnknownError.isNotBlank())
+        assertTrue(SessionStringsZh.sessionsRenameCloudNotice.isNotBlank())
+        assertTrue(SessionStringsEn.sessionsRenameCloudNotice.isNotBlank())
+        assertTrue(SessionStringsZh.sessionsRenameCloudToggleTip.isNotBlank())
+        assertTrue(SessionStringsEn.sessionsRenameCloudToggleTip.isNotBlank())
+        assertTrue(SessionStringsZh.sessionsRenameModeCloud.isNotBlank())
+        assertTrue(SessionStringsEn.sessionsRenameModeCloud.isNotBlank())
+        assertTrue(SessionStringsZh.sessionsRenameModeLocal.isNotBlank())
+        assertTrue(SessionStringsEn.sessionsRenameModeLocal.isNotBlank())
+        assertTrue(SessionStringsZh.sessionsRenameLocalHint.isNotBlank())
+        assertTrue(SessionStringsEn.sessionsRenameLocalHint.isNotBlank())
+        assertTrue(SessionStringsZh.sessionsRenameLocalButton.isNotBlank())
+        assertTrue(SessionStringsEn.sessionsRenameLocalButton.isNotBlank())
+    }
+
+    @Test
+    fun suggestTitle_whenAllowCloudIsFalse_returnsLocalFallbackTitleWithoutCloudRequest() = kotlinx.coroutines.runBlocking {
+        val title = titleService.suggestTitle(
+            sessionId = "test-session-1234",
+            currentTitle = null,
+            transcriptFile = null,
+            taskFile = null,
+            dbFile = null,
+            cliHistoryFile = null,
+            language = AppLanguage.ZH_CN,
+            allowCloud = false
+        )
+        assertTrue(title.isNotBlank())
+        assertTrue(title.contains("研发任务") || title.contains("1234"))
     }
 }
+
