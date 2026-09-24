@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator
 import com.yuzhiqiang.antigravity.services.auth.HostAccountDetector
+import com.yuzhiqiang.antigravity.services.auth.RuntimeAccountProbe
 import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
@@ -49,6 +50,35 @@ class AccountDelegate(
     private val accountSwitchRequestActive = AtomicBoolean(false)
     private val s get() = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
 
+    companion object {
+        internal const val DEFAULT_HOST_ACTIVE_GRACE_PERIOD_MS = 60_000L
+    }
+
+    var hostActiveGracePeriodMs: Long = DEFAULT_HOST_ACTIVE_GRACE_PERIOD_MS
+
+    @Volatile
+    private var lastAppCliActiveMs: Long = 0L
+
+    @Volatile
+    private var lastAppCliActiveEmail: String? = null
+
+    @Volatile
+    private var lastIdeActiveMs: Long = 0L
+
+    @Volatile
+    private var lastIdeActiveEmail: String? = null
+
+    fun clearHostActiveGracePeriod(target: String? = null) {
+        if (target == null || target.contains("app", ignoreCase = true) || target.contains("cli", ignoreCase = true)) {
+            lastAppCliActiveMs = 0L
+            lastAppCliActiveEmail = null
+        }
+        if (target == null || target.contains("ide", ignoreCase = true)) {
+            lastIdeActiveMs = 0L
+            lastIdeActiveEmail = null
+        }
+    }
+
     fun syncHostAccounts(): Job {
         return scope.launch(Dispatchers.IO) {
             try {
@@ -71,12 +101,43 @@ class AccountDelegate(
                     probe.source == HostAccountDetector.AccountProbeSource.STATE_DB
                 }?.profile
 
-                // 活跃账号标签只接受运行态证据；静态配置仍可用于账号资料导入。
+                // 活跃账号标签基于运行态证据，并提供 Grace Period 失活防抖缓冲，避免偶发系统命令或网络超时导致 UI 掉标闪烁
                 val prevAppCliEmail = appCliActiveEmailFlow.value
                 val prevIdeEmail = ideActiveEmailFlow.value
+                val now = System.currentTimeMillis()
 
-                appCliActiveEmailFlow.value = appCliRuntimeProfile?.email
-                ideActiveEmailFlow.value = ideRuntimeProfile?.email
+                val nextAppCliEmail = when {
+                    appCliRuntimeProfile != null -> {
+                        lastAppCliActiveMs = now
+                        lastAppCliActiveEmail = appCliRuntimeProfile.email
+                        appCliRuntimeProfile.email
+                    }
+                    (now - lastAppCliActiveMs) <= hostActiveGracePeriodMs -> {
+                        lastAppCliActiveEmail
+                    }
+                    else -> {
+                        lastAppCliActiveEmail = null
+                        null
+                    }
+                }
+
+                val nextIdeEmail = when {
+                    ideRuntimeProfile != null -> {
+                        lastIdeActiveMs = now
+                        lastIdeActiveEmail = ideRuntimeProfile.email
+                        ideRuntimeProfile.email
+                    }
+                    (now - lastIdeActiveMs) <= hostActiveGracePeriodMs -> {
+                        lastIdeActiveEmail
+                    }
+                    else -> {
+                        lastIdeActiveEmail = null
+                        null
+                    }
+                }
+
+                appCliActiveEmailFlow.value = nextAppCliEmail
+                ideActiveEmailFlow.value = nextIdeEmail
 
                 val activeChanged = (prevAppCliEmail != appCliActiveEmailFlow.value) ||
                         (prevIdeEmail != ideActiveEmailFlow.value)
@@ -318,6 +379,15 @@ class AccountDelegate(
             return
         }
         isAccountSwitchingFlow.value = true
+
+        if (applyToAppCli) {
+            clearHostActiveGracePeriod("app")
+            RuntimeAccountProbe.clearPortCache()
+        }
+        if (applyToIde) {
+            clearHostActiveGracePeriod("ide")
+            RuntimeAccountProbe.clearPortCache()
+        }
 
         scope.launch(Dispatchers.IO) {
             try {

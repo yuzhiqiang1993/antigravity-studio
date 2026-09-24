@@ -81,13 +81,20 @@ internal object RuntimeAccountProbe {
     private const val LOOPBACK_HOST = "127.0.0.1"
     private const val USER_STATUS_PATH =
         "/exa.language_server_pb.LanguageServerService/GetUserStatus"
-    private const val PROCESS_TIMEOUT_MS = 6_000L
-    private const val HTTP_CONNECT_TIMEOUT_MS = 1_000
-    private const val HTTP_READ_TIMEOUT_MS = 2_000
+    private const val PROCESS_TIMEOUT_MS = 10_000L
+    private const val HTTP_CONNECT_TIMEOUT_MS = 3_000
+    private const val HTTP_READ_TIMEOUT_MS = 4_000
     private const val REQUEST_BODY =
         "{\"metadata\":{\"ideName\":\"antigravity\",\"extensionName\":\"antigravity\",\"locale\":\"en\"}}"
     private const val MAX_PORT = 65_535
     private const val MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+
+    // 缓存稳定运行中进程成功握手的端口 (PID -> Port)，避免每次心跳均重复执行耗时系统命令
+    internal val cachedPortsByPid = java.util.concurrent.ConcurrentHashMap<Long, Int>()
+
+    internal fun clearPortCache() {
+        cachedPortsByPid.clear()
+    }
 
     // 用量分页单页可能接近官方 LS 的 8 MB 限制，不能复用账号响应的 4 MB 限制。
     private const val MAX_USAGE_RESPONSE_BYTES = 16 * 1024 * 1024
@@ -116,10 +123,38 @@ internal object RuntimeAccountProbe {
                 try {
                     val profile = requestUserStatus(target.displayName, candidate)
                     if (profile != null) {
+                        cachedPortsByPid[candidate.pid] = candidate.port
                         return@withContext Result.success(profile)
+                    }
+                    // 若使用了缓存端口但未返回有效 Profile，清除缓存并尝试重新解析真实端口自愈
+                    if (cachedPortsByPid[candidate.pid] == candidate.port) {
+                        cachedPortsByPid.remove(candidate.pid)
+                        val freshPorts = getListeningPortsForPid(candidate.pid)
+                        for (freshPort in freshPorts) {
+                            if (freshPort == candidate.port) continue
+                            val freshProfile = requestUserStatus(target.displayName, candidate.copy(port = freshPort))
+                            if (freshProfile != null) {
+                                cachedPortsByPid[candidate.pid] = freshPort
+                                return@withContext Result.success(freshProfile)
+                            }
+                        }
                     }
                     hasInvalidResponse = true
                 } catch (exception: Throwable) {
+                    if (cachedPortsByPid[candidate.pid] == candidate.port) {
+                        cachedPortsByPid.remove(candidate.pid)
+                        val freshPorts = runCatching { getListeningPortsForPid(candidate.pid) }.getOrDefault(emptyList())
+                        for (freshPort in freshPorts) {
+                            if (freshPort == candidate.port) continue
+                            val freshProfile = runCatching {
+                                requestUserStatus(target.displayName, candidate.copy(port = freshPort))
+                            }.getOrNull()
+                            if (freshProfile != null) {
+                                cachedPortsByPid[candidate.pid] = freshPort
+                                return@withContext Result.success(freshProfile)
+                            }
+                        }
+                    }
                     lastFailure = exception
                 }
             }
@@ -130,6 +165,15 @@ internal object RuntimeAccountProbe {
                 else -> Result.success(null)
             }
         }
+
+    internal fun getListeningPortsForPid(pid: Long): List<Int> {
+        val osName = System.getProperty("os.name", "").lowercase(Locale.ROOT)
+        return when {
+            osName.contains("windows") -> getWindowsListeningPorts(pid)
+            osName.contains("mac") || osName.contains("linux") -> getUnixListeningPorts(pid)
+            else -> emptyList()
+        }
+    }
 
     // ========== 进程发现 ==========
 
@@ -183,10 +227,11 @@ internal object RuntimeAccountProbe {
             val commandPort = extractFlagValue(parsed.command, "--https_server_port")
                 ?.toIntOrNull()
                 ?: 0
-            val ports = if (commandPort in 1..MAX_PORT) {
-                listOf(commandPort)
-            } else {
-                getUnixListeningPorts(parsed.pid)
+            val cachedPort = cachedPortsByPid[parsed.pid]
+            val ports = when {
+                commandPort in 1..MAX_PORT -> listOf(commandPort)
+                cachedPort != null && cachedPort in 1..MAX_PORT -> listOf(cachedPort)
+                else -> getUnixListeningPorts(parsed.pid)
             }
             addCandidates(candidates, parsed.pid, csrfToken, ports)
         }
@@ -319,10 +364,11 @@ internal object RuntimeAccountProbe {
             val commandPort = extractFlagValue(parsed.command, "--https_server_port")
                 ?.toIntOrNull()
                 ?: 0
-            val ports = if (commandPort in 1..MAX_PORT) {
-                listOf(commandPort)
-            } else {
-                getWindowsListeningPorts(parsed.pid)
+            val cachedPort = cachedPortsByPid[parsed.pid]
+            val ports = when {
+                commandPort in 1..MAX_PORT -> listOf(commandPort)
+                cachedPort != null && cachedPort in 1..MAX_PORT -> listOf(cachedPort)
+                else -> getWindowsListeningPorts(parsed.pid)
             }
             addCandidates(candidates, parsed.pid, csrfToken, ports)
         }
