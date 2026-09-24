@@ -418,6 +418,35 @@ class SessionDelegate(
         }
 
         val targetSummary = _uiState.value.sessions.find { it.id == sessionId }
+        if (targetSummary != null) {
+            // 如果目标会话被当前的宿主 Tab 或检索条件过滤，自动重置以确保其可见展示
+            val currentSourceTab = _uiState.value.activeSourceTab
+            val needResetSource = currentSourceTab != null && currentSourceTab != targetSummary.sourceType
+            val currentQuery = searchQueryFlow.value
+            val needResetQuery = currentQuery.isNotBlank() &&
+                    !targetSummary.title.contains(currentQuery, ignoreCase = true) &&
+                    !targetSummary.id.contains(currentQuery, ignoreCase = true)
+
+            if (needResetSource || needResetQuery) {
+                if (needResetQuery) searchQueryFlow.value = ""
+                if (needResetSource) {
+                    _uiState.update { it.copy(activeSourceTab = null) }
+                }
+            }
+
+            // 若在分组模式下且该分组折叠，自动展开该分组
+            val targetGroupKey = _uiState.value.groups.find { g -> g.items.any { it.id == sessionId } }?.groupKey
+            if (targetGroupKey != null && targetGroupKey in _uiState.value.collapsedGroupKeys) {
+                _uiState.update { state ->
+                    state.copy(
+                        collapsedGroupKeys = state.collapsedGroupKeys - targetGroupKey,
+                        groups = state.groups.map { g ->
+                            if (g.groupKey == targetGroupKey) g.copy(isExpanded = true) else g
+                        }
+                    )
+                }
+            }
+        }
 
         _uiState.update {
             it.copy(

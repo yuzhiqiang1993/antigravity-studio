@@ -36,6 +36,7 @@ object CoreStringsEn : CoreStrings {
     override val accountsBadgeRoundRobinPoolTooltip = "Load balancing pool member, sharing incoming requests"
     override fun accountsBadgeSessionBound(count: Int) = if (count <= 1) "1 Session" else "$count Sessions"
     override fun accountsBadgeSessionBoundTooltip(count: Int) = if (count <= 1) "Assigned to 1 session" else "Assigned to $count sessions"
+    override val accountsClickToViewSession = "Click to view session"
     override val accountsBadgeStandbyIdle = "Standby"
     override val accountsBadgeStandbyIdleTooltip = "Sticky session candidate, idle in pool"
     override val accountsRelaySwitchToHost = "Switch Back to Primary"

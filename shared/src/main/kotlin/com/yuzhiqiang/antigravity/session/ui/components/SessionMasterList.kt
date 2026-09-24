@@ -136,6 +136,19 @@ fun SessionMasterList(
         runCatching { listFocusRequester.requestFocus() }
     }
 
+    // 当活跃会话变化时（如从外部账号卡片跳转或内部切换），自动平滑滚动对齐该会话
+    LaunchedEffect(state.activeSession?.id) {
+        val activeId = state.activeSession?.id ?: return@LaunchedEffect
+        val targetIndex = if (!state.currentFilter.groupByPath) {
+            state.filteredSessions.indexOfFirst { it.id == activeId }
+        } else {
+            visibleSessions.indexOfFirst { it.id == activeId }
+        }
+        if (targetIndex >= 0) {
+            listState.animateScrollToItem(targetIndex)
+        }
+    }
+
     Column(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)

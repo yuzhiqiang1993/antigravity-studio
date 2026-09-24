@@ -327,6 +327,11 @@ class AppViewModel(
         }
     }
 
+    fun navigateToSession(sessionId: String) {
+        selectTab(NavTab.SESSIONS)
+        onSessionIntent(SessionIntent.SelectSession(sessionId))
+    }
+
     fun openNetworkSettings() {
         _showDoctorDialog.value = false
         _currentTab.value = NavTab.SETTINGS

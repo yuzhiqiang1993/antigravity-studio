@@ -202,6 +202,36 @@ fun AccountsScreen(
             .groupingBy { it.value }
             .eachCount()
     }
+    val accountBoundSessionsMap = remember(sessionServingAccounts, activeSessionIds, sessions) {
+        val sessionsMap = sessions.associateBy { it.id }
+        val result = mutableMapOf<String, MutableList<Pair<String, String>>>()
+
+        sessionServingAccounts.forEach { (key, accountId) ->
+            val sid = key.substringBeforeLast(':')
+            if (sid.isBlank() || sid.equals("Antigravity 2.0", true) || sid.equals("VS Code", true) || sid.equals("CLI", true)) {
+                return@forEach
+            }
+            val isSessionActive = sid in activeSessionIds || activeSessionIds.any {
+                com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveParentSessionId(it) == sid
+            }
+            if (!isSessionActive) return@forEach
+
+            val summary = sessionsMap[sid]
+            val isSubagent = (summary?.isSubagent == true) ||
+                    com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveParentSessionId(sid) != null
+            if (isSubagent) return@forEach
+
+            val title = when {
+                summary != null && summary.title.isNotBlank() && summary.title != sid -> summary.title
+                else -> sid
+            }
+            val list = result.getOrPut(accountId) { mutableListOf() }
+            if (list.none { it.first == sid }) {
+                list.add(sid to title)
+            }
+        }
+        result
+    }
     val excludedAccountIds = remember(config.accountPoolRelayConfig.excludedAccountIds) {
         config.accountPoolRelayConfig.excludedAccountIds.toSet()
     }
@@ -410,8 +440,9 @@ fun AccountsScreen(
                                     else -> null
                                 }
 
+                                val accountBoundSessions = accountBoundSessionsMap[acc.id].orEmpty()
                                 val boundSessionCount = if (isRelayEnabled && currentStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION) {
-                                    boundCounts[acc.id] ?: 0
+                                    if (accountBoundSessions.isNotEmpty()) accountBoundSessions.size else (boundCounts[acc.id] ?: 0)
                                 } else 0
 
                                 StudioAccountCard(
@@ -426,6 +457,10 @@ fun AccountsScreen(
                                     isHostSuspended = isHostSuspended,
                                     strategy = currentStrategy,
                                     boundSessionCount = boundSessionCount,
+                                    boundSessions = accountBoundSessions,
+                                    onNavigateToSession = { targetSid ->
+                                        viewModel.navigateToSession(targetSid)
+                                    },
                                     isInPool = isInPool,
                                     isActivelyServing = acc.id in activeServingAccountIds,
                                     onResetToHost = if (isServingThis && isCurrentlyRelaying && isFailoverRelay) {

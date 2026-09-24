@@ -35,6 +35,7 @@ object CoreStringsZh : CoreStrings {
     override val accountsBadgeRoundRobinPoolTooltip = "负载均衡成员，参与请求轮流分发"
     override fun accountsBadgeSessionBound(count: Int) = "$count 个会话"
     override fun accountsBadgeSessionBoundTooltip(count: Int) = "当前已分配 $count 个会话"
+    override val accountsClickToViewSession = "点击跳转查看会话"
     override val accountsBadgeStandbyIdle = "待分配"
     override val accountsBadgeStandbyIdleTooltip = "会话隔离候选账号，待命中"
     override val accountsRelaySwitchToHost = "切回主账号"

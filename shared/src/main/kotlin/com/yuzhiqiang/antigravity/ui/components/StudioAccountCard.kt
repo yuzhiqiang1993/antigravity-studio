@@ -97,6 +97,8 @@ fun StudioAccountCard(
     relayStandbyLabel: String? = null,
     strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy? = null,
     boundSessionCount: Int = 0,
+    boundSessions: List<Pair<String, String>> = emptyList(),
+    onNavigateToSession: ((String) -> Unit)? = null,
     isInPool: Boolean = false,
     isActivelyServing: Boolean = false,
     onSetActive: () -> Unit,
@@ -123,9 +125,10 @@ fun StudioAccountCard(
     val isRoundRobinPoolMember = isEffectiveRoundRobin && isInPool
 
     // 会话隔离：已绑定会话与空闲待分配
+    val effectiveBoundCount = if (boundSessions.isNotEmpty()) boundSessions.size else boundSessionCount
     val isEffectiveSticky = strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION
-    val isStickyBound = isEffectiveSticky && boundSessionCount > 0
-    val isStickyIdle = isEffectiveSticky && isInPool && boundSessionCount == 0
+    val isStickyBound = isEffectiveSticky && effectiveBoundCount > 0
+    val isStickyIdle = isEffectiveSticky && isInPool && effectiveBoundCount == 0
 
     // 1. 卡片整体背景 (与全局所有页面卡片严格保持一致)
     val targetCardBg = StudioGlassTokens.cardBackgroundColor(isDark)
@@ -415,36 +418,14 @@ fun StudioAccountCard(
                         }
 
                         // 会话隔离下，若宿主主账号也分配绑定了会话，一并展示绑定会话数
-                        if (isEffectiveSticky && boundSessionCount > 0) {
-                            StudioTooltip(
-                                text = s.accountsBadgeSessionBoundTooltip(boundSessionCount),
-                                positioning = TooltipAnchorPosition.Below
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.55f else 0.75f),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f))
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Link,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            modifier = Modifier.size(10.dp)
-                                        )
-                                        Text(
-                                            text = s.accountsBadgeSessionBound(boundSessionCount),
-                                            fontSize = StudioDesignTokens.TextSize.badge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                                        )
-                                    }
-                                }
-                            }
+                        if (isEffectiveSticky && effectiveBoundCount > 0) {
+                            SessionBoundBadge(
+                                boundSessions = boundSessions,
+                                boundSessionCount = effectiveBoundCount,
+                                isDark = isDark,
+                                onNavigateToSession = onNavigateToSession,
+                                s = s
+                            )
                         }
                     }
 
@@ -498,56 +479,14 @@ fun StudioAccountCard(
                                 }
                             }
                             isEffectiveSticky -> {
-                                if (boundSessionCount > 0) {
-                                    StudioTooltip(
-                                        text = s.accountsBadgeSessionBoundTooltip(boundSessionCount),
-                                        positioning = TooltipAnchorPosition.Below
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.55f else 0.75f),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f))
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.Link,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                    modifier = Modifier.size(10.dp)
-                                                )
-                                                Text(
-                                                    text = s.accountsBadgeSessionBound(boundSessionCount),
-                                                    fontSize = StudioDesignTokens.TextSize.badge,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                                )
-                                            }
-                                        }
-                                    }
-                                } else if (isStickyIdle) {
-                                    val standbyBadgeStyle = StudioBadgeColors.relayStandbyBadge(isDark)
-                                    StudioTooltip(
-                                        text = s.accountsBadgeStandbyIdleTooltip,
-                                        positioning = TooltipAnchorPosition.Below
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                                            color = standbyBadgeStyle.bg,
-                                            border = BorderStroke(1.dp, standbyBadgeStyle.border)
-                                        ) {
-                                            Text(
-                                                text = s.accountsBadgeStandbyIdle,
-                                                fontSize = StudioDesignTokens.TextSize.badge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = standbyBadgeStyle.text,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
+                                if (effectiveBoundCount > 0) {
+                                    SessionBoundBadge(
+                                        boundSessions = boundSessions,
+                                        boundSessionCount = effectiveBoundCount,
+                                        isDark = isDark,
+                                        onNavigateToSession = onNavigateToSession,
+                                        s = s
+                                    )
                                 }
                             }
                             relayStandbyLabel != null -> {
@@ -967,3 +906,107 @@ private fun servingBorder(
         }
     }
 }
+
+/**
+ * 账号卡片右上角绑定的会话徽章（支持悬浮展示会话标题与点击跳转到会话管理高亮）
+ */
+@Composable
+private fun SessionBoundBadge(
+    boundSessions: List<Pair<String, String>>,
+    boundSessionCount: Int,
+    isDark: Boolean,
+    onNavigateToSession: ((String) -> Unit)?,
+    s: com.yuzhiqiang.antigravity.i18n.Strings
+) {
+    val count = if (boundSessions.isNotEmpty()) boundSessions.size else boundSessionCount
+    if (count <= 0) return
+
+    val tooltipText = remember(boundSessions, count, s) {
+        if (boundSessions.isEmpty()) {
+            s.accountsBadgeSessionBoundTooltip(count)
+        } else if (boundSessions.size == 1) {
+            val (sid, title) = boundSessions.first()
+            val displayTitle = title.takeIf { it.isNotBlank() } ?: sid
+            if (onNavigateToSession != null) {
+                "$displayTitle\n${s.accountsClickToViewSession}"
+            } else {
+                displayTitle
+            }
+        } else {
+            buildString {
+                append(s.accountsBadgeSessionBoundTooltip(count))
+                append(":\n")
+                boundSessions.take(5).forEach { (_, title) ->
+                    append("• ")
+                    append(title.take(30))
+                    append("\n")
+                }
+                if (boundSessions.size > 5) {
+                    append("... 等 ${boundSessions.size} 个会话\n")
+                }
+                if (onNavigateToSession != null) {
+                    append(s.accountsClickToViewSession)
+                }
+            }.trimEnd()
+        }
+    }
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val isClickable = onNavigateToSession != null && boundSessions.isNotEmpty()
+
+    val bg = if (isClickable && isHovered) {
+        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.85f else 0.95f)
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.55f else 0.75f)
+    }
+    val border = if (isClickable && isHovered) {
+        MaterialTheme.colorScheme.secondary.copy(alpha = 0.85f)
+    } else {
+        MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f)
+    }
+
+    StudioTooltip(
+        text = tooltipText,
+        positioning = TooltipAnchorPosition.Below
+    ) {
+        Surface(
+            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+            color = bg,
+            border = BorderStroke(1.dp, border),
+            modifier = if (isClickable) {
+                Modifier
+                    .hoverable(interactionSource)
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null
+                    ) {
+                        onNavigateToSession(boundSessions.first().first)
+                    }
+            } else {
+                Modifier.hoverable(interactionSource)
+            }
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Link,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(10.dp)
+                )
+                Text(
+                    text = s.accountsBadgeSessionBound(count),
+                    fontSize = StudioDesignTokens.TextSize.badge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+        }
+    }
+}
+
