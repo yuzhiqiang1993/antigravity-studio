@@ -517,13 +517,15 @@ class AccountDelegate(
     }
 
     /**
-     * 获取所有需要高频轮询的活跃账号列表（包含宿主正在登录的主账号与接力账号，接力账号与登录账号保持相同刷新周期）
+     * 获取所有需要高频轮询的活跃账号列表（包含宿主正在登录的主账号、会话中账号与接力账号，保持相同的高频刷新周期）
      */
     fun currentActiveAccounts(): List<AccountInfo> {
         val list = currentHostActiveAccounts().toMutableList()
         val hostIds = list.map { it.id }.toSet()
-        val servingIds = servingAccountIdsProvider?.invoke().orEmpty() - hostIds
-        list.addAll(accountStore.currentAccounts().filter { it.id in servingIds })
+        val externalServingIds = servingAccountIdsProvider?.invoke().orEmpty()
+        val realtimeActiveIds = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.activeServingAccountIds.value
+        val allServingIds = (externalServingIds + realtimeActiveIds) - hostIds
+        list.addAll(accountStore.currentAccounts().filter { it.id in allServingIds })
         val backups = backupAccountsProvider?.invoke().orEmpty()
         list.addAll(backups)
         return list.distinctBy { it.id }

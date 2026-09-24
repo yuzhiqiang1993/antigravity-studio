@@ -119,6 +119,28 @@ class AccountRelayPriorityAndRefreshTest {
         currentServingIds = setOf(accountRelay.id)
         assertEquals(setOf(accountApp.id, accountIde.id, accountRelay.id), accountDelegate.currentActiveAccounts().map { it.id }.toSet())
 
+        // 验证：当会话中账号处于 ActivityRecorder 活跃服务态时，自动纳入高频活跃刷新列表
+        val logId = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.startActivity(
+            method = "POST",
+            path = "/v1internal:streamGenerateContent",
+            providerName = "Official Cloud Code",
+            isOfficialPassthrough = true,
+            sessionId = "session-test-active",
+            routedAccountId = accountIdle.id
+        )
+        try {
+            val accountsWithActiveServing = accountDelegate.currentActiveAccounts()
+            assertTrue(accountsWithActiveServing.any { it.id == accountIdle.id }, "处于活跃会话中的账号必须作为活跃账号跟随高频周期刷新")
+        } finally {
+            com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.finishActivity(
+                id = logId,
+                statusCode = 200,
+                durationMs = 50L,
+                sessionId = "session-test-active",
+                routedAccountId = accountIdle.id
+            )
+            com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.clear()
+        }
     }
 
     @Test

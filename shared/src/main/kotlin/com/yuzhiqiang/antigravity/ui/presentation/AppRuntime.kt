@@ -132,7 +132,12 @@ class AppRuntime(
         oauthAuthUrlFlow = _oauthAuthUrl,
         onRefreshHostStatus = { hostDelegate.refreshHostStatus(actualProxyPort.value) },
         onFetchOfficialModels = providerModelDelegate::fetchOfficialModels,
-        servingAccountIdsProvider = { accountPoolManager.hostServingAccounts.value.values.toSet() },
+        servingAccountIdsProvider = {
+            val hostServing = accountPoolManager.hostServingAccounts.value.values.toSet()
+            val sessionServing = accountPoolManager.sessionServingAccounts.value.values.toSet()
+            val activeServing = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.activeServingAccountIds.value
+            hostServing + sessionServing + activeServing
+        },
         backupAccountsProvider = { accountPoolManager.getTopRelayBackupAccounts() }
     )
 
