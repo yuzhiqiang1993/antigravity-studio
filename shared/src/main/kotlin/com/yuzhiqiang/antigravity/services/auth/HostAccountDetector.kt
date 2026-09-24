@@ -415,16 +415,16 @@ object HostAccountDetector {
     fun parseProfileFromUserStatusRaw(raw: String): IdeAccountProfile? {
         try {
             val topBytes = Base64.getDecoder().decode(raw.trim())
-            val l1Fields = ProtobufExtractor.readFields(topBytes)
+            val l1Fields = ProtobufCodec.readFields(topBytes)
 
             for (f1 in l1Fields) {
                 val b1 = f1.bytesValue ?: continue
-                val l2Fields = ProtobufExtractor.readFields(b1)
+                val l2Fields = ProtobufCodec.readFields(b1)
 
                 // 检查 Level 2 的 Field 2 (Length-delimited)
                 for (f2 in l2Fields) {
                     val b2 = f2.bytesValue ?: continue
-                    val l3Fields = ProtobufExtractor.readFields(b2)
+                    val l3Fields = ProtobufCodec.readFields(b2)
 
                     for (f3 in l3Fields) {
                         val b3 = f3.bytesValue ?: continue
@@ -437,7 +437,7 @@ object HostAccountDetector {
                         }
 
                         if (innerBytes != null && innerBytes.isNotEmpty()) {
-                            val l4Fields = ProtobufExtractor.readFields(innerBytes)
+                            val l4Fields = ProtobufCodec.readFields(innerBytes)
                             var foundEmail: String? = null
                             var foundName: String? = null
                             var foundAvatar: String? = null

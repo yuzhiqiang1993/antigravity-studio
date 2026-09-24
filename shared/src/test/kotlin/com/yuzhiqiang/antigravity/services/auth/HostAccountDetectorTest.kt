@@ -11,8 +11,8 @@ class HostAccountDetectorTest {
     fun testProtobufEncoderAndRoundtrip() {
         val targetEmail = "fixture-user@example.invalid"
         val targetName = "Fixture User"
-        val payload = ProtobufEncoder.createMinimalUssStatus(targetEmail, targetName)
-        val unifiedTopic = ProtobufEncoder.createUnifiedStateEntry("userStatusSentinelKey", payload)
+        val payload = ProtobufCodec.createMinimalUssStatus(targetEmail, targetName)
+        val unifiedTopic = ProtobufCodec.createUnifiedStateEntry("userStatusSentinelKey", payload)
 
         val decodedProfile = HostAccountDetector.parseProfileFromUserStatusRaw(unifiedTopic)
         assertNotNull(decodedProfile, "Protobuf 解码应该成功")

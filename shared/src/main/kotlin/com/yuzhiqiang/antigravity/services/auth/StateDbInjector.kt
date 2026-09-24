@@ -63,20 +63,20 @@ object StateDbInjector {
     }
 
     private fun buildUpdateEntries(account: AccountInfo): List<Pair<String, String>> {
-        val oauthPayload = ProtobufEncoder.createOAuthInfo(
+        val oauthPayload = ProtobufCodec.createOAuthInfo(
             accessToken = account.tokens.accessToken,
             refreshToken = account.tokens.refreshToken,
             expirySeconds = account.tokens.expiryTimestamp,
             email = account.email,
             idToken = account.tokens.idToken
         )
-        val oauthTopic = ProtobufEncoder.createUnifiedStateEntry("oauthTokenInfoSentinelKey", oauthPayload)
+        val oauthTopic = ProtobufCodec.createUnifiedStateEntry("oauthTokenInfoSentinelKey", oauthPayload)
 
-        val userStatusPayload = ProtobufEncoder.createMinimalUssStatus(
+        val userStatusPayload = ProtobufCodec.createMinimalUssStatus(
             email = account.email,
             name = account.profile.name
         )
-        val userStatusTopic = ProtobufEncoder.createUnifiedStateEntry("userStatusSentinelKey", userStatusPayload)
+        val userStatusTopic = ProtobufCodec.createUnifiedStateEntry("userStatusSentinelKey", userStatusPayload)
         return listOf(
             "antigravityUnifiedStateSync.oauthToken" to oauthTopic,
             "antigravityUnifiedStateSync.userStatus" to userStatusTopic,
