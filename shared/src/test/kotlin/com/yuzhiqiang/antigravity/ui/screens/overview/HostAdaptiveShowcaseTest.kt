@@ -49,7 +49,7 @@ class HostAdaptiveShowcaseTest {
     }
 
     @Test
-    fun testMultiInstalledHostsClusteringAndSorting() {
+    fun testMultiInstalledHostsClusteringAndStableOrder() {
         val cards = listOf(
             createDummyCard("IDE", HostType.IDE, isInstalled = true, isRunning = false, isProxyActive = false),
             createDummyCard("VS Code", HostType.EXTENSION, isInstalled = true, isRunning = true, isProxyActive = true, actionLabel = "Restart"),
@@ -57,15 +57,12 @@ class HostAdaptiveShowcaseTest {
             createDummyCard("CLI", HostType.CLI, isInstalled = false)
         )
 
-        val installedHosts = cards.filter { it.isInstalled }.sortedWith(
-            compareByDescending<HostCardData> { it.isProxyActive }
-                .thenByDescending { it.actionLabel == "Restart" }
-        )
+        val installedHosts = cards.filter { it.isInstalled }
         val availableHosts = cards.filter { !it.isInstalled }
 
         assertEquals(2, installedHosts.size)
-        assertEquals("VS Code", installedHosts.first().title, "Active proxy host must be sorted first")
-        assertEquals("IDE", installedHosts[1].title)
+        assertEquals("IDE", installedHosts.first().title, "Installed hosts must preserve original stable order")
+        assertEquals("VS Code", installedHosts[1].title)
         assertEquals(2, availableHosts.size, "Remaining 2 hosts should be placed in collapsible discovery section")
     }
 
@@ -86,24 +83,23 @@ class HostAdaptiveShowcaseTest {
     }
 
     @Test
-    fun testFullInstalledHosts() {
+    fun testFullInstalledHostsStableOrder() {
         val cards = listOf(
+            createDummyCard("App", HostType.APP, isInstalled = true, isRunning = true, isProxyActive = true),
             createDummyCard("IDE", HostType.IDE, isInstalled = true, isRunning = false, isProxyActive = false),
             createDummyCard("VS Code", HostType.EXTENSION, isInstalled = true, isRunning = true, isProxyActive = true, actionLabel = "Restart"),
-            createDummyCard("App", HostType.APP, isInstalled = true, isRunning = true, isProxyActive = true),
             createDummyCard("CLI", HostType.CLI, isInstalled = true, isRunning = false, isProxyActive = false)
         )
 
-        val installedHosts = cards.filter { it.isInstalled }.sortedWith(
-            compareByDescending<HostCardData> { it.isProxyActive }
-                .thenByDescending { it.actionLabel == "Restart" }
-        )
+        val installedHosts = cards.filter { it.isInstalled }
         val availableHosts = cards.filter { !it.isInstalled }
 
         assertEquals(4, installedHosts.size)
         assertTrue(availableHosts.isEmpty())
-        assertTrue(installedHosts[0].isProxyActive)
-        assertTrue(installedHosts[1].isProxyActive)
+        assertEquals("App", installedHosts[0].title)
+        assertEquals("IDE", installedHosts[1].title)
+        assertEquals("VS Code", installedHosts[2].title)
+        assertEquals("CLI", installedHosts[3].title)
     }
 
     @Test

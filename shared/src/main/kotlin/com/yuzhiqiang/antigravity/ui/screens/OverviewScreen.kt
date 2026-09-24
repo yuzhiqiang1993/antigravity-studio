@@ -360,12 +360,9 @@ fun OverviewScreen(
             )
         }
 
-        // 区分已安装与未安装宿主（运行中或已接入优先排在前列）
+        // 区分已安装与未安装宿主（保持稳定固定顺序，避免操作或状态变化时卡片跳动）
         val installedHosts = remember(hostCardItems) {
-            hostCardItems.filter { it.isInstalled }.sortedWith(
-                compareByDescending<HostCardData> { it.isProxyActive }
-                    .thenByDescending { it.actionLabel == s.hostRestart }
-            )
+            hostCardItems.filter { it.isInstalled }
         }
         val availableHosts = remember(hostCardItems) {
             hostCardItems.filter { !it.isInstalled }
