@@ -299,36 +299,6 @@ object AntigravityRequestParser {
         toolResults: MutableList<NeutralContent.ToolResult>
     ) {
         val partObject = part.jsonObjectOrNull() ?: return
-        val text = partObject.stringValue("text")
-        val thought = partObject.booleanValue("thought") == true
-        val signature = partObject.stringValue("thoughtSignature", "thought_signature")
-        if (text != null || thought || signature != null) {
-            if (thought || signature != null) {
-                val previous = blocks.lastOrNull() as? NeutralContent.Thinking
-                if (previous != null) {
-                    blocks[blocks.lastIndex] = previous.copy(
-                        text = previous.text + text.orEmpty(),
-                        signature = signature ?: previous.signature
-                    )
-                } else {
-                    blocks.add(NeutralContent.Thinking(text.orEmpty(), signature))
-                }
-            } else {
-                blocks.add(NeutralContent.Text(text.orEmpty()))
-            }
-            return
-        }
-
-        val inline = partObject.objectValue("inlineData", "inline_data")
-        if (inline != null) {
-            blocks.add(
-                NeutralContent.Image(
-                    mimeType = inline.stringValue("mimeType", "mime_type") ?: "application/octet-stream",
-                    base64Data = inline.stringValue("data") ?: ""
-                )
-            )
-            return
-        }
 
         val functionCall = partObject.objectValue("functionCall", "function_call")
         if (functionCall != null) {
@@ -350,6 +320,38 @@ object AntigravityRequestParser {
             val id = pendingToolCalls.resolve(name, explicitId, messageIndex, partIndex)
             val content = functionResponse.elementValue("response", "content")?.asJsonText() ?: "{}"
             toolResults.add(NeutralContent.ToolResult(id, name.takeIf { it.isNotEmpty() }, content))
+            return
+        }
+
+        val inline = partObject.objectValue("inlineData", "inline_data")
+        if (inline != null) {
+            blocks.add(
+                NeutralContent.Image(
+                    mimeType = inline.stringValue("mimeType", "mime_type") ?: "application/octet-stream",
+                    base64Data = inline.stringValue("data") ?: ""
+                )
+            )
+            return
+        }
+
+        val text = partObject.stringValue("text")
+        val thought = partObject.booleanValue("thought") == true
+        val signature = partObject.stringValue("thoughtSignature", "thought_signature")
+        if (text != null || thought || signature != null) {
+            if (thought || signature != null) {
+                val previous = blocks.lastOrNull() as? NeutralContent.Thinking
+                if (previous != null) {
+                    blocks[blocks.lastIndex] = previous.copy(
+                        text = previous.text + text.orEmpty(),
+                        signature = signature ?: previous.signature
+                    )
+                } else {
+                    blocks.add(NeutralContent.Thinking(text.orEmpty(), signature))
+                }
+            } else {
+                blocks.add(NeutralContent.Text(text.orEmpty()))
+            }
+            return
         }
     }
 

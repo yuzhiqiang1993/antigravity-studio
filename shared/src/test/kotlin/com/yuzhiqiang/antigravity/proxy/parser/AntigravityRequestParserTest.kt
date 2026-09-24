@@ -42,4 +42,32 @@ class AntigravityRequestParserTest {
             (request.messages[0].contents[2] as NeutralContent.ToolCall).id
         )
     }
+
+    @Test
+    fun functionCallWithThoughtSignatureIsNotShadowed() {
+        val request = AntigravityRequestParser.parse(
+            """
+            {
+              "model":"gemini-2.5-pro",
+              "contents":[{
+                "role":"model",
+                "parts":[
+                  {
+                    "thoughtSignature":"sig_123",
+                    "functionCall":{
+                      "name":"execute_command",
+                      "args":{"command":"ls"}
+                    }
+                  }
+                ]
+              }]
+            }
+            """.trimIndent()
+        ).getOrThrow()
+
+        val toolCall = request.messages[0].contents.single() as NeutralContent.ToolCall
+        assertEquals("execute_command", toolCall.functionName)
+        assertEquals("""{"command":"ls"}""", toolCall.argumentsJson)
+        assertEquals("call_0_0", toolCall.id)
+    }
 }
