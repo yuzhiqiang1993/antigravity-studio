@@ -24,10 +24,12 @@ import androidx.compose.ui.graphics.painter.Painter
 import antigravity_studio.shared.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
@@ -136,7 +138,7 @@ fun StudioAccountCard(
     val cardInteractionSource = remember { MutableInteractionSource() }
     val isCardHovered by cardInteractionSource.collectIsHoveredAsState()
 
-    val isSelected = isAnyActive || isRealFailoverServing || isRoundRobinPoolMember || isStickyBound || relayStandbyLabel != null
+    val isSelected = isAnyActive || isActivelyServing || isRealFailoverServing || isRoundRobinPoolMember || isStickyBound || relayStandbyLabel != null
 
     val targetBorderWidth = if (isSelected) {
         StudioGlassTokens.activeBorderWidth
@@ -172,6 +174,7 @@ fun StudioAccountCard(
         isRealFailoverServing -> status.success.copy(alpha = if (isCardHovered) 0.85f else 0.55f) // 接力中: 绿色高亮流光边框
         isStickyBound -> MaterialTheme.colorScheme.secondary.copy(alpha = if (isCardHovered) 0.75f else 0.45f) // 会话隔离绑定: 稳态青蓝
         isRoundRobinPoolMember -> MaterialTheme.colorScheme.primary.copy(alpha = if (isCardHovered) 0.70f else 0.40f) // 负载均衡在池: 稳态微蓝紫
+        isActivelyServing -> MaterialTheme.colorScheme.primary.copy(alpha = if (isCardHovered) 0.85f else 0.65f) // 独立处于活跃服务态
         relayStandbyLabel != null || isStickyIdle -> {
             // 待命候补 / 会话待分配账号: 优雅灰色边框
             if (isDark) {
@@ -205,6 +208,26 @@ fun StudioAccountCard(
 
     val displayEmail = if (isPrivacyMode) account.maskedEmail() else account.email
 
+    // 活跃呼吸动效 (Breathing Glow for Active Serving)
+    val breathingTransition = rememberInfiniteTransition(label = "cardBreathing")
+    val breathingCycle by breathingTransition.animateFloat(
+        initialValue = 0.035f,
+        targetValue = 0.125f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "cardBreathingCycle"
+    )
+
+    // 活跃状态切换时平滑淡入/淡出呼吸 (350ms 优雅过渡)
+    val activeBreathingAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isActivelyServing) breathingCycle else 0f,
+        animationSpec = androidx.compose.animation.core.tween(durationMillis = 350),
+        label = "activeBreathingAlpha"
+    )
+    val breathingColor = MaterialTheme.colorScheme.primary
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -225,6 +248,23 @@ fun StudioAccountCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    if (activeBreathingAlpha > 0.001f) {
+                        Modifier.drawBehind {
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        breathingColor.copy(alpha = activeBreathingAlpha * 1.25f),
+                                        breathingColor.copy(alpha = activeBreathingAlpha * 0.40f),
+                                        Color.Transparent
+                                    ),
+                                    startY = 0f,
+                                    endY = size.height * 0.85f
+                                )
+                            )
+                        }
+                    } else Modifier
+                )
                 .padding(StudioDesignTokens.Padding.cardInner),
             verticalArrangement = Arrangement.spacedBy(StudioDesignTokens.Padding.spaceBetweenRows)
         ) {
@@ -815,53 +855,110 @@ private fun StudioCardActionButton(
 
 
 @Composable
-private fun servingBorder(): Modifier {
-    val phase = rememberInfiniteTransition(label = "servingBorder").animateFloat(
-        initialValue = 1f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing)),
+private fun servingBorder(
+    primaryColor: Color = MaterialTheme.colorScheme.primary,
+    accentColor: Color = MaterialTheme.colorScheme.tertiary
+): Modifier {
+    val infiniteTransition = rememberInfiniteTransition(label = "servingBorder")
+    val phase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
         label = "servingBorderPhase"
     )
-    val color = MaterialTheme.colorScheme.primary
     val radius = StudioDesignTokens.CornerRadius.card
     return Modifier.drawWithCache {
-        val coreWidth = 2.dp.toPx()
-        val glowWidth = 6.dp.toPx()
-        val inset = glowWidth / 2
+        val coreStrokeWidth = 2.dp.toPx()
+        val glowStrokeWidth = 7.dp.toPx()
+        val inset = coreStrokeWidth / 2f
         val path = Path().apply {
-            addRoundRect(RoundRect(
-                left = inset, top = inset,
-                right = size.width - inset, bottom = size.height - inset,
-                cornerRadius = CornerRadius((radius.toPx() - inset).coerceAtLeast(0f))
-            ))
+            addRoundRect(
+                RoundRect(
+                    left = inset,
+                    top = inset,
+                    right = size.width - inset,
+                    bottom = size.height - inset,
+                    cornerRadius = CornerRadius((radius.toPx() - inset).coerceAtLeast(0f))
+                )
+            )
         }
         val measure = PathMeasure().apply { setPath(path, true) }
-        val len = measure.length
-        val segCount = 16
-        val segSpacing = 0.008f   // 段间距（路径比例）
-        val segLength = 0.018f    // 每段长度（路径比例）
+        val totalLength = measure.length
+
+        // 流光长度占总周长比例 (约 24% 的大气彗尾)
+        val beamRatio = 0.24f
+        val totalBeamLength = totalLength * beamRatio
+        // 无缝微元切片数 (连续采样，杜绝间断锯齿)
+        val sliceCount = 32
+        val sliceLength = totalBeamLength / sliceCount
+
         val segment = Path()
+
         onDrawWithContent {
             drawContent()
-            val p = phase.value
-            repeat(segCount) { index ->
-                val progress = (index + 1f) / segCount
-                val alpha = progress * progress  // 二次曲线：尾部淡入，头部骤亮
-                val start = (p + (segCount - 1 - index) * segSpacing) % 1f * len
-                val end = start + len * segLength
 
-                segment.reset()
-                measure.getSegment(start, minOf(end, len), segment)
-                if (end > len) {
-                    measure.getSegment(0f, end - len, segment)
+            fun drawSubPath(startDist: Float, endDist: Float, strokeColor: Color, strokeWidth: Float) {
+                if (startDist < endDist) {
+                    segment.reset()
+                    measure.getSegment(startDist, endDist, segment)
+                    drawPath(segment, strokeColor, style = Stroke(strokeWidth, cap = StrokeCap.Round))
+                } else {
+                    // 跨越终点无缝回到起点
+                    segment.reset()
+                    measure.getSegment(startDist, totalLength, segment)
+                    drawPath(segment, strokeColor, style = Stroke(strokeWidth, cap = StrokeCap.Round))
+                    segment.reset()
+                    measure.getSegment(0f, endDist, segment)
+                    drawPath(segment, strokeColor, style = Stroke(strokeWidth, cap = StrokeCap.Round))
                 }
+            }
 
-                // 外发光层：宽、低透明度，营造辉光
-                drawPath(segment, color.copy(alpha = alpha * 0.25f),
-                    style = Stroke(glowWidth, cap = StrokeCap.Round))
-                // 核心光带：窄、高透明度，清晰锐利
-                drawPath(segment, color.copy(alpha = alpha * 0.9f),
-                    style = Stroke(coreWidth, cap = StrokeCap.Round))
+            val head = (phase * totalLength) % totalLength
+
+            // 顺时针巡航：从 tail (i=0) 到 head (i=sliceCount-1)
+            for (i in 0 until sliceCount) {
+                // progress: 0f (彗尾尾梢) -> 1f (彗星头部)
+                val progress = (i + 1f) / sliceCount
+                // 3次幂非线性曲线：尾部如轻烟般薄雾淡入，头部迅速凝聚高光
+                val intensity = progress * progress * progress
+                val beamColor = lerp(accentColor, primaryColor, progress)
+
+                // 紧密无缝咬合的切片区间
+                val distFromHeadStart = (sliceCount - i) * sliceLength
+                val distFromHeadEnd = (sliceCount - 1 - i) * sliceLength
+
+                val startDist = ((head - distFromHeadStart) % totalLength + totalLength) % totalLength
+                val endDist = ((head - distFromHeadEnd) % totalLength + totalLength) % totalLength
+
+                // 1. 底层：环境柔和漫射光晕 (Ambient Glow)
+                drawSubPath(
+                    startDist = startDist,
+                    endDist = endDist,
+                    strokeColor = beamColor.copy(alpha = intensity * 0.35f),
+                    strokeWidth = glowStrokeWidth
+                )
+
+                // 2. 顶层：清晰顺滑核心流光轨 (Core Beam)
+                drawSubPath(
+                    startDist = startDist,
+                    endDist = endDist,
+                    strokeColor = beamColor.copy(alpha = intensity * 0.95f),
+                    strokeWidth = coreStrokeWidth
+                )
+
+                // 3. 彗核聚焦高光 (Head Sparkle): 最尖端叠加纯净微白亮辉
+                if (i >= sliceCount - 2) {
+                    val sparkleAlpha = (i - (sliceCount - 3)) / 2f
+                    drawSubPath(
+                        startDist = startDist,
+                        endDist = endDist,
+                        strokeColor = Color.White.copy(alpha = sparkleAlpha * 0.85f),
+                        strokeWidth = coreStrokeWidth
+                    )
+                }
             }
         }
     }

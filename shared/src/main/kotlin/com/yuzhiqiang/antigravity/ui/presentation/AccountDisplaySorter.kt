@@ -30,7 +30,8 @@ object AccountDisplaySorter {
         boundAccountCounts: Map<String, Int> = emptyMap(),
         poolAccountIds: Set<String> = emptySet(),
         currentlyActiveAccountIds: Set<String> = emptySet(),
-        accountLastActiveTime: Map<String, Long> = emptyMap()
+        accountLastActiveTime: Map<String, Long> = emptyMap(),
+        activeAccountStartTimes: Map<String, Long> = emptyMap()
     ): List<AccountInfo> {
         val query = searchQuery.trim().lowercase()
         val list = if (query.isEmpty()) {
@@ -65,42 +66,23 @@ object AccountDisplaySorter {
             return 3
         }
 
-        /**
-         * 调度消耗额度优先级打分：
-         * 数字越小，代表展示优先级越高。
-         *
-         * 核心铁律：
-         * 1. 已登录宿主账号永远第一优先级置顶 (Rank 0..3)
-         * 2. 当前正在处理请求消耗额度的活跃账号紧随其后 (Rank 10，跑马灯亮起)
-         * 3. 曾经被使用过/活跃过的账号保持在前面 (Rank 15)，会话结束后原地不动，不回退
-         * 4. 其余未使用的候选账号与池内成员排在后面 (Rank 20..30)
-         * 5. 未在池账号最后 (Rank 50)
-         */
         fun servingConsumptionRank(acc: AccountInfo): Int {
-            // 1. 目前已登录的宿主账号永远第一优先级置顶
             if (isHost(acc)) {
                 return hostRank(acc)
             }
-
-            // 2. 当前正在处理请求消耗额度（跑马灯活跃中）的账号，排在宿主之后最高优先级
-            if (acc.id in currentlyActiveAccountIds) {
+            if (acc.id in currentlyActiveAccountIds || (isRelayEnabled && strategy == AccountPoolRelayStrategy.FAILOVER_RELAY && acc.id in activeServingAccountIds)) {
                 return 10
             }
-
-            // 3. 曾经活跃过（使用过）的账号：紧随活跃账号之后，保持在前面不回退！
             val lastActive = accountLastActiveTime[acc.id] ?: 0L
             if (lastActive > 0L) {
                 return 15
             }
-
             if (!isRelayEnabled) {
                 return 50
             }
-
             return when (strategy) {
                 AccountPoolRelayStrategy.FAILOVER_RELAY -> {
                     when {
-                        acc.id in activeServingAccountIds -> 10
                         acc.id in standbyAccountIds -> 20
                         acc.id in effectivePoolAccountIds -> 30
                         else -> 50
@@ -129,14 +111,45 @@ object AccountDisplaySorter {
 
         return when (sortMode) {
             AccountsSortMode.DEFAULT -> {
-                list.sortedWith(
-                    compareBy<AccountInfo> { servingConsumptionRank(it) }
-                        .thenByDescending { accountLastActiveTime[it.id] ?: 0L } // 最近活跃时间倒序（越新使用的越靠前）
-                        .thenByDescending { getBoundCount(it) } // 会话隔离下，绑定会话数多的排更前
-                        .thenByDescending { it.isActive }
-                        .thenByDescending { quotas[it.id]?.lowestQuotaPct() ?: 0 }
-                        .thenBy { it.addedAt }
-                )
+                list.sortedWith { a, b ->
+                    val rankA = servingConsumptionRank(a)
+                    val rankB = servingConsumptionRank(b)
+                    if (rankA != rankB) {
+                        return@sortedWith rankA.compareTo(rankB)
+                    }
+
+                    when (rankA) {
+                        0, 1, 2, 3 -> {
+                            // 宿主内部: 按 hostRank (IDE&CLI > IDE > CLI > Default)
+                            val rankCmp = hostRank(a).compareTo(hostRank(b))
+                            if (rankCmp != 0) rankCmp else a.id.compareTo(b.id)
+                        }
+                        10 -> {
+                            // 当前活跃账号内部: 先命中的在前面，后命中的在后面 (升序 ASC)
+                            val startA = activeAccountStartTimes[a.id] ?: (accountLastActiveTime[a.id] ?: Long.MAX_VALUE)
+                            val startB = activeAccountStartTimes[b.id] ?: (accountLastActiveTime[b.id] ?: Long.MAX_VALUE)
+                            val startCmp = startA.compareTo(startB)
+                            if (startCmp != 0) startCmp else a.id.compareTo(b.id)
+                        }
+                        15 -> {
+                            // 曾活跃等待账号内部: 越晚结束/越新使用的在越前面 (降序 DESC)
+                            val lastA = accountLastActiveTime[a.id] ?: 0L
+                            val lastB = accountLastActiveTime[b.id] ?: 0L
+                            val lastCmp = lastB.compareTo(lastA)
+                            if (lastCmp != 0) lastCmp else a.id.compareTo(b.id)
+                        }
+                        18 -> {
+                            // 会话隔离绑定账号: 绑定会话数多的排更前
+                            val boundCmp = getBoundCount(b).compareTo(getBoundCount(a))
+                            if (boundCmp != 0) boundCmp else a.addedAt.compareTo(b.addedAt)
+                        }
+                        else -> {
+                            // 待命/在池/普通账号内部: 绝对稳定！按添加时间升序与 ID 排序，彻底杜绝跳动
+                            val addedCmp = a.addedAt.compareTo(b.addedAt)
+                            if (addedCmp != 0) addedCmp else a.id.compareTo(b.id)
+                        }
+                    }
+                }
             }
 
             AccountsSortMode.QUOTA_DESC -> {

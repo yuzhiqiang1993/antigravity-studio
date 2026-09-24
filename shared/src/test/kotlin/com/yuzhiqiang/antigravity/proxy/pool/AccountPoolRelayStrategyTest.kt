@@ -594,8 +594,8 @@ class AccountPoolRelayStrategyTest {
         assertNotNull(subagentServing)
         assertEquals(parentServing.id, subagentServing.id, "子代理会话必须优先继承宿主父会话的绑定账号")
 
-        // 验证两者都正确在映射表中指向同一个账号
+        // 验证父会话在映射表中正确记录绑定，而子代理穿透后不在映射表中产生冗余独立条目
         assertEquals(parentServing.id, poolManager.sessionServingAccounts.value["$parentSessionId:gemini"])
-        assertEquals(parentServing.id, poolManager.sessionServingAccounts.value["$subagentSessionId:gemini"])
+        kotlin.test.assertNull(poolManager.sessionServingAccounts.value["$subagentSessionId:gemini"], "子代理会话穿透为父会话维度，严禁在映射表中产生冗余独立条目")
     }
 }

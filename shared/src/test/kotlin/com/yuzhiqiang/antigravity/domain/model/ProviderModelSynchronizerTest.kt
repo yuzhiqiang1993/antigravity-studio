@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.domain.model
 
+import com.yuzhiqiang.antigravity.domain.service.ProviderModelSynchronizer
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -439,5 +439,88 @@ class AccountDisplaySorterTest {
         )
         assertEquals("host@example.com", sortedRoundRobin[0].email, "ROUND_ROBIN 下宿主账号必须排在最前方")
     }
+
+    @Test
+    fun testUserScenarioActiveAndWaitingOrderRetention() {
+        val acc1 = createDummyAccount("1", "acc1@test.com", addedAt = 100)
+        val acc2 = createDummyAccount("2", "acc2@test.com", addedAt = 200)
+        val acc3 = createDummyAccount("3", "acc3@test.com", addedAt = 300)
+        val acc4 = createDummyAccount("4", "acc4@test.com", addedAt = 400)
+        val acc5 = createDummyAccount("5", "acc5@test.com", addedAt = 500)
+        val acc6 = createDummyAccount("6", "acc6@test.com", addedAt = 600)
+        val acc7 = createDummyAccount("7", "acc7@test.com", addedAt = 700)
+        val acc8 = createDummyAccount("8", "acc8@test.com", addedAt = 800)
+        val acc9 = createDummyAccount("9", "acc9@test.com", addedAt = 900)
+        val acc10 = createDummyAccount("10", "acc10@test.com", addedAt = 1000)
+
+        val accounts = listOf(acc1, acc2, acc3, acc4, acc5, acc6, acc7, acc8, acc9, acc10)
+
+        fun sort(
+            activeIds: Set<String>,
+            lastTimes: Map<String, Long>,
+            startTimes: Map<String, Long>,
+            quotas: Map<String, com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot> = emptyMap()
+        ): List<AccountInfo> {
+            return AccountDisplaySorter.calculateDisplayAccounts(
+                accounts = accounts,
+                searchQuery = "",
+                sortMode = AccountsSortMode.DEFAULT,
+                quotas = quotas,
+                effectiveHostAccount = acc1,
+                ideActiveEmail = "acc1@test.com",
+                appCliActiveEmail = "acc2@test.com",
+                isRelayEnabled = true,
+                topRelayAccounts = emptyList(),
+                currentlyActiveAccountIds = activeIds,
+                accountLastActiveTime = lastTimes,
+                activeAccountStartTimes = startTimes
+            )
+        }
+
+        // 场景 1: 会话命中了账号 6 -> 账号 6 换到第 3 位 (紧随两个宿主之后)
+        val step1 = sort(
+            activeIds = setOf("6"),
+            lastTimes = mapOf("6" to 1000L),
+            startTimes = mapOf("6" to 1000L)
+        )
+        assertEquals("acc1@test.com", step1[0].email)
+        assertEquals("acc2@test.com", step1[1].email)
+        assertEquals("acc6@test.com", step1[2].email, "账号 6 命中活跃时必须排在第 3 位")
+
+        // 场景 2: 账号 6 会话结束后 -> 依然在第 3 位，不回到第 6 位
+        val step2 = sort(
+            activeIds = emptySet(),
+            lastTimes = mapOf("6" to 1000L),
+            startTimes = emptyMap()
+        )
+        assertEquals("acc6@test.com", step2[2].email, "账号 6 结束后必须依然保持在第 3 位")
+
+        // 场景 3: 账号 6 正在活跃 (第 3 位)，账号 8 又被命中 -> 账号 6 在第 3，账号 8 在第 4
+        val step3 = sort(
+            activeIds = setOf("6", "8"),
+            lastTimes = mapOf("6" to 1000L, "8" to 2000L),
+            startTimes = mapOf("6" to 1000L, "8" to 2000L)
+        )
+        assertEquals("acc6@test.com", step3[2].email, "先命中的账号 6 依然在第 3 位")
+        assertEquals("acc8@test.com", step3[3].email, "后命中的账号 8 排在第 4 位")
+
+        // 场景 4: 第 3 位的账号 6 结束了，第 4 位的账号 8 还在执行 -> 3 和 4 互换
+        val step4 = sort(
+            activeIds = setOf("8"),
+            lastTimes = mapOf("6" to 1000L, "8" to 2000L),
+            startTimes = mapOf("8" to 2000L)
+        )
+        assertEquals("acc8@test.com", step4[2].email, "仍在执行的账号 8 升至第 3 位")
+        assertEquals("acc6@test.com", step4[3].email, "已结束的账号 6 退至第 4 位")
+
+        // 场景 5: 账号 8 也结束了 -> 8 和 6 留在第 3 和第 4 位等待
+        val step5 = sort(
+            activeIds = emptySet(),
+            lastTimes = mapOf("6" to 1000L, "8" to 2000L),
+            startTimes = emptyMap()
+        )
+        assertEquals("acc8@test.com", step5[2].email, "账号 8 留在第 3 位等待")
+        assertEquals("acc6@test.com", step5[3].email, "账号 6 留在第 4 位等待")
+    }
 }
 
