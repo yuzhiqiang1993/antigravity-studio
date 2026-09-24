@@ -930,8 +930,12 @@ private fun servingBorder(
                 val distFromHeadStart = (sliceCount - i) * sliceLength
                 val distFromHeadEnd = (sliceCount - 1 - i) * sliceLength
 
-                val startDist = ((head - distFromHeadStart) % totalLength + totalLength) % totalLength
-                val endDist = ((head - distFromHeadEnd) % totalLength + totalLength) % totalLength
+                val origStart = ((head - distFromHeadStart) % totalLength + totalLength) % totalLength
+                val origEnd = ((head - distFromHeadEnd) % totalLength + totalLength) % totalLength
+
+                // 改为正向转动（沿圆角矩形外框正向/顺时针流光巡航）
+                val startDist = ((totalLength - origEnd) % totalLength + totalLength) % totalLength
+                val endDist = ((totalLength - origStart) % totalLength + totalLength) % totalLength
 
                 // 1. 底层：环境柔和漫射光晕 (Ambient Glow)
                 drawSubPath(
