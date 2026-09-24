@@ -100,16 +100,16 @@ open "desktopApp/build/compose/binaries/main-release/app/Antigravity Studio.app"
 
 ---
 
-## 四、macOS 芯片架构适配（Apple Silicon 与 Intel）
+## 四、macOS 芯片架构适配（聚焦 Apple Silicon）
 
-macOS 平台目前存在两种 CPU 架构体系，本项目在原生底层与更新分发上均已完成深度适配：
+macOS 平台目前全面聚焦 Apple Silicon 架构体系，本项目在原生底层与更新分发上进行针对性优化：
 
 1. **Apple Silicon 芯片 (M1/M2/M3/M4 系列，`arm64` / `aarch64`)**：
    - 原生 ARM64 指令集编译，享受极致的启动速度与超低功耗。
-   - 在 M 芯片 Mac 上执行打包时，自动生成 `Antigravity-Studio-1.0.0-macos-arm64.dmg`。
-2. **Intel 处理器芯片 (`x86_64` / `x64`)**：
-   - 原生 x86_64 编译，适配各类 Intel 架构 Mac。
-   - 在 Intel Mac 上执行打包时，自动生成 `Antigravity-Studio-1.0.0-macos-x64.dmg`。
+   - 执行打包时，自动生成标准发布包 `Antigravity-Studio-x.x.x-macos-arm64.dmg`。
+2. **Intel 处理器芯片 (`x86_64` / `x64`) 说明**：
+   - 官方预编译发布包自 v1.6.0 起已不再提供 Intel (x64) 独立安装包，资源全面聚焦主流 Apple Silicon 与 Windows 64 位平台。
+   - 如需在 Intel 架构 Mac 上运行，推荐通过源码自行编译构建。
 3. **客户端智能匹配下载**：
    - 客户端升级检测引擎 `ReleaseInfo.kt` 会在后台读取当前机器的 `System.getProperty("os.arch")`。
    - 当用户点击“立即下载更新”时，**自动精准下载匹配其 CPU 芯片的原生安装包**，无需用户手动辨别。
@@ -195,9 +195,8 @@ val isRelease = BuildInfo.IS_RELEASE   // true / false
 
 | 目标平台与芯片 | Runner 与 JDK 架构 | 输出核心推荐发布安装包 |
 | :--- | :--- | :--- |
-| **macOS (Apple Silicon M系列)** | `macos-14` (ARM64 JDK) | `Antigravity-Studio-1.0.0-macos-arm64.dmg` |
-| **macOS (Intel 芯片)** | `macos-14` (x64 JDK 原生交叉构建) | `Antigravity-Studio-1.0.0-macos-x64.dmg` |
-| **Windows (x64)** | `windows-latest` (x64 JDK) | `Antigravity-Studio-1.0.0-windows-x64.exe` |
+| **macOS (Apple Silicon M系列)** | `macos-14` (ARM64 JDK) | `Antigravity-Studio-x.x.x-macos-arm64.dmg` |
+| **Windows (x64)** | `windows-latest` (x64 JDK) | `Antigravity-Studio-x.x.x-windows-x64.exe` |
 
 ### 3. 一键发布新版本步骤
 
