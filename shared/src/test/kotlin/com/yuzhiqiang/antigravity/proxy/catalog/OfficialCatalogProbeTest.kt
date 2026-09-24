@@ -1,8 +1,8 @@
 package com.yuzhiqiang.antigravity.proxy.catalog
 
-import com.yuzhiqiang.antigravity.domain.model.ModelIdentityRegistryHolder
+import com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistryHolder
 import com.yuzhiqiang.antigravity.domain.model.ModelIdentityStatus
-import com.yuzhiqiang.antigravity.domain.model.ModelObservation
+import com.yuzhiqiang.antigravity.domain.service.ModelObservation
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals

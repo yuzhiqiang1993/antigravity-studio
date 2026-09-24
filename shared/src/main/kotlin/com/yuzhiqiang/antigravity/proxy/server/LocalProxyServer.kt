@@ -1,8 +1,8 @@
 package com.yuzhiqiang.antigravity.proxy.server
 
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
-import com.yuzhiqiang.antigravity.domain.model.ModelObservation
-import com.yuzhiqiang.antigravity.domain.model.resolveActivityIdentity
+import com.yuzhiqiang.antigravity.domain.service.ModelObservation
+import com.yuzhiqiang.antigravity.domain.service.resolveActivityIdentity
 import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe

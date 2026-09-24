@@ -1,5 +1,6 @@
-package com.yuzhiqiang.antigravity.domain.model
+package com.yuzhiqiang.antigravity.domain.service
 
+import com.yuzhiqiang.antigravity.domain.model.*
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 

@@ -1,9 +1,9 @@
 package com.yuzhiqiang.antigravity.data.usage
 
-import com.yuzhiqiang.antigravity.domain.model.ModelIdentityRegistryHolder
+import com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistryHolder
 import com.yuzhiqiang.antigravity.domain.model.ModelIdentityStatus
-import com.yuzhiqiang.antigravity.domain.model.ModelObservation
-import com.yuzhiqiang.antigravity.domain.model.ResolvedModelIdentity
+import com.yuzhiqiang.antigravity.domain.service.ModelObservation
+import com.yuzhiqiang.antigravity.domain.service.ResolvedModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.usage.*
 import java.time.Instant
 import java.time.LocalDate

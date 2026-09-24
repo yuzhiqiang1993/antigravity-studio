@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.domain.model.usage
 
 import com.yuzhiqiang.antigravity.domain.model.ModelIdentityStatus
-import com.yuzhiqiang.antigravity.domain.model.ModelObservation
+import com.yuzhiqiang.antigravity.domain.service.ModelObservation
 import kotlinx.serialization.Serializable
 
 /**

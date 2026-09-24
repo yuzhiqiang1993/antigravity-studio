@@ -1,8 +1,8 @@
 package com.yuzhiqiang.antigravity.data.usage
 
-import com.yuzhiqiang.antigravity.domain.model.ModelObservation
+import com.yuzhiqiang.antigravity.domain.service.ModelObservation
 import com.yuzhiqiang.antigravity.domain.model.usage.TokenEntry
-import com.yuzhiqiang.antigravity.domain.model.ModelIdentityRegistry
+import com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistry
 import kotlinx.serialization.json.*
 import kotlin.test.Test
 import kotlin.test.assertEquals

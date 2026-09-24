@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.proxy.catalog
 
 import com.yuzhiqiang.antigravity.domain.model.*
+import com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistryHolder
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header

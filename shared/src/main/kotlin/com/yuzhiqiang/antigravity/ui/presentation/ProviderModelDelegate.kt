@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.ui.presentation
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.*
+import com.yuzhiqiang.antigravity.domain.service.ProviderModelSynchronizer
 import com.yuzhiqiang.antigravity.network.ConnectionTester
 import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService

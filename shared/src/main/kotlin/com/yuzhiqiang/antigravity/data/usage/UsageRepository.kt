@@ -2,7 +2,7 @@ package com.yuzhiqiang.antigravity.data.usage
 
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.core.platform.AppDataPaths
-import com.yuzhiqiang.antigravity.domain.model.ModelIdentityRegistryHolder
+import com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistryHolder
 import com.yuzhiqiang.antigravity.domain.model.usage.ConversationUsageData
 import com.yuzhiqiang.antigravity.domain.model.usage.CustomDateRange
 import com.yuzhiqiang.antigravity.domain.model.usage.DeepUsageStats

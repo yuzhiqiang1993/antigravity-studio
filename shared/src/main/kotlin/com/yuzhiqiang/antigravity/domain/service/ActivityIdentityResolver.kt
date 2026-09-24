@@ -1,4 +1,6 @@
-package com.yuzhiqiang.antigravity.domain.model
+package com.yuzhiqiang.antigravity.domain.service
+
+import com.yuzhiqiang.antigravity.domain.model.*
 
 fun ModelObservation.resolveActivityIdentity(): ActivityModelIdentity {
     val observedResponseModelId = responseModelId?.trim()?.takeIf(String::isNotEmpty)

@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.data.usage
 
 import com.yuzhiqiang.antigravity.domain.model.ModelIdentityStatus
-import com.yuzhiqiang.antigravity.domain.model.ResolvedModelIdentity
+import com.yuzhiqiang.antigravity.domain.service.ResolvedModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.usage.*
 
     internal class DailyBucketAccumulator(val date: String) {

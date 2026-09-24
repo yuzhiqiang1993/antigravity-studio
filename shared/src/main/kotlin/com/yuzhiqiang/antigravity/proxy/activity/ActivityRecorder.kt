@@ -7,7 +7,7 @@ import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 import com.yuzhiqiang.antigravity.domain.model.calculateSpeedMetrics
-import com.yuzhiqiang.antigravity.domain.model.withResponseModelId
+import com.yuzhiqiang.antigravity.domain.service.withResponseModelId
 import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
 import kotlinx.coroutines.flow.MutableStateFlow

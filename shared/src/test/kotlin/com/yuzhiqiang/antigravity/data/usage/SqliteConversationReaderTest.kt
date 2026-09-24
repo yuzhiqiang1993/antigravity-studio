@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.data.usage
 
-import com.yuzhiqiang.antigravity.domain.model.ModelObservation
+import com.yuzhiqiang.antigravity.domain.service.ModelObservation
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.sql.DriverManager

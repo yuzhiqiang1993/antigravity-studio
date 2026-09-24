@@ -1,4 +1,6 @@
-package com.yuzhiqiang.antigravity.domain.model
+package com.yuzhiqiang.antigravity.domain.service
+
+import com.yuzhiqiang.antigravity.domain.model.*
 
 /**
  * 将 Provider 编辑器选中的模型 Binding 同步为可被宿主发现的 Route Variant 图。
