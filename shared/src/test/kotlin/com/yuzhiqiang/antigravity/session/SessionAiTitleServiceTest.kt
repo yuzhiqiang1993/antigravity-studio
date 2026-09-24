@@ -81,6 +81,35 @@ class SessionAiTitleServiceTest {
     }
 
     @Test
+    fun parseLlmTitleResponse_cloudCodeEnvelope_ignoresThoughtAndOtherCandidates() {
+        val stream = """
+            data: {"response":{"candidates":[{"content":{"parts":[{"thought":true,"text":"分析认证模块"}]}},{"content":{"parts":[{"text":"错误候选标题"}]}}]}}
+            data: {"response":{"candidates":[{"content":{"parts":[{"text":"重构 Google OAuth 登录认证流程"}]}}]}}
+            data: [DONE]
+        """.trimIndent()
+
+        assertEquals("重构 Google OAuth 登录认证流程", titleService.parseLlmTitleResponse(stream))
+        assertEquals(null, titleService.parseLlmTitleResponse("""{"response":{"candidates":[{"content":{"parts":[{"thought":true,"text":"分析认证模块"}]}}]}}"""))
+    }
+
+    @Test
+    fun parseLlmTitleResponse_cumulativeStream_doesNotDuplicateText() {
+        val stream = """
+            data: {"response":{"candidates":[{"content":{"parts":[{"text":"重构 Google OAuth "}]}}]}}
+            data: {"response":{"candidates":[{"content":{"parts":[{"text":"重构 Google OAuth 登录认证流程"}]}}]}}
+        """.trimIndent()
+
+        assertEquals("重构 Google OAuth 登录认证流程", titleService.parseLlmTitleResponse(stream))
+    }
+
+    @Test
+    fun parseLlmTitleResponse_sseArrayEvent_extractsWrappedTitle() {
+        val event = """data: [{"response":{"candidates":[{"content":{"parts":[{"thought":true,"text":"内部推理"},{"text":"修复会话标题流式解析"}]}}]}}]"""
+
+        assertEquals("修复会话标题流式解析", titleService.parseLlmTitleResponse(event))
+    }
+
+    @Test
     fun localSemanticRefine_adaptsToCurrentLanguage() {
         val exceptionContext = "java.lang.NullPointerException at com.yuzhiqiang.antigravity.SessionActionDialogsService.execute"
         val zhTitle = titleService.localSemanticRefine(

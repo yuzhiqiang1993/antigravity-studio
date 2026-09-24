@@ -159,10 +159,10 @@ Quality Contrast Examples:
                 language = language
             )
 
-            // 2. 若存在可用账号凭据，尝试调用云端真实大模型 LLM 生成高质量标题（带 9 秒总超时）
-            val llmTitle = withTimeoutOrNull(9_000L) {
+            // 2. 若存在可用账号凭据，尝试调用云端真实大模型 LLM 生成高质量标题（带 15 秒总超时）
+            val llmTitle = if (contextText.isNotBlank()) withTimeoutOrNull(15_000L) {
                 tryGenerateWithLlm(contextText, currentTitle, language)
-            }
+            } else null
             if (!llmTitle.isNullOrBlank() && !llmTitle.equals(currentTitle?.trim(), ignoreCase = true)) {
                 return llmTitle
             }
@@ -365,7 +365,8 @@ Quality Contrast Examples:
                 val line = rawLine.trim().removePrefix("data:").trim()
                 if (line.isNotBlank() && line != "[DONE]") {
                     runCatching {
-                        jsonElements.add(json.parseToJsonElement(line))
+                        val event = json.parseToJsonElement(line)
+                        if (event is JsonArray) jsonElements.addAll(event) else jsonElements.add(event)
                     }
                 }
             }
@@ -375,39 +376,23 @@ Quality Contrast Examples:
 
         for (el in jsonElements) {
             val obj = el as? JsonObject ?: continue
-            val candidates = obj["candidates"]?.jsonArray
-            candidates?.forEach { cand ->
-                val candObj = cand as? JsonObject ?: return@forEach
-                val content = candObj["content"]?.jsonObject
-                val parts = content?.get("parts")?.jsonArray
-                parts?.forEach { p ->
-                    val partObj = p as? JsonObject ?: return@forEach
-                    // 严格跳过 Thought 思考片段
-                    val isThought = partObj["thought"]?.jsonPrimitive?.booleanOrNull == true
-                    if (!isThought) {
-                        val text = partObj["text"]?.jsonPrimitive?.contentOrNull
-                        if (!text.isNullOrBlank()) {
-                            collectedText.append(text)
-                        }
-                    }
+            val response = (obj["response"] as? JsonObject) ?: obj
+            val candidates = response["candidates"] as? JsonArray ?: continue
+            // 仅使用第一候选，避免多个候选的标题被拼接。
+            val content = (candidates.firstOrNull() as? JsonObject)?.get("content") as? JsonObject ?: continue
+            val parts = content["parts"] as? JsonArray ?: continue
+            for (part in parts) {
+                val partObj = part as? JsonObject ?: continue
+                if ((partObj["thought"] as? JsonPrimitive)?.booleanOrNull == true) continue
+                val text = (partObj["text"] as? JsonPrimitive)?.contentOrNull ?: continue
+                if (text.startsWith(collectedText.toString()) && collectedText.isNotEmpty()) {
+                    collectedText.clear() // 兼容服务端发送完整累积文本，而非仅发送增量片段。
                 }
+                collectedText.append(text)
             }
         }
 
-        // 如果没有提取到 structured text，尝试回退解析非 thought 的纯文本
-        var rawText = collectedText.toString()
-        if (rawText.isBlank()) {
-            val stripped = trimmed.replace(Regex("""<(?:thought|thinking)\b[^>]*>[\s\S]*?<\/(?:thought|thinking)>""", RegexOption.IGNORE_CASE), "")
-            val textMatches = Regex(""""text"\s*:\s*"((?:\\.|[^"\\])*)"""").findAll(stripped)
-            for (m in textMatches) {
-                val fragment = m.groupValues[1]
-                if (!fragment.contains("conversation_data") && !fragment.contains("thought")) {
-                    collectedText.append(fragment.replace("\\n", "\n").replace("\\\"", "\""))
-                }
-            }
-            rawText = collectedText.toString()
-        }
-
+        val rawText = collectedText.toString()
         if (rawText.isBlank()) return null
 
         // 剥离思考块与说明前缀
@@ -576,7 +561,8 @@ Quality Contrast Examples:
         val meaningfulInputs = userInputs.filter { input ->
             !SessionTitleGenerator.isTrivialPrompt(input) && input.length >= 3
         }
-        val effectiveInputs = if (meaningfulInputs.isNotEmpty()) meaningfulInputs else userInputs
+        val effectiveInputs = (if (meaningfulInputs.isNotEmpty()) meaningfulInputs else userInputs)
+            .map { input -> if (input.length > 900) "${input.take(600)} … ${input.takeLast(300)}" else input }
 
         val resultBuilder = StringBuilder()
         val isZh = language == AppLanguage.ZH_CN
