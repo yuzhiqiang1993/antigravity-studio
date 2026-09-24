@@ -553,8 +553,11 @@ private fun PoolStatus(
                                     .resolveParentSessionId(sessionId) != null
                             // 与会话管理列表保持一致：子代理会话不独立展示
                             if (isSubagent) return@mapNotNull null
-                            // 仅保留有活跃请求的会话
-                            if (sessionId !in activeSessionIds) return@mapNotNull null
+                            // 仅保留有活跃请求的会话（自身活跃，或其派生的子会话处于活跃状态）
+                            val isSessionActive = sessionId in activeSessionIds || activeSessionIds.any {
+                                com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveParentSessionId(it) == sessionId
+                            }
+                            if (!isSessionActive) return@mapNotNull null
                             val clientSource = summary?.sourceType?.displayName(summary.hostDetail)
                             val title = when {
                                 summary != null && summary.title.isNotBlank() && summary.title != sessionId -> summary.title

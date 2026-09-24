@@ -125,6 +125,7 @@ fun AccountsScreen(
     val sessionServingAccounts by accountViewModel.sessionServingAccounts.collectAsState()
     val activeServingAccountIds by com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.activeServingAccountIds.collectAsState()
     val accountLastActiveTime by com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.accountLastActiveTime.collectAsState()
+    val activeAccountStartTimes by com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.activeAccountStartTimes.collectAsState()
     val sessions by accountViewModel.sessions.collectAsState(initial = emptyList())
     val lastSwitchApplyToIde = config.lastSwitchApplyToIde
     val lastSwitchApplyToAppCli = config.lastSwitchApplyToAppCli
@@ -190,9 +191,14 @@ fun AccountsScreen(
     }
     val activeSessionIds by com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.activeSessionIds.collectAsState()
     val boundCounts = remember(sessionServingAccounts, activeSessionIds) {
-        // 只统计有活跃请求的会话绑定
+        // 只统计有活跃请求的会话绑定（若主会话自身活跃，或其有子会话活跃，均计入）
         sessionServingAccounts.entries
-            .filter { it.key.substringBeforeLast(':') in activeSessionIds }
+            .filter { entry ->
+                val sid = entry.key.substringBeforeLast(':')
+                sid in activeSessionIds || activeSessionIds.any {
+                    com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveParentSessionId(it) == sid
+                }
+            }
             .groupingBy { it.value }
             .eachCount()
     }
@@ -219,7 +225,8 @@ fun AccountsScreen(
         poolAccountIds,
         config.accountPoolRelayConfig.strategy,
         activeServingAccountIds,
-        accountLastActiveTime
+        accountLastActiveTime,
+        activeAccountStartTimes
     ) {
         AccountDisplaySorter.calculateDisplayAccounts(
             accounts = accounts,
@@ -237,7 +244,8 @@ fun AccountsScreen(
             boundAccountCounts = boundCounts,
             poolAccountIds = poolAccountIds,
             currentlyActiveAccountIds = activeServingAccountIds,
-            accountLastActiveTime = accountLastActiveTime
+            accountLastActiveTime = accountLastActiveTime,
+            activeAccountStartTimes = activeAccountStartTimes
         )
     }
 

@@ -10,11 +10,19 @@ import com.yuzhiqiang.antigravity.domain.model.calculateSpeedMetrics
 import com.yuzhiqiang.antigravity.domain.service.withResponseModelId
 import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 object ActivityRecorder {
     const val MAX_LOGS = 50
@@ -22,9 +30,13 @@ object ActivityRecorder {
     val logs: StateFlow<List<ActivityLog>> = _logs.asStateFlow()
 
     // ── 活跃服务账号追踪（per-request 级别，精确追踪请求生命周期） ──
-    // logId -> (accountId, sessionId?), 仅在请求 in-flight 期间存在条目
-    private data class ActiveRequest(val accountId: String, val sessionId: String?)
-    private val requestServingMap = java.util.concurrent.ConcurrentHashMap<String, ActiveRequest>()
+    // logId -> (accountId?, sessionId?, parentSessionId?), 仅在请求 in-flight 期间存在条目
+    private data class ActiveRequest(
+        val accountId: String?,
+        val sessionId: String?,
+        val parentSessionId: String? = null
+    )
+    private val requestServingMap = ConcurrentHashMap<String, ActiveRequest>()
     private val _activeServingAccountIds = MutableStateFlow<Set<String>>(emptySet())
     /** 当前有 pending 请求正在使用额度的账号 ID 集合（请求结束自动移除） */
     val activeServingAccountIds: StateFlow<Set<String>> = _activeServingAccountIds.asStateFlow()
@@ -37,10 +49,76 @@ object ActivityRecorder {
     /** 账号最后活跃（被请求命中）的时间戳映射 accountId -> epochMillis */
     val accountLastActiveTime: StateFlow<Map<String, Long>> = _accountLastActiveTime.asStateFlow()
 
-    private fun syncActiveServingAccounts() {
-        val snapshot = requestServingMap.values.toList()
-        _activeServingAccountIds.value = snapshot.mapTo(mutableSetOf()) { it.accountId }
-        _activeSessionIds.value = snapshot.mapNotNullTo(mutableSetOf()) { it.sessionId }
+    // ── 记录当前处于活跃中的账号开始活跃的时间戳（用于活跃账号内部先来后到排序） ──
+    private val accountActiveStartTime = ConcurrentHashMap<String, Long>()
+    private val _activeAccountStartTimes = MutableStateFlow<Map<String, Long>>(emptyMap())
+    /** 当前活跃账号进入活跃的时间戳映射 accountId -> epochMillis */
+    val activeAccountStartTimes: StateFlow<Map<String, Long>> = _activeAccountStartTimes.asStateFlow()
+
+    // ── 会话保活缓冲（Grace Period Hysteresis，避免本地 Tool Call 间隙动画闪烁） ──
+    internal var activeGracePeriodMs: Long = 3500L
+    private val trackingLock = Any()
+    private val accountGraceJobs = ConcurrentHashMap<String, Job>()
+    private val sessionGraceJobs = ConcurrentHashMap<String, Job>()
+    private val graceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private fun scheduleAccountGraceLocked(accountId: String) {
+        accountGraceJobs.remove(accountId)?.cancel()
+        if (activeGracePeriodMs > 0L) {
+            var job: Job? = null
+            job = graceScope.launch {
+                delay(activeGracePeriodMs)
+                synchronized(trackingLock) {
+                    if (!coroutineContext.isActive) return@synchronized
+                    // 严格比对持有对象，防止旧 Job 唤醒误删后发的有效 Job 或最新资历
+                    if (accountGraceJobs[accountId] !== job) return@synchronized
+                    if (requestServingMap.values.none { it.accountId == accountId }) {
+                        accountGraceJobs.remove(accountId, job)
+                        accountActiveStartTime.remove(accountId)
+                        updateActiveTrackingLocked()
+                    }
+                }
+            }
+            accountGraceJobs[accountId] = job
+        } else {
+            accountActiveStartTime.remove(accountId)
+        }
+    }
+
+    private fun scheduleSessionGraceLocked(sessionId: String) {
+        sessionGraceJobs.remove(sessionId)?.cancel()
+        if (activeGracePeriodMs > 0L) {
+            var job: Job? = null
+            job = graceScope.launch {
+                delay(activeGracePeriodMs)
+                synchronized(trackingLock) {
+                    if (!coroutineContext.isActive) return@synchronized
+                    // 严格比对持有对象，防止旧 Job 唤醒误删后发的有效 Job
+                    if (sessionGraceJobs[sessionId] !== job) return@synchronized
+                    if (requestServingMap.values.none { it.sessionId == sessionId || it.parentSessionId == sessionId }) {
+                        sessionGraceJobs.remove(sessionId, job)
+                        updateActiveTrackingLocked()
+                    }
+                }
+            }
+            sessionGraceJobs[sessionId] = job
+        }
+    }
+
+    private fun updateActiveTrackingLocked() {
+        val inFlight = requestServingMap.values
+        val currentAccountIds = inFlight.mapNotNullTo(mutableSetOf()) { it.accountId }
+        currentAccountIds.addAll(accountGraceJobs.filterValues { it.isActive }.keys)
+
+        val currentSessionIds = inFlight.mapNotNullTo(mutableSetOf()) { it.sessionId }
+        inFlight.mapNotNullTo(currentSessionIds) { it.parentSessionId }
+        currentSessionIds.addAll(sessionGraceJobs.filterValues { it.isActive }.keys)
+
+        _activeServingAccountIds.value = currentAccountIds
+        _activeSessionIds.value = currentSessionIds
+
+        accountActiveStartTime.keys.retainAll(currentAccountIds)
+        _activeAccountStartTimes.value = accountActiveStartTime.toMap()
     }
 
     private const val MAX_PAYLOAD_CHARS = 16_000 // 约 16KB 字符限制，历史完整数据由 Room DB 持久层保留
@@ -128,11 +206,31 @@ object ActivityRecorder {
             }
             next
         }
-        if (!routedAccountId.isNullOrBlank()) {
-            requestServingMap[id] = ActiveRequest(routedAccountId, sessionId?.takeIf { it.isNotBlank() })
-            syncActiveServingAccounts()
+        val cleanAccountId = routedAccountId?.takeIf { it.isNotBlank() }
+        val cleanSessionId = sessionId?.takeIf { it.isNotBlank() }
+        val parentSessionId = if (cleanSessionId != null) {
+            com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveParentSessionId(cleanSessionId)
+        } else null
+
+        if (cleanAccountId != null || cleanSessionId != null || parentSessionId != null) {
             val now = if (timestamp > 0L) timestamp else System.currentTimeMillis()
-            _accountLastActiveTime.update { it + (routedAccountId to now) }
+            synchronized(trackingLock) {
+                if (cleanAccountId != null) {
+                    accountGraceJobs.remove(cleanAccountId)?.cancel()
+                    accountActiveStartTime.putIfAbsent(cleanAccountId, now)
+                }
+                if (cleanSessionId != null) {
+                    sessionGraceJobs.remove(cleanSessionId)?.cancel()
+                }
+                if (parentSessionId != null) {
+                    sessionGraceJobs.remove(parentSessionId)?.cancel()
+                }
+                requestServingMap[id] = ActiveRequest(cleanAccountId, cleanSessionId, parentSessionId)
+                updateActiveTrackingLocked()
+            }
+            if (cleanAccountId != null) {
+                _accountLastActiveTime.update { it + (cleanAccountId to now) }
+            }
         }
         return id
     }
@@ -178,16 +276,61 @@ object ActivityRecorder {
                 routingStrategy = routingStrategy ?: it.routingStrategy
             )
         }
-        // 更新活跃追踪：换号时旧账号可能退出活跃集合
-        if (!accountId.isNullOrBlank()) {
-            val existing = requestServingMap[id]
-            requestServingMap[id] = ActiveRequest(accountId, existing?.sessionId)
-            val now = System.currentTimeMillis()
-            _accountLastActiveTime.update { it + (accountId to now) }
-        } else {
-            requestServingMap.remove(id)
+        // 更新活跃追踪：换号时旧账号进入冷却，新账号取消冷却并进入活跃
+        val now = System.currentTimeMillis()
+        var targetAccountId: String? = null
+        var previousAccountId: String? = null
+        synchronized(trackingLock) {
+            val oldReq = requestServingMap[id]
+            val oldAccountId = oldReq?.accountId
+            val sessionId = oldReq?.sessionId ?: _logs.value.firstOrNull { it.id == id }?.sessionId?.takeIf { it.isNotBlank() }
+            val parentSessionId = oldReq?.parentSessionId ?: (if (sessionId != null) com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveParentSessionId(sessionId) else null)
+
+            if (!accountId.isNullOrBlank()) {
+                targetAccountId = accountId
+                requestServingMap[id] = ActiveRequest(accountId, sessionId, parentSessionId)
+                accountGraceJobs.remove(accountId)?.cancel()
+                accountActiveStartTime.putIfAbsent(accountId, now)
+
+                if (oldAccountId != null && oldAccountId != accountId) {
+                    previousAccountId = oldAccountId
+                    val hasOtherOld = requestServingMap.values.any { it.accountId == oldAccountId }
+                    if (!hasOtherOld) {
+                        scheduleAccountGraceLocked(oldAccountId)
+                    }
+                }
+            } else {
+                requestServingMap.remove(id)
+                if (oldAccountId != null) {
+                    previousAccountId = oldAccountId
+                    val hasOtherOld = requestServingMap.values.any { it.accountId == oldAccountId }
+                    if (!hasOtherOld) {
+                        scheduleAccountGraceLocked(oldAccountId)
+                    }
+                }
+                if (sessionId != null) {
+                    val hasOtherSession = requestServingMap.values.any { it.sessionId == sessionId }
+                    if (!hasOtherSession) {
+                        scheduleSessionGraceLocked(sessionId)
+                    }
+                }
+                if (parentSessionId != null && parentSessionId != sessionId) {
+                    val hasOtherParent = requestServingMap.values.any {
+                        it.sessionId == parentSessionId || it.parentSessionId == parentSessionId
+                    }
+                    if (!hasOtherParent) {
+                        scheduleSessionGraceLocked(parentSessionId)
+                    }
+                }
+            }
+            updateActiveTrackingLocked()
         }
-        syncActiveServingAccounts()
+        if (targetAccountId != null) {
+            _accountLastActiveTime.update { it + (targetAccountId!! to now) }
+        }
+        if (previousAccountId != null) {
+            _accountLastActiveTime.update { it + (previousAccountId!! to now) }
+        }
     }
 
     /**
@@ -299,9 +442,72 @@ object ActivityRecorder {
                 isPending = false
             )
         }
-        // 请求结束，移除活跃追踪
-        if (requestServingMap.remove(id) != null) {
-            syncActiveServingAccounts()
+        // 请求结束，移除物理在途追踪，并启动会话保活缓冲（Grace Period Hysteresis）
+        val finishNow = System.currentTimeMillis()
+        var trackedAccountId: String? = null
+        synchronized(trackingLock) {
+            val req = requestServingMap.remove(id)
+            if (req != null) {
+                trackedAccountId = req.accountId
+                val accountId = req.accountId
+                val sid = req.sessionId
+
+                val effectiveAccountId = if (!routedAccountId.isNullOrBlank() && routedAccountId != accountId) {
+                    routedAccountId
+                } else {
+                    accountId
+                }
+
+                if (accountId != null) {
+                    val hasOtherAccountRequests = requestServingMap.values.any { it.accountId == accountId }
+                    if (!hasOtherAccountRequests) {
+                        scheduleAccountGraceLocked(accountId)
+                    }
+                }
+
+                if (effectiveAccountId != null && effectiveAccountId != accountId) {
+                    val hasOtherEffective = requestServingMap.values.any { it.accountId == effectiveAccountId }
+                    if (!hasOtherEffective) {
+                        scheduleAccountGraceLocked(effectiveAccountId)
+                    }
+                }
+
+                val effectiveSessionId = sessionId?.takeIf { it.isNotBlank() } ?: sid
+                val parentSid = req.parentSessionId ?: (effectiveSessionId?.let {
+                    com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveParentSessionId(it)
+                })
+
+                if (effectiveSessionId != null) {
+                    val hasOtherSessionRequests = requestServingMap.values.any { it.sessionId == effectiveSessionId }
+                    if (!hasOtherSessionRequests) {
+                        scheduleSessionGraceLocked(effectiveSessionId)
+                    }
+                }
+                if (sid != null && sid != effectiveSessionId) {
+                    val hasOtherSid = requestServingMap.values.any { it.sessionId == sid }
+                    if (!hasOtherSid) {
+                        scheduleSessionGraceLocked(sid)
+                    }
+                }
+                if (parentSid != null && parentSid != effectiveSessionId && parentSid != sid) {
+                    val hasOtherParentRequests = requestServingMap.values.any {
+                        it.sessionId == parentSid || it.parentSessionId == parentSid
+                    }
+                    if (!hasOtherParentRequests) {
+                        scheduleSessionGraceLocked(parentSid)
+                    }
+                }
+
+                updateActiveTrackingLocked()
+            }
+        }
+        if (trackedAccountId != null) {
+            val finalAccountId = routedAccountId?.takeIf { it.isNotBlank() }
+            if (finalAccountId != null && finalAccountId != trackedAccountId) {
+                _accountLastActiveTime.update { it + (trackedAccountId!! to finishNow) + (finalAccountId to finishNow) }
+            } else {
+                _accountLastActiveTime.update { it + (trackedAccountId!! to finishNow) }
+            }
         }
         if (persistToDatabase) {
             finishedLog?.let { ActivityDatabaseManager.enqueue(it) }
@@ -488,8 +694,18 @@ object ActivityRecorder {
 
     fun clear() {
         _logs.value = emptyList()
-        requestServingMap.clear()
-        syncActiveServingAccounts()
+        synchronized(trackingLock) {
+            accountGraceJobs.values.forEach { it.cancel() }
+            accountGraceJobs.clear()
+            sessionGraceJobs.values.forEach { it.cancel() }
+            sessionGraceJobs.clear()
+            requestServingMap.clear()
+            accountActiveStartTime.clear()
+            _activeServingAccountIds.value = emptySet()
+            _activeSessionIds.value = emptySet()
+            _activeAccountStartTimes.value = emptyMap()
+            _accountLastActiveTime.value = emptyMap()
+        }
     }
 
 
