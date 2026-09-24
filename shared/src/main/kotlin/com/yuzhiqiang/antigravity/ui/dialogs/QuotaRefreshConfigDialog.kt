@@ -166,7 +166,7 @@ fun QuotaRefreshConfigDialog(
     val activePresets = listOf(
         10 to "10s",
         30 to "30s",
-        60 to s.quotaRefreshPresetRecommended("60s"),
+        60 to s.quotaRefreshPresetRecommended("1m"),
         120 to "2m",
         300 to "5m",
         600 to "10m"
@@ -195,7 +195,7 @@ fun QuotaRefreshConfigDialog(
         mutableStateOf(split.second)
     }
 
-    // 其他后台账号状态
+    // 其他账号状态
     var bgSelectedPreset by remember(config) {
         val current = config.quotaBackgroundIntervalSeconds
         mutableStateOf(if (backgroundPresets.any { it.first == current }) current else -1)
@@ -393,7 +393,7 @@ fun QuotaRefreshConfigDialog(
                     )
                 }
 
-                // 3. 其他后台账号刷新间隔
+                // 3. 其他账号刷新间隔
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = s.quotaRefreshBackgroundIntervalTitle,
@@ -470,6 +470,12 @@ fun QuotaRefreshConfigDialog(
                             }
                         }
                     }
+
+                    Text(
+                        text = s.quotaRefreshBackgroundHint,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                    )
                 }
 
                 // 默认提示说明
