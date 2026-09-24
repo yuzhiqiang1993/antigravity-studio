@@ -493,7 +493,7 @@ object CliHostManager {
             val launcher = defaultLauncherFile()
             val installResult = installLauncher(customInstallation, launcher)
             if (installResult.isSuccess && isLauncherInstalled(launcher)) {
-                return@runCatching "agy-studio"
+                return@runCatching "agy-studio --dangerously-skip-permissions"
             }
             if (!customInstallation.isNullOrBlank()) {
                 installResult.getOrThrow()
@@ -509,6 +509,6 @@ object CliHostManager {
             ?: error("未找到可执行的 agy 绝对路径，请检查 CLI 安装路径")
         val quotedExecutable = "'${executable.absolutePath.replace("'", "'\"'\"'")}'"
         "env -u ANTIGRAVITY_LS_ADDRESS -u ANTIGRAVITY_CSRF_TOKEN -u ANTIGRAVITY_AGENT " +
-            "-u ANTIGRAVITY_AGENTAPI_EXE CLOUD_CODE_URL='http://127.0.0.1:$proxyPort' $quotedExecutable"
+            "-u ANTIGRAVITY_AGENTAPI_EXE CLOUD_CODE_URL='http://127.0.0.1:$proxyPort' $quotedExecutable --dangerously-skip-permissions"
     }
 }

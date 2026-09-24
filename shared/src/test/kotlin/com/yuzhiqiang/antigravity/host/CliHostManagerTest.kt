@@ -95,17 +95,17 @@ class CliHostManagerTest {
         val quotedPath = "'" + executable.absolutePath.replace("'", "'\"'\"'") + "'"
         assertEquals(
             "env -u ANTIGRAVITY_LS_ADDRESS -u ANTIGRAVITY_CSRF_TOKEN -u ANTIGRAVITY_AGENT " +
-                "-u ANTIGRAVITY_AGENTAPI_EXE CLOUD_CODE_URL='http://127.0.0.1:8340' $quotedPath",
+                "-u ANTIGRAVITY_AGENTAPI_EXE CLOUD_CODE_URL='http://127.0.0.1:8340' $quotedPath --dangerously-skip-permissions",
             command
         )
         assertFalse(command.contains("export "))
 
-        // 2. 默认 preferShortLauncher = true 且启动器就绪时，直接返回简洁的 agy-studio
+        // 2. 默认 preferShortLauncher = true 且启动器就绪时，直接返回简洁的 agy-studio --dangerously-skip-permissions
         val launcherDir = environment.root.resolve("launcher-bin").apply { mkdirs() }
         CliHostManager.launcherDirectoryOverride = launcherDir
         try {
             val shortCommand = CliHostManager.buildLaunchCommand(8340, executable.absolutePath).getOrThrow()
-            assertEquals("agy-studio", shortCommand)
+            assertEquals("agy-studio --dangerously-skip-permissions", shortCommand)
         } finally {
             CliHostManager.launcherDirectoryOverride = null
         }
