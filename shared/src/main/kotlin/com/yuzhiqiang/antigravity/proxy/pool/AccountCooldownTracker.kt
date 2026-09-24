@@ -1,0 +1,105 @@
+package com.yuzhiqiang.antigravity.proxy.pool
+
+import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import com.yuzhiqiang.antigravity.logging.AppLog
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * 账号 429 冷却与耗尽状态追踪器。
+ * 负责维护各账号按模型族划分的 429 冷却截止时间戳与耗尽版本，并在配额恢复且冷却期已满时执行状态清除。
+ */
+class AccountCooldownTracker {
+    private val logTag = "Proxy/AccountCooldown"
+
+    // 记录遭遇 429 时的配额版本；key 格式为 "$accountId:$family" 或 "$accountId:default"
+    internal val exhaustedQuotaVersions = ConcurrentHashMap<String, Long>()
+
+    // 记录账号遭遇 429 限流的冷却截止时间戳 ("$accountId:$family" -> expiresAtMs)
+    internal val rateLimitExpirations = ConcurrentHashMap<String, Long>()
+
+    // 单元测试中可临时覆盖冷却时间 (为 0L 时即时响应配额版本恢复)
+    var testCooldownMsOverride: Long? = null
+
+    fun calculateEffectiveCooldownMs(configuredSeconds: Long): Long {
+        return testCooldownMsOverride ?: (configuredSeconds * 1000L)
+    }
+
+    fun isAccountRateLimited(accountId: String, family: String?, effectiveCooldownMs: Long): Boolean {
+        if (effectiveCooldownMs > 0L) {
+            val now = System.currentTimeMillis()
+            val targetFamily = family ?: "default"
+            val expFamily = rateLimitExpirations["$accountId:$targetFamily"] ?: 0L
+            if (expFamily > now) return true
+            val expDefault = rateLimitExpirations["$accountId:default"] ?: 0L
+            if (expDefault > now) return true
+            val expGlobal = rateLimitExpirations[accountId] ?: 0L
+            if (expGlobal > now) return true
+        }
+
+        return if (family != null) {
+            exhaustedQuotaVersions.containsKey("$accountId:$family") ||
+                    exhaustedQuotaVersions.containsKey("$accountId:default") ||
+                    exhaustedQuotaVersions.containsKey(accountId)
+        } else {
+            exhaustedQuotaVersions.keys.any { it.startsWith("$accountId:") || it == accountId }
+        }
+    }
+
+    fun record429(
+        failedAccountId: String,
+        targetFamily: String,
+        effectiveCooldownMs: Long,
+        fetchedAt: Long
+    ) {
+        val now = System.currentTimeMillis()
+        if (effectiveCooldownMs > 0L) {
+            rateLimitExpirations["$failedAccountId:$targetFamily"] = now + effectiveCooldownMs
+        }
+        exhaustedQuotaVersions["$failedAccountId:$targetFamily"] = fetchedAt
+    }
+
+    fun cleanRecoveredExpirations(
+        quotas: Map<String, AccountQuotaSnapshot>,
+        effectiveCooldownMs: Long,
+        thresholdFraction: Double,
+        thresholdPercent: Int,
+        onRecovered: ((accountId: String, targetFamily: String) -> Unit)? = null
+    ) {
+        val now = System.currentTimeMillis()
+        exhaustedQuotaVersions.forEach { (exhaustedKey, failedVersion) ->
+            val accountId = exhaustedKey.substringBefore(":")
+            val targetFamily = exhaustedKey.substringAfter(":", "default")
+
+            // 若仍在 429 冷却期内，严禁过早清除
+            if (effectiveCooldownMs > 0L) {
+                val expiration = rateLimitExpirations[exhaustedKey] ?: 0L
+                if (now < expiration) {
+                    return@forEach
+                }
+            }
+
+            val snapshot = quotas[accountId] ?: return@forEach
+            if (failedVersion <= 0 || snapshot.fetchedAt <= failedVersion || snapshot.isError || snapshot.isForbidden) {
+                return@forEach
+            }
+            val checkQuotas = if (targetFamily != "default") {
+                snapshot.relevantQuotasForFamily(targetFamily, null)
+            } else {
+                snapshot.relayCheckQuotas()
+            }
+            val isHealthy = checkQuotas.isNotEmpty() && checkQuotas.all {
+                !it.isExhausted && it.remainingFraction > thresholdFraction && it.percentage > thresholdPercent
+            }
+            if (isHealthy && exhaustedQuotaVersions.remove(exhaustedKey, failedVersion)) {
+                rateLimitExpirations.remove(exhaustedKey)
+                AppLog.i(logTag) { "账号 $accountId 针对模型族 [$targetFamily] 配额已恢复健康且冷却期已满，自动解除耗尽标记" }
+                onRecovered?.invoke(accountId, targetFamily)
+            }
+        }
+    }
+
+    fun clear() {
+        exhaustedQuotaVersions.clear()
+        rateLimitExpirations.clear()
+    }
+}

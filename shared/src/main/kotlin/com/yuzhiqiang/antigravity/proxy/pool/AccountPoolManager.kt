@@ -7,7 +7,10 @@ import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.FlowCollector
@@ -142,7 +145,7 @@ class AccountPoolManager(
         val effectiveHost = getEffectiveHostAccount(hostAccount, clientSource) ?: return null
         if (!isRelayEnabled) return effectiveHost
 
-        val hasExhaustion = exhaustedQuotaVersions.keys.any { it.startsWith("${effectiveHost.id}:") || it == effectiveHost.id }
+        val hasExhaustion = isAccountRateLimited(effectiveHost.id, null)
         if (hasExhaustion) {
             val servingId = _hostServingAccounts.value[effectiveHost.id]
             if (servingId != null) {
@@ -152,22 +155,24 @@ class AccountPoolManager(
         return effectiveHost
     }
 
-    // 记录遭遇 429 时的配额版本；key 格式为 "$accountId:$family" 或 "$accountId:default"，确保 Gemini 与 Claude 耗尽严格隔离
-    private val exhaustedQuotaVersions = ConcurrentHashMap<String, Long>()
-
-    // 记录账号遭遇 429 限流的冷却截止时间戳 ("$accountId:$family" -> expiresAtMs)
-    private val rateLimitExpirations = ConcurrentHashMap<String, Long>()
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val cooldownTracker = AccountCooldownTracker()
+    private val quotaEvaluator = AccountQuotaEvaluator()
+    private val strategyEngine = AccountSelectionStrategyEngine(cooldownTracker, quotaEvaluator)
 
     // 单元测试中可临时覆盖冷却时间 (为 0L 时即时响应配额版本恢复)
-    var testCooldownMsOverride: Long? = null
+    var testCooldownMsOverride: Long?
+        get() = cooldownTracker.testCooldownMsOverride
+        set(value) { cooldownTracker.testCooldownMsOverride = value }
+
     val effectiveCooldownMs: Long
-        get() = testCooldownMsOverride ?: (configStore.currentConfig.accountPoolRelayConfig.rateLimitCooldownSeconds * 1000L)
+        get() = cooldownTracker.calculateEffectiveCooldownMs(configStore.currentConfig.accountPoolRelayConfig.rateLimitCooldownSeconds.toLong())
 
     // Token 刷新并发互斥锁池 (accountId -> Mutex)
     private val refreshLocks = ConcurrentHashMap<String, Mutex>()
 
     // 轮询计数器
-    private val roundRobinCounter = AtomicInteger(0)
+    val roundRobinCounter: AtomicInteger get() = strategyEngine.roundRobinCounter
 
     // 兼容单出口摘要；作为 _hostServingAccounts 的衍生状态保持单一真实源 (SSOT)。
     @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
@@ -197,53 +202,22 @@ class AccountPoolManager(
      * 判断账号是否正处于 429 限流冷静期内或标记为 429 耗尽。
      */
     fun isAccountRateLimited(accountId: String, family: String?): Boolean {
-        val cooldownMs = effectiveCooldownMs
-        if (cooldownMs > 0L) {
-            val now = System.currentTimeMillis()
-            val targetFamily = family ?: "default"
-            val expFamily = rateLimitExpirations["$accountId:$targetFamily"] ?: 0L
-            if (expFamily > now) return true
-            val expDefault = rateLimitExpirations["$accountId:default"] ?: 0L
-            if (expDefault > now) return true
-            val expGlobal = rateLimitExpirations[accountId] ?: 0L
-            if (expGlobal > now) return true
-        }
-
-        return if (family != null) {
-            exhaustedQuotaVersions.containsKey("$accountId:$family") ||
-                    exhaustedQuotaVersions.containsKey("$accountId:default") ||
-                    exhaustedQuotaVersions.containsKey(accountId)
-        } else {
-            exhaustedQuotaVersions.keys.any { it.startsWith("$accountId:") || it == accountId }
-        }
+        return cooldownTracker.isAccountRateLimited(accountId, family, effectiveCooldownMs)
     }
 
     /**
      * 准确解析账号发生接力时的原因描述（精准区分 429 限流、配额彻底耗尽、配额触达接力阈值及 Claude 权限异常）。
      */
     fun resolveRelayReason(accountId: String, family: String?, modelId: String? = null): String {
-        if (isAccountRateLimited(accountId, family)) {
-            return s.accountsRelayReasonRateLimit
-        }
-        val threshold = configStore.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent
-        val lowQuota = quotasProvider()[accountId]?.findBelowThresholdQuota(
-            thresholdPercent = threshold,
-            targetFamily = family,
-            specificModelId = modelId
+        return quotaEvaluator.resolveRelayReason(
+            accountId = accountId,
+            family = family,
+            modelId = modelId,
+            isRateLimited = isAccountRateLimited(accountId, family),
+            quotas = quotasProvider(),
+            preemptiveThresholdPercent = configStore.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent,
+            accountStore = accountStore
         )
-        if (lowQuota != null) {
-            if (lowQuota.isExhausted || lowQuota.percentage <= 0 || lowQuota.remainingFraction <= 0.0) {
-                return s.accountsRelayReasonThreshold(0)
-            }
-            return s.accountsRelayReasonThreshold(threshold)
-        }
-        if (family == "claude") {
-            val acc = accountStore.currentAccounts().firstOrNull { it.id == accountId }
-            if (acc?.claudeStatus == ClaudeStatus.RESTRICTED) {
-                return "Claude 会话避障调度 (账号受限)"
-            }
-        }
-        return s.accountsRelayReasonThreshold(threshold)
     }
 
     /**
@@ -278,36 +252,12 @@ class AccountPoolManager(
         val now = System.currentTimeMillis()
 
         // 1. 检查并清理所有账号的 429 耗尽记录（冷却期内坚决不清除）
-        exhaustedQuotaVersions.forEach { (exhaustedKey, failedVersion) ->
-            val accountId = exhaustedKey.substringBefore(":")
-            val targetFamily = exhaustedKey.substringAfter(":", "default")
-
-            // 若仍在 429 冷却期内，严禁过早清除
-            val cooldownMs = effectiveCooldownMs
-            if (cooldownMs > 0L) {
-                val expiration = rateLimitExpirations[exhaustedKey] ?: 0L
-                if (now < expiration) {
-                    return@forEach
-                }
-            }
-
-            val snapshot = quotas[accountId] ?: return@forEach
-            if (failedVersion <= 0 || snapshot.fetchedAt <= failedVersion || snapshot.isError || snapshot.isForbidden) {
-                return@forEach
-            }
-            val checkQuotas = if (targetFamily != "default") {
-                snapshot.relevantQuotasForFamily(targetFamily, null)
-            } else {
-                snapshot.relayCheckQuotas()
-            }
-            val isHealthy = checkQuotas.isNotEmpty() && checkQuotas.all {
-                !it.isExhausted && it.remainingFraction > thresholdFraction && it.percentage > thresholdPercent
-            }
-            if (isHealthy && exhaustedQuotaVersions.remove(exhaustedKey, failedVersion)) {
-                rateLimitExpirations.remove(exhaustedKey)
-                AppLog.i(logTag) { "账号 $accountId 针对模型族 [$targetFamily] 配额已恢复健康且冷却期已满，自动解除耗尽标记" }
-            }
-        }
+        cooldownTracker.cleanRecoveredExpirations(
+            quotas = quotas,
+            effectiveCooldownMs = effectiveCooldownMs,
+            thresholdFraction = thresholdFraction,
+            thresholdPercent = thresholdPercent
+        )
 
         // 2. 针对多策略检查一致性与主备接力模式宿主主账号
         synchronized(servingLock) {
@@ -367,21 +317,15 @@ class AccountPoolManager(
      */
     fun isAccountBelowThreshold(accountId: String, modelId: String? = null): Boolean {
         val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
-        if (isAccountRateLimited(accountId, family)) return true
-
-        val config = configStore.currentConfig.accountPoolRelayConfig
-        val quotas = quotasProvider()
-        val snapshot = quotas[accountId] ?: return false
-        val threshold = if (config.enablePreemptiveRelay && config.preemptiveThresholdPercent > 0) {
-            config.preemptiveThresholdPercent
-        } else {
-            0
-        }
-        return snapshot.findBelowThresholdQuota(
-            thresholdPercent = threshold,
-            targetFamily = family,
-            specificModelId = modelId
-        ) != null
+        val isRateLimited = isAccountRateLimited(accountId, family)
+        return quotaEvaluator.isAccountBelowThreshold(
+            quotas = quotasProvider(),
+            accountId = accountId,
+            thresholdPercent = configStore.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent,
+            enablePreemptiveRelay = configStore.currentConfig.accountPoolRelayConfig.enablePreemptiveRelay,
+            isRateLimited = isRateLimited,
+            modelId = modelId
+        )
     }
 
     /**
@@ -459,112 +403,36 @@ class AccountPoolManager(
      * 获取账号针对指定模型族的周额度比例（0.0 ~ 1.0）。若快照缺失或账号失效，返回 0.0。
      */
     fun getWeeklyFraction(accountId: String, family: String?): Double {
-        val snapshot = quotasProvider()[accountId] ?: return 0.0
-        if (snapshot.isForbidden || snapshot.isError) return 0.0
-        val targetFamily = family?.lowercase()
-        if (targetFamily != null) {
-            val weekly = snapshot.weeklyQuotaForFamily(targetFamily)
-            if (weekly != null) {
-                return if (weekly.isExhausted) 0.0 else weekly.remainingFraction
-            }
-            // 若该快照中未配置独立的周额度槽位，则退回取当前该模型族的配额比例；严禁跨模型族穿透
-            return getFiveHourFraction(accountId, targetFamily)
-        }
-        val allWeekly = snapshot.weeklyQuotas()
-        if (allWeekly.isNotEmpty()) {
-            return allWeekly.map { if (it.isExhausted) 0.0 else it.remainingFraction }.minOrNull() ?: 0.0
-        }
-        // 若该快照中未配置独立的周额度槽位，则退回取当前该模型/模型族的配额比例
-        return getFiveHourFraction(accountId, family)
+        return quotaEvaluator.getWeeklyFraction(quotasProvider(), accountId, family)
     }
 
-    /**
-     * 获取账号针对指定模型族/模型的 5 小时额度比例（0.0 ~ 1.0）。若快照缺失或账号失效，返回 0.0。
-     */
     fun getFiveHourFraction(accountId: String, family: String?, modelId: String? = null): Double {
-        val snapshot = quotasProvider()[accountId] ?: return 0.0
-        if (snapshot.isForbidden || snapshot.isError) return 0.0
-        val targetFamily = (family ?: AccountQuotaSnapshot.resolveModelFamily(modelId))?.lowercase()
-        val checkQuotas = if (targetFamily != null) {
-            snapshot.fiveHourQuotasForFamily(targetFamily, modelId)
-        } else {
-            snapshot.primaryQuotas().filter { it.window == QuotaWindow.FIVE_HOUR }
-        }
-        if (checkQuotas.isNotEmpty()) {
-            return checkQuotas.map { if (it.isExhausted) 0.0 else it.remainingFraction }.minOrNull() ?: 0.0
-        }
-        if (targetFamily != null) {
-            // 指定了特定模型族（如 claude）但该族无任何 5 小时配额槽位，严禁穿透回退到 Gemini 配额！
-            return 0.0
-        }
-        val primary = snapshot.primaryQuotas().filter { it.window == QuotaWindow.FIVE_HOUR }
-        if (primary.isNotEmpty()) {
-            return primary.map { if (it.isExhausted) 0.0 else it.remainingFraction }.minOrNull() ?: 0.0
-        }
-        val fiveHourModels = snapshot.models.filter { it.window == QuotaWindow.FIVE_HOUR }
-        if (fiveHourModels.isNotEmpty()) {
-            return fiveHourModels.map { if (it.isExhausted) 0.0 else it.remainingFraction }.minOrNull() ?: 0.0
-        }
-        return 0.0
+        return quotaEvaluator.getFiveHourFraction(quotasProvider(), accountId, family, modelId)
     }
 
-    /**
-     * 周额度优先、5小时额度次之的字典序比较器（降序：余量多的排在前面）。
-     * 返回负数表示 a 优于 b（a 排在前面），正数表示 b 优于 a，0 表示相当。
-     */
     fun compareAccountsByWeeklyThenFiveHour(
         a: AccountInfo,
         b: AccountInfo,
         family: String?,
         modelId: String? = null
     ): Int {
-        val aWeekly = getWeeklyFraction(a.id, family)
-        val bWeekly = getWeeklyFraction(b.id, family)
-        // 浮点比较，周额度差异超过 0.001 视为有显著区别
-        if (kotlin.math.abs(aWeekly - bWeekly) > 0.001) {
-            return bWeekly.compareTo(aWeekly) // 降序：大值在前
-        }
-        val a5h = getFiveHourFraction(a.id, family, modelId)
-        val b5h = getFiveHourFraction(b.id, family, modelId)
-        return b5h.compareTo(a5h) // 降序：大值在前
+        return quotaEvaluator.compareAccountsByWeeklyThenFiveHour(quotasProvider(), a, b, family, modelId)
     }
 
-    /**
-     * 判断账号是否还有可用的 5 小时额度（用于极端保底榨干模式）。
-     * 只要未被记录在 429 耗尽名单中，且 5 小时额度 > 0% 且未标记 exhausted，即可使用。
-     */
     fun hasFiveHourQuotaRemaining(
         accountId: String,
         family: String?,
         modelId: String? = null
     ): Boolean {
         val targetFamily = (family ?: AccountQuotaSnapshot.resolveModelFamily(modelId))?.lowercase()
-        if (isAccountRateLimited(accountId, targetFamily)) return false
-
-        val snapshot = quotasProvider()[accountId] ?: return true
-        if (snapshot.isForbidden || snapshot.isError) return false
-
-        val checkQuotas = if (targetFamily != null) {
-            snapshot.fiveHourQuotasForFamily(targetFamily, modelId)
-        } else {
-            snapshot.primaryQuotas().filter { it.window == QuotaWindow.FIVE_HOUR }
-        }
-        if (checkQuotas.isNotEmpty()) {
-            return checkQuotas.any { !it.isExhausted && (it.percentage > 0 || it.remainingFraction > 0.0) }
-        }
-        if (targetFamily != null) {
-            // 指定了模型族但无任何该族配额，返回 false，严禁穿透回退到 Gemini！
-            return false
-        }
-        val primary = snapshot.primaryQuotas().filter { it.window == QuotaWindow.FIVE_HOUR }
-        if (primary.isNotEmpty()) {
-            return primary.any { !it.isExhausted && (it.percentage > 0 || it.remainingFraction > 0.0) }
-        }
-        val fiveHourModels = snapshot.models.filter { it.window == QuotaWindow.FIVE_HOUR }
-        if (fiveHourModels.isNotEmpty()) {
-            return fiveHourModels.any { !it.isExhausted && (it.percentage > 0 || it.remainingFraction > 0.0) }
-        }
-        return true
+        val isRateLimited = isAccountRateLimited(accountId, targetFamily)
+        return quotaEvaluator.hasFiveHourQuotaRemaining(
+            quotas = quotasProvider(),
+            accountId = accountId,
+            family = targetFamily,
+            modelId = modelId,
+            isRateLimited = isRateLimited
+        )
     }
 
     /**
@@ -1030,20 +898,19 @@ class AccountPoolManager(
     ): AccountInfo? {
         val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
         val targetFamily = family ?: "default"
-        val now = System.currentTimeMillis()
-        val cooldown = effectiveCooldownMs
-        if (cooldown > 0L) {
-            rateLimitExpirations["$failedAccountId:$targetFamily"] = now + cooldown
-        }
-        exhaustedQuotaVersions["$failedAccountId:$targetFamily"] = quotasProvider()[failedAccountId]?.fetchedAt ?: 0L
+        cooldownTracker.record429(
+            failedAccountId = failedAccountId,
+            targetFamily = targetFamily,
+            effectiveCooldownMs = effectiveCooldownMs,
+            fetchedAt = quotasProvider()[failedAccountId]?.fetchedAt ?: 0L
+        )
 
         val isForbidden = reason.contains("403") ||
                 reason.contains("Forbidden", ignoreCase = true) ||
                 reason == s.accountsRelayReasonForbidden
 
         if (family == "claude" && isForbidden) {
-            @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
-            kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            scope.launch {
                 runCatching { accountStore.updateClaudeStatus(failedAccountId, ClaudeStatus.RESTRICTED) }
                     .onFailure { e -> AppLog.e(logTag) { "更新 Claude 受限状态失败: ${e.message}" } }
             }
@@ -1116,7 +983,6 @@ class AccountPoolManager(
         restoreRecoveredAccounts()
         val config = configStore.currentConfig.accountPoolRelayConfig
         val allAccounts = accountStore.currentAccounts()
-        val excludedIds = config.excludedAccountIds.toSet()
 
         val activeHostIds = mutableSetOf<String>()
         if (hostAccountId != null) activeHostIds.add(hostAccountId)
@@ -1130,41 +996,13 @@ class AccountPoolManager(
             allAccounts.firstOrNull { it.email.equals(appCliEmail, ignoreCase = true) }?.let { activeHostIds.add(it.id) }
         }
 
-        val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
-        val candidates = allAccounts.filter { account ->
-            val isExhaustedForFamily = if (family != null) {
-                isAccountRateLimited(account.id, family)
-            } else {
-                isAccountRateLimited(account.id, "default")
-            }
-            !activeHostIds.contains(account.id) &&
-                    !excludedIds.contains(account.id) &&
-                    !isExhaustedForFamily &&
-                    account.tokens.refreshToken.isNotBlank() &&
-                    hasFiveHourQuotaRemaining(account.id, family, modelId)
-        }
-
-        if (candidates.isEmpty()) {
-            return emptyList()
-        }
-
-        // 备用号准入门槛与接力阈值对齐：备用号额度必须高于配置的接力阈值 (默认为 5%)
-        val qualified = if (config.enablePreemptiveRelay && config.preemptiveThresholdPercent > 0) {
-            candidates.filter { !isAccountBelowThreshold(it.id, modelId = modelId) }
-        } else {
-            candidates
-        }
-
-        // 优选规则：当模型族为 claude 时，优先使用标记为 Claude 可用的账号，其次为未检测账号，最后才考虑受限账号；同等状态下按周额度最多优先，5小时额度次之
-        // 若非 claude（如 gemini），则 Claude 可用性状态不产生任何影响 (权重为 0)，完全依据配额多寡排序
-        return qualified.sortedWith(
-            compareByDescending<AccountInfo> {
-                if (family == "claude") {
-                    it.claudeStatus.priorityRank()
-                } else 0
-            }.thenComparator { a, b ->
-                compareAccountsByWeeklyThenFiveHour(a, b, family, modelId)
-            }
+        return strategyEngine.rankBackupCandidates(
+            allAccounts = allAccounts,
+            config = config,
+            quotas = quotasProvider(),
+            effectiveCooldownMs = effectiveCooldownMs,
+            activeHostIds = activeHostIds,
+            modelId = modelId
         )
     }
 
@@ -1263,8 +1101,7 @@ class AccountPoolManager(
      * 重置当前服务账号，恢复由宿主主账号原生服务
      */
     fun resetToHostActive() {
-        exhaustedQuotaVersions.clear()
-        rateLimitExpirations.clear()
+        cooldownTracker.clear()
         synchronized(servingLock) {
             hostServingAccountsByFamily.clear()
             _hostServingAccounts.value = emptyMap()
