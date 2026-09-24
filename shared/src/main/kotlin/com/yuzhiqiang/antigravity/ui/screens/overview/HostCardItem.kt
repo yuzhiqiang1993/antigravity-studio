@@ -32,14 +32,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import antigravity_studio.shared.generated.resources.*
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
-import com.yuzhiqiang.antigravity.ui.animation.studioRotating
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
 import com.yuzhiqiang.antigravity.ui.components.StatusBadge
 import com.yuzhiqiang.antigravity.ui.components.StudioButton
 import com.yuzhiqiang.antigravity.ui.components.StudioOutlinedButton
-import com.yuzhiqiang.antigravity.ui.components.StudioTonalButton
+import com.yuzhiqiang.antigravity.ui.components.StudioSwitch
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
-import com.yuzhiqiang.antigravity.ui.screens.models.ActionSquareIcon
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
@@ -523,19 +521,35 @@ fun HostCardItem(
                         }
                     }
 
-                    StatusBadge(
-                        text = when {
-                            data.needsUpdate -> s.hostStatusNeedsUpdate
-                            data.isProxyActive -> s.hostStatusActive
-                            else -> s.hostStatusInactive
-                        },
-                        tone = when {
-                            data.needsUpdate -> BadgeTone.WARNING
-                            data.isProxyActive -> BadgeTone.SUCCESS
-                            else -> BadgeTone.NEUTRAL
-                        },
-                        showDot = false
-                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    if (data.needsUpdate) {
+                        StudioButton(
+                            text = s.hostUpdateAction,
+                            onClick = data.onToggle,
+                            enabled = !data.isLoading,
+                            isLoading = data.isLoading,
+                            icon = Icons.Outlined.Sync
+                        )
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (data.isLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            StudioSwitch(
+                                checked = data.isProxyActive,
+                                onCheckedChange = { data.onToggle() },
+                                enabled = !data.isLoading && data.isInstalled
+                            )
+                        }
+                    }
                 }
             }
 
@@ -567,102 +581,64 @@ fun HostCardItem(
             // 弹性占位：将操作栏推至底部，在不同文本行数下保证卡片绝对等高且按钮统一底对齐
             Spacer(modifier = Modifier.weight(1f))
 
-            // 3. 底部操作栏: 主操作 (重启/打开) + 辅助配置 (接入/恢复直连) + 右侧工具组
+            // 3. 底部操作栏: 统一右对齐的按钮操作组 (刷新、关闭进程、主操作)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    when {
-                        // 场景 A: 配置待更新
-                        data.needsUpdate -> {
-                            StudioButton(
-                                text = s.hostUpdateAction,
-                                onClick = data.onToggle,
-                                enabled = !data.isLoading,
-                                isLoading = data.isLoading,
-                                icon = Icons.Outlined.Sync
-                            )
-                        }
+                // 1. 刷新状态按钮 (所有卡片均有)
+                StudioOutlinedButton(
+                    text = s.commonRefresh,
+                    icon = Icons.Outlined.Refresh,
+                    onClick = data.onRefresh,
+                    enabled = !data.isLoading && !data.isRefreshing,
+                    isLoading = data.isRefreshing
+                )
 
-                        // 场景 B: 已接入代理态 -> 高频主操作优先 (重启/打开/复制启动命令)，配置操作作为辅助
-                        data.isProxyActive -> {
-                            if (data.onAction != null && data.actionLabel != null) {
-                                StudioButton(
-                                    text = data.actionLabel,
-                                    onClick = data.onAction,
-                                    enabled = !data.isLoading,
-                                    isLoading = false
-                                )
-                            }
-
-                            StudioOutlinedButton(
-                                text = s.hostDisable,
-                                onClick = data.onToggle,
-                                enabled = !data.isLoading,
-                                isLoading = data.isLoading,
-                                customColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                            )
-                        }
-
-                        // 场景 C: 未接入代理态 (官方直连) -> 一键接入作为主操作，启动作为辅助
-                        else -> {
-                            StudioButton(
-                                text = s.hostEnable,
-                                onClick = data.onToggle,
-                                enabled = !data.isLoading,
-                                isLoading = data.isLoading
-                            )
-
-                            if (data.onAction != null && data.actionLabel != null) {
-                                StudioTonalButton(
-                                    text = data.actionLabel,
-                                    onClick = data.onAction,
-                                    enabled = !data.isLoading,
-                                    isLoading = false
-                                )
-                            } else if (data.onConfigurePath != null && data.statusLabel == s.hostStatusNotInstalled) {
-                                StudioOutlinedButton(
-                                    text = s.hostConfigurePath,
-                                    onClick = data.onConfigurePath,
-                                    enabled = !data.isLoading,
-                                    isLoading = false
-                                )
-                            }
-                        }
-                    }
+                // 2. 关闭进程按钮 (仅运行态宿主展示，带微红警示描边)
+                if (data.onKill != null) {
+                    StudioOutlinedButton(
+                        text = s.hostQuitTooltip,
+                        icon = Icons.Outlined.PowerSettingsNew,
+                        onClick = data.onKill,
+                        enabled = !data.isLoading,
+                        isDestructive = true
+                    )
                 }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (data.onKill != null) {
-                        ActionSquareIcon(
-                            icon = Icons.Outlined.PowerSettingsNew,
-                            contentDescription = s.hostQuitTooltip,
-                            tooltip = s.hostQuitTooltip,
-                            onClick = if (!data.isLoading) data.onKill else null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.55f else 0.70f),
-                            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                            size = 32.dp
+                // 3. 核心主操作按钮 (重启 / 启动 / 复制启动命令 / 配置路径)
+                val isCli = data.hostType == com.yuzhiqiang.antigravity.host.model.HostType.CLI
+                val isActionEnabled = when {
+                    data.isLoading -> false
+                    isCli -> data.isProxyActive
+                    else -> true
+                }
+
+                if (data.onAction != null && data.actionLabel != null) {
+                    if (isCli && !data.isProxyActive) {
+                        StudioTooltip(text = s.hostCliLaunchCommandRequiresIntegration) {
+                            StudioButton(
+                                text = data.actionLabel,
+                                onClick = data.onAction,
+                                enabled = false,
+                                isLoading = false
+                            )
+                        }
+                    } else {
+                        StudioButton(
+                            text = data.actionLabel,
+                            onClick = data.onAction,
+                            enabled = isActionEnabled,
+                            isLoading = false
                         )
                     }
-
-                    ActionSquareIcon(
-                        icon = Icons.Outlined.Refresh,
-                        contentDescription = s.commonRefresh,
-                        onClick = if (!data.isLoading && !data.isRefreshing) data.onRefresh else null,
-                        iconModifier = Modifier.studioRotating(data.isRefreshing),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.55f else 0.70f),
-                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                        size = 32.dp
+                } else if (data.onConfigurePath != null && data.statusLabel == s.hostStatusNotInstalled) {
+                    StudioOutlinedButton(
+                        text = s.hostConfigurePath,
+                        onClick = data.onConfigurePath,
+                        enabled = !data.isLoading,
+                        isLoading = false
                     )
                 }
             }

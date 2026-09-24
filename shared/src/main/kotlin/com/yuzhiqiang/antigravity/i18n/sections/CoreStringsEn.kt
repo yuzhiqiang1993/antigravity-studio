@@ -263,7 +263,7 @@ object CoreStringsEn : CoreStrings {
     override val hostConfigurePath = "Configure Path"
     override val hostForceReset = "Reset to Official"
     override val hostProxyMode = "Proxy Mode"
-    override val hostQuitTooltip = "Terminate process"
+    override val hostQuitTooltip = "Close"
 
     // Host Adaptive & Discovery
     override val hostDiscoverMoreTitle = "Connect More Clients"

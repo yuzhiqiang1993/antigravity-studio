@@ -262,7 +262,7 @@ object CoreStringsZh : CoreStrings {
     override val hostConfigurePath = "配置路径"
     override val hostForceReset = "重置为官方模式"
     override val hostProxyMode = "代理模式"
-    override val hostQuitTooltip = "关闭进程"
+    override val hostQuitTooltip = "关闭"
 
     // Host Adaptive & Discovery
     override val hostDiscoverMoreTitle = "接入更多客户端"
