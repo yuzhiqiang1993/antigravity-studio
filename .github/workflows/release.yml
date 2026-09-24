@@ -28,6 +28,7 @@ jobs:
     outputs:
       tag_name: ${{ steps.vars.outputs.tag_name }}
       version: ${{ steps.vars.outputs.version }}
+      release_id: ${{ steps.create_draft_release.outputs.id }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -68,7 +69,7 @@ jobs:
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
       - name: Run Quality Gate Tests
-        run: ./gradlew :shared:test :desktopApp:compileKotlin -PbuildType=release
+        run: ./gradlew checkUnused :shared:test :desktopApp:test :desktopApp:compileKotlin -PbuildType=release
 
       - name: Extract Release Notes from CHANGELOG
         run: |
@@ -102,6 +103,7 @@ jobs:
           fi
 
       - name: Create Draft GitHub Release
+        id: create_draft_release
         uses: softprops/action-gh-release@v2
         with:
           repository: yuzhiqiang1993/antigravity-studio
@@ -121,8 +123,7 @@ jobs:
           path: RELEASE_NOTES.md
 
   # --------------------------------------------------------------------------
-  # 2. 矩阵构建 Windows 安装包、生成 SHA-256 / Ed25519 签名 Sidecar 并上传
-  # 注：macOS DMG 占云端 86% 费用且有 10x 扣费乘数，已转为本地 Apple Silicon 快速构建上传
+  # 2. 矩阵构建各平台安装包、生成 SHA-256 / Ed25519 签名 Sidecar 并上传
   # --------------------------------------------------------------------------
   build-and-upload:
     name: Build & Upload (${{ matrix.os_label }})
@@ -132,6 +133,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - os: macos-14
+            os_label: macOS-AppleSilicon-arm64
+            platform: macos
+            arch: arm64
+            jdk_arch: aarch64
+            formats: dmg
+
+          - os: macos-14
+            os_label: macOS-Intel-x64
+            platform: macos
+            arch: x64
+            jdk_arch: x64
+            formats: dmg
+
           - os: windows-latest
             os_label: Windows-x64
             platform: windows
@@ -163,8 +178,14 @@ jobs:
       # macOS 构建与打包 (DMG)
       - name: Build and Package Desktop App (Unix)
         if: runner.os != 'Windows'
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
         run: |
-          ./app_build.sh build --build-type release --formats dmg
+          if [ "${{ matrix.arch }}" = "x64" ] && [ "$(uname -m)" != "x86_64" ]; then
+            arch -x86_64 ./app_build.sh build --build-type release --formats dmg
+          else
+            ./app_build.sh build --build-type release --formats dmg
+          fi
 
       # Windows 构建与打包 (EXE)
       - name: Build and Package Desktop App (Windows)
@@ -289,47 +310,145 @@ jobs:
         with:
           python-version: '3.x'
 
-      - name: Generate latest.json Metadata
+      - name: Verify Release Assets & Generate latest.json Metadata
         env:
           VERSION: ${{ needs.init-release.outputs.version }}
           TAG_NAME: ${{ needs.init-release.outputs.tag_name }}
+          RELEASE_ID: ${{ needs.init-release.outputs.release_id }}
           REPO: yuzhiqiang1993/antigravity-studio
+          GITHUB_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
           IS_PRERELEASE: ${{ github.event.inputs.prerelease || 'false' }}
         run: |
           python3 - << 'EOF'
-          import json, os, datetime
+          import json, os, sys, datetime, urllib.request, urllib.error
 
           version = os.environ.get("VERSION", "").strip()
           tag_name = os.environ.get("TAG_NAME", "").strip()
+          release_id = os.environ.get("RELEASE_ID", "").strip()
           repo = os.environ.get("REPO", "").strip()
+          token = os.environ.get("GITHUB_TOKEN", "").strip()
+          signing_key = os.environ.get("UPDATE_SIGNING_PRIVATE_KEY", "").strip()
           is_prerelease = os.environ.get("IS_PRERELEASE", "false").lower() == "true"
           base_url = f"https://github.com/{repo}/releases/download/{tag_name}"
+
+          if not version or not tag_name or not repo:
+              print(f"Error: Missing required env vars: VERSION={version}, TAG_NAME={tag_name}, REPO={repo}", file=sys.stderr)
+              sys.exit(1)
+
+          headers = {
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "Antigravity-Studio-Release-Gate",
+              "X-GitHub-Api-Version": "2022-11-28"
+          }
+          if token:
+              headers["Authorization"] = f"Bearer {token}"
+
+          release = None
+          if release_id:
+              url = f"https://api.github.com/repos/{repo}/releases/{release_id}"
+              req = urllib.request.Request(url, headers=headers)
+              try:
+                  with urllib.request.urlopen(req) as resp:
+                      if resp.status == 200:
+                          release = json.loads(resp.read().decode("utf-8"))
+                          print(f"Found release by ID {release_id} (tag: {release.get('tag_name')})")
+              except Exception as e:
+                  print(f"Notice: Failed to fetch release by ID {release_id}: {e}")
+
+          if not release:
+              url = f"https://api.github.com/repos/{repo}/releases?per_page=50"
+              req = urllib.request.Request(url, headers=headers)
+              try:
+                  with urllib.request.urlopen(req) as resp:
+                      releases = json.loads(resp.read().decode("utf-8"))
+                      for r in releases:
+                          if r.get("tag_name") == tag_name:
+                              release = r
+                              print(f"Found release by tag {tag_name} in release list")
+                              break
+              except Exception as e:
+                  print(f"Failed to list releases: {e}", file=sys.stderr)
+
+          if not release:
+              print(f"::error::Could not find draft release for tag {tag_name} in {repo}!", file=sys.stderr)
+              sys.exit(1)
+
+          uploaded_assets = release.get("assets", [])
+          asset_map = {a.get("name"): a for a in uploaded_assets}
+
+          # 校验产物安装包及其所需签名侧车 (.manifest.json 与 .manifest.json.sig)
+          required_binaries = [
+              f"Antigravity-Studio-{version}-macos-arm64.dmg",
+              f"Antigravity-Studio-{version}-macos-x64.dmg",
+              f"Antigravity-Studio-{version}-windows-x64.exe"
+          ]
+
+          # 是否必须校验 Ed25519 签名侧车 (.sig)
+          has_signatures = bool(signing_key) or any(name.endswith(".manifest.json.sig") for name in asset_map)
+
+          missing_or_invalid = []
+          for req_name in required_binaries:
+              # 1. 检查主安装包二进制
+              if req_name not in asset_map:
+                  missing_or_invalid.append(f"Missing required installer binary: {req_name}")
+              else:
+                  size = asset_map[req_name].get("size") or 0
+                  if size <= 0:
+                      missing_or_invalid.append(f"Installer binary {req_name} exists but has invalid size: {size} bytes")
+
+              # 2. 检查 Manifest 侧车
+              manifest_name = f"{req_name}.manifest.json"
+              if manifest_name not in asset_map:
+                  missing_or_invalid.append(f"Missing required manifest sidecar: {manifest_name}")
+              else:
+                  size = asset_map[manifest_name].get("size") or 0
+                  if size <= 0:
+                      missing_or_invalid.append(f"Manifest sidecar {manifest_name} exists but has invalid size: {size} bytes")
+
+              # 3. 检查 Ed25519 签名侧车 (当配置密钥或已生成签名时严格检查)
+              if has_signatures:
+                  sig_name = f"{req_name}.manifest.json.sig"
+                  if sig_name not in asset_map:
+                      missing_or_invalid.append(f"Missing required signature sidecar: {sig_name}")
+                  else:
+                      size = asset_map[sig_name].get("size") or 0
+                      if size <= 0:
+                          missing_or_invalid.append(f"Signature sidecar {sig_name} exists but has invalid size: {size} bytes")
+
+          if missing_or_invalid:
+              print("::error::Release asset verification failed! Missing or zero-byte assets/sidecars detected:", file=sys.stderr)
+              for err in missing_or_invalid:
+                  print(f"  - {err}", file=sys.stderr)
+              print("Uploaded assets found in release:", file=sys.stderr)
+              for name, a in asset_map.items():
+                  print(f"  * {name}: {a.get('size', 0)} bytes", file=sys.stderr)
+              sys.exit(1)
+
+          print(f"Successfully verified all {len(required_binaries)} required installer binaries and sidecars (signatures_enforced={has_signatures}):")
+          for req_name in required_binaries:
+              bin_asset = asset_map[req_name]
+              man_asset = asset_map[f"{req_name}.manifest.json"]
+              sig_info = f", sig: {asset_map[f'{req_name}.manifest.json.sig']['size']}B" if has_signatures else ""
+              print(f"  ✓ {req_name} ({bin_asset['size']:,} bytes, manifest: {man_asset['size']}B{sig_info})")
 
           body_content = ""
           if os.path.exists("RELEASE_NOTES.md"):
               with open("RELEASE_NOTES.md", "r", encoding="utf-8") as f:
                   body_content = f.read().strip()
 
-          assets = [
-              {
-                  "name": f"Antigravity-Studio-{version}-macos-arm64.dmg",
-                  "browser_download_url": f"{base_url}/Antigravity-Studio-{version}-macos-arm64.dmg",
-                  "size": 0,
-                  "content_type": "application/octet-stream"
-              },
-              {
-                  "name": f"Antigravity-Studio-{version}-macos-x64.dmg",
-                  "browser_download_url": f"{base_url}/Antigravity-Studio-{version}-macos-x64.dmg",
-                  "size": 0,
-                  "content_type": "application/octet-stream"
-              },
-              {
-                  "name": f"Antigravity-Studio-{version}-windows-x64.exe",
-                  "browser_download_url": f"{base_url}/Antigravity-Studio-{version}-windows-x64.exe",
-                  "size": 0,
-                  "content_type": "application/octet-stream"
-              }
-          ]
+          latest_assets = []
+          for a in uploaded_assets:
+              name = a.get("name")
+              if not name or name == "latest.json":
+                  continue
+              asset_size = int(a.get("size") or 0)
+              latest_assets.append({
+                  "name": name,
+                  "browser_download_url": a.get("browser_download_url") or f"{base_url}/{name}",
+                  "size": asset_size,
+                  "content_type": a.get("content_type") or "application/octet-stream"
+              })
 
           latest_data = {
               "tag_name": tag_name,
@@ -339,14 +458,13 @@ jobs:
               "published_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "prerelease": is_prerelease,
               "draft": False,
-              "assets": assets
+              "assets": latest_assets
           }
 
           with open("latest.json", "w", encoding="utf-8") as f:
               json.dump(latest_data, f, ensure_ascii=False, indent=2)
 
-          print("Generated latest.json successfully:")
-          print(json.dumps(latest_data, ensure_ascii=False, indent=2))
+          print(f"Generated real latest.json successfully with {len(latest_assets)} assets.")
           EOF
 
       - name: Publish GitHub Release with latest.json

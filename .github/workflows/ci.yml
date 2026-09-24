@@ -1,6 +1,30 @@
 name: CI Quality Gate
 
 on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'shared/**'
+      - 'desktopApp/**'
+      - 'scripts/**'
+      - 'gradle/**'
+      - 'gradlew*'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/**'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'shared/**'
+      - 'desktopApp/**'
+      - 'scripts/**'
+      - 'gradle/**'
+      - 'gradlew*'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/**'
   workflow_dispatch:
 
 jobs:
@@ -26,4 +50,4 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run Quality Gate & Tests
-        run: ./gradlew checkUnused :shared:test :desktopApp:compileKotlin -PbuildType=release --stacktrace --warning-mode all
+        run: ./gradlew checkUnused :shared:test :desktopApp:test :desktopApp:compileKotlin -PbuildType=release --stacktrace --warning-mode all

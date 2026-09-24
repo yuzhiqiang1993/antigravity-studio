@@ -298,6 +298,10 @@ action_build() {
 
 # 获取当前系统标准化 CPU 架构
 get_cpu_arch() {
+    if [[ -n "$TARGET_ARCH" ]]; then
+        echo "$TARGET_ARCH"
+        return
+    fi
     local raw_arch
     raw_arch=$(uname -m | tr '[:upper:]' '[:lower:]')
     case "$raw_arch" in
