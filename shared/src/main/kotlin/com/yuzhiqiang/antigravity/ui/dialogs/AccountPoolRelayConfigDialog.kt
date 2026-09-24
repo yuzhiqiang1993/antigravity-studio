@@ -632,9 +632,6 @@ internal fun AccountPoolRelayPanel(
                             onSave(
                                 config.copy(
                                     strategy = strategy,
-                                    enablePreemptiveRelay = false,
-                                    preemptiveThresholdPercent = 0,
-                                    candidateMinPercent = 0,
                                     excludedAccountIds = excludedIds.toList(),
                                     notifyOnRelay = notifyOnRelay
                                 )

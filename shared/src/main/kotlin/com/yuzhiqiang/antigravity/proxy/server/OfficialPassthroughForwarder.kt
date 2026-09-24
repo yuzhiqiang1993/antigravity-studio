@@ -98,7 +98,7 @@ internal class OfficialPassthroughForwarder(
             activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN -> "(🔄负载均衡)"
             activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION -> "(🔗会话隔离)"
             !isDifferentAccount -> "(主账号原生)"
-            activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY -> "(⚡️主备接力)"
+            activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY -> "(⚡️智能接力)"
             else -> "(⚡️换号生效)"
         }
 

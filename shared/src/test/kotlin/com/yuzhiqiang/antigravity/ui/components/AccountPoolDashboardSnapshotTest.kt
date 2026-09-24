@@ -562,7 +562,7 @@ class AccountPoolDashboardSnapshotTest {
                                 modifier = Modifier.width(160.dp)
                             ) {
                                 Column(modifier = Modifier.padding(4.dp)) {
-                                    StudioDropdownMenuItem(text = "主备接力", isSelected = false, showCheckSlot = true, onClick = {})
+                                    StudioDropdownMenuItem(text = "智能接力", isSelected = false, showCheckSlot = true, onClick = {})
                                     StudioDropdownMenuItem(text = "会话隔离", isSelected = true, showCheckSlot = true, onClick = {})
                                     StudioDropdownMenuItem(text = "负载均衡", isSelected = false, showCheckSlot = true, onClick = {})
                                 }

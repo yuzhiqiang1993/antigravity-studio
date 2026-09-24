@@ -16,7 +16,7 @@ enum class AccountPoolRelayStrategy {
 
     val displayName: String
         get() = when (this) {
-            FAILOVER_RELAY -> "主备接力 (耗尽无感自动切号)"
+            FAILOVER_RELAY -> "智能接力 (单号优先，耗尽最优接棒)"
             STICKY_SESSION -> "会话隔离 (同端分配独立账号)"
             ROUND_ROBIN -> "负载均衡 (多号平摊并发流量)"
         }
