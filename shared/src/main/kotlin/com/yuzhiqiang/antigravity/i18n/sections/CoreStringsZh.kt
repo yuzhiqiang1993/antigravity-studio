@@ -452,6 +452,7 @@ object CoreStringsZh : CoreStrings {
     override fun hostKillFailed(hostName: String) = "终止 $hostName 进程失败"
     override fun hostVersionUpdateAvailable(version: String) = "可更新至 $version"
     override fun hostVersionUpToDate(version: String) = "已是最新版本 ($version)"
+    override val hostOpenOfficialPageTooltip = "在浏览器中打开官方页面"
 
     override fun hostPathDialogTitle(hostTitle: String) = "配置 $hostTitle 路径"
     override val hostPathDialogDesc =

@@ -420,6 +420,7 @@ interface CoreStrings {
     fun hostKillFailed(hostName: String): String
     fun hostVersionUpdateAvailable(version: String): String
     fun hostVersionUpToDate(version: String): String
+    val hostOpenOfficialPageTooltip: String
 
     // Custom Host Path Dialog
     fun hostPathDialogTitle(hostTitle: String): String

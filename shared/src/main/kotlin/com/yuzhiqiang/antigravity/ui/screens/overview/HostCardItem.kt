@@ -38,6 +38,7 @@ import com.yuzhiqiang.antigravity.ui.components.StatusBadge
 import com.yuzhiqiang.antigravity.ui.components.StudioButton
 import com.yuzhiqiang.antigravity.ui.components.StudioOutlinedButton
 import com.yuzhiqiang.antigravity.ui.components.StudioTonalButton
+import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import com.yuzhiqiang.antigravity.ui.screens.models.ActionSquareIcon
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
@@ -61,6 +62,7 @@ data class HostCardData(
     val latestVersion: String? = null,
     val hasVersionUpdate: Boolean = false,
     val versionUpdateUrl: String? = null,
+    val officialUrl: String? = null,
     val configuredEndpoint: String? = null,
     val targetEndpoint: String? = null,
     val integrationDetail: String,
@@ -272,28 +274,90 @@ fun HostCardItem(
                             )
 
                             if (!data.version.isNullOrBlank()) {
-                                Surface(
-                                    shape = RoundedCornerShape(AppTokens.Radius.pill),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.55f else 0.70f),
-                                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                val targetOfficialUrl = data.officialUrl ?: data.hostType?.officialUrl ?: data.versionUpdateUrl
+                                val versionInteractionSource = remember { MutableInteractionSource() }
+                                val isVersionHovered by versionInteractionSource.collectIsHoveredAsState()
+
+                                val versionBg by animateColorAsState(
+                                    targetValue = if (isVersionHovered && targetOfficialUrl != null) {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.85f else 0.95f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.55f else 0.70f)
+                                    },
+                                    animationSpec = tween(150),
+                                    label = "HostVersionPillBg"
+                                )
+
+                                val versionBorderColor by animateColorAsState(
+                                    targetValue = if (isVersionHovered && targetOfficialUrl != null) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.50f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    },
+                                    animationSpec = tween(150),
+                                    label = "HostVersionPillBorder"
+                                )
+
+                                val versionTextColor by animateColorAsState(
+                                    targetValue = if (isVersionHovered && targetOfficialUrl != null) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    animationSpec = tween(150),
+                                    label = "HostVersionTextColor"
+                                )
+
+                                StudioTooltip(
+                                    text = if (targetOfficialUrl != null) s.hostOpenOfficialPageTooltip else null,
+                                    enabled = targetOfficialUrl != null
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                    Surface(
+                                        shape = RoundedCornerShape(AppTokens.Radius.pill),
+                                        color = versionBg,
+                                        border = BorderStroke(0.5.dp, versionBorderColor),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(AppTokens.Radius.pill))
+                                            .then(
+                                                if (targetOfficialUrl != null) {
+                                                    Modifier
+                                                        .hoverable(versionInteractionSource)
+                                                        .pointerHoverIcon(PointerIcon.Hand)
+                                                        .clickable(
+                                                            interactionSource = versionInteractionSource,
+                                                            indication = null
+                                                        ) {
+                                                            DesktopPlatformService.openBrowser(targetOfficialUrl)
+                                                        }
+                                                } else Modifier
+                                            )
                                     ) {
-                                        Text(
-                                            text = if (data.version.startsWith("v", ignoreCase = true)) data.version else "v${data.version}",
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontFamily = FontFamily.Monospace
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = if (data.version.startsWith("v", ignoreCase = true)) data.version else "v${data.version}",
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontFamily = FontFamily.Monospace
+                                                ),
+                                                color = versionTextColor
+                                            )
+
+                                            if (targetOfficialUrl != null) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.OpenInNew,
+                                                    contentDescription = null,
+                                                    tint = versionTextColor.copy(alpha = if (isVersionHovered) 0.90f else 0.50f),
+                                                    modifier = Modifier.size(10.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }

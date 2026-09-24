@@ -1,10 +1,10 @@
 package com.yuzhiqiang.antigravity.host.model
 
-enum class HostType {
-    IDE,
-    APP,
-    CLI,
-    EXTENSION
+enum class HostType(val officialUrl: String) {
+    IDE("https://antigravity.google/product/antigravity-ide"),
+    APP("https://antigravity.google/product/antigravity-2"),
+    CLI("https://antigravity.google"),
+    EXTENSION("https://marketplace.visualstudio.com/items?itemName=google.google-antigravity")
 }
 
 

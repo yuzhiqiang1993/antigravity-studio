@@ -196,6 +196,7 @@ fun OverviewScreen(
                     latestVersion = appVer?.latestVersion,
                     hasVersionUpdate = appVer?.hasUpdate == true,
                     versionUpdateUrl = appVer?.releaseUrl,
+                    officialUrl = com.yuzhiqiang.antigravity.host.model.HostType.APP.officialUrl,
                     configuredEndpoint = appDetailedStatus.configuredEndpoint,
                     targetEndpoint = appDetailedStatus.targetEndpoint,
                     integrationDetail = when {
@@ -244,6 +245,7 @@ fun OverviewScreen(
                     latestVersion = ideVer?.latestVersion,
                     hasVersionUpdate = ideVer?.hasUpdate == true,
                     versionUpdateUrl = ideVer?.releaseUrl,
+                    officialUrl = com.yuzhiqiang.antigravity.host.model.HostType.IDE.officialUrl,
                     configuredEndpoint = ideDetailedStatus.configuredEndpoint,
                     targetEndpoint = ideDetailedStatus.targetEndpoint,
                     integrationDetail = when {
@@ -292,6 +294,7 @@ fun OverviewScreen(
                     latestVersion = extVer?.latestVersion,
                     hasVersionUpdate = extVer?.hasUpdate == true,
                     versionUpdateUrl = extVer?.releaseUrl,
+                    officialUrl = com.yuzhiqiang.antigravity.host.model.HostType.EXTENSION.officialUrl,
                     configuredEndpoint = extensionDetailedStatus.configuredEndpoint,
                     targetEndpoint = extensionDetailedStatus.targetEndpoint,
                     integrationDetail = when {
@@ -337,6 +340,7 @@ fun OverviewScreen(
                     latestVersion = cliVer?.latestVersion,
                     hasVersionUpdate = cliVer?.hasUpdate == true,
                     versionUpdateUrl = cliVer?.releaseUrl,
+                    officialUrl = com.yuzhiqiang.antigravity.host.model.HostType.CLI.officialUrl,
                     configuredEndpoint = cliDetailedStatus.configuredEndpoint,
                     targetEndpoint = cliDetailedStatus.targetEndpoint,
                     integrationDetail = when {

@@ -457,6 +457,7 @@ object CoreStringsEn : CoreStrings {
     override fun hostKillFailed(hostName: String) = "Failed to terminate $hostName process"
     override fun hostVersionUpdateAvailable(version: String) = "Update to $version"
     override fun hostVersionUpToDate(version: String) = "Up to date ($version)"
+    override val hostOpenOfficialPageTooltip = "Open official page in browser"
 
     override fun hostPathDialogTitle(hostTitle: String) = "Configure $hostTitle Path"
     override val hostPathDialogDesc =
