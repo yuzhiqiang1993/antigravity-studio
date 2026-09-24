@@ -6,35 +6,23 @@
 
 ### 🇨🇳 中文
 
-#### ✨ 核心功能与体验升级
-- **VS Code 扩展全链路接入与官方生态全景**：新增支持 VS Code 扩展宿主接入、端口/进程反查、Doctor 诊断及切号联动自动重启；首页概览重构为 Antigravity 2.0、IDE、CLI、VS Code 四大官方生态网格（适配大宽屏 3 列展示），零宿主引导面板增加官方下载入口与全景生态指引，宿主卡片版本标签支持点击直达官网。
-- **账号池多策略调度 2.0 与粘性子代理继承**：重构账号池调度看板与配置弹窗，支持多路由策略切换与活动日志策略审计；粘性会话与子代理统一跟随父会话调度，直接继承父会话账号而不再独立占用账号池，彻底消除多 Agent 协同下的配额挤占；正在服务的账号展示顺时针流光跑马灯并置顶，活跃会话按请求生命周期动态追踪并加入高频额度轮询。
-- **Claude 可用性后台检测与健康指示**：引入 Claude 官方矢量资源，支持后台实时检测各账号 Claude 模型服务可用性；卡片提供红/黄/绿三色健康度状态指示与气泡悬停说明，支持按 Claude 可用性排序；会话调度优先分配可用账号，同时保持 Gemini 独立直连。
-- **现代化架构解耦与灵动 UI 交互**：抽取 UiEventBus，彻底拆分主界面与弹窗至多个自治 ViewModel，业务逻辑规范归入 service 目录；新手指引升级为 8 步实操上手链路；支持账号卡片悬停微浮与刷新旋转、会话列表悬停预览与跨模块跳转高亮、选中指示条与固定侧边栏把手；全面对齐 MD3 语义色彩体系，设置项统一接入 StudioSwitch 组件。
-- **多宿主会话分类与 AI 智能标题加固**：细化区分 IntelliJ、Android Studio、Xcode 与 VS Code 会话来源，支持跨宿主物理同步会话工作区路径；强化 AI 标题生成流式解析，兼容 CloudCode 响应包、过滤思考推理块、防止累积流式文本重复拼接，长输入智能截断并提供本地语义降级引擎。
-
-#### 🚀 极速性能与稳定性加固
-- **本地代理 Origin 严格校验**：精确校验本地代理 Origin 请求头，严格阻断伪装域名与公网网页跨域探测，筑牢本地服务安全屏障。
-- **并发互斥与网络生命周期加固**：Token 刷新增加 per-email 互斥锁，修复双重 finishActivity 竞态、AccountPool 竞态与协程泄漏；损坏账号文件自动隔离保全，重新认证时保留本地配置。
-- **模型嗅探与长连接鲁棒性**：模型快速嗅探增加 JSON 层级校验，防止嵌套参数误路由；优先解析 Gemini 工具调用避免被思考签名遮蔽；兼容处理 OpenAI Responses keepalive 心跳事件；解耦生成请求排队超时与实际处理过程，放行纯思考正常结束响应。
-- **系统适配与存储调优**：桌面端 Room 数据库开启 WAL 模式并增加 busy_timeout，提升高并发读写性能；放宽检查器断点至 1160dp 并支持自适应宽度；放宽窗口最小尺寸并适配多屏工作区边界。
+- **支持 VS Code 插件接入**：支持托管 VS Code 扩展的代理转发，切换账号时联动重启。
+- **子代理账号继承**：子任务/子代理自动继承主会话账号，不再额外占用账号池配额。
+- **Claude 可用性指示**：检测各账号对 Claude 模型的支持情况，用红绿状态灯直观展示并优先调度。
+- **调度体验与卡片优化**：正在调用的账号置顶并展示顺时针流光动效，解决会话结束后卡片位置跳变问题。
+- **会话与标题体验**：会话列表细化区分编辑器来源，优化 AI 提炼标题的响应速度与准确度。
+- **安全与稳定性加固**：严格校验本地 Origin 防网页跨域探测，修复偶发的并发竞争与 429 误报。
 
 ---
 
 ### 🌐 English
 
-#### ✨ Features & Improvements
-- **Full-Lifecycle VS Code Extension Integration & Eco Overview**: Added complete integration for the VS Code extension host, including port/process inspection, Doctor diagnostics, and synchronized restart on account switching; redesigned the home overview into a 4-host matrix (Antigravity 2.0, IDE, CLI, VS Code) optimized for widescreen 3-column layouts, with zero-host setup guides and clickable version badges linking to official portals.
-- **Account Pool Multi-Strategy Scheduling 2.0 & Subagent Inheritance**: Redesigned account pool dashboard and configuration dialog with multi-routing strategy support and activity log strategy auditing; sticky sessions and subagents now inherit the parent session's account instead of contending for pool capacity, resolving multi-agent quota contention; active servicing accounts feature clockwise neon borders with sticky pinning, dynamic lifecycle tracking, and high-frequency quota polling.
-- **Claude Availability Probing & Health Status Indicators**: Integrated official Claude vector assets with background probing for Claude model availability per account; cards display green/yellow/red health indicators with hover tooltips and support sorting by Claude availability; prioritize assigning capable accounts for Claude sessions while keeping Gemini on direct connections.
-- **Modern Architecture Decoupling & Refined Motion UI**: Introduced UiEventBus and decoupled the monolithic AppViewModel into dedicated autonomous ViewModels; redesigned the onboarding walkthrough into an 8-step interactive tour; added subtle hover elevation, refresh spin animations, session hover previews with cross-module highlight jumps, active selection bars, and pinned sidebar handles; fully aligned with MD3 semantic color tokens and unified settings toggles with StudioSwitch.
-- **Multi-Host Session Categorization & Hardened AI Titles**: Granularly classifies sessions from IntelliJ, Android Studio, Xcode, and VS Code, supporting cross-host physical workspace path synchronization; hardened AI title streaming parsing to handle CloudCode envelopes, filter thought blocks, prevent cumulative text duplication, truncate long inputs, and provide a local semantic fallback engine.
-
-#### 🚀 Performance & Stability Hardening
-- **Strict Local Proxy Origin Validation**: Validates incoming Origin headers against trusted origins to block masquerading domains and untrusted cross-origin browser probes.
-- **Concurrency Mutex & Lifecycle Resilience**: Added per-email mutex locks for token renewals, eliminating double finishActivity races, AccountPool concurrency hazards, and coroutine leaks; corrupt credential files are safely quarantined while preserving local preferences upon re-authentication.
-- **Robust Model Sniffing & Streaming Resilience**: Enforced strict JSON hierarchy checks during rapid model sniffing to prevent misrouting from nested parameters; prioritizes Gemini tool calls over thought signatures; seamlessly handles OpenAI Responses keepalive heartbeat events; decoupled queue timeout from processing and permits clean thought-only terminations.
-- **System Adaptations & Storage Tuning**: Enabled WAL mode with busy_timeout for desktop Room database, significantly improving concurrent write throughput; widened activity inspector breakpoint to 1160dp with adaptive width; relaxed minimum window bounds and adapted to multi-screen workspace edges.
+- **VS Code Extension Support**: Added proxy routing and automatic restart synchronization for VS Code extensions.
+- **Subagent Account Inheritance**: Subagents now inherit the parent session's account instead of contending for pool capacity.
+- **Claude Availability Checks**: Detects Claude model support per account with visual health indicators and priority routing.
+- **Queue & Card Improvements**: Actively servicing accounts are pinned with neon borders; fixed unexpected card jumping after sessions finish.
+- **Session & Title Enhancements**: Categorizes sessions by editor source and improves AI title generation accuracy.
+- **Security & Stability Fixes**: Strict local Origin checks to block untrusted browser probes; resolved concurrency race conditions and spurious 429 errors.
 
 ---
 
