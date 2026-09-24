@@ -124,6 +124,7 @@ fun AccountsScreen(
     val hostServingAccounts by accountViewModel.hostServingAccounts.collectAsState()
     val sessionServingAccounts by accountViewModel.sessionServingAccounts.collectAsState()
     val activeServingAccountIds by com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.activeServingAccountIds.collectAsState()
+    val accountLastActiveTime by com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.accountLastActiveTime.collectAsState()
     val sessions by accountViewModel.sessions.collectAsState(initial = emptyList())
     val lastSwitchApplyToIde = config.lastSwitchApplyToIde
     val lastSwitchApplyToAppCli = config.lastSwitchApplyToAppCli
@@ -216,7 +217,9 @@ fun AccountsScreen(
         servingAccountIds,
         boundCounts,
         poolAccountIds,
-        config.accountPoolRelayConfig.strategy
+        config.accountPoolRelayConfig.strategy,
+        activeServingAccountIds,
+        accountLastActiveTime
     ) {
         AccountDisplaySorter.calculateDisplayAccounts(
             accounts = accounts,
@@ -232,7 +235,9 @@ fun AccountsScreen(
             strategy = config.accountPoolRelayConfig.strategy,
             boundAccountIds = boundCounts.keys,
             boundAccountCounts = boundCounts,
-            poolAccountIds = poolAccountIds
+            poolAccountIds = poolAccountIds,
+            currentlyActiveAccountIds = activeServingAccountIds,
+            accountLastActiveTime = accountLastActiveTime
         )
     }
 

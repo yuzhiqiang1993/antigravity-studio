@@ -28,7 +28,9 @@ object AccountDisplaySorter {
         strategy: AccountPoolRelayStrategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
         boundAccountIds: Set<String> = emptySet(),
         boundAccountCounts: Map<String, Int> = emptyMap(),
-        poolAccountIds: Set<String> = emptySet()
+        poolAccountIds: Set<String> = emptySet(),
+        currentlyActiveAccountIds: Set<String> = emptySet(),
+        accountLastActiveTime: Map<String, Long> = emptyMap()
     ): List<AccountInfo> {
         val query = searchQuery.trim().lowercase()
         val list = if (query.isEmpty()) {
@@ -67,14 +69,28 @@ object AccountDisplaySorter {
          * 调度消耗额度优先级打分：
          * 数字越小，代表展示优先级越高。
          *
-         * 核心铁律：不管是什么策略，都要确保目前已登录的宿主账号在最前方（Rank 0..3），
-         * 紧接着才是接力代跑或会话命中的账号（Rank 10），然后是待命账号与池内成员（Rank 20..30），
-         * 最后是普通未在池账号（Rank 50）。
+         * 核心铁律：
+         * 1. 已登录宿主账号永远第一优先级置顶 (Rank 0..3)
+         * 2. 当前正在处理请求消耗额度的活跃账号紧随其后 (Rank 10，跑马灯亮起)
+         * 3. 曾经被使用过/活跃过的账号保持在前面 (Rank 15)，会话结束后原地不动，不回退
+         * 4. 其余未使用的候选账号与池内成员排在后面 (Rank 20..30)
+         * 5. 未在池账号最后 (Rank 50)
          */
         fun servingConsumptionRank(acc: AccountInfo): Int {
             // 1. 目前已登录的宿主账号永远第一优先级置顶
             if (isHost(acc)) {
                 return hostRank(acc)
+            }
+
+            // 2. 当前正在处理请求消耗额度（跑马灯活跃中）的账号，排在宿主之后最高优先级
+            if (acc.id in currentlyActiveAccountIds) {
+                return 10
+            }
+
+            // 3. 曾经活跃过（使用过）的账号：紧随活跃账号之后，保持在前面不回退！
+            val lastActive = accountLastActiveTime[acc.id] ?: 0L
+            if (lastActive > 0L) {
+                return 15
             }
 
             if (!isRelayEnabled) {
@@ -84,11 +100,8 @@ object AccountDisplaySorter {
             return when (strategy) {
                 AccountPoolRelayStrategy.FAILOVER_RELAY -> {
                     when {
-                        // 2. 接力代跑中，真正正在消耗额度的账号紧随宿主之后
                         acc.id in activeServingAccountIds -> 10
-                        // 3. 首选待命账号（准备接力）
                         acc.id in standbyAccountIds -> 20
-                        // 4. 备用池其他成员
                         acc.id in effectivePoolAccountIds -> 30
                         else -> 50
                     }
@@ -96,17 +109,14 @@ object AccountDisplaySorter {
                 AccountPoolRelayStrategy.STICKY_SESSION -> {
                     val count = boundAccountCounts[acc.id] ?: if (acc.id in boundAccountIds) 1 else 0
                     when {
-                        // 2. 已绑定会话、正在处理会话请求消耗额度的账号紧随宿主之后
-                        count > 0 -> 10
-                        // 3. 待分配候选账号
+                        count > 0 -> 18
                         acc.id in effectivePoolAccountIds -> 20
                         else -> 50
                     }
                 }
                 AccountPoolRelayStrategy.ROUND_ROBIN -> {
                     when {
-                        // 2. 参与请求均匀分发的在池健康账号紧随宿主之后
-                        acc.id in effectivePoolAccountIds -> 10
+                        acc.id in effectivePoolAccountIds -> 20
                         else -> 50
                     }
                 }
@@ -121,6 +131,7 @@ object AccountDisplaySorter {
             AccountsSortMode.DEFAULT -> {
                 list.sortedWith(
                     compareBy<AccountInfo> { servingConsumptionRank(it) }
+                        .thenByDescending { accountLastActiveTime[it.id] ?: 0L } // 最近活跃时间倒序（越新使用的越靠前）
                         .thenByDescending { getBoundCount(it) } // 会话隔离下，绑定会话数多的排更前
                         .thenByDescending { it.isActive }
                         .thenByDescending { quotas[it.id]?.lowestQuotaPct() ?: 0 }

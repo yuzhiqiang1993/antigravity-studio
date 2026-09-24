@@ -32,6 +32,11 @@ object ActivityRecorder {
     /** 当前有 pending 请求的会话 ID 集合（请求结束自动移除） */
     val activeSessionIds: StateFlow<Set<String>> = _activeSessionIds.asStateFlow()
 
+    // ── 账号最近活跃时间戳（持久记录账号最后一次处理请求的时间，排序稳定不回跳） ──
+    private val _accountLastActiveTime = MutableStateFlow<Map<String, Long>>(emptyMap())
+    /** 账号最后活跃（被请求命中）的时间戳映射 accountId -> epochMillis */
+    val accountLastActiveTime: StateFlow<Map<String, Long>> = _accountLastActiveTime.asStateFlow()
+
     private fun syncActiveServingAccounts() {
         val snapshot = requestServingMap.values.toList()
         _activeServingAccountIds.value = snapshot.mapTo(mutableSetOf()) { it.accountId }
@@ -126,6 +131,8 @@ object ActivityRecorder {
         if (!routedAccountId.isNullOrBlank()) {
             requestServingMap[id] = ActiveRequest(routedAccountId, sessionId?.takeIf { it.isNotBlank() })
             syncActiveServingAccounts()
+            val now = if (timestamp > 0L) timestamp else System.currentTimeMillis()
+            _accountLastActiveTime.update { it + (routedAccountId to now) }
         }
         return id
     }
@@ -175,6 +182,8 @@ object ActivityRecorder {
         if (!accountId.isNullOrBlank()) {
             val existing = requestServingMap[id]
             requestServingMap[id] = ActiveRequest(accountId, existing?.sessionId)
+            val now = System.currentTimeMillis()
+            _accountLastActiveTime.update { it + (accountId to now) }
         } else {
             requestServingMap.remove(id)
         }
@@ -458,6 +467,21 @@ object ActivityRecorder {
                 val currentIds = current.map { it.id }.toSet()
                 val newItems = historicalLogs.filter { it.id !in currentIds }
                 (current + newItems).take(MAX_LOGS)
+            }
+        }
+        val histTimes = mutableMapOf<String, Long>()
+        for (log in historicalLogs) {
+            val accId = log.routedAccountId
+            if (!accId.isNullOrBlank()) {
+                val cur = histTimes[accId] ?: 0L
+                if (log.timestamp > cur) {
+                    histTimes[accId] = log.timestamp
+                }
+            }
+        }
+        if (histTimes.isNotEmpty()) {
+            _accountLastActiveTime.update { current ->
+                histTimes + current // 内存中已有更新优先
             }
         }
     }
