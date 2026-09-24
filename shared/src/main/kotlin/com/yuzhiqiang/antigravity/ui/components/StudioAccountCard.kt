@@ -96,6 +96,7 @@ fun StudioAccountCard(
     strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy? = null,
     boundSessionCount: Int = 0,
     isInPool: Boolean = false,
+    isActivelyServing: Boolean = false,
     onSetActive: () -> Unit,
     onRefresh: () -> Unit,
     onCopyToken: () -> Unit,
@@ -213,7 +214,7 @@ fun StudioAccountCard(
                 color = animatedBorderColor,
                 shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card)
             )
-            .then(if (isRealFailoverServing) servingBorder() else Modifier)
+            .then(if (isActivelyServing) servingBorder() else Modifier)
             .hoverable(cardInteractionSource),
         shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card),
         color = animatedCardBg,
@@ -818,14 +819,15 @@ private fun servingBorder(): Modifier {
     val phase = rememberInfiniteTransition(label = "servingBorder").animateFloat(
         initialValue = 1f,
         targetValue = 0f,
-        animationSpec = infiniteRepeatable(tween(3600, easing = LinearEasing)),
+        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing)),
         label = "servingBorderPhase"
     )
     val color = MaterialTheme.colorScheme.primary
     val radius = StudioDesignTokens.CornerRadius.card
     return Modifier.drawWithCache {
-        val width = 2.dp.toPx()
-        val inset = width / 2
+        val coreWidth = 2.dp.toPx()
+        val glowWidth = 6.dp.toPx()
+        val inset = glowWidth / 2
         val path = Path().apply {
             addRoundRect(RoundRect(
                 left = inset, top = inset,
@@ -834,19 +836,32 @@ private fun servingBorder(): Modifier {
             ))
         }
         val measure = PathMeasure().apply { setPath(path, true) }
+        val len = measure.length
+        val segCount = 16
+        val segSpacing = 0.008f   // 段间距（路径比例）
+        val segLength = 0.018f    // 每段长度（路径比例）
         val segment = Path()
         onDrawWithContent {
             drawContent()
-            // 分段渐亮的短光带顺时针沿圆角路径移动，跨过路径起点时保持连续。
-            repeat(12) { index ->
-                val start = (phase.value + (11 - index) * 0.012f) % 1f * measure.length
-                val end = start + measure.length * 0.013f
+            val p = phase.value
+            repeat(segCount) { index ->
+                val progress = (index + 1f) / segCount
+                val alpha = progress * progress  // 二次曲线：尾部淡入，头部骤亮
+                val start = (p + (segCount - 1 - index) * segSpacing) % 1f * len
+                val end = start + len * segLength
+
                 segment.reset()
-                measure.getSegment(start, minOf(end, measure.length), segment)
-                if (end > measure.length) {
-                    measure.getSegment(0f, end - measure.length, segment)
+                measure.getSegment(start, minOf(end, len), segment)
+                if (end > len) {
+                    measure.getSegment(0f, end - len, segment)
                 }
-                drawPath(segment, color.copy(alpha = (index + 1) / 12f), style = Stroke(width, cap = StrokeCap.Round))
+
+                // 外发光层：宽、低透明度，营造辉光
+                drawPath(segment, color.copy(alpha = alpha * 0.25f),
+                    style = Stroke(glowWidth, cap = StrokeCap.Round))
+                // 核心光带：窄、高透明度，清晰锐利
+                drawPath(segment, color.copy(alpha = alpha * 0.9f),
+                    style = Stroke(coreWidth, cap = StrokeCap.Round))
             }
         }
     }

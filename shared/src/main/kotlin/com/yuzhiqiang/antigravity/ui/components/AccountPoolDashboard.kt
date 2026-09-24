@@ -524,8 +524,11 @@ private fun PoolStatus(
             else -> {
                 var showBindings by remember { mutableStateOf(false) }
 
-                // 解析已分配会话列表（与会话管理列表一致，过滤掉子代理会话）
-                val assignedSessions = remember(sessionServingAccounts, accounts, sessions) {
+                // 当前有活跃请求的会话 ID 集合
+                val activeSessionIds by com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.activeSessionIds.collectAsState()
+
+                // 解析已分配会话列表（仅保留活跃会话，过滤子代理）
+                val assignedSessions = remember(sessionServingAccounts, accounts, sessions, activeSessionIds) {
                     if (sessionServingAccounts.isEmpty()) {
                         emptyList()
                     } else {
@@ -550,6 +553,8 @@ private fun PoolStatus(
                                     .resolveParentSessionId(sessionId) != null
                             // 与会话管理列表保持一致：子代理会话不独立展示
                             if (isSubagent) return@mapNotNull null
+                            // 仅保留有活跃请求的会话
+                            if (sessionId !in activeSessionIds) return@mapNotNull null
                             val clientSource = summary?.sourceType?.displayName(summary.hostDetail)
                             val title = when {
                                 summary != null && summary.title.isNotBlank() && summary.title != sessionId -> summary.title
@@ -569,7 +574,7 @@ private fun PoolStatus(
                     }
                 }
 
-                val bindingCount = if (assignedSessions.isNotEmpty()) assignedSessions.size else boundAccountCounts.values.sum()
+                val bindingCount = assignedSessions.size
                 Box {
                     StatusPill(
                         text = s.accountsPoolBindingCount(bindingCount),

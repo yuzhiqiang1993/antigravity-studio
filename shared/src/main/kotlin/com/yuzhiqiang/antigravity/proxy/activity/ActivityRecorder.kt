@@ -21,6 +21,23 @@ object ActivityRecorder {
     private val _logs = MutableStateFlow<List<ActivityLog>>(emptyList())
     val logs: StateFlow<List<ActivityLog>> = _logs.asStateFlow()
 
+    // ── 活跃服务账号追踪（per-request 级别，精确追踪请求生命周期） ──
+    // logId -> (accountId, sessionId?), 仅在请求 in-flight 期间存在条目
+    private data class ActiveRequest(val accountId: String, val sessionId: String?)
+    private val requestServingMap = java.util.concurrent.ConcurrentHashMap<String, ActiveRequest>()
+    private val _activeServingAccountIds = MutableStateFlow<Set<String>>(emptySet())
+    /** 当前有 pending 请求正在使用额度的账号 ID 集合（请求结束自动移除） */
+    val activeServingAccountIds: StateFlow<Set<String>> = _activeServingAccountIds.asStateFlow()
+    private val _activeSessionIds = MutableStateFlow<Set<String>>(emptySet())
+    /** 当前有 pending 请求的会话 ID 集合（请求结束自动移除） */
+    val activeSessionIds: StateFlow<Set<String>> = _activeSessionIds.asStateFlow()
+
+    private fun syncActiveServingAccounts() {
+        val snapshot = requestServingMap.values.toList()
+        _activeServingAccountIds.value = snapshot.mapTo(mutableSetOf()) { it.accountId }
+        _activeSessionIds.value = snapshot.mapNotNullTo(mutableSetOf()) { it.sessionId }
+    }
+
     private const val MAX_PAYLOAD_CHARS = 16_000 // 约 16KB 字符限制，历史完整数据由 Room DB 持久层保留
     private const val IGNORED_LOG_ID = "__ignored_probe__"
 
@@ -106,6 +123,10 @@ object ActivityRecorder {
             }
             next
         }
+        if (!routedAccountId.isNullOrBlank()) {
+            requestServingMap[id] = ActiveRequest(routedAccountId, sessionId?.takeIf { it.isNotBlank() })
+            syncActiveServingAccounts()
+        }
         return id
     }
 
@@ -150,6 +171,14 @@ object ActivityRecorder {
                 routingStrategy = routingStrategy ?: it.routingStrategy
             )
         }
+        // 更新活跃追踪：换号时旧账号可能退出活跃集合
+        if (!accountId.isNullOrBlank()) {
+            val existing = requestServingMap[id]
+            requestServingMap[id] = ActiveRequest(accountId, existing?.sessionId)
+        } else {
+            requestServingMap.remove(id)
+        }
+        syncActiveServingAccounts()
     }
 
     /**
@@ -260,6 +289,10 @@ object ActivityRecorder {
                 responseBody = sanitizePayload(responseBody) ?: log.responseBody,
                 isPending = false
             )
+        }
+        // 请求结束，移除活跃追踪
+        if (requestServingMap.remove(id) != null) {
+            syncActiveServingAccounts()
         }
         if (persistToDatabase) {
             finishedLog?.let { ActivityDatabaseManager.enqueue(it) }
@@ -431,6 +464,8 @@ object ActivityRecorder {
 
     fun clear() {
         _logs.value = emptyList()
+        requestServingMap.clear()
+        syncActiveServingAccounts()
     }
 
 

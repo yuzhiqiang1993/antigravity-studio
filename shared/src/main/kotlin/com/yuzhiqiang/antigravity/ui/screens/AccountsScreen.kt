@@ -123,6 +123,7 @@ fun AccountsScreen(
     val isAccountSwitching by accountViewModel.isAccountSwitching.collectAsState()
     val hostServingAccounts by accountViewModel.hostServingAccounts.collectAsState()
     val sessionServingAccounts by accountViewModel.sessionServingAccounts.collectAsState()
+    val activeServingAccountIds by com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.activeServingAccountIds.collectAsState()
     val sessions by accountViewModel.sessions.collectAsState(initial = emptyList())
     val lastSwitchApplyToIde = config.lastSwitchApplyToIde
     val lastSwitchApplyToAppCli = config.lastSwitchApplyToAppCli
@@ -186,8 +187,13 @@ fun AccountsScreen(
     val servingAccountIds = remember(isFailoverRelayStrategy, hostServingAccounts) {
         if (isFailoverRelayStrategy) hostServingAccounts.values.toSet() else emptySet()
     }
-    val boundCounts = remember(sessionServingAccounts) {
-        sessionServingAccounts.values.groupingBy { it }.eachCount()
+    val activeSessionIds by com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.activeSessionIds.collectAsState()
+    val boundCounts = remember(sessionServingAccounts, activeSessionIds) {
+        // 只统计有活跃请求的会话绑定
+        sessionServingAccounts.entries
+            .filter { it.key.substringBeforeLast(':') in activeSessionIds }
+            .groupingBy { it.value }
+            .eachCount()
     }
     val excludedAccountIds = remember(config.accountPoolRelayConfig.excludedAccountIds) {
         config.accountPoolRelayConfig.excludedAccountIds.toSet()
@@ -408,6 +414,7 @@ fun AccountsScreen(
                                     strategy = currentStrategy,
                                     boundSessionCount = boundSessionCount,
                                     isInPool = isInPool,
+                                    isActivelyServing = acc.id in activeServingAccountIds,
                                     onResetToHost = if (isServingThis && isCurrentlyRelaying && isFailoverRelay) {
                                         { accountViewModel.resetRelayToHostActive() }
                                     } else null,
