@@ -330,19 +330,6 @@ class LocalProxyServer(
             return
         }
 
-        // Fast-path 2: 即使双向截断未命中，在整包字符串上使用轻量正则检索模型 ID
-        // 若判定为官方模型，直接转发，彻底避免 AntigravityRequestParser.parseObject 构建整棵 AST 树的巨大 CPU/GC 瓶颈
-        val fastParsedModelId = initialModelId ?: FAST_MODEL_REGEX.find(rawBody)?.groupValues?.get(1)?.trim()?.removePrefix("models/")
-        if (!fastParsedModelId.isNullOrBlank() && !RouteResolver.isPotentialCustomModelId(config, fastParsedModelId)) {
-            officialForwarder.forwardOfficial(
-                call = call,
-                path = path,
-                rawBody = rawBytes,
-                modelId = fastParsedModelId,
-                timing = timing
-            )
-            return
-        }
 
         val requestRoot = AntigravityRequestParser.parseObject(rawBody).getOrElse { error ->
             val message = error.message ?: "Invalid request body"
