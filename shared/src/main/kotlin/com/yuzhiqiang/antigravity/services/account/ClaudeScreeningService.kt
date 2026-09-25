@@ -628,7 +628,7 @@ class ClaudeScreeningService(
                                 }
                             } catch (ce: CancellationException) {
                                 throw ce
-                            } catch (e: Throwable) {
+                            } catch (e: Exception) {
                                 lastCandidateError = "网络异常: ${e.message}"
                                 break
                             }
@@ -666,7 +666,7 @@ class ClaudeScreeningService(
             } else if (element is JsonObject) {
                 return hasCandidateContent(element)
             }
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             // SSE 流式协议检查（可能以 data: 前缀单行输出）
             for (line in trimmed.lines()) {
                 val clean = line.trim().removePrefix("data:").trim()
@@ -728,11 +728,18 @@ class ClaudeScreeningService(
                                 return@withTimeoutOrNull p
                             }
                         }
-                    } catch (_: Throwable) {}
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        AppLog.d(TAG) { "请求 loadCodeAssist 异常: ${e.message}" }
+                    }
                 }
                 null
             } ?: DEFAULT_PROJECT_ID
-        } catch (_: Throwable) {
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            AppLog.d(TAG) { "解析 CloudCode 项目 ID 异常: ${e.message}" }
             DEFAULT_PROJECT_ID
         }
     }

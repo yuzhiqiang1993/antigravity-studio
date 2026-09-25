@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.proxy.model
 
+import com.yuzhiqiang.antigravity.core.util.nonNegativeOrNull
+
 /**
  * 收口 Provider usage 的非负校验与总量守恒。
  * 上报总量大于已知分项时，差额保留为未归因 Token；不能静默伪装成任一计费维度。
@@ -51,8 +53,6 @@ internal fun normalizedNeutralUsage(
         totalTokens = total
     )
 }
-
-private fun Long?.nonNegativeOrNull(): Long? = this?.takeIf { it >= 0L }
 
 private fun saturatedSum(vararg values: Long?): Long {
     var total = 0L

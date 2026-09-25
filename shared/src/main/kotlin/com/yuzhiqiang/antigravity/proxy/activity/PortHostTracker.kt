@@ -343,7 +343,7 @@ object PortHostTracker {
                     }
                 }
             }
-        } catch (_: Throwable) {}
+        } catch (_: Exception) {}
     }
 
     /**
@@ -466,7 +466,7 @@ object PortHostTracker {
                     process.inputStream.bufferedReader(Charsets.UTF_8).useLines { seq ->
                         seq.forEach { lines.add(it) }
                     }
-                } catch (_: Throwable) {}
+                } catch (_: Exception) {}
             }, "port-host-tracker-cmd").apply {
                 isDaemon = true
                 start()

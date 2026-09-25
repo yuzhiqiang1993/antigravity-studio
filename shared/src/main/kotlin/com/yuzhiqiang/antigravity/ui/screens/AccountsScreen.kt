@@ -23,6 +23,8 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.logging.AppLog
+import com.yuzhiqiang.antigravity.ui.components.AccountCardActions
+import com.yuzhiqiang.antigravity.ui.components.AccountCardState
 import com.yuzhiqiang.antigravity.ui.presentation.AccountDisplaySorter
 import com.yuzhiqiang.antigravity.ui.theme.isDark
 import kotlinx.coroutines.Dispatchers
@@ -448,59 +450,63 @@ fun AccountsScreen(
                                 StudioAccountCard(
                                     account = acc,
                                     quotaSnapshot = quotas[acc.id],
-                                    isRefreshing = refreshingAccountIds.contains(acc.id),
-                                    isPrivacyMode = isPrivacyMode,
-                                    isIdeActive = matchesIde,
-                                    isAppCliActive = matchesAppCli,
-                                    isAppActive = isFallbackHost,
-                                    isRelayServing = isServingThis,
-                                    isHostSuspended = isHostSuspended,
-                                    strategy = currentStrategy,
-                                    boundSessionCount = boundSessionCount,
-                                    boundSessions = accountBoundSessions,
-                                    onNavigateToSession = { targetSid ->
-                                        viewModel.navigateToSession(targetSid)
-                                    },
-                                    isInPool = isInPool,
-                                    isActivelyServing = acc.id in activeServingAccountIds,
-                                    onResetToHost = if (isServingThis && isCurrentlyRelaying && isFailoverRelay) {
-                                        { accountViewModel.resetRelayToHostActive() }
-                                    } else null,
-                                    relayStandbyLabel = standbyLabel,
-                                    isSwitching = isAccountSwitching,
-                                    onSetActive = {
-                                        if (!isAccountSwitching) {
-                                            accountToSwitch = acc
-                                        }
-                                    },
-                                    onRefresh = {
-                                        accountViewModel.refreshSingleAccountQuota(acc.id)
-                                        accountViewModel.refreshAccountTokens(acc.email)
-                                    },
-                                    onCopyEmail = {
-                                        UiEventBus.showNotice(s.accountsCopiedEmail, NoticeKind.SUCCESS)
-                                    },
-                                    onCopyToken = {
-                                        if (copyToClipboard(acc.tokens.refreshToken)) {
-                                            UiEventBus.showNotice(s.accountsCopyToken, NoticeKind.SUCCESS)
-                                        }
-                                    },
-                                    onConfigureProxy = {
-                                        accountToConfigureProxy = acc
-                                    },
-                                    onDelete = {
-                                        UiEventBus.showConfirmDialog(
-                                            UiEventBus.ConfirmDialogState(
-                                                title = s.accountsDeleteConfirmTitle,
-                                                message = s.accountsDeleteConfirmMsg(acc.email),
-                                                confirmLabel = s.accountsDeleteConfirmBtn,
-                                                isDestructive = true,
-                                                onConfirm = {
-                                                    accountViewModel.removeAccount(acc.id)
-                                                }
+                                    state = AccountCardState(
+                                        isRefreshing = refreshingAccountIds.contains(acc.id),
+                                        isPrivacyMode = isPrivacyMode,
+                                        isIdeActive = matchesIde,
+                                        isAppCliActive = matchesAppCli,
+                                        isAppActive = isFallbackHost,
+                                        isRelayServing = isServingThis,
+                                        isHostSuspended = isHostSuspended,
+                                        relayStandbyLabel = standbyLabel,
+                                        strategy = currentStrategy,
+                                        boundSessionCount = boundSessionCount,
+                                        boundSessions = accountBoundSessions,
+                                        isInPool = isInPool,
+                                        isActivelyServing = acc.id in activeServingAccountIds,
+                                        isSwitching = isAccountSwitching
+                                    ),
+                                    actions = AccountCardActions(
+                                        onSetActive = {
+                                            if (!isAccountSwitching) {
+                                                accountToSwitch = acc
+                                            }
+                                        },
+                                        onRefresh = {
+                                            accountViewModel.refreshSingleAccountQuota(acc.id)
+                                            accountViewModel.refreshAccountTokens(acc.email)
+                                        },
+                                        onCopyToken = {
+                                            if (copyToClipboard(acc.tokens.refreshToken)) {
+                                                UiEventBus.showNotice(s.accountsCopyToken, NoticeKind.SUCCESS)
+                                            }
+                                        },
+                                        onDelete = {
+                                            UiEventBus.showConfirmDialog(
+                                                UiEventBus.ConfirmDialogState(
+                                                    title = s.accountsDeleteConfirmTitle,
+                                                    message = s.accountsDeleteConfirmMsg(acc.email),
+                                                    confirmLabel = s.accountsDeleteConfirmBtn,
+                                                    isDestructive = true,
+                                                    onConfirm = {
+                                                        accountViewModel.removeAccount(acc.id)
+                                                    }
+                                                )
                                             )
-                                        )
-                                    }
+                                        },
+                                        onCopyEmail = {
+                                            UiEventBus.showNotice(s.accountsCopiedEmail, NoticeKind.SUCCESS)
+                                        },
+                                        onResetToHost = if (isServingThis && isCurrentlyRelaying && isFailoverRelay) {
+                                            { accountViewModel.resetRelayToHostActive() }
+                                        } else null,
+                                        onConfigureProxy = {
+                                            accountToConfigureProxy = acc
+                                        },
+                                        onNavigateToSession = { targetSid: String ->
+                                            viewModel.navigateToSession(targetSid)
+                                        }
+                                    )
                                 )
                             }
                         }

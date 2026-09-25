@@ -358,8 +358,9 @@ internal object SystemCredentialInjector : SystemCredentialStore {
 
         try {
             val cred = CREDENTIAL(pointer)
-            val secret = if (cred.CredentialBlobSize > 0 && cred.CredentialBlob != null) {
-                cred.CredentialBlob!!.getByteArray(0, cred.CredentialBlobSize)
+            val blob = cred.CredentialBlob
+            val secret = if (cred.CredentialBlobSize > 0 && blob != null) {
+                blob.getByteArray(0, cred.CredentialBlobSize)
             } else {
                 ByteArray(0)
             }

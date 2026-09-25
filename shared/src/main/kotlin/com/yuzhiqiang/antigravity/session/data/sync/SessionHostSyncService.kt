@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.session.data.sync
 
+import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,7 +69,7 @@ object SessionHostSyncService {
 
         // 物理写盘完成后，异步解耦触发运行时热刷新广播（毫秒级直达宿主，不阻塞调用方主流程）
         broadcastScope.launch {
-            runCatching {
+            runCatchingCancellable {
                 broadcastHotReload(sessionId, newTitle)
             }
         }
@@ -131,7 +132,7 @@ object SessionHostSyncService {
 
         // 异步向运行中的宿主发送运行时删除事件，促使宿主释放内存会话，不阻塞主流程
         broadcastScope.launch {
-            runCatching {
+            runCatchingCancellable {
                 broadcastDeleteEvent(sessionId)
             }
         }

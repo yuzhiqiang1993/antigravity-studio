@@ -38,6 +38,12 @@ object AppLifecycle {
         runBlocking(Dispatchers.IO) { existing?.closeAndJoin() }
     }
 
+    @Synchronized
+    fun resetForTesting() {
+        isShuttingDown.set(false)
+        runtime = null
+    }
+
     fun shutdown() {
         if (!isShuttingDown.compareAndSet(false, true)) return
         AppLog.i(TAG) { "开始执行全局资源清理..." }

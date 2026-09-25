@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import com.yuzhiqiang.antigravity.domain.model.quota.effectiveFiveHourRatio
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -345,11 +346,6 @@ internal data class AssignedSessionUiModel(
     val isSubagent: Boolean = false
 )
 
-/**
- * 调度实时状态微胶囊 (告别裸露悬空文本)
- */
-internal fun AccountQuotaSnapshot?.effectiveFiveHourRatio(): Int? =
-    this?.primaryQuotas()?.firstOrNull()?.percentage ?: this?.models?.firstOrNull { it.window == QuotaWindow.FIVE_HOUR }?.percentage
 
 private fun isSubagentFast(sessionId: String): Boolean {
     if (sessionId.isBlank()) return false
@@ -374,7 +370,7 @@ private fun isSubagentFast(sessionId: String): Boolean {
                         if (count >= 5) break
                     }
                 }
-            } catch (_: Throwable) {}
+            } catch (_: Exception) {}
         }
     }
     return false

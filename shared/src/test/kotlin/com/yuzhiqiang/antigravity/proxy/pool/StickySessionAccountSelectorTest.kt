@@ -62,13 +62,20 @@ class StickySessionAccountSelectorTest {
             // 创建容量为 300 的选择器
             val selector = StickySessionAccountSelector(maxCapacity = 300)
 
-            // 并发生成 500 个不同会话
-            val jobs = (1..500).map { i ->
+            // 分阶段并发插入以保证早期会话 (1..200) 先于晚期会话 (201..500) 完成，同时充分测试高并发线程安全
+            val earlyJobs = (1..200).map { i ->
                 async(Dispatchers.Default) {
                     selector.bindSession("session_$i:gemini", "acc_${i % 5}")
                 }
             }
-            jobs.awaitAll()
+            earlyJobs.awaitAll()
+
+            val lateJobs = (201..500).map { i ->
+                async(Dispatchers.Default) {
+                    selector.bindSession("session_$i:gemini", "acc_${i % 5}")
+                }
+            }
+            lateJobs.awaitAll()
 
             // 验证容量严格限制在 300 阈值内
             val bindings = selector.currentBindings()

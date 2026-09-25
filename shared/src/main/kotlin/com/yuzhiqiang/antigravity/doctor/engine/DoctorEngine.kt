@@ -11,6 +11,7 @@ import com.yuzhiqiang.antigravity.host.ide.IdeHostManager
 import com.yuzhiqiang.antigravity.network.ConnectionTester
 import com.yuzhiqiang.antigravity.proxy.adapters.AdapterFactory
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
+import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -29,10 +30,10 @@ class DoctorEngine(
         val isProxyRunning = proxyServer.isRunning.value
 
         coroutineScope {
-            val proxyDeferred = async { runCatching { checkProxy(s, actualPort, isProxyRunning) }.getOrElse { emptyList() } }
-            val networkDeferred = async { runCatching { checkNetwork(s, config) }.getOrElse { emptyList() } }
-            val providerDeferred = async { runCatching { checkProviders(s, config) }.getOrElse { emptyList() } }
-            val hostDeferred = async { runCatching { checkHosts(s, config, actualPort, isProxyRunning) }.getOrElse { emptyList() } }
+            val proxyDeferred = async { runCatchingCancellable { checkProxy(s, actualPort, isProxyRunning) }.getOrElse { emptyList() } }
+            val networkDeferred = async { runCatchingCancellable { checkNetwork(s, config) }.getOrElse { emptyList() } }
+            val providerDeferred = async { runCatchingCancellable { checkProviders(s, config) }.getOrElse { emptyList() } }
+            val hostDeferred = async { runCatchingCancellable { checkHosts(s, config, actualPort, isProxyRunning) }.getOrElse { emptyList() } }
 
             val items = proxyDeferred.await() + networkDeferred.await() + providerDeferred.await() + hostDeferred.await()
 

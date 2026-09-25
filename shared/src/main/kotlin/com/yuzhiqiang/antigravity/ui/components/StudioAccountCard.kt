@@ -85,32 +85,35 @@ import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 fun StudioAccountCard(
     account: AccountInfo,
     quotaSnapshot: AccountQuotaSnapshot?,
-    isRefreshing: Boolean = false,
-    isPrivacyMode: Boolean,
-    isIdeActive: Boolean = false,
-    isAppCliActive: Boolean = false,
-    isAppActive: Boolean = false,
-    isCliActive: Boolean = false,
-    isSwitching: Boolean = false,
-    isRelayServing: Boolean = false,
-    isHostSuspended: Boolean = false,
-    relayStandbyLabel: String? = null,
-    strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy? = null,
-    boundSessionCount: Int = 0,
-    boundSessions: List<Pair<String, String>> = emptyList(),
-    onNavigateToSession: ((String) -> Unit)? = null,
-    isInPool: Boolean = false,
-    isActivelyServing: Boolean = false,
-    onSetActive: () -> Unit,
-    onRefresh: () -> Unit,
-    onCopyToken: () -> Unit,
-    onDelete: () -> Unit,
-    onCopyEmail: (() -> Unit)? = null,
-    onResetToHost: (() -> Unit)? = null,
-    onConfigureProxy: (() -> Unit)? = null,
+    state: AccountCardState,
+    actions: AccountCardActions,
     modifier: Modifier = Modifier
 ) {
     val s = strings()
+    val isRefreshing = state.isRefreshing
+    val isPrivacyMode = state.isPrivacyMode
+    val isIdeActive = state.isIdeActive
+    val isAppCliActive = state.isAppCliActive
+    val isAppActive = state.isAppActive
+    val isCliActive = state.isCliActive
+    val isSwitching = state.isSwitching
+    val isRelayServing = state.isRelayServing
+    val isHostSuspended = state.isHostSuspended
+    val relayStandbyLabel = state.relayStandbyLabel
+    val strategy = state.strategy
+    val boundSessionCount = state.boundSessionCount
+    val boundSessions = state.boundSessions
+    val isInPool = state.isInPool
+    val isActivelyServing = state.isActivelyServing
+
+    val onSetActive = actions.onSetActive
+    val onRefresh = actions.onRefresh
+    val onCopyToken = actions.onCopyToken
+    val onDelete = actions.onDelete
+    val onCopyEmail = actions.onCopyEmail
+    val onResetToHost = actions.onResetToHost
+    val onConfigureProxy = actions.onConfigureProxy
+    val onNavigateToSession = actions.onNavigateToSession
     val effectiveAppCliActive = isAppCliActive || isAppActive || isCliActive
     val isDualActive = isIdeActive && effectiveAppCliActive
     val isAnyActive = isIdeActive || effectiveAppCliActive
@@ -632,416 +635,70 @@ fun StudioAccountCard(
 }
 
 /**
- * 账号卡片高品质轻量操作按钮 (支持 Hover 点亮，高对比度默认态，拒绝假禁用态)
+ * 账号卡片传统多参数委托兼容方法（入参自动封包为强类型 State 与 Actions 数据类）。
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StudioCardActionButton(
-    icon: ImageVector? = null,
-    painter: Painter? = null,
-    tooltip: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    isDestructive: Boolean = false,
-    rotating: Boolean = false,
-    iconSize: androidx.compose.ui.unit.Dp = StudioDesignTokens.Sizes.cardActionIconSize
+fun StudioAccountCard(
+    account: AccountInfo,
+    quotaSnapshot: AccountQuotaSnapshot?,
+    isRefreshing: Boolean = false,
+    isPrivacyMode: Boolean,
+    isIdeActive: Boolean = false,
+    isAppCliActive: Boolean = false,
+    isAppActive: Boolean = false,
+    isCliActive: Boolean = false,
+    isSwitching: Boolean = false,
+    isRelayServing: Boolean = false,
+    isHostSuspended: Boolean = false,
+    relayStandbyLabel: String? = null,
+    strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy? = null,
+    boundSessionCount: Int = 0,
+    boundSessions: List<Pair<String, String>> = emptyList(),
+    onNavigateToSession: ((String) -> Unit)? = null,
+    isInPool: Boolean = false,
+    isActivelyServing: Boolean = false,
+    onSetActive: () -> Unit,
+    onRefresh: () -> Unit,
+    onCopyToken: () -> Unit,
+    onDelete: () -> Unit,
+    onCopyEmail: (() -> Unit)? = null,
+    onResetToHost: (() -> Unit)? = null,
+    onConfigureProxy: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isHovered by interactionSource.collectIsHoveredAsState()
-    val baseTint = if (isDestructive) MaterialTheme.colorScheme.error.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
-    val hoverTint = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    val animatedTint by androidx.compose.animation.animateColorAsState(
-        if (isHovered && enabled) hoverTint else baseTint,
-        androidx.compose.animation.core.tween(150),
-        label = "CardActionTint"
-    )
-
-    StudioTooltip(text = tooltip) {
-        IconButton(
-            onClick = onClick,
-            enabled = enabled,
-            interactionSource = interactionSource,
-            modifier = modifier.size(StudioDesignTokens.Sizes.cardActionSize)
-        ) {
-            val iconModifier = Modifier
-                .size(iconSize)
-                .then(if (rotating) Modifier.studioRotating(true) else Modifier)
-
-            if (painter != null) {
-                Icon(
-                    painter = painter,
-                    contentDescription = tooltip,
-                    modifier = iconModifier,
-                    tint = animatedTint
-                )
-            } else if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = tooltip,
-                    modifier = iconModifier,
-                    tint = animatedTint
-                )
-            }
-        }
-    }
-}
-
-
-
-@Composable
-private fun servingBorder(
-    primaryColor: Color = MaterialTheme.colorScheme.primary,
-    accentColor: Color = MaterialTheme.colorScheme.tertiary
-): Modifier {
-    val infiniteTransition = rememberInfiniteTransition(label = "servingBorder")
-    val phase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
+    StudioAccountCard(
+        account = account,
+        quotaSnapshot = quotaSnapshot,
+        state = AccountCardState(
+            isRefreshing = isRefreshing,
+            isPrivacyMode = isPrivacyMode,
+            isIdeActive = isIdeActive,
+            isAppCliActive = isAppCliActive,
+            isAppActive = isAppActive,
+            isCliActive = isCliActive,
+            isSwitching = isSwitching,
+            isRelayServing = isRelayServing,
+            isHostSuspended = isHostSuspended,
+            relayStandbyLabel = relayStandbyLabel,
+            strategy = strategy,
+            boundSessionCount = boundSessionCount,
+            boundSessions = boundSessions,
+            isInPool = isInPool,
+            isActivelyServing = isActivelyServing
         ),
-        label = "servingBorderPhase"
+        actions = AccountCardActions(
+            onSetActive = onSetActive,
+            onRefresh = onRefresh,
+            onCopyToken = onCopyToken,
+            onDelete = onDelete,
+            onCopyEmail = onCopyEmail,
+            onResetToHost = onResetToHost,
+            onConfigureProxy = onConfigureProxy,
+            onNavigateToSession = onNavigateToSession
+        ),
+        modifier = modifier
     )
-    val radius = StudioDesignTokens.CornerRadius.card
-    return Modifier.drawWithCache {
-        val coreStrokeWidth = 2.dp.toPx()
-        val glowStrokeWidth = 7.dp.toPx()
-        val inset = coreStrokeWidth / 2f
-        val path = Path().apply {
-            addRoundRect(
-                RoundRect(
-                    left = inset,
-                    top = inset,
-                    right = size.width - inset,
-                    bottom = size.height - inset,
-                    cornerRadius = CornerRadius((radius.toPx() - inset).coerceAtLeast(0f))
-                )
-            )
-        }
-        val measure = PathMeasure().apply { setPath(path, true) }
-        val totalLength = measure.length
-
-        // 流光长度占总周长比例 (约 24% 的大气彗尾)
-        val beamRatio = 0.24f
-        val totalBeamLength = totalLength * beamRatio
-        // 无缝微元切片数 (连续采样，杜绝间断锯齿)
-        val sliceCount = 32
-        val sliceLength = totalBeamLength / sliceCount
-
-        val segment = Path()
-
-        onDrawWithContent {
-            drawContent()
-
-            fun drawSubPath(startDist: Float, endDist: Float, strokeColor: Color, strokeWidth: Float) {
-                if (startDist < endDist) {
-                    segment.reset()
-                    measure.getSegment(startDist, endDist, segment)
-                    drawPath(segment, strokeColor, style = Stroke(strokeWidth, cap = StrokeCap.Round))
-                } else {
-                    // 跨越终点无缝回到起点
-                    segment.reset()
-                    measure.getSegment(startDist, totalLength, segment)
-                    drawPath(segment, strokeColor, style = Stroke(strokeWidth, cap = StrokeCap.Round))
-                    segment.reset()
-                    measure.getSegment(0f, endDist, segment)
-                    drawPath(segment, strokeColor, style = Stroke(strokeWidth, cap = StrokeCap.Round))
-                }
-            }
-
-            val head = (phase * totalLength) % totalLength
-
-            // 顺时针巡航：从 tail (i=0) 到 head (i=sliceCount-1)
-            for (i in 0 until sliceCount) {
-                // progress: 0f (彗尾尾梢) -> 1f (彗星头部)
-                val progress = (i + 1f) / sliceCount
-                // 3次幂非线性曲线：尾部如轻烟般薄雾淡入，头部迅速凝聚高光
-                val intensity = progress * progress * progress
-                val beamColor = lerp(accentColor, primaryColor, progress)
-
-                // 紧密无缝咬合的切片区间
-                val distFromHeadStart = (sliceCount - i) * sliceLength
-                val distFromHeadEnd = (sliceCount - 1 - i) * sliceLength
-
-                val origStart = ((head - distFromHeadStart) % totalLength + totalLength) % totalLength
-                val origEnd = ((head - distFromHeadEnd) % totalLength + totalLength) % totalLength
-
-                // 改为正向转动（沿圆角矩形外框正向/顺时针流光巡航）
-                val startDist = ((totalLength - origEnd) % totalLength + totalLength) % totalLength
-                val endDist = ((totalLength - origStart) % totalLength + totalLength) % totalLength
-
-                // 1. 底层：环境柔和漫射光晕 (Ambient Glow)
-                drawSubPath(
-                    startDist = startDist,
-                    endDist = endDist,
-                    strokeColor = beamColor.copy(alpha = intensity * 0.35f),
-                    strokeWidth = glowStrokeWidth
-                )
-
-                // 2. 顶层：清晰顺滑核心流光轨 (Core Beam)
-                drawSubPath(
-                    startDist = startDist,
-                    endDist = endDist,
-                    strokeColor = beamColor.copy(alpha = intensity * 0.95f),
-                    strokeWidth = coreStrokeWidth
-                )
-
-                // 3. 彗核聚焦高光 (Head Sparkle): 最尖端叠加纯净微白亮辉
-                if (i >= sliceCount - 2) {
-                    val sparkleAlpha = (i - (sliceCount - 3)) / 2f
-                    drawSubPath(
-                        startDist = startDist,
-                        endDist = endDist,
-                        strokeColor = Color.White.copy(alpha = sparkleAlpha * 0.85f),
-                        strokeWidth = coreStrokeWidth
-                    )
-                }
-            }
-        }
-    }
 }
 
-/**
- * 账号卡片绑定的会话徽章（支持悬浮展示会话标题与点击跳转到会话管理高亮）
- */
-@Composable
-private fun SessionBoundBadge(
-    boundSessions: List<Pair<String, String>>,
-    boundSessionCount: Int,
-    isDark: Boolean,
-    onNavigateToSession: ((String) -> Unit)?,
-    s: com.yuzhiqiang.antigravity.i18n.Strings
-) {
-    val count = if (boundSessions.isNotEmpty()) boundSessions.size else boundSessionCount
-    if (count <= 0) return
-
-    val tooltipText = remember(boundSessions, count, s) {
-        if (boundSessions.isEmpty()) {
-            s.accountsBadgeSessionBoundTooltip(count)
-        } else if (boundSessions.size == 1) {
-            val (sid, title) = boundSessions.first()
-            val displayTitle = title.takeIf { it.isNotBlank() } ?: sid
-            if (onNavigateToSession != null) {
-                "$displayTitle\n${s.accountsClickToViewSession}"
-            } else {
-                displayTitle
-            }
-        } else {
-            buildString {
-                append(s.accountsBadgeSessionBoundTooltip(count))
-                append(":\n")
-                boundSessions.take(5).forEach { (_, title) ->
-                    append("• ")
-                    append(title.take(30))
-                    append("\n")
-                }
-                if (boundSessions.size > 5) {
-                    append("... 等 ${boundSessions.size} 个会话\n")
-                }
-                if (onNavigateToSession != null) {
-                    append(s.accountsClickToViewSession)
-                }
-            }.trimEnd()
-        }
-    }
-
-    val interactionSource = remember { MutableInteractionSource() }
-    val isHovered by interactionSource.collectIsHoveredAsState()
-    val isClickable = onNavigateToSession != null && boundSessions.isNotEmpty()
-
-    val bg = if (isClickable && isHovered) {
-        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.85f else 0.95f)
-    } else {
-        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.55f else 0.75f)
-    }
-    val border = if (isClickable && isHovered) {
-        MaterialTheme.colorScheme.secondary.copy(alpha = 0.85f)
-    } else {
-        MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f)
-    }
-
-    StudioTooltip(
-        text = tooltipText,
-        positioning = TooltipAnchorPosition.Below
-    ) {
-        Surface(
-            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-            color = bg,
-            border = BorderStroke(1.dp, border),
-            modifier = if (isClickable) {
-                Modifier
-                    .hoverable(interactionSource)
-                    .pointerHoverIcon(PointerIcon.Hand)
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = null
-                    ) {
-                        onNavigateToSession(boundSessions.first().first)
-                    }
-            } else {
-                Modifier.hoverable(interactionSource)
-            }
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Link,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.size(10.dp)
-                )
-                Text(
-                    text = s.accountsBadgeSessionBound(count),
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-            }
-        }
-    }
-}
-
-/**
- * 负载均衡池成员徽章
- */
-@Composable
-private fun RoundRobinPoolBadge(
-    isDark: Boolean,
-    s: com.yuzhiqiang.antigravity.i18n.Strings
-) {
-    StudioTooltip(
-        text = s.accountsBadgeRoundRobinPoolTooltip,
-        positioning = TooltipAnchorPosition.Below
-    ) {
-        Surface(
-            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.50f else 0.70f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Autorenew,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(10.dp)
-                )
-                Text(
-                    text = s.accountsBadgeRoundRobinPool,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-    }
-}
-
-/**
- * 主备接力服务中徽章
- */
-@Composable
-private fun RelayServingBadge(
-    isDark: Boolean,
-    s: com.yuzhiqiang.antigravity.i18n.Strings
-) {
-    val servingBadgeStyle = StudioBadgeColors.relayServingBadge(isDark)
-    Surface(
-        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-        color = servingBadgeStyle.bg,
-        border = BorderStroke(1.dp, servingBadgeStyle.border)
-    ) {
-        Text(
-            text = s.accountsBadgeRelayServing,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.Bold,
-            color = servingBadgeStyle.text,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-        )
-    }
-}
-
-/**
- * 主备接力待命候补徽章
- */
-@Composable
-private fun RelayStandbyBadge(
-    label: String,
-    isDark: Boolean
-) {
-    val standbyBadgeStyle = StudioBadgeColors.relayStandbyBadge(isDark)
-    Surface(
-        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-        color = standbyBadgeStyle.bg,
-        border = BorderStroke(1.dp, standbyBadgeStyle.border)
-    ) {
-        Text(
-            text = label,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.Bold,
-            color = standbyBadgeStyle.text,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-        )
-    }
-}
-
-/**
- * 账号专属代理配置微徽章 (点击可唤起代理配置弹窗)
- */
-@Composable
-private fun ProxyConfigBadge(
-    proxy: com.yuzhiqiang.antigravity.domain.model.account.AccountProxyConfig,
-    isDark: Boolean,
-    s: com.yuzhiqiang.antigravity.i18n.Strings,
-    onConfigureProxy: (() -> Unit)?
-) {
-    val proxyBadgeStyle = StudioBadgeColors.hostBadge(isDualActive = false, isIdeActive = true, isDark = isDark)
-    val interactionSource = remember { MutableInteractionSource() }
-    val isHovered by interactionSource.collectIsHoveredAsState()
-
-    StudioTooltip(text = "${s.accountsProxyConfigTitle}: ${proxy.protocol.name}://${proxy.host}:${proxy.port}") {
-        Surface(
-            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-            color = if (onConfigureProxy != null && isHovered) proxyBadgeStyle.bg.copy(alpha = 0.90f) else proxyBadgeStyle.bg,
-            border = BorderStroke(1.dp, proxyBadgeStyle.border),
-            modifier = if (onConfigureProxy != null) {
-                Modifier
-                    .hoverable(interactionSource)
-                    .pointerHoverIcon(PointerIcon.Hand)
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = null
-                    ) { onConfigureProxy() }
-            } else {
-                Modifier
-            }
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Dns,
-                    contentDescription = null,
-                    tint = proxyBadgeStyle.text,
-                    modifier = Modifier.size(10.dp)
-                )
-                Text(
-                    text = "${proxy.protocol.name} ${proxy.port}",
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = proxyBadgeStyle.text
-                )
-            }
-        }
-    }
-}
 

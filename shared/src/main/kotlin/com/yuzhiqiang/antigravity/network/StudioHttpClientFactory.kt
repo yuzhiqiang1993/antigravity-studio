@@ -23,100 +23,115 @@ import java.util.concurrent.TimeUnit
  */
 object StudioHttpClientFactory {
 
-    private val sharedConnectionPool by lazy {
-        ConnectionPool(4, 1, TimeUnit.MINUTES)
-    }
+    private val lock = Any()
 
-    private val sharedDispatcher by lazy {
-        Dispatcher().apply {
-            maxRequests = 32
-            maxRequestsPerHost = 16
+    @Volatile
+    private var _sharedConnectionPool: ConnectionPool? = null
+    private val sharedConnectionPool: ConnectionPool
+        get() = _sharedConnectionPool ?: synchronized(lock) {
+            _sharedConnectionPool ?: ConnectionPool(4, 1, TimeUnit.MINUTES).also { _sharedConnectionPool = it }
+        }
+
+    @Volatile
+    private var _sharedDispatcher: Dispatcher? = null
+    private val sharedDispatcher: Dispatcher
+        get() = _sharedDispatcher ?: synchronized(lock) {
+            _sharedDispatcher ?: Dispatcher().apply {
+                maxRequests = 32
+                maxRequestsPerHost = 16
+            }.also { _sharedDispatcher = it }
+        }
+
+    @Volatile
+    private var _apiClient: HttpClient? = null
+    val apiClient: HttpClient
+        get() = _apiClient ?: synchronized(lock) {
+            _apiClient ?: buildApiClient().also { _apiClient = it }
+        }
+
+    @Volatile
+    private var _fastProbeClient: HttpClient? = null
+    val fastProbeClient: HttpClient
+        get() = _fastProbeClient ?: synchronized(lock) {
+            _fastProbeClient ?: buildFastProbeClient().also { _fastProbeClient = it }
+        }
+
+    @Volatile
+    private var _gatewayClient: HttpClient? = null
+    val gatewayClient: HttpClient
+        get() = _gatewayClient ?: synchronized(lock) {
+            _gatewayClient ?: buildGatewayClient().also { _gatewayClient = it }
+        }
+
+    @Volatile
+    private var _backgroundScope: kotlinx.coroutines.CoroutineScope? = null
+    private val backgroundScope: kotlinx.coroutines.CoroutineScope
+        get() = _backgroundScope ?: synchronized(lock) {
+            _backgroundScope ?: kotlinx.coroutines.CoroutineScope(
+                kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()
+            ).also { _backgroundScope = it }
+        }
+
+    private fun buildApiClient(): HttpClient = HttpClient(OkHttp) {
+        engine {
+            config {
+                connectionPool(sharedConnectionPool)
+                proxySelector(PlatformNetworkConfig.createSmartProxySelector())
+                retryOnConnectionFailure(true)
+                connectTimeout(10, TimeUnit.SECONDS)
+                readTimeout(15, TimeUnit.SECONDS)
+            }
+        }
+        install(HttpTimeout) {
+            connectTimeoutMillis = 10_000L
+            requestTimeoutMillis = 15_000L
         }
     }
 
-    /**
-     * 常规业务 API 客户端：适用于 Quota 抓取、OAuth 认证、模型目录探测、会话 AI 标题生成等。
-     * 连接超时 10s，读取超时 15s，具备共享连接池与智能动态代理支持。
-     */
-    val apiClient: HttpClient by lazy {
-        HttpClient(OkHttp) {
-            engine {
-                config {
-                    connectionPool(sharedConnectionPool)
-                    proxySelector(PlatformNetworkConfig.createSmartProxySelector())
-                    retryOnConnectionFailure(true)
-                    connectTimeout(10, TimeUnit.SECONDS)
-                    readTimeout(15, TimeUnit.SECONDS)
-                }
+    private fun buildFastProbeClient(): HttpClient = HttpClient(OkHttp) {
+        engine {
+            config {
+                connectionPool(sharedConnectionPool)
+                proxySelector(PlatformNetworkConfig.createSmartProxySelector())
+                connectTimeout(2, TimeUnit.SECONDS)
+                readTimeout(3, TimeUnit.SECONDS)
             }
-            install(HttpTimeout) {
-                connectTimeoutMillis = 10_000L
-                requestTimeoutMillis = 15_000L
-            }
+        }
+        install(HttpTimeout) {
+            connectTimeoutMillis = 2_000L
+            requestTimeoutMillis = 3_000L
         }
     }
 
-    /**
-     * 局域网极速探测客户端：适用于 SessionHostSyncService（ConnectRPC 端口探测与热刷新广播）。
-     * 连接超时 2s，读取超时 3s，短平快不阻塞。
-     */
-    val fastProbeClient: HttpClient by lazy {
-        HttpClient(OkHttp) {
-            engine {
-                config {
-                    connectionPool(sharedConnectionPool)
-                    proxySelector(PlatformNetworkConfig.createSmartProxySelector())
-                    connectTimeout(2, TimeUnit.SECONDS)
-                    readTimeout(3, TimeUnit.SECONDS)
-                }
-            }
-            install(HttpTimeout) {
-                connectTimeoutMillis = 2_000L
-                requestTimeoutMillis = 3_000L
+    private fun buildGatewayClient(): HttpClient = HttpClient(OkHttp) {
+        engine {
+            config {
+                dispatcher(sharedDispatcher)
+                connectionPool(sharedConnectionPool)
+                proxySelector(PlatformNetworkConfig.createSmartProxySelector())
+                protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
+                retryOnConnectionFailure(true)
+                connectTimeout(15, TimeUnit.SECONDS)
+                readTimeout(900, TimeUnit.SECONDS)
+                writeTimeout(900, TimeUnit.SECONDS)
             }
         }
-    }
-
-    /**
-     * 反向代理长连接客户端：适用于 ProviderAdapter（处理长思考推理与大吞吐网关请求）。
-     * 连接超时 60s，读写超时 900s，采用大吞吐 Dispatcher 与共享连接池。
-     */
-    val gatewayClient: HttpClient by lazy {
-        HttpClient(OkHttp) {
-            engine {
-                config {
-                    dispatcher(sharedDispatcher)
-                    connectionPool(sharedConnectionPool)
-                    proxySelector(PlatformNetworkConfig.createSmartProxySelector())
-                    protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
-                    retryOnConnectionFailure(true)
-                    connectTimeout(15, TimeUnit.SECONDS)
-                    readTimeout(900, TimeUnit.SECONDS)
-                    writeTimeout(900, TimeUnit.SECONDS)
-                }
-            }
-            install(HttpTimeout) {
-                connectTimeoutMillis = 15_000L
-                requestTimeoutMillis = 900_000L
-                socketTimeoutMillis = 900_000L
-            }
-            install(io.ktor.client.plugins.HttpRequestRetry) {
-                noRetry()
-            }
-            install(ContentNegotiation) {
-                json(Json {
-                    ignoreUnknownKeys = true
-                    isLenient = true
-                    encodeDefaults = true
-                })
-            }
+        install(HttpTimeout) {
+            connectTimeoutMillis = 15_000L
+            requestTimeoutMillis = 900_000L
+            socketTimeoutMillis = 900_000L
+        }
+        install(io.ktor.client.plugins.HttpRequestRetry) {
+            noRetry()
+        }
+        install(ContentNegotiation) {
+            json(Json {
+                ignoreUnknownKeys = true
+                isLenient = true
+                encodeDefaults = true
+            })
         }
     }
-
-    /** 内部后台协程 scope，closeAll 时统一取消 */
-    private val backgroundScope = kotlinx.coroutines.CoroutineScope(
-        kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()
-    )
 
     /**
      * 官方网关连接快速预热。在后台协程中轻量发起 TLS 握手，使底层 OkHttp 连接池中
@@ -135,12 +150,26 @@ object StudioHttpClientFactory {
     /**
      * 安全关闭所有客户端连接，释放底层线程池与连接资源。
      */
-    fun closeAll() {
-        runCatching { backgroundScope.cancel() }
-        runCatching { apiClient.close() }
-        runCatching { fastProbeClient.close() }
-        runCatching { gatewayClient.close() }
-        runCatching { sharedDispatcher.executorService.shutdown() }
-        runCatching { sharedConnectionPool.evictAll() }
+    fun closeAll() = synchronized(lock) {
+        val scope = _backgroundScope
+        val api = _apiClient
+        val fast = _fastProbeClient
+        val gw = _gatewayClient
+        val dispatcher = _sharedDispatcher
+        val pool = _sharedConnectionPool
+
+        _backgroundScope = null
+        _apiClient = null
+        _fastProbeClient = null
+        _gatewayClient = null
+        _sharedDispatcher = null
+        _sharedConnectionPool = null
+
+        runCatching { scope?.cancel() }
+        runCatching { api?.close() }
+        runCatching { fast?.close() }
+        runCatching { gw?.close() }
+        runCatching { dispatcher?.executorService?.shutdown() }
+        runCatching { pool?.evictAll() }
     }
 }

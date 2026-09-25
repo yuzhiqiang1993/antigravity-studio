@@ -427,11 +427,3 @@ internal fun OutboundProxyStatusBar(
     }
 }
 
-private fun NetworkProxyEndpoint.format(): String {
-    val label = if (protocol == OutboundProxyProtocol.HTTP) "HTTP" else "SOCKS5"
-    return "$label $address"
-}
-
-private fun List<NetworkProxyEndpoint>.formatEndpoints(emptyLabel: String): String {
-    return map(NetworkProxyEndpoint::format).distinct().ifEmpty { listOf(emptyLabel) }.joinToString("、")
-}

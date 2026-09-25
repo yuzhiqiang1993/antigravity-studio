@@ -80,7 +80,11 @@ class AccountDelegateQuotaNoticeTest {
         // 2. 手动调用 (isManual = true)
         UiEventBus.dismissNotice()
         delegate.refreshSingleAccountQuota("acc_test", isManual = true)
-        delay(600)
+        var waited = 0
+        while (UiEventBus.notice.value == null && waited < 3000) {
+            delay(50)
+            waited += 50
+        }
         assertTrue(UiEventBus.notice.value != null, "手动刷新配额时，必须弹出对应通知")
         UiEventBus.dismissNotice()
     }
@@ -120,7 +124,11 @@ class AccountDelegateQuotaNoticeTest {
         // 2. 手动调用 (isManual = true)
         UiEventBus.dismissNotice()
         delegate.refreshAllQuotas(isManual = true)
-        delay(600)
+        var waited = 0
+        while (UiEventBus.notice.value == null && waited < 3000) {
+            delay(50)
+            waited += 50
+        }
         assertTrue(UiEventBus.notice.value != null, "手动刷新全部配额时，必须弹出通知")
         UiEventBus.dismissNotice()
     }

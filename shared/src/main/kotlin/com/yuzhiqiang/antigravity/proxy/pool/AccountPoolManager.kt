@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.pool
 
+import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
@@ -497,8 +498,8 @@ class AccountPoolManager(
 
         if (family == "claude" && isForbidden) {
             scope.launch {
-                runCatching { accountStore.updateClaudeStatus(failedAccountId, ClaudeStatus.RESTRICTED) }
-                    .onFailure { e -> AppLog.e(logTag) { "更新 Claude 受限状态失败: ${e.message}" } }
+                runCatchingCancellable { accountStore.updateClaudeStatus(failedAccountId, ClaudeStatus.RESTRICTED) }
+                    .onFailure { e -> AppLog.e(logTag, e) { "更新 Claude 受限状态失败: ${e.message}" } }
             }
         }
 

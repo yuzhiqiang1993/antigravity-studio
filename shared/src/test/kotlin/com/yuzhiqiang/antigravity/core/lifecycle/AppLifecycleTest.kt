@@ -7,9 +7,13 @@ class AppLifecycleTest {
 
     @Test
     fun testShutdownIsIdempotentAndSafe() {
-        // 多次调用 shutdown 不会抛出未捕获异常
-        AppLifecycle.shutdown()
-        AppLifecycle.shutdown()
-        assertTrue(true, "AppLifecycle.shutdown 必须幂等且安全")
+        try {
+            // 多次调用 shutdown 不会抛出未捕获异常
+            AppLifecycle.shutdown()
+            AppLifecycle.shutdown()
+            assertTrue(true, "AppLifecycle.shutdown 必须幂等且安全")
+        } finally {
+            AppLifecycle.resetForTesting()
+        }
     }
 }

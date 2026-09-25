@@ -90,7 +90,7 @@ object LanguageServerRpcNotifier {
                     process.inputStream.bufferedReader(Charsets.UTF_8).useLines { seq ->
                         seq.forEach { lines.add(it) }
                     }
-                } catch (_: Throwable) {}
+                } catch (_: Exception) {}
             }.apply {
                 isDaemon = true
                 start()
@@ -104,7 +104,7 @@ object LanguageServerRpcNotifier {
                 process.destroyForcibly()
                 emptyList()
             }
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             emptyList()
         }
     }
@@ -137,7 +137,7 @@ object LanguageServerRpcNotifier {
                         }
                     }
                 }
-            } catch (e: Throwable) {
+            } catch (e: Exception) {
                 AppLog.d(TAG) { "探测 LS 进程异常: ${e.message}" }
             }
         } else if (osName.contains("win")) {
@@ -169,7 +169,7 @@ object LanguageServerRpcNotifier {
                         }
                     }
                 }
-            } catch (_: Throwable) {}
+            } catch (_: Exception) {}
 
             // 2. 如果 ProcessHandle 权限受限，回退到 PowerShell Get-CimInstance（兼容 Win10/11，免除 wmic 依赖）
             if (results.isEmpty()) {
@@ -216,7 +216,7 @@ object LanguageServerRpcNotifier {
                             )
                         }
                     }
-                } catch (e: Throwable) {
+                } catch (e: Exception) {
                     AppLog.d(TAG) { "探测 Windows LS 进程异常: ${e.message}" }
                 }
             }
@@ -240,7 +240,7 @@ object LanguageServerRpcNotifier {
                         }
                     }
                 }
-            } catch (e: Throwable) {
+            } catch (e: Exception) {
                 AppLog.d(TAG) { "查询 PID $pid 端口异常: ${e.message}" }
             }
         } else if (osName.contains("win")) {
@@ -258,7 +258,7 @@ object LanguageServerRpcNotifier {
                         }
                     }
                 }
-            } catch (e: Throwable) {
+            } catch (e: Exception) {
                 AppLog.d(TAG) { "查询 Windows PID $pid 端口异常: ${e.message}" }
             }
         }
@@ -422,7 +422,7 @@ object LanguageServerRpcNotifier {
                 val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 HTML_CSRF_TOKEN_REGEX.find(body)?.groupValues?.get(1)
             } else null
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             null
         } finally {
             connection?.disconnect()
@@ -492,7 +492,7 @@ object LanguageServerRpcNotifier {
             runCatching { connection.inputStream?.close() }
             runCatching { connection.errorStream?.close() }
             code in 200..499
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             false
         } finally {
             connection?.disconnect()
@@ -527,7 +527,7 @@ object LanguageServerRpcNotifier {
             runCatching { connection.inputStream?.close() }
             runCatching { connection.errorStream?.close() }
             code == 200
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             false
         } finally {
             connection?.disconnect()

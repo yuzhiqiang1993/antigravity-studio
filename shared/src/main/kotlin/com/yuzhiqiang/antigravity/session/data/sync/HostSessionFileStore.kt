@@ -209,7 +209,7 @@ object HostSessionFileStore {
                             }
                         }
                     }
-                } catch (_: Throwable) {}
+                } catch (_: Exception) {}
 
                 var anyUpdated = false
 
@@ -276,7 +276,7 @@ object HostSessionFileStore {
                             }
                         }
                     }
-                } catch (_: Throwable) {}
+                } catch (_: Exception) {}
 
                 var anyUpdated = false
 
@@ -368,7 +368,7 @@ object HostSessionFileStore {
                             changed = true
                             return@filterNot true
                         }
-                    } catch (_: Throwable) {}
+                    } catch (_: Exception) {}
                 }
                 false
             }

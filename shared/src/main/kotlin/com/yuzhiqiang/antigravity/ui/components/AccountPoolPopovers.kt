@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import com.yuzhiqiang.antigravity.domain.model.quota.effectiveFiveHourRatio
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*

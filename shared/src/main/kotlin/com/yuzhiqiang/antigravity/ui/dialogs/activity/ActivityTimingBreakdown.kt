@@ -19,13 +19,6 @@ internal data class ActivityTimingBreakdown(
     val completionMs: Long
 )
 
-internal fun ActivityLog.timingBreakdown(): ActivityTimingBreakdown? {
-    if (isPending || durationMs <= 0L) return null
-    val first = firstTokenMs ?: return null
-    val last = lastTokenMs ?: return null
-    if (first < 0L || last < first || last > durationMs) return null
-    return ActivityTimingBreakdown(first, last - first, durationMs - last)
-}
 
 @Composable
 internal fun ActivityTimingBreakdown(log: ActivityLog) {

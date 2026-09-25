@@ -106,8 +106,8 @@ class StickySessionAccountSelector(
         val parentSessionId = if (!context.sessionId.isNullOrBlank()) {
             ParentSessionResolver.resolveParentSessionId(context.sessionId)
         } else null
+        val effectiveSessionId = parentSessionId?.takeIf { it.isNotBlank() } ?: context.sessionId
         val isSubagentSession = !parentSessionId.isNullOrBlank()
-        val effectiveSessionId = if (isSubagentSession) parentSessionId!! else context.sessionId
 
         val utilityComparator = AccountUtilityComparator(
             quotas = context.quotas,

@@ -1,0 +1,38 @@
+package com.yuzhiqiang.antigravity.ui.components
+
+import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
+
+/**
+ * 账号卡片状态数据模型，强类型收拢布尔标志、路由策略与运行时绑定的参数。
+ */
+data class AccountCardState(
+    val isRefreshing: Boolean = false,
+    val isPrivacyMode: Boolean = false,
+    val isIdeActive: Boolean = false,
+    val isAppCliActive: Boolean = false,
+    val isAppActive: Boolean = false,
+    val isCliActive: Boolean = false,
+    val isSwitching: Boolean = false,
+    val isRelayServing: Boolean = false,
+    val isHostSuspended: Boolean = false,
+    val relayStandbyLabel: String? = null,
+    val strategy: AccountPoolRelayStrategy? = null,
+    val boundSessionCount: Int = 0,
+    val boundSessions: List<Pair<String, String>> = emptyList(),
+    val isInPool: Boolean = false,
+    val isActivelyServing: Boolean = false
+)
+
+/**
+ * 账号卡片用户交互事件回调集合。
+ */
+data class AccountCardActions(
+    val onSetActive: () -> Unit,
+    val onRefresh: () -> Unit,
+    val onCopyToken: () -> Unit,
+    val onDelete: () -> Unit,
+    val onCopyEmail: (() -> Unit)? = null,
+    val onResetToHost: (() -> Unit)? = null,
+    val onConfigureProxy: (() -> Unit)? = null,
+    val onNavigateToSession: ((String) -> Unit)? = null
+)

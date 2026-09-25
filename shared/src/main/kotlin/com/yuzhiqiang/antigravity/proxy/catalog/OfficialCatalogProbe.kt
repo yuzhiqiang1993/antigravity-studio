@@ -61,15 +61,19 @@ object OfficialCatalogProbe {
      */
     val officialModelsFlow: StateFlow<List<OfficialCatalogModel>> = _officialModelsFlow.asStateFlow()
 
+    @Volatile
     var rawOfficialCatalogBody: String? = null
         private set
 
+    @Volatile
     var lastParsedModels: List<OfficialCatalogModel> = emptyList()
         private set
 
+    @Volatile
     var lastParsedSnapshot: OfficialCatalogSnapshot = OfficialCatalogSnapshot()
         private set
 
+    @Synchronized
     fun clearRawOfficialCatalog() {
         rawOfficialCatalogBody = null
         lastParsedModels = emptyList()
@@ -78,6 +82,7 @@ object OfficialCatalogProbe {
         _officialModelsFlow.value = emptyList()
     }
 
+    @Synchronized
     fun setRawOfficialCatalog(body: String, excludedModelIds: Set<String> = emptySet()) {
         if (body.isBlank()) return
         rawOfficialCatalogBody = body
@@ -212,20 +217,10 @@ object OfficialCatalogProbe {
 
                 if (response.status.value in 200..299) {
                     val responseBody = response.bodyAsText()
-                    rawOfficialCatalogBody = responseBody
                     val snapshot = parseOfficialCatalogSnapshot(responseBody)
-                    val excludedCatalogKeys = excludedModelIds
-                        .map(ModelIdentity::normalizeModelId)
-                        .toSet()
-                    val models = snapshot.models.filterNot { model ->
-                        ModelIdentity.normalizeModelId(model.catalogModelId) in excludedCatalogKeys
-                    }
                     if (snapshot.models.isNotEmpty()) {
-                        lastParsedSnapshot = snapshot.copy(models = models)
-                        lastParsedModels = models
-                        ModelIdentityRegistryHolder.updateOfficialModels(models)
-                        _officialModelsFlow.value = models
-                        return Result.success(models)
+                        setRawOfficialCatalog(responseBody, excludedModelIds)
+                        return Result.success(lastParsedModels)
                     }
                 } else {
                     lastError = IllegalStateException("官方接口返回 HTTP ${response.status.value}")

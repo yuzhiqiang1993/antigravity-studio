@@ -145,14 +145,4 @@ val LocalSpotlightTourManager = compositionLocalOf<SpotlightTourManager> {
     error("No SpotlightTourManager provided")
 }
 
-/**
- * 为组件注册聚光灯目标坐标的便捷 Modifier
- */
-fun Modifier.tourAnchor(step: TourStep, manager: SpotlightTourManager): Modifier {
-    return this.onGloballyPositioned { coordinates ->
-        val bounds = coordinates.boundsInRoot()
-        if (bounds.width > 0 && bounds.height > 0) {
-            manager.registerAnchor(step, bounds)
-        }
-    }
-}
+

@@ -570,15 +570,6 @@ private fun buildSmoothPath(points: List<Offset>): Path = Path().apply {
     appendSmoothSegments(points)
 }
 
-private fun Path.appendSmoothSegments(points: List<Offset>) {
-    for (index in 0 until points.lastIndex) {
-        val start = points[index]
-        val end = points[index + 1]
-        val middleX = (start.x + end.x) / 2f
-        cubicTo(middleX, start.y, middleX, end.y, end.x, end.y)
-    }
-}
-
 @Composable
 private fun UsageAxisLabels(
     buckets: List<DailyUsageBucket>,

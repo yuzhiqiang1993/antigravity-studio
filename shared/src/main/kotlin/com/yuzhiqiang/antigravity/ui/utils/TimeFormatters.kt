@@ -120,19 +120,7 @@ fun formatTps(tps: Double?): String {
 }
 
 
-/**
- * 将延迟等级映射为当前主题的语义状态色彩
- */
-@androidx.compose.runtime.Composable
-fun LatencyTier?.toColor(defaultColor: androidx.compose.ui.graphics.Color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant): androidx.compose.ui.graphics.Color {
-    val statusColors = com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
-    return when (this) {
-        LatencyTier.FAST -> statusColors.success
-        LatencyTier.MODERATE -> statusColors.warning
-        LatencyTier.SLOW -> statusColors.error
-        null -> defaultColor
-    }
-}
+
 
 /**
  * 计算 Prompt Token 缓存命中率（百分比数值 0.0 ~ 100.0%）。

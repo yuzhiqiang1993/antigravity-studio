@@ -37,8 +37,8 @@ class RoundRobinAccountSelector(
         val parentSessionId = if (!context.sessionId.isNullOrBlank()) {
             ParentSessionResolver.resolveParentSessionId(context.sessionId)
         } else null
+        val effectiveSessionId = parentSessionId?.takeIf { it.isNotBlank() } ?: context.sessionId
         val isSubagentSession = !parentSessionId.isNullOrBlank()
-        val effectiveSessionId = if (isSubagentSession) parentSessionId!! else context.sessionId
 
         // 子代理跟随父会话最近使用的账号（不独立参与轮询）
         if (isSubagentSession && routingPool.isNotEmpty() && stickySessionSelector != null) {

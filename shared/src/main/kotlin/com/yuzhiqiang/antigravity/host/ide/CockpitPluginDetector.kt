@@ -1,11 +1,14 @@
 package com.yuzhiqiang.antigravity.host.ide
 
+import com.yuzhiqiang.antigravity.logging.AppLog
 import java.io.File
 
 /**
  * 探测 Antigravity Cockpit (VS Code / IDE 插件) 是否已安装在用户系统中。
  */
 object CockpitPluginDetector {
+
+    private const val LOG_TAG = "Host/CockpitPluginDetector"
 
     fun isInstalled(): Boolean {
         try {
@@ -39,7 +42,8 @@ object CockpitPluginDetector {
                     }
                 }
             }
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            AppLog.d(LOG_TAG) { "探测 Cockpit 插件发生异常: ${e.message}" }
         }
         return false
     }

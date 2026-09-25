@@ -325,11 +325,11 @@ object ActivityRecorder {
             }
             updateActiveTrackingLocked()
         }
-        if (targetAccountId != null) {
-            _accountLastActiveTime.update { it + (targetAccountId!! to now) }
+        targetAccountId?.let { id ->
+            _accountLastActiveTime.update { it + (id to now) }
         }
-        if (previousAccountId != null) {
-            _accountLastActiveTime.update { it + (previousAccountId!! to now) }
+        previousAccountId?.let { id ->
+            _accountLastActiveTime.update { it + (id to now) }
         }
     }
 
@@ -349,7 +349,145 @@ object ActivityRecorder {
     }
 
     /**
-     * 请求完成或异常中断时，原位更新该条日志为完成态
+     * 请求完成或异常中断时，原位更新该条日志为完成态（强类型参数对象）。
+     */
+    fun finishActivity(params: ActivityFinishParams) {
+        val id = params.id
+        val finishedLog = updateLogById(id) { log ->
+            val resolvedFirstTokenMs = params.firstTokenMs ?: log.firstTokenMs
+            val resolvedLastTokenMs = params.lastTokenMs ?: log.lastTokenMs
+            val resolvedOutputTokens = params.usage?.outputTokens ?: log.outputTokens
+            val resolvedPerfOutputTokens = params.performanceOutputTokens ?: log.performanceOutputTokens
+            val resolvedFirstChunkPerfTokens = params.firstChunkPerformanceTokens ?: log.firstChunkPerformanceTokens
+
+            // 首批和总计必须采用同一种标准分词计数，不能混用供应商原生用量。
+            val effectiveOutputTokens = resolvedPerfOutputTokens
+            val effectiveFirstChunkTokens = resolvedFirstChunkPerfTokens
+
+            val speedMetrics = calculateSpeedMetrics(
+                outputTokens = effectiveOutputTokens,
+                firstChunkTokens = effectiveFirstChunkTokens,
+                firstTokenMs = resolvedFirstTokenMs,
+                lastTokenMs = resolvedLastTokenMs,
+                durationMs = params.durationMs,
+                isStreaming = params.isStreaming,
+                meaningfulChunkCount = params.meaningfulChunkCount
+            )
+            val finalUnmeasurableReason = params.speedUnmeasurableReason ?: speedMetrics.unmeasurableReason
+            log.copy(
+                statusCode = params.statusCode,
+                durationMs = params.durationMs,
+                modelIdentity = (params.modelIdentity ?: log.modelIdentity)
+                    ?.withResponseModelId(params.responseModelId),
+                providerName = params.providerName ?: log.providerName,
+                errorMessage = params.errorMessage,
+                errorSource = params.errorSource,
+                inputTokens = params.usage?.inputTokens ?: log.inputTokens,
+                outputTokens = resolvedOutputTokens,
+                cacheReadTokens = params.usage?.cacheReadTokens ?: log.cacheReadTokens,
+                cacheWriteTokens = params.usage?.cacheWriteTokens ?: log.cacheWriteTokens,
+                reasoningTokens = params.usage?.reasoningTokens ?: log.reasoningTokens,
+                unattributedTokens = params.usage?.unattributedTokens ?: log.unattributedTokens,
+                totalTokens = params.usage?.totalTokens ?: log.totalTokens,
+                firstTokenMs = resolvedFirstTokenMs,
+                lastTokenMs = resolvedLastTokenMs,
+                generationDurationMs = speedMetrics.generationDurationMs.takeIf { finalUnmeasurableReason == null },
+                tokensPerSecond = speedMetrics.tokensPerSecond.takeIf { finalUnmeasurableReason == null },
+                timePerOutputTokenMs = speedMetrics.timePerOutputTokenMs.takeIf { finalUnmeasurableReason == null },
+                performanceOutputTokens = resolvedPerfOutputTokens,
+                firstChunkPerformanceTokens = resolvedFirstChunkPerfTokens,
+                speedMetricsVersion = speedMetrics.speedMetricsVersion,
+                speedUnmeasurableReason = finalUnmeasurableReason,
+                maxChunkGapMs = params.maxChunkGapMs ?: log.maxChunkGapMs,
+                stallCount = (params.stallCount ?: log.stallCount).coerceAtLeast(0),
+                stallDurationMs = (params.stallDurationMs ?: log.stallDurationMs)?.coerceAtLeast(0L),
+                retryCount = if (params.retryCount > 0) params.retryCount else log.retryCount,
+                sessionId = params.sessionId ?: log.sessionId,
+                hostAccountEmail = params.hostAccountEmail ?: log.hostAccountEmail,
+                routedAccountId = params.routedAccountId ?: log.routedAccountId,
+                routedAccountEmail = params.routedAccountEmail ?: log.routedAccountEmail,
+                isRelayed = params.isRelayed || log.isRelayed,
+                toolCallName = params.toolCallName ?: log.toolCallName,
+                responseHeaders = params.responseHeaders ?: log.responseHeaders,
+                responseBody = sanitizePayload(params.responseBody) ?: log.responseBody,
+                isPending = false
+            )
+        }
+        // 请求结束，移除物理在途追踪，并启动会话保活缓冲（Grace Period Hysteresis）
+        val finishNow = System.currentTimeMillis()
+        var trackedAccountId: String? = null
+        synchronized(trackingLock) {
+            val req = requestServingMap.remove(id)
+            if (req != null) {
+                trackedAccountId = req.accountId
+                val accountId = req.accountId
+                val sid = req.sessionId
+
+                val effectiveAccountId = if (!params.routedAccountId.isNullOrBlank() && params.routedAccountId != accountId) {
+                    params.routedAccountId
+                } else {
+                    accountId
+                }
+
+                if (accountId != null) {
+                    val hasOtherAccountRequests = requestServingMap.values.any { it.accountId == accountId }
+                    if (!hasOtherAccountRequests) {
+                        scheduleAccountGraceLocked(accountId)
+                    }
+                }
+
+                if (effectiveAccountId != null && effectiveAccountId != accountId) {
+                    val hasOtherEffective = requestServingMap.values.any { it.accountId == effectiveAccountId }
+                    if (!hasOtherEffective) {
+                        scheduleAccountGraceLocked(effectiveAccountId)
+                    }
+                }
+
+                val effectiveSessionId = params.sessionId?.takeIf { it.isNotBlank() } ?: sid
+                val parentSid = req.parentSessionId ?: (effectiveSessionId?.let {
+                    com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveParentSessionId(it)
+                })
+
+                if (effectiveSessionId != null) {
+                    val hasOtherSessionRequests = requestServingMap.values.any { it.sessionId == effectiveSessionId }
+                    if (!hasOtherSessionRequests) {
+                        scheduleSessionGraceLocked(effectiveSessionId)
+                    }
+                }
+                if (sid != null && sid != effectiveSessionId) {
+                    val hasOtherSid = requestServingMap.values.any { it.sessionId == sid }
+                    if (!hasOtherSid) {
+                        scheduleSessionGraceLocked(sid)
+                    }
+                }
+                if (parentSid != null && parentSid != effectiveSessionId && parentSid != sid) {
+                    val hasOtherParentRequests = requestServingMap.values.any {
+                        it.sessionId == parentSid || it.parentSessionId == parentSid
+                    }
+                    if (!hasOtherParentRequests) {
+                        scheduleSessionGraceLocked(parentSid)
+                    }
+                }
+
+                updateActiveTrackingLocked()
+            }
+        }
+        val finishedAccountId = trackedAccountId
+        if (finishedAccountId != null) {
+            val finalAccountId = params.routedAccountId?.takeIf { it.isNotBlank() }
+            if (finalAccountId != null && finalAccountId != finishedAccountId) {
+                _accountLastActiveTime.update { it + (finishedAccountId to finishNow) + (finalAccountId to finishNow) }
+            } else {
+                _accountLastActiveTime.update { it + (finishedAccountId to finishNow) }
+            }
+        }
+        if (params.persistToDatabase) {
+            finishedLog?.let { ActivityDatabaseManager.enqueue(it) }
+        }
+    }
+
+    /**
+     * 请求完成或异常中断时，原位更新该条日志为完成态（参数委托兼容方法）。
      */
     fun finishActivity(
         id: String,
@@ -382,136 +520,39 @@ object ActivityRecorder {
         responseBody: String? = null,
         persistToDatabase: Boolean = true
     ) {
-        val finishedLog = updateLogById(id) { log ->
-            val resolvedFirstTokenMs = firstTokenMs ?: log.firstTokenMs
-            val resolvedLastTokenMs = lastTokenMs ?: log.lastTokenMs
-            val resolvedOutputTokens = usage?.outputTokens ?: log.outputTokens
-            val resolvedPerfOutputTokens = performanceOutputTokens ?: log.performanceOutputTokens
-            val resolvedFirstChunkPerfTokens = firstChunkPerformanceTokens ?: log.firstChunkPerformanceTokens
-
-            // 首批和总计必须采用同一种标准分词计数，不能混用供应商原生用量。
-            val effectiveOutputTokens = resolvedPerfOutputTokens
-            val effectiveFirstChunkTokens = resolvedFirstChunkPerfTokens
-
-            val speedMetrics = calculateSpeedMetrics(
-                outputTokens = effectiveOutputTokens,
-                firstChunkTokens = effectiveFirstChunkTokens,
-                firstTokenMs = resolvedFirstTokenMs,
-                lastTokenMs = resolvedLastTokenMs,
-                durationMs = durationMs,
-                isStreaming = isStreaming,
-                meaningfulChunkCount = meaningfulChunkCount
-            )
-            val finalUnmeasurableReason = speedUnmeasurableReason ?: speedMetrics.unmeasurableReason
-            log.copy(
+        finishActivity(
+            ActivityFinishParams(
+                id = id,
                 statusCode = statusCode,
                 durationMs = durationMs,
-                modelIdentity = (modelIdentity ?: log.modelIdentity)
-                    ?.withResponseModelId(responseModelId),
-                providerName = providerName ?: log.providerName,
+                modelIdentity = modelIdentity,
+                responseModelId = responseModelId,
+                providerName = providerName,
                 errorMessage = errorMessage,
                 errorSource = errorSource,
-                inputTokens = usage?.inputTokens ?: log.inputTokens,
-                outputTokens = resolvedOutputTokens,
-                cacheReadTokens = usage?.cacheReadTokens ?: log.cacheReadTokens,
-                cacheWriteTokens = usage?.cacheWriteTokens ?: log.cacheWriteTokens,
-                reasoningTokens = usage?.reasoningTokens ?: log.reasoningTokens,
-                unattributedTokens = usage?.unattributedTokens ?: log.unattributedTokens,
-                totalTokens = usage?.totalTokens ?: log.totalTokens,
-                firstTokenMs = resolvedFirstTokenMs,
-                lastTokenMs = resolvedLastTokenMs,
-                generationDurationMs = speedMetrics.generationDurationMs.takeIf { finalUnmeasurableReason == null },
-                tokensPerSecond = speedMetrics.tokensPerSecond.takeIf { finalUnmeasurableReason == null },
-                timePerOutputTokenMs = speedMetrics.timePerOutputTokenMs.takeIf { finalUnmeasurableReason == null },
-                performanceOutputTokens = resolvedPerfOutputTokens,
-                firstChunkPerformanceTokens = resolvedFirstChunkPerfTokens,
-                speedMetricsVersion = speedMetrics.speedMetricsVersion,
-                speedUnmeasurableReason = finalUnmeasurableReason,
-                maxChunkGapMs = maxChunkGapMs ?: log.maxChunkGapMs,
-                stallCount = (stallCount ?: log.stallCount).coerceAtLeast(0),
-                stallDurationMs = (stallDurationMs ?: log.stallDurationMs)?.coerceAtLeast(0L),
-                retryCount = if (retryCount > 0) retryCount else log.retryCount,
-                sessionId = sessionId ?: log.sessionId,
-                hostAccountEmail = hostAccountEmail ?: log.hostAccountEmail,
-                routedAccountId = routedAccountId ?: log.routedAccountId,
-                routedAccountEmail = routedAccountEmail ?: log.routedAccountEmail,
-                isRelayed = isRelayed || log.isRelayed,
-                toolCallName = toolCallName ?: log.toolCallName,
-                responseHeaders = responseHeaders ?: log.responseHeaders,
-                responseBody = sanitizePayload(responseBody) ?: log.responseBody,
-                isPending = false
+                usage = usage,
+                firstTokenMs = firstTokenMs,
+                lastTokenMs = lastTokenMs,
+                maxChunkGapMs = maxChunkGapMs,
+                stallCount = stallCount,
+                stallDurationMs = stallDurationMs,
+                retryCount = retryCount,
+                sessionId = sessionId,
+                hostAccountEmail = hostAccountEmail,
+                routedAccountId = routedAccountId,
+                routedAccountEmail = routedAccountEmail,
+                isRelayed = isRelayed,
+                meaningfulChunkCount = meaningfulChunkCount,
+                performanceOutputTokens = performanceOutputTokens,
+                firstChunkPerformanceTokens = firstChunkPerformanceTokens,
+                speedUnmeasurableReason = speedUnmeasurableReason,
+                isStreaming = isStreaming,
+                toolCallName = toolCallName,
+                responseHeaders = responseHeaders,
+                responseBody = responseBody,
+                persistToDatabase = persistToDatabase
             )
-        }
-        // 请求结束，移除物理在途追踪，并启动会话保活缓冲（Grace Period Hysteresis）
-        val finishNow = System.currentTimeMillis()
-        var trackedAccountId: String? = null
-        synchronized(trackingLock) {
-            val req = requestServingMap.remove(id)
-            if (req != null) {
-                trackedAccountId = req.accountId
-                val accountId = req.accountId
-                val sid = req.sessionId
-
-                val effectiveAccountId = if (!routedAccountId.isNullOrBlank() && routedAccountId != accountId) {
-                    routedAccountId
-                } else {
-                    accountId
-                }
-
-                if (accountId != null) {
-                    val hasOtherAccountRequests = requestServingMap.values.any { it.accountId == accountId }
-                    if (!hasOtherAccountRequests) {
-                        scheduleAccountGraceLocked(accountId)
-                    }
-                }
-
-                if (effectiveAccountId != null && effectiveAccountId != accountId) {
-                    val hasOtherEffective = requestServingMap.values.any { it.accountId == effectiveAccountId }
-                    if (!hasOtherEffective) {
-                        scheduleAccountGraceLocked(effectiveAccountId)
-                    }
-                }
-
-                val effectiveSessionId = sessionId?.takeIf { it.isNotBlank() } ?: sid
-                val parentSid = req.parentSessionId ?: (effectiveSessionId?.let {
-                    com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveParentSessionId(it)
-                })
-
-                if (effectiveSessionId != null) {
-                    val hasOtherSessionRequests = requestServingMap.values.any { it.sessionId == effectiveSessionId }
-                    if (!hasOtherSessionRequests) {
-                        scheduleSessionGraceLocked(effectiveSessionId)
-                    }
-                }
-                if (sid != null && sid != effectiveSessionId) {
-                    val hasOtherSid = requestServingMap.values.any { it.sessionId == sid }
-                    if (!hasOtherSid) {
-                        scheduleSessionGraceLocked(sid)
-                    }
-                }
-                if (parentSid != null && parentSid != effectiveSessionId && parentSid != sid) {
-                    val hasOtherParentRequests = requestServingMap.values.any {
-                        it.sessionId == parentSid || it.parentSessionId == parentSid
-                    }
-                    if (!hasOtherParentRequests) {
-                        scheduleSessionGraceLocked(parentSid)
-                    }
-                }
-
-                updateActiveTrackingLocked()
-            }
-        }
-        if (trackedAccountId != null) {
-            val finalAccountId = routedAccountId?.takeIf { it.isNotBlank() }
-            if (finalAccountId != null && finalAccountId != trackedAccountId) {
-                _accountLastActiveTime.update { it + (trackedAccountId!! to finishNow) + (finalAccountId to finishNow) }
-            } else {
-                _accountLastActiveTime.update { it + (trackedAccountId!! to finishNow) }
-            }
-        }
-        if (persistToDatabase) {
-            finishedLog?.let { ActivityDatabaseManager.enqueue(it) }
-        }
+        )
     }
 
     /** 转发已结束；缓冲区所有权交给后台任务，此后调用方不得继续追加。 */

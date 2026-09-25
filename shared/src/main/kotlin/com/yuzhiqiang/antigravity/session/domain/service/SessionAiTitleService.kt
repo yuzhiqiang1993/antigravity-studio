@@ -62,7 +62,9 @@ class DefaultSessionDbStepReader : SessionDbStepReader {
                     }
                 }
             }
-        } catch (_: Throwable) {}
+        } catch (e: Exception) {
+            AppLog.d("SessionAiTitleService") { "读取 SQLite 步骤失败: ${e.message}" }
+        }
         return results
     }
 }
@@ -206,7 +208,7 @@ class SessionAiTitleService(
             )
         } catch (ce: CancellationException) {
             throw ce
-        } catch (error: Throwable) {
+        } catch (error: Exception) {
             AppLog.w(TAG, error) { "AI 提炼会话标题发生异常，使用本地增强语义引擎兜底: ${error.message}" }
             localSemanticRefine(
                 contextText = "",
@@ -249,7 +251,7 @@ class SessionAiTitleService(
                 }
             } catch (ce: CancellationException) {
                 throw ce
-            } catch (e: Throwable) {
+            } catch (e: Exception) {
                 AppLog.w(TAG, e) { "刷新 Access Token 失败: ${e.message}" }
             }
         }
@@ -318,7 +320,7 @@ class SessionAiTitleService(
                     }
                 } catch (ce: CancellationException) {
                     throw ce
-                } catch (e: Throwable) {
+                } catch (e: Exception) {
                     AppLog.d(TAG) { "尝试模型 $model 失败: ${e.message}" }
                 }
             }
@@ -352,11 +354,18 @@ class SessionAiTitleService(
                                 return@withTimeoutOrNull p
                             }
                         }
-                    } catch (_: Throwable) {}
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        AppLog.d(TAG) { "请求 loadCodeAssist 异常: ${e.message}" }
+                    }
                 }
                 null
             } ?: DEFAULT_PROJECT_ID
-        } catch (_: Throwable) {
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            AppLog.d(TAG) { "解析 CloudCode 项目 ID 异常: ${e.message}" }
             DEFAULT_PROJECT_ID
         }
     }
@@ -386,7 +395,7 @@ class SessionAiTitleService(
             } else {
                 jsonElements.add(element)
             }
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             // 尝试按 SSE 协议按行解析
             trimmed.lines().forEach { rawLine ->
                 val line = rawLine.trim().removePrefix("data:").trim()
@@ -614,7 +623,9 @@ class SessionAiTitleService(
                         }
                     }
                 }
-            } catch (_: Throwable) {}
+            } catch (e: Exception) {
+                AppLog.d(TAG) { "解析 transcript.jsonl 异常: ${e.message}" }
+            }
         }
 
         // 2. 如果 transcript 没有提取到内容，从 SQLite .db 中的 steps 表兜底提取
@@ -647,7 +658,9 @@ class SessionAiTitleService(
                         }
                     }
                 }
-            } catch (_: Throwable) {}
+            } catch (e: Exception) {
+                AppLog.d(TAG) { "解析 cli history 异常: ${e.message}" }
+            }
         }
 
         // 过滤掉纯闲聊或纯确认的无意义词

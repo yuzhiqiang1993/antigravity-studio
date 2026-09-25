@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.server
 
+import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.service.ModelObservation
 import com.yuzhiqiang.antigravity.domain.service.resolveActivityIdentity
@@ -582,7 +583,7 @@ class LocalProxyServer(
 
 
     private suspend fun readRequestBodyBytes(call: ApplicationCall): Result<ByteArray> {
-        return runCatching {
+        return runCatchingCancellable {
             val contentLength = call.request.headers[HttpHeaders.ContentLength]?.toLongOrNull()
             if (contentLength != null && contentLength > MAX_REQUEST_BODY_BYTES) {
                 throw PayloadTooLargeException("Request body exceeds 32 MiB limit (Content-Length: $contentLength)")

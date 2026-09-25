@@ -1,7 +1,14 @@
 package com.yuzhiqiang.antigravity.domain.service
 
-import com.yuzhiqiang.antigravity.domain.model.*
+import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
+import com.yuzhiqiang.antigravity.domain.model.ModelIdentityConfidence
+import com.yuzhiqiang.antigravity.domain.model.ModelIdentityResolution
+import com.yuzhiqiang.antigravity.domain.model.ModelIdentitySource
+import com.yuzhiqiang.antigravity.domain.model.ModelIdentityStatus
 
+/**
+ * 将底层模型观测元数据转化为上层活动模型身份凭据。
+ */
 fun ModelObservation.resolveActivityIdentity(): ActivityModelIdentity {
     val observedResponseModelId = responseModelId?.trim()?.takeIf(String::isNotEmpty)
     if (observedResponseModelId != null) {
@@ -42,7 +49,10 @@ fun ModelObservation.resolveActivityIdentity(): ActivityModelIdentity {
     )
 }
 
-internal fun ActivityModelIdentity.withResponseModelId(value: String?): ActivityModelIdentity {
+/**
+ * 依据实际收到的响应模型标识，强化与修正活动模型标识。
+ */
+fun ActivityModelIdentity.withResponseModelId(value: String?): ActivityModelIdentity {
     val responseId = value?.trim()?.takeIf(String::isNotEmpty) ?: return this
     val resolved = ModelIdentityRegistryHolder.snapshot().resolve(
         ModelObservation(

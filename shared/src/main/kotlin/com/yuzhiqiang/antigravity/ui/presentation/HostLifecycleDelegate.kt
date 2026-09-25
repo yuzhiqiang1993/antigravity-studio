@@ -10,6 +10,8 @@ import com.yuzhiqiang.antigravity.host.model.HostDetailedStatus
 import com.yuzhiqiang.antigravity.host.model.HostType
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -111,7 +113,10 @@ class HostLifecycleDelegate(
                 }
 
                 minDelayJob.join()
-            } catch (_: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.w("Host/Lifecycle", e) { "检查组件 $hostKey 状态异常: ${e.message}" }
             } finally {
                 _refreshingHostKeys.value = _refreshingHostKeys.value - hostKey
             }
