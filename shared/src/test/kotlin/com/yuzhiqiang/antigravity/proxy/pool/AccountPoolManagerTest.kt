@@ -1377,7 +1377,7 @@ class AccountPoolManagerTest {
         val next = poolManager.handle429AndSelectNext(
             failedAccountId = accountA.id,
             hostAccountId = accountA.id,
-            reason = "权限受限（403）",
+            reason = RelayReason.Forbidden,
             modelId = "claude-3-7-sonnet"
         )
         assertNotNull(next)
@@ -1649,11 +1649,11 @@ class AccountPoolManagerTest {
     fun testHandle429With403ReasonMarksClaudeRestrictedAcrossLanguages() = runBlocking {
         accountStore.updateClaudeStatus(accountB.id, ClaudeStatus.UNTESTED)
 
-        // 模拟英文报错 reason: "Account Forbidden (403)"
+        // 模拟 403 报错 reason: RelayReason.Forbidden
         poolManager.handle429AndSelectNext(
             failedAccountId = accountB.id,
             hostAccountId = accountA.id,
-            reason = "Account Forbidden (403)",
+            reason = RelayReason.Forbidden,
             modelId = "claude-3-7-sonnet"
         )
 
@@ -1661,7 +1661,7 @@ class AccountPoolManagerTest {
         kotlinx.coroutines.delay(100L)
 
         val updated = accountStore.currentAccounts().first { it.id == accountB.id }
-        assertEquals(ClaudeStatus.RESTRICTED, updated.claudeStatus, "英文 403 reason 应成功将账号标记为受限")
+        assertEquals(ClaudeStatus.RESTRICTED, updated.claudeStatus, "403 reason 应成功将账号标记为受限")
     }
 
     @Test
@@ -1734,7 +1734,7 @@ class AccountPoolManagerTest {
         poolManager.testCooldownMsOverride = 60_000L
         poolManager.handle429AndSelectNext(accountA.id, accountA.id, modelId = "claude-3-7-sonnet")
         val rateLimitReason = poolManager.resolveRelayReason(accountA.id, "claude", "claude-3-7-sonnet")
-        assertEquals("遇到限流（429）", rateLimitReason, "429 限流状态必须返回遇到限流原因")
+        assertEquals(RelayReason.RateLimited, rateLimitReason, "429 限流状态必须返回遇到限流原因")
 
         // 2. 配额彻底耗尽 (0%)
         poolManager.testCooldownMsOverride = 0L
@@ -1756,7 +1756,7 @@ class AccountPoolManagerTest {
         )
         poolManager.quotasProvider = { mapOf(accountA.id to exhaustedQuota) }
         val zeroQuotaReason = poolManager.resolveRelayReason(accountA.id, "claude", "claude-3-7-sonnet")
-        assertEquals("模型配额已耗尽", zeroQuotaReason, "0% 配额耗尽时必须返回模型配额已耗尽")
+        assertEquals(RelayReason.Exhausted, zeroQuotaReason, "0% 配额耗尽时必须返回模型配额已耗尽")
 
         // 3. 配额低于阈值 (例如 5% <= 10%)
         val lowQuota = AccountQuotaSnapshot(
@@ -1776,7 +1776,7 @@ class AccountPoolManagerTest {
         )
         poolManager.quotasProvider = { mapOf(accountA.id to lowQuota) }
         val thresholdReason = poolManager.resolveRelayReason(accountA.id, "claude", "claude-3-7-sonnet")
-        assertEquals("模型配额达到接力阈值（≤10%）", thresholdReason, "低配额时必须正确返回达到阈值原因")
+        assertEquals(RelayReason.BelowThreshold(10), thresholdReason, "低配额时必须正确返回达到阈值原因")
     }
 
     @Test

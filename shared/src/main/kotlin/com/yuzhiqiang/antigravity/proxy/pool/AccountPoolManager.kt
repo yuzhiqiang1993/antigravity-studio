@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicInteger
 data class AccountRelayEvent(
     val fromAccount: AccountInfo,
     val toAccount: AccountInfo,
-    val reason: String,
+    val reason: RelayReason,
     val strategy: AccountPoolRelayStrategy? = null,
     val timestamp: Long = System.currentTimeMillis()
 )
@@ -58,7 +58,6 @@ class AccountPoolManager(
     var appCliActiveEmailProvider: (() -> String?)? = null
 ) {
     private val logTag = "Proxy/AccountPool"
-    private val s get() = com.yuzhiqiang.antigravity.i18n.currentStrings()
 
     // 接力事件广播流
     private val _relayEvents = MutableSharedFlow<AccountRelayEvent>(extraBufferCapacity = 64)
@@ -162,7 +161,7 @@ class AccountPoolManager(
         return cooldownTracker.isAccountRateLimited(accountId, family, effectiveCooldownMs)
     }
 
-    fun resolveRelayReason(accountId: String, family: String?, modelId: String? = null): String {
+    fun resolveRelayReason(accountId: String, family: String?, modelId: String? = null): RelayReason {
         return quotaEvaluator.resolveRelayReason(
             accountId = accountId,
             family = family,
@@ -328,6 +327,9 @@ class AccountPoolManager(
         clientSource: String?
     ): AccountSelectionContext {
         val activeHostIds = resolveActiveHostIds(effectiveHost)
+        val parentSessionId = if (!sessionId.isNullOrBlank()) {
+            com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveCached(sessionId)
+        } else null
         return AccountSelectionContext(
             allAccounts = accountStore.currentAccounts(),
             effectiveHost = effectiveHost,
@@ -336,6 +338,7 @@ class AccountPoolManager(
             effectiveCooldownMs = effectiveCooldownMs,
             modelId = modelId,
             sessionId = sessionId,
+            parentSessionId = parentSessionId,
             isAuxiliaryTask = isAuxiliaryTask,
             isRelayEnabled = isRelayEnabled,
             activeHostIds = activeHostIds,
@@ -470,15 +473,13 @@ class AccountPoolManager(
     fun handle429AndSelectNext(
         failedAccountId: String,
         hostAccountId: String? = null,
-        reason: String = s.accountsRelayReasonRateLimit,
+        reason: RelayReason = RelayReason.RateLimited,
         modelId: String? = null,
         sessionId: String? = null
     ): AccountInfo? {
         val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
         val targetFamily = family ?: "default"
-        val isForbidden = reason.contains("403") ||
-                reason.contains("Forbidden", ignoreCase = true) ||
-                reason == s.accountsRelayReasonForbidden
+        val isForbidden = reason == RelayReason.Forbidden
 
         val snapshot = quotasProvider()[failedAccountId]
         val cooldownMs = if (isForbidden) {

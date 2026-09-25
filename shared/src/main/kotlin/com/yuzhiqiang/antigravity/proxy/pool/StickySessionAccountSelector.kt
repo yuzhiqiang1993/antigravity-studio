@@ -76,7 +76,7 @@ class StickySessionAccountSelector(
             val removedKeys = sessionServingAccountsMap.keys.filter { key ->
                 val rawId = key.substringBeforeLast(':').trim()
                 isInvalidSessionKey(rawId) ||
-                    ParentSessionResolver.resolveParentSessionId(rawId) != null
+                    ParentSessionResolver.resolveCached(rawId) != null
             }
             if (removedKeys.isNotEmpty()) {
                 removedKeys.forEach { sessionServingAccountsMap.remove(it) }
@@ -103,9 +103,9 @@ class StickySessionAccountSelector(
         val family = AccountQuotaSnapshot.resolveModelFamily(context.modelId)
         val routingPool = AccountSelectionStrategyEngine.getHealthyRoutingPool(context, tracker, evaluator)
 
-        val parentSessionId = if (!context.sessionId.isNullOrBlank()) {
-            ParentSessionResolver.resolveParentSessionId(context.sessionId)
-        } else null
+        val parentSessionId = context.parentSessionId ?: (if (!context.sessionId.isNullOrBlank()) {
+            ParentSessionResolver.resolveCached(context.sessionId)
+        } else null)
         val effectiveSessionId = parentSessionId?.takeIf { it.isNotBlank() } ?: context.sessionId
         val isSubagentSession = !parentSessionId.isNullOrBlank()
 
@@ -232,7 +232,7 @@ class StickySessionAccountSelector(
         }
 
         if (nextAccount != null && context.sessionId != null) {
-            val parentId = ParentSessionResolver.resolveParentSessionId(context.sessionId)
+            val parentId = context.parentSessionId ?: ParentSessionResolver.resolveCached(context.sessionId)
             val effectiveSid = parentId ?: context.sessionId
             bindSession("$effectiveSid:$targetFamily", nextAccount.id)
         }

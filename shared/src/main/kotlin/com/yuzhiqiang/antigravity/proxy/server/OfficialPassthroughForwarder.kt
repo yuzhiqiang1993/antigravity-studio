@@ -348,7 +348,7 @@ internal class OfficialPassthroughForwarder(
                                 val nextAccount = accountPoolManager.handle429AndSelectNext(
                                     failedAccountId = account.id,
                                     hostAccountId = hostAccount?.id,
-                                    reason = s.accountsRelayReasonAuth,
+                                    reason = com.yuzhiqiang.antigravity.proxy.pool.RelayReason.AuthFailed,
                                     modelId = resolvedModelId,
                                     sessionId = sessionId
                                 )
@@ -385,7 +385,7 @@ internal class OfficialPassthroughForwarder(
                                 accountPoolManager.handle429AndSelectNext(
                                     failedAccountId = failedId,
                                     hostAccountId = hostAccount?.id,
-                                    reason = s.accountsRelayReasonForbidden,
+                                    reason = com.yuzhiqiang.antigravity.proxy.pool.RelayReason.Forbidden,
                                     modelId = resolvedModelId,
                                     sessionId = sessionId
                                 )

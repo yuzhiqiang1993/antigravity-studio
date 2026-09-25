@@ -16,6 +16,7 @@ data class AccountSelectionContext(
     val effectiveCooldownMs: Long,
     val modelId: String?,
     val sessionId: String?,
+    val parentSessionId: String? = null,
     val isAuxiliaryTask: Boolean = false,
     val isRelayEnabled: Boolean = true,
     val activeHostIds: Set<String> = emptySet(),

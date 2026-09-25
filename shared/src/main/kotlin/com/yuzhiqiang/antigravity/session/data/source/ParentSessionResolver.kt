@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.session.data.source
 
 import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.sql.DriverManager
 import java.util.concurrent.ConcurrentHashMap
@@ -11,11 +12,21 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object ParentSessionResolver {
     private const val TAG = "ParentSessionResolver"
+    private const val NO_PARENT_SENTINEL = ""
 
     /**
-     * 内存高速缓存：childSessionId -> parentSessionId
+     * 内存高速缓存：childSessionId -> parentSessionId (或 NO_PARENT_SENTINEL 表示确认为顶级无父会话)
      */
     private val parentCache = ConcurrentHashMap<String, String>()
+
+    /**
+     * 纯内存非阻塞查询（Hot Path 专用，零磁盘与数据库 I/O）
+     */
+    fun resolveCached(sessionId: String?): String? {
+        if (sessionId.isNullOrBlank()) return null
+        val cached = parentCache[sessionId] ?: return null
+        return if (cached == NO_PARENT_SENTINEL) null else cached
+    }
 
     /**
      * 显式注册会话父子关系（例如通过运行时调度、单元测试或扫描时调用）
@@ -27,19 +38,34 @@ object ParentSessionResolver {
     }
 
     /**
-     * 解析指定会话的父会话 ID。
+     * 标记会话无父会话（缓存负样本）
+     */
+    fun markNoParent(sessionId: String) {
+        if (sessionId.isNotBlank()) {
+            parentCache.putIfAbsent(sessionId, NO_PARENT_SENTINEL)
+        }
+    }
+
+    /**
+     * 解析指定会话的父会话 ID（优先查缓存，未命中时查 SQLite 并缓存正负样本）。
      * 若该会话本身是顶级主会话或独立会话，则返回 null。
      */
     fun resolveParentSessionId(sessionId: String?, userHomeDir: File? = null): String? {
         if (sessionId.isNullOrBlank()) return null
 
-        // 1. 优先从内存缓存中获取
-        parentCache[sessionId]?.let { return it }
+        // 1. 优先从内存缓存中获取 (命中正向或负向标记)
+        val cached = parentCache[sessionId]
+        if (cached != null) {
+            return if (cached == NO_PARENT_SENTINEL) null else cached
+        }
 
         // 2. 查阅本地 conversation_summaries.db
         val home = userHomeDir ?: File(System.getProperty("user.home") ?: "")
         val dbFile = File(home, ".gemini/antigravity/conversation_summaries.db")
-        if (!dbFile.exists() || !dbFile.isFile) return null
+        if (!dbFile.exists() || !dbFile.isFile) {
+            parentCache[sessionId] = NO_PARENT_SENTINEL
+            return null
+        }
 
         try {
             DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
@@ -62,10 +88,13 @@ object ParentSessionResolver {
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             AppLog.w(TAG, e) { "解析会话父级失败: ${e.message}" }
         }
 
+        parentCache[sessionId] = NO_PARENT_SENTINEL
         return null
     }
 

@@ -5,7 +5,6 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
-import com.yuzhiqiang.antigravity.i18n.currentStrings
 
 /**
  * 账号配额评估器。
@@ -145,10 +144,9 @@ class AccountQuotaEvaluator {
         preemptiveThresholdPercent: Int,
         accountStore: AccountStore? = null,
         accounts: List<AccountInfo> = emptyList()
-    ): String {
-        val s = currentStrings()
+    ): RelayReason {
         if (isRateLimited) {
-            return s.accountsRelayReasonRateLimit
+            return RelayReason.RateLimited
         }
         val threshold = preemptiveThresholdPercent
         val lowQuota = quotas[accountId]?.findBelowThresholdQuota(
@@ -158,17 +156,17 @@ class AccountQuotaEvaluator {
         )
         if (lowQuota != null) {
             if (lowQuota.isExhausted || lowQuota.percentage <= 0 || lowQuota.remainingFraction <= 0.0) {
-                return s.accountsRelayReasonThreshold(0)
+                return RelayReason.Exhausted
             }
-            return s.accountsRelayReasonThreshold(threshold)
+            return RelayReason.BelowThreshold(threshold)
         }
         if (family == "claude") {
             val acc = accounts.firstOrNull { it.id == accountId }
                 ?: accountStore?.currentAccounts()?.firstOrNull { it.id == accountId }
             if (acc?.claudeStatus == ClaudeStatus.RESTRICTED) {
-                return "Claude 会话避障调度 (账号受限)"
+                return RelayReason.ClaudeRestricted
             }
         }
-        return s.accountsRelayReasonThreshold(threshold)
+        return RelayReason.BelowThreshold(threshold)
     }
 }

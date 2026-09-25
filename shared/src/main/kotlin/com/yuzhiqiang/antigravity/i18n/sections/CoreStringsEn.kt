@@ -68,6 +68,7 @@ object CoreStringsEn : CoreStrings {
     override val accountsRelayReasonRateLimit = "rate-limited (429)"
     override val accountsRelayReasonAuth = "credential refresh failed"
     override val accountsRelayReasonForbidden = "permission denied (403)"
+    override val accountsRelayReasonClaudeRestricted = "Claude session evasion (restricted account)"
     override val accountsRelayTokenRefreshed = "Credentials refreshed; retrying request"
     override fun accountsAllExhaustedError(modelOrFamily: String) = "All accounts in the pool have exhausted their 5-hour quota for $modelOrFamily. Retries stopped. Please wait for quota reset or add new accounts."
     override val accountsClaudeScreeningTitle = "Claude Availability Test"
