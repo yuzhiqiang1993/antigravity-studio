@@ -250,6 +250,7 @@ class SessionAiTitleServiceTest {
         if (!brainDir.exists()) return
 
         val sessionIds = listOf(
+            "a161dfd3-4096-4598-9e7d-dfca8b3fe07f",
             "c66480ee-e780-4513-9ac7-4767da294d97",
             "930362a9-44de-4679-a30b-4afbc2edce93",
             "393f06c3-0818-4e08-8b73-b097eb05dab1"
@@ -267,8 +268,15 @@ class SessionAiTitleServiceTest {
                 workspaceName = "antigravity-studio-core",
                 language = AppLanguage.ZH_CN
             )
+            val refinedTitle = titleService.localSemanticRefine(
+                contextText = context,
+                currentTitle = null,
+                sessionId = id,
+                language = AppLanguage.ZH_CN
+            )
             println("\n=== REAL SESSION $id CONTEXT ===")
             println(context)
+            println(">> REFINED TITLE: $refinedTitle")
             println("================================\n")
 
             // 验证核心文件或关键提交被成功捕捉到

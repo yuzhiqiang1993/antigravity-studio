@@ -95,62 +95,54 @@ class SessionAiTitleService(
         private const val USER_AGENT = "Antigravity/4.1.29 Chrome/132.0.6834.160 Electron/39.2.3"
         private const val CLIENT_HEADER = "antigravity-cockpit"
 
-        private const val TITLE_SYSTEM_PROMPT_ZH = """你负责为研发会话提炼高准确度、具备具体技术模块定语的中文标题。
+        private const val TITLE_SYSTEM_PROMPT_ZH = """你负责为研发会话提炼自然、地道、具备具体模块指向的中文标题。深度遵循 humanizer-zh 准则，彻底剔除 AI 腔调与公文大词。
 
 【核心原则】
-1. 结构化公式：严格遵循「[具体业务模块/页面/组件名] + [核心技术动作与目标]」（例如：会话卡片调整最近请求数展示文案、重构账号代理池 Token 自动续期、排查重命名弹窗尺寸抖动与防闪动、完善模型路由单测）。
-2. 字数黄金区间：严格控制在 10 ~ 18 个汉字（绝对不超过 20 字，允许夹带英文专有名词/类名）。既要有明确具体的模块定语，又要精炼专业，拒绝无意义空泛词和复合从句。
-3. 准确性与技术实体：深度结合上下文中的【所属工程】、【涉及核心文件】和【用户诉求】，准确指明改动的具体对象与技术意图。严禁使用假大空词（如严禁输出：“修改文案”、“优化功能”、“调整页面”、“讨论需求”）。
+1. 人味工程师表达：像资深工程师手写 TODO 或 Git 标题一样说话，讲求真实、平实与具体；拒绝宏大空泛的公文汇报腔。
+2. 模块与动作明确：指明具体模块/页面，陈述干脆的技术动作（例如：卡片文案改为最近请求数、按规范重构代码与清理并发隐患、精简账号卡片标签排版）。
+3. 字数黄金区间：严格控制在 8 ~ 16 个汉字（极值不超过 18 字，允许夹带英文专有名词/类名）。长短适中，杜绝修饰定语层层嵌套。
 
 【绝对禁止项（违者作废）】
-- 🚫 严禁直接照抄用户的口语原句（彻底剔除“这里的”、“帮我”、“看一下”、“为什么”、“怎么实现”、“请问”等口语词）。
-- 🚫 严禁省略具体业务模块或对象（如不得输出孤立的“调整文案”、“修复抖动”，必须加上具体的模块或组件名）。
+- 🚫 严禁堆砌 AI 公文大词：严禁使用“治理”、“赋能”、“契约收拢”、“架构演进”、“正交闭环”、“生态”、“全链路”等虚张声势的词。
+- 🚫 严禁机械套用双动词公式：不要机械套用“遵循 A 并治理 B”或“推进 X 与协同 Y”，直接陈述干脆的技术动作。
+- 🚫 严禁直接照抄用户的口语原句（去掉“这里的”、“帮我”、“看一下”、“为什么”、“怎么实现”）。
 - 🚫 严禁包含标点符号（不得包含逗号、句号、冒号、引号、叹号、斜杠等）。
-- 🚫 严禁输出任何命令行残留或快捷指令（如 /hur, /boost, /plan）。
+- 🚫 严禁输出任何命令行残留（如 /boost, /plan, /hur 等）。
 
-【对比学习示例】
-- 用户原话 ❌：“这里的文案需要调整一下，不是总请求量，而是最近多少条请求 /hur”
-  涉及文件：SessionStrings.kt, CompactSessionCard.kt
-  标准标题 ✅：会话卡片调整最近请求数展示文案
-- 用户原话 ❌：“帮我看下为什么点击确认之后弹窗还会一直抖动没有关闭”
-  涉及文件：SessionRenameDialog.kt
-  标准标题 ✅：修复重命名弹窗抖动与关闭异常
-- 用户原话 ❌：“修改 modelRoutes 测试用例，增加一下失败重试”
-  涉及文件：SessionAiTitleServiceTest.kt
-  标准标题 ✅：完善模型路由重试机制单测
-- 用户原话 ❌：“把当前工程接入 Google OAuth 凭据轮询”
-  涉及文件：GoogleAuthService.kt
-  标准标题 ✅：实现 OAuth 凭据自动轮询与续期
-- 用户原话 ❌：“这个页面的背景色在暗黑模式下太亮了，换成深灰”
-  涉及文件：CompactSessionCard.kt
-  标准标题 ✅：会话卡片适配暗黑模式背景色"""
+【去 AI 味对比示例】
+- 机器公文腔 ❌：遵循代码规范收拢契约并治理并发与异常
+  地道人味标题 ✅：按规范重构代码与清理并发隐患
+- 机器公文腔 ❌：活动指标卡片调整最近请求数展示文案规范
+  地道人味标题 ✅：指标卡片文案改为最近请求数
+- 机器公文腔 ❌：治理账号池切号横幅与403异常策略契约
+  地道人味标题 ✅：屏蔽切号提示并修复403死循环
+- 机器公文腔 ❌：紧凑化账号卡片标签排版并优化长邮箱空间
+  地道人味标题 ✅：精简账号卡片标签排版
+- 机器公文腔 ❌：实现谷歌身份鉴权多端闭环续期机制
+  地道人味标题 ✅：接入 OAuth 凭据自动续期与轮询"""
 
-        private const val TITLE_SYSTEM_PROMPT_EN = """You are responsible for distilling an accurate, technically specific, and module-qualified English title for developer conversations.
+        private const val TITLE_SYSTEM_PROMPT_EN = """You are responsible for distilling a natural, concise, and developer-humanized English title for conversations. Strip AI buzzwords and corporate jargon.
 
 【Core Principles】
-1. Structural Formula: Strictly follow "[Specific Module/Component] + [Action Verb & Target]" (e.g., "Update Session Card Request Count Copy", "Refactor Account Pool Token Renewal", "Fix Session Rename Dialog Jitter").
-2. Word Count: 4 to 8 English words (under 45 characters). Include the concrete module/component qualifier while staying punchy without compound clauses.
-3. Technical Accuracy: Utilize [Project/Module], [Key Files Involved], and user requests in the context to pinpoint the exact target. Never output vague filler titles (e.g. "Fix Issue", "Update Code", "Discuss Logic").
+1. Developer Tone: Speak like a real senior engineer writing a commit title or clear task item. Use concrete actions over grand corporate abstractions.
+2. Clear Module & Action: Point out the module and what was actually done (e.g., "Refactor Code to Spec and Clean Concurrency", "Change Metrics Card Text to Recent Requests").
+3. Word Count: 3 to 7 English words (under 40 characters). Keep it punchy and avoid nested prepositional clauses.
 
 【Strict Prohibitions】
-- 🚫 NEVER copy or quote raw user sentences directly (strip spoken fillers like "here", "help me", "look at", "why", "how to").
-- 🚫 NEVER omit the specific module/component (do not output standalone "Update Copy" or "Fix Jitter").
-- 🚫 NEVER include punctuation marks (no commas, periods, colons, quotes, exclamation marks, slashes).
-- 🚫 NEVER output dangling slash commands or cli tokens (e.g., /hur, /boost, /plan).
+- 🚫 NO AI buzzwords: Never use "orchestrate", "leverage", "paradigm", "seamlessly", "harness", "synergize", "governance".
+- 🚫 NO copying raw user prompts or conversational fillers.
+- 🚫 NO punctuation marks (no commas, periods, colons, quotes).
+- 🚫 NO dangling command tokens (e.g., /hur, /boost).
 
 【Quality Contrast Examples】
-- Raw User Input ❌: "Update the copy here, it should not be total requests, but recent requests /hur"
-  Files: SessionStrings.kt, CompactSessionCard.kt
-  Distilled Title ✅: Update Session Card Request Count Copy
-- Raw User Input ❌: "Help me check why the dialog shakes and doesn't close on confirm"
-  Files: SessionRenameDialog.kt
-  Distilled Title ✅: Fix Session Rename Dialog Jitter & Close
-- Raw User Input ❌: "Fix modelRoutes test cases and add failure retry"
-  Files: SessionAiTitleServiceTest.kt
-  Distilled Title ✅: Enhance Model Route Retry Unit Tests
-- Raw User Input ❌: "Integrate Google OAuth token polling"
-  Files: GoogleAuthService.kt
-  Distilled Title ✅: Implement OAuth Token Auto Renewal"""
+- Stiff AI Jargon ❌: Enforce Governance on Codebase Architecture & Concurrency
+  Humanized Title ✅: Refactor Code to Spec & Clean Concurrency
+- Stiff AI Jargon ❌: Align Activity Metrics Card Display Copy with Window Threshold
+  Humanized Title ✅: Change Metric Card Copy to Recent Requests
+- Stiff AI Jargon ❌: Resolve Account Relay Banner Interruption and 403 Loop
+  Humanized Title ✅: Mute Relay Banner and Fix 403 Retry Loop
+- Stiff AI Jargon ❌: Optimize Long Email Layout via Compact Account Badge Matrix
+  Humanized Title ✅: Compact Account Card Badge Layout"""
     }
 
     private val json = Json {
@@ -527,6 +519,7 @@ class SessionAiTitleService(
         val userInputs = mutableListOf<String>()
         val assistantSummaries = mutableListOf<String>()
         val touchedFiles = linkedSetOf<String>()
+        var latestGitCommit: String? = null
 
         // 0. 优先提取工程规划或成果总结文档中的核心标题
         val docTitle = SessionTitleGenerator.extractTitleFromMarkdown(planFile)
@@ -602,16 +595,20 @@ class SessionAiTitleService(
                                             // 扫描 CommandLine 中的关键文件与 Git 提交信息
                                             val commandLine = args["CommandLine"]?.jsonPrimitive?.contentOrNull
                                             if (!commandLine.isNullOrBlank()) {
-                                                val commitMsgMatch = Regex("""commit\s+-m\s+["']([^"']+)["']""").find(commandLine)
+                                                val unescapedCmd = commandLine.replace("\\", "")
+                                                val commitMsgMatch = Regex("""commit\s+-m\s+["']([^"'\r\n]+)["']""").find(unescapedCmd)
                                                 if (commitMsgMatch != null) {
                                                     val msg = commitMsgMatch.groupValues[1].trim()
-                                                    if (msg.isNotBlank() && !assistantSummaries.contains(msg)) {
-                                                        assistantSummaries.add("Git提交: $msg")
+                                                    if (msg.isNotBlank()) {
+                                                        latestGitCommit = msg
+                                                        if (!assistantSummaries.contains(msg)) {
+                                                            assistantSummaries.add("Git提交: $msg")
+                                                        }
                                                     }
                                                 }
-                                                Regex("""([A-Za-z0-9_]+\.(?:kt|java|xml|json|ts|tsx|py|rs|go))""").findAll(commandLine).forEach { match ->
+                                                Regex("""([A-Za-z0-9_]+\.(?:kt|java|xml|json|ts|tsx|py|rs|go))""").findAll(unescapedCmd).forEach { match ->
                                                     val fn = match.groupValues[1].trim('"', '\'', ' ', '`')
-                                                    if (!fn.endsWith(".log") && !fn.endsWith(".jsonl") && fn.isNotBlank()) {
+                                                    if (!fn.endsWith(".log") && !fn.endsWith(".jsonl") && fn != "transcript.json" && fn.isNotBlank()) {
                                                         touchedFiles.add(fn)
                                                     }
                                                 }
@@ -677,16 +674,20 @@ class SessionAiTitleService(
         val isZh = language == AppLanguage.ZH_CN
 
         if (!workspaceName.isNullOrBlank()) {
-            resultBuilder.append(if (isZh) "【所属工程/模块】：\n$workspaceName\n\n" else "[Project/Module]:\n$workspaceName\n\n")
+            resultBuilder.append(if (isZh) "【所属工程/模块】：$workspaceName\n\n" else "[Project/Module]: $workspaceName\n\n")
         }
 
         if (touchedFiles.isNotEmpty()) {
             val fileList = touchedFiles.take(5).joinToString(", ")
-            resultBuilder.append(if (isZh) "【涉及核心文件】：\n$fileList\n\n" else "[Key Files Involved]:\n$fileList\n\n")
+            resultBuilder.append(if (isZh) "【涉及核心文件】：$fileList\n\n" else "[Key Files Involved]: $fileList\n\n")
+        }
+
+        if (!latestGitCommit.isNullOrBlank()) {
+            resultBuilder.append(if (isZh) "【核心代码提交】：$latestGitCommit\n\n" else "[Core Git Commit]: $latestGitCommit\n\n")
         }
 
         if (!docTitle.isNullOrBlank()) {
-            resultBuilder.append(if (isZh) "【工程核心目标】：\n$docTitle\n\n" else "[Project Core Goal]:\n$docTitle\n\n")
+            resultBuilder.append(if (isZh) "【工程核心目标】：$docTitle\n\n" else "[Project Core Goal]: $docTitle\n\n")
         }
 
         if (effectiveInputs.isNotEmpty()) {
@@ -735,12 +736,12 @@ class SessionAiTitleService(
             // 寻找核心动作动词
             val actionVerbs = listOf(
                 "重构", "优化", "修复", "排查", "分析", "调整", "修改", "更新", "实现",
-                "适配", "完善", "治理", "梳理", "设计", "测试", "对齐", "规范", "熟悉", "支持"
+                "适配", "完善", "治理", "梳理", "设计", "测试", "对齐", "规范", "熟悉", "支持", "审查"
             )
 
             // 高频业务/技术目标词（长词优先匹配）
             val targetKeywords = listOf(
-                "UI 文案", "UI文案", "请求计数", "请求量", "请求数", "文案", "弹窗", "模型", "路由", "标题", "样式", "配置",
+                "代码规范", "Kotlin规范", "UI 文案", "UI文案", "请求计数", "请求量", "请求数", "文案", "弹窗", "模型", "路由", "标题", "样式", "配置",
                 "布局", "单测", "测试", "接口", "鉴权", "Token", "数据源", "卡片", "列表", "按钮",
                 "日志", "并发", "主题", "背景", "尺寸", "缓存", "网络", "凭据", "账号", "架构", "设计"
             )
@@ -758,7 +759,6 @@ class SessionAiTitleService(
 
             val basePhrase = if (foundAction != null) {
                 if (foundTargets.isNotEmpty()) {
-                    // 若同时匹配到“文案”与“请求量/请求数/请求计数”，组合成“调整请求量文案”
                     val hasRequest = foundTargets.any { it.startsWith("请求") }
                     val hasCopy = foundTargets.contains("文案")
                     if (hasRequest && hasCopy) {
@@ -769,7 +769,6 @@ class SessionAiTitleService(
                         "${foundAction}${foundTargets.first()}"
                     }
                 } else {
-                    // 找到动作词，截取后续紧随的名词性短语（2~8字）
                     val afterAction = s.substringAfter(foundAction).trim().trimStart('：', ':', ' ')
                     val subSegment = afterAction.split(Regex("""[，,。！？!\s不是而是、]+""")).firstOrNull { it.isNotBlank() }
                     if (!subSegment.isNullOrBlank() && subSegment.length in 2..8) {
@@ -786,7 +785,6 @@ class SessionAiTitleService(
             } else null
 
             if (basePhrase != null) {
-                // 如果能从上下文中识别出具体组件，且基础短语未包含该模块名，智能附加模块定语赋予更高辨识度
                 if (detectedModule != null && !basePhrase.contains(detectedModule) && !basePhrase.contains("会话") && !basePhrase.contains("弹窗")) {
                     val combined = "$detectedModule$basePhrase"
                     if (combined.length in 8..18) {
@@ -846,9 +844,16 @@ class SessionAiTitleService(
             }
         }
 
-        // 3. 从 contextText 中提取所有实质性的指令行（彻底过滤元数据标签、结构头和无意义词）
-        val structuralHeaderRegex = Regex("""^[【\[].*?[】\]][:：]?\s*$""")
-        val rawCandidates = contextText.lines()
+        // 3. 从 contextText 中精确定位用户指令区块（优先从【用户诉求脉络】或【初始诉求】章节中获取）
+        val requestSection = when {
+            contextText.contains("【用户诉求脉络】：") -> contextText.substringAfter("【用户诉求脉络】：").substringBefore("【关键解决成果")
+            contextText.contains("【初始诉求】：") -> contextText.substringAfter("【初始诉求】：").substringBefore("【关键解决成果")
+            contextText.contains("[User Request Context]:") -> contextText.substringAfter("[User Request Context]:").substringBefore("[Key Outcome")
+            contextText.contains("[Initial Request]:") -> contextText.substringAfter("[Initial Request]:").substringBefore("[Key Outcome")
+            else -> contextText
+        }
+
+        val rawCandidates = requestSection.lines()
             .map { it.trim() }
             .filter { line ->
                 line.isNotBlank() &&
@@ -858,18 +863,8 @@ class SessionAiTitleService(
                         !line.startsWith("[Code block") &&
                         !line.startsWith("……") &&
                         !line.startsWith("...") &&
-                        !line.startsWith("【所属工程") &&
-                        !line.startsWith("[Project") &&
-                        !line.startsWith("【涉及核心文件") &&
-                        !line.startsWith("[Key Files") &&
-                        !line.startsWith("【工程核心目标") &&
-                        !line.startsWith("[Core Target") &&
-                        !line.startsWith("【关键解决成果") &&
-                        !line.startsWith("[Key Outcome") &&
-                        !structuralHeaderRegex.matches(line)
-            }
-            .map { line ->
-                line.replace(Regex("""^[【\[].*?[】\]][:：]?\s*"""), "").trim()
+                        !line.startsWith("【") &&
+                        !line.startsWith("[")
             }
             .filter { it.isNotBlank() }
 
