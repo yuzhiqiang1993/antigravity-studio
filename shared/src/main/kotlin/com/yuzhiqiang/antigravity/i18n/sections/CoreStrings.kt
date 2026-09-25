@@ -29,6 +29,8 @@ interface CoreStrings {
     fun accountsEmailTooltip(email: String): String
     val accountsBadgeSuspended: String
     val accountsBadgeHostSuspendedTooltip: String
+    val accountsBadgeSuspendedQuotaLow: String
+    val accountsBadgeSuspendedRateLimited: String
     val accountsBadgeStandbyReady: String
     val accountsBadgeRelayServing: String
     val accountsBadgeRoundRobinPool: String

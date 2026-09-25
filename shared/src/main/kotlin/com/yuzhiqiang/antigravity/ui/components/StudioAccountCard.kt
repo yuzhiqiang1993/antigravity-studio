@@ -412,7 +412,7 @@ fun StudioAccountCard(
                         if (effectiveHostSuspended) {
                             val suspendedBadgeStyle = StudioBadgeColors.suspendedBadge(isDark)
                             StudioTooltip(
-                                text = s.accountsBadgeHostSuspendedTooltip,
+                                text = state.suspendedTooltip ?: s.accountsBadgeSuspendedQuotaLow,
                                 positioning = TooltipAnchorPosition.Below
                             ) {
                                 Surface(
@@ -686,6 +686,7 @@ fun StudioAccountCard(
     isSwitching: Boolean = false,
     isRelayServing: Boolean = false,
     isHostSuspended: Boolean = false,
+    suspendedTooltip: String? = null,
     relayStandbyLabel: String? = null,
     strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy? = null,
     boundSessionCount: Int = 0,
@@ -715,6 +716,7 @@ fun StudioAccountCard(
             isSwitching = isSwitching,
             isRelayServing = isRelayServing,
             isHostSuspended = isHostSuspended,
+            suspendedTooltip = suspendedTooltip,
             relayStandbyLabel = relayStandbyLabel,
             strategy = strategy,
             boundSessionCount = boundSessionCount,

@@ -124,6 +124,7 @@ fun AccountsScreen(
     val isCliInstalled by hostViewModel.isCliInstalled.collectAsState()
     val isAccountSwitching by accountViewModel.isAccountSwitching.collectAsState()
     val hostServingAccounts by accountViewModel.hostServingAccounts.collectAsState()
+    val allServingAccountIds by accountViewModel.allServingAccountIds.collectAsState()
     val sessionServingAccounts by accountViewModel.sessionServingAccounts.collectAsState()
     val activeServingAccountIds by com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.activeServingAccountIds.collectAsState()
     val accountLastActiveTime by com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.accountLastActiveTime.collectAsState()
@@ -425,12 +426,17 @@ fun AccountsScreen(
                                 val isFailoverRelay = currentStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY
                                 val isInPool = isRelayEnabled && acc.id !in excludedAccountIds
 
-                                val isServingThis = isRelayEnabled && isFailoverRelay && acc.id in hostServingAccounts.values
+                                val isServingThis = isRelayEnabled && isFailoverRelay && (acc.id in hostServingAccounts.values || acc.id in allServingAccountIds)
                                 val hasExplicitHost = !ideActiveEmail.isNullOrBlank() || !appCliActiveEmail.isNullOrBlank()
                                 val isFallbackHost = !hasExplicitHost && ((effectiveHostAccount != null && acc.id == effectiveHostAccount.id) || acc.isActive)
                                 val isHostAccount = matchesIde || matchesAppCli || isFallbackHost
                                 val isHostSuspended = isRelayEnabled && isFailoverRelay && isHostAccount &&
-                                        (hostServingAccounts[acc.id] != null && hostServingAccounts[acc.id] != acc.id)
+                                        ((hostServingAccounts[acc.id] != null && hostServingAccounts[acc.id] != acc.id) || (allServingAccountIds.isNotEmpty() && acc.id !in allServingAccountIds))
+
+                                val suspendedTooltip = if (isHostSuspended) {
+                                    val isRateLimited = accountViewModel.accountPoolManager.isAccountRateLimited(acc.id, null)
+                                    if (isRateLimited) s.accountsBadgeSuspendedRateLimited else s.accountsBadgeSuspendedQuotaLow
+                                } else null
 
                                 val currentRelayAccount = topRelayAccounts.firstOrNull()
                                 val nextRelayAccount = topRelayAccounts.drop(1).firstOrNull()
@@ -458,6 +464,7 @@ fun AccountsScreen(
                                         isAppActive = isFallbackHost,
                                         isRelayServing = isServingThis,
                                         isHostSuspended = isHostSuspended,
+                                        suspendedTooltip = suspendedTooltip,
                                         relayStandbyLabel = standbyLabel,
                                         strategy = currentStrategy,
                                         boundSessionCount = boundSessionCount,
