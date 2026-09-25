@@ -14,8 +14,14 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.data.storage.WindowStateStore
 import com.yuzhiqiang.antigravity.di.appModule
+import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.studio.tray.AppTray
+import org.koin.core.component.KoinComponent
+import org.koin.core.component.inject
 import org.koin.core.context.startKoin
 import java.awt.Desktop
 import java.awt.Frame
@@ -127,6 +133,13 @@ internal fun configureDesktopSystemProperties() {
     com.yuzhiqiang.antigravity.network.PlatformNetworkConfig.applySystemProperties()
 }
 
+private object DesktopAppController : org.koin.core.component.KoinComponent {
+    val windowStateStore: WindowStateStore by inject()
+    val configStore: ConfigStore by inject()
+    val poolManager: AccountPoolManager by inject()
+    val accountStore: AccountStore by inject()
+}
+
 private const val MIN_WINDOW_WIDTH = 1280
 private const val MIN_WINDOW_HEIGHT = 720
 
@@ -148,12 +161,10 @@ fun main() {
     application {
         val exitScope = rememberCoroutineScope()
         var isExiting by remember { mutableStateOf(false) }
-        val windowStateStore = remember {
-            org.koin.core.context.GlobalContext.get().get<com.yuzhiqiang.antigravity.data.storage.WindowStateStore>()
-        }
-        val configStore = remember {
-            org.koin.core.context.GlobalContext.get().get<com.yuzhiqiang.antigravity.data.storage.ConfigStore>()
-        }
+        val windowStateStore = DesktopAppController.windowStateStore
+        val configStore = DesktopAppController.configStore
+        val poolManager = DesktopAppController.poolManager
+        val accountStore = DesktopAppController.accountStore
         val savedBounds = remember { windowStateStore.currentWindowState }
 
         // 获取屏幕可用工作区 (避让任务栏、Dock 与菜单栏)，自适应笔记本高分屏与缩放场景
@@ -309,17 +320,10 @@ fun main() {
             }
         }
 
-        val poolManager = remember {
-            org.koin.core.context.GlobalContext.get().getOrNull<com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager>()
-        }
-        val accountStore = remember {
-            org.koin.core.context.GlobalContext.get().getOrNull<com.yuzhiqiang.antigravity.data.storage.AccountStore>()
-        }
-
-        val servingAccountId by poolManager?.servingAccountId?.collectAsState() ?: remember { mutableStateOf(null) }
+        val servingAccountId by poolManager.servingAccountId.collectAsState()
         val configState by configStore.configState.collectAsState()
-        val accounts by accountStore?.accountsState?.collectAsState() ?: remember { mutableStateOf(emptyList()) }
-        val activeAccount by accountStore?.activeAccountState?.collectAsState() ?: remember { mutableStateOf(null) }
+        val accounts by accountStore.accountsState.collectAsState()
+        val activeAccount by accountStore.activeAccountState.collectAsState()
 
         if (trayIcon != null) {
             val s = com.yuzhiqiang.antigravity.i18n.I18nManager.strings

@@ -382,9 +382,9 @@ class AppHostManagerTest {
     }
 
     @Test
-    fun testMacLaunchIntegrationEnableAndDisable() {
+    fun testMacLaunchIntegrationEnableAndDisable() = kotlinx.coroutines.runBlocking {
         val isMac = System.getProperty("os.name", "").lowercase().contains("mac")
-        if (!isMac) return
+        if (!isMac) return@runBlocking
 
         File(tempAppDir, "Contents/MacOS/Antigravity").apply {
             parentFile.mkdirs()
@@ -417,7 +417,7 @@ class AppHostManagerTest {
     }
 
     @Test
-    fun enableDetailedRestoresOriginalOnlyBeforeEnablingLaunchIntegration() {
+    fun enableDetailedRestoresOriginalOnlyBeforeEnablingLaunchIntegration() = kotlinx.coroutines.runBlocking {
         val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
         val lsBinary = File(binDir, if (isWindows) "language_server.exe" else "language_server")
         val original = File(binDir, if (isWindows) "language_server.original.exe" else "language_server.original")
@@ -445,7 +445,7 @@ class AppHostManagerTest {
     }
 
     @Test
-    fun enableDetailedRejectsShimWithoutOriginalAndDoesNotWriteLaunchReceipt() {
+    fun enableDetailedRejectsShimWithoutOriginalAndDoesNotWriteLaunchReceipt() = kotlinx.coroutines.runBlocking {
         val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
         val lsBinary = File(binDir, if (isWindows) "language_server.exe" else "language_server")
         val original = File(binDir, if (isWindows) "language_server.original.exe" else "language_server.original")
@@ -472,7 +472,7 @@ class AppHostManagerTest {
     }
 
     @Test
-    fun enableDisableAndResetPreserveCliAndSharedEnvironment() {
+    fun enableDisableAndResetPreserveCliAndSharedEnvironment() = kotlinx.coroutines.runBlocking {
         val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
         File(binDir, if (isWindows) "language_server.exe" else "language_server").writeText("NATIVE_BINARY")
         environment.endpoint = "https://external.example.invalid"

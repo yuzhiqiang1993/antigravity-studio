@@ -40,7 +40,7 @@ class HostProcessOperations(
     fun launchExtension(actualPort: Int? = null): Boolean = ExtensionHostManager.launch(customHostPaths["extension"], actualPort)
     suspend fun killExtension(): Boolean = ExtensionHostManager.terminate(customHostPaths["extension"], force = true)
     fun isExtensionRunning(): Boolean = ExtensionHostManager.isRunning(customHostPaths["extension"])
-    fun enableExtension(actualPort: Int): Boolean = ExtensionHostManager.enable(actualPort)
-    fun disableExtension(): Boolean = ExtensionHostManager.forceReset()
-    fun forceResetExtension(): Boolean = ExtensionHostManager.forceReset()
+    suspend fun enableExtension(actualPort: Int): Boolean = ExtensionHostManager.enable(actualPort)
+    suspend fun disableExtension(): Boolean = ExtensionHostManager.forceReset()
+    suspend fun forceResetExtension(): Boolean = ExtensionHostManager.forceReset()
 }

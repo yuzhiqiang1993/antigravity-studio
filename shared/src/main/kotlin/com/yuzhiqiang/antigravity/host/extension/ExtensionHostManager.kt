@@ -319,7 +319,7 @@ object ExtensionHostManager {
      * 启用 VS Code 扩展代理接管（ConnectRPC 运行时秒级热注入 + 独立 receipt 持久化）。
      * 绝不篡改 VS Code 全局 http.proxy，确保 Google OAuth 登录认证与编辑器网络完全不受干扰。
      */
-    fun enable(proxyPort: Int): Boolean {
+    suspend fun enable(proxyPort: Int): Boolean {
         // 清除历史官方重置缓存
         resetOfficialPids.clear()
 
@@ -329,9 +329,9 @@ object ExtensionHostManager {
 
         // 2. 对当前运行中的 Language Server 实例进行 ConnectRPC 热注入（零重启、免白屏、原生认证正常）
         val targetEndpoint = "http://127.0.0.1:$proxyPort"
-        val injectedCount = kotlinx.coroutines.runBlocking {
-            runCatching { LanguageServerRpcNotifier.broadcastCloudCodeUrl(targetEndpoint, HostType.EXTENSION) }.getOrDefault(0)
-        }
+        val injectedCount = runCatching {
+            LanguageServerRpcNotifier.broadcastCloudCodeUrl(targetEndpoint, HostType.EXTENSION)
+        }.getOrDefault(0)
 
         // 3. 若已检测到运行中进程但未能通过 RPC 注入，则执行温和重启扩展后台以继承最新端点
         if (injectedCount == 0 && (isVsCodeRunning() || isExtensionBackendRunning())) {
@@ -344,16 +344,16 @@ object ExtensionHostManager {
     /**
      * 停用 VS Code 扩展代理接管。
      */
-    fun disable(proxyPort: Int = 0): Boolean = forceReset()
+    suspend fun disable(proxyPort: Int = 0): Boolean = forceReset()
 
     /**
      * 强制重置所有 VS Code 配置为官方模式。
      */
-    fun forceReset(): Boolean {
+    suspend fun forceReset(): Boolean {
         // 1. 运行时热重置端点为官方默认（ConnectRPC 秒级直连，不中断扩展会话）
-        val resetCount = kotlinx.coroutines.runBlocking {
-            runCatching { LanguageServerRpcNotifier.broadcastCloudCodeUrl("", HostType.EXTENSION) }.getOrDefault(0)
-        }
+        val resetCount = runCatching {
+            LanguageServerRpcNotifier.broadcastCloudCodeUrl("", HostType.EXTENSION)
+        }.getOrDefault(0)
 
         // 记录已被热重置为官方直连的运行中进程 PID，避免操作系统静态环境变量快照产生状态误判
         val runningPids = LanguageServerRpcNotifier.discoverRunningLanguageServers()
@@ -378,7 +378,7 @@ object ExtensionHostManager {
     /**
      * 重启当前正在运行的 IDE 扩展后台 agy 进程，促使 VS Code 自动以最新配置拉起新进程。
      */
-    fun restartRunningExtensionBackend() {
+    suspend fun restartRunningExtensionBackend() {
         val servers = LanguageServerRpcNotifier.discoverRunningLanguageServers()
             .filter { it.hostType == HostType.EXTENSION }
         for (server in servers) {
@@ -388,7 +388,7 @@ object ExtensionHostManager {
                     Runtime.getRuntime().exec(arrayOf("taskkill", "/PID", pid.toString(), "/F")).waitFor()
                 } else {
                     Runtime.getRuntime().exec(arrayOf("kill", "-15", pid.toString())).waitFor()
-                    Thread.sleep(3000)
+                    kotlinx.coroutines.delay(3000)
                     val checkProcess = Runtime.getRuntime().exec(arrayOf("kill", "-0", pid.toString()))
                     if (checkProcess.waitFor() == 0) {
                         Runtime.getRuntime().exec(arrayOf("kill", "-9", pid.toString())).waitFor()
