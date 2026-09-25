@@ -197,8 +197,8 @@ action_clean() {
 action_test() {
     log_header "运行全量自动化测试"
     local gradle_args=("-PbuildType=$BUILD_TYPE")
-    log_info "运行 ./gradlew :shared:test ${gradle_args[*]}..."
-    ./gradlew :shared:test "${gradle_args[@]}"
+    log_info "运行 ./gradlew test ${gradle_args[*]}..."
+    ./gradlew test "${gradle_args[@]}"
     log_success "所有单元测试通过！"
 }
 

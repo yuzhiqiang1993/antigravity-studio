@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.composeCompiler) apply false
     alias(libs.plugins.kotlinJvm) apply false
     alias(libs.plugins.kotlinMultiplatform) apply false
+    alias(libs.plugins.kotlinSerialization) apply false
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.androidxRoom) apply false
 }
@@ -21,19 +22,24 @@ abstract class CheckUnusedTask : DefaultTask() {
         println("==================================================")
 
         val projectDir = rootDirProp.get().asFile
-        val sharedDir = File(projectDir, "shared")
-        val desktopAppDir = File(projectDir, "desktopApp")
+        val moduleDirs = listOf(
+            File(projectDir, "core/model"),
+            File(projectDir, "core/database"),
+            File(projectDir, "engine"),
+            File(projectDir, "ui"),
+            File(projectDir, "desktopApp")
+        )
 
-        val ktFiles = listOf(sharedDir, desktopAppDir).flatMap { dir ->
+        val ktFiles = moduleDirs.flatMap { dir ->
             dir.walkTopDown()
                 .filter { it.isFile && it.extension == "kt" && !it.path.contains("/build/") }
                 .toList()
         }
         val allKtContent = ktFiles.associate { it to it.readText(Charsets.UTF_8) }
 
-        // 1. Compose 资源检测 (shared/src/main/composeResources/drawable)
+        // 1. Compose 资源检测 (ui/src/main/composeResources/drawable)
         println("\n[1/4] 检测 Compose Resources 资源使用情况...")
-        val composeDrawableDir = File(sharedDir, "src/main/composeResources/drawable")
+        val composeDrawableDir = File(projectDir, "ui/src/main/composeResources/drawable")
         val unusedComposeResources = mutableListOf<File>()
 
         if (composeDrawableDir.exists() && composeDrawableDir.isDirectory) {
@@ -77,15 +83,15 @@ abstract class CheckUnusedTask : DefaultTask() {
         // 3. 孤立废弃代码文件检测
         println("\n[3/4] 检测未被任何地方引用的孤立代码文件...")
         val knownOrphanCandidates = listOf(
-            "shared/src/main/kotlin/com/yuzhiqiang/antigravity/ui/components/CompactDualQuotaBar.kt",
-            "shared/src/main/kotlin/com/yuzhiqiang/antigravity/ui/components/AccountHealthDotList.kt",
-            "shared/src/main/kotlin/com/yuzhiqiang/antigravity/ui/components/ModelQuotaBar.kt",
-            "shared/src/main/kotlin/com/yuzhiqiang/antigravity/ui/components/DetailedQuotaPoolBlock.kt",
-            "shared/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageActivityHeatmap.kt",
-            "shared/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/ProxyAccessTokenStore.kt",
-            "shared/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/ProxyEndpoint.kt",
-            "shared/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/checkpoint/Checkpointer.kt",
-            "shared/src/main/kotlin/com/yuzhiqiang/antigravity/host/process/ProcessDetector.kt"
+            "ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/components/CompactDualQuotaBar.kt",
+            "ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/components/AccountHealthDotList.kt",
+            "ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/components/ModelQuotaBar.kt",
+            "ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/components/DetailedQuotaPoolBlock.kt",
+            "ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageActivityHeatmap.kt",
+            "engine/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/ProxyAccessTokenStore.kt",
+            "engine/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/ProxyEndpoint.kt",
+            "engine/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/checkpoint/Checkpointer.kt",
+            "engine/src/main/kotlin/com/yuzhiqiang/antigravity/host/process/ProcessDetector.kt"
         )
         val orphanFiles = mutableListOf<File>()
         for (relPath in knownOrphanCandidates) {
@@ -108,34 +114,34 @@ abstract class CheckUnusedTask : DefaultTask() {
         println("\n[4/4] 检测私有死函数与废弃方法...")
         val deadFunctions = mutableListOf<String>()
         val deadCodeSignatures = listOf(
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/ui/theme/StudioThemeColors.kt", "claudeStatusBadge", "未使用的 Claude 状态徽章计算方法"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/network/ConnectionTester.kt", "testUpstream", "废弃的上游连通性检测方法"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/network/AccountHttpClientRegistry.kt", "invalidate", "未使用的代理失效清理方法"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/model/NeutralTypes.kt", "NeutralToolCall", "未使用的冗余中立 ToolCall 数据模型"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/usage/UsageModels.kt", "WeekdayUsageBucket", "未使用的星期分布聚合桶模型"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/host/app/AppHostManager.kt", "buildWindowsShimScript", "废弃的 Windows 命令脚本生成（已由 WindowsShimBinary 替代）"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/host/ownership/HostOwnershipStore.kt", "buildEnvironmentReceipt", "未使用的私有收据构建方法（已内联构建）"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/ReasoningMappingSupport.kt", "parseLevel", "未使用的私有推理等级解析方法"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/ModelCompressionPolicy.kt", "preset200k", "废弃的 Checkpointer 压缩预设工厂方法"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/ModelIdentity.kt", "configuredModelDisplayName", "废弃的模型展示名称方法（已由 ModelDisplayNameResolver 替代）"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/ModelIdentity.kt", "reasoningLabel", "未使用的私有推理等级展示方法"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/SystemCredentialInjector.kt", "ERROR_NOT_FOUND", "未使用的私有常量定义"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/GoogleAuthService.kt", "clearOAuthFlow", "未使用的私有 OAuth 清理方法"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/GoogleAuthService.kt", "GoogleTokenResponse", "未使用的 Google 响应反序列化类（已由手动提取替代）"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/HostAccountDetector.kt", "isMacOs", "未使用的私有操作系统探测方法"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/HostAccountDetector.kt", "detectIdeActiveEmail", "未使用的废弃 IDE 邮箱探测方法"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/HostAccountDetector.kt", "resolveSharedExternalCredentialsFile", "废弃的共享凭据文件定位方法"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/session/data/source/AgyHubSummariesDecoder.kt", "fun sanitizeWorkspace(", "未使用的私有工作空间净化方法"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/session/data/sync/SessionHostSyncService.kt", "val httpClient", "未使用的私有 HTTP 客户端实例"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/adapters/ProviderAdapter.kt", "readLimitedResponseBytes", "已废弃未使用的响应读取包装方法"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/encoder/ResponseEncoder.kt", "encodeChunkToGeminiSse", "已废弃未使用的无状态流编码方法（已由 newStreamEncoder 替代）"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/OfficialPassthroughUsage.kt", "extractUsageFromSseBuffer", "已废弃未使用的包装方法"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageComponents.kt", "TokenCompositionCard", "旧版用量五维构成卡片（已整合入 KPI 概览）"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageComponents.kt", "TopConversationsCard", "旧版会话消耗排行卡片"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageComponents.kt", "CustomDateRangeDialog", "旧版自定义日期弹窗（已由 UsageDateRangePicker 替代）"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageKpiGrid.kt", "TokenCompositionBar", "未使用的废弃 Token 构成条组件"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageSkeletonDashboard.kt", "ActivityHeatmapSkeleton", "废弃的热力图骨架"),
-            Triple("shared/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageSkeletonDashboard.kt", "TopConversationsSkeleton", "废弃的会话排行骨架")
+            Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/theme/StudioThemeColors.kt", "claudeStatusBadge", "未使用的 Claude 状态徽章计算方法"),
+            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/network/ConnectionTester.kt", "testUpstream", "废弃的上游连通性检测方法"),
+            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/network/AccountHttpClientRegistry.kt", "invalidate", "未使用的代理失效清理方法"),
+            Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/model/NeutralTypes.kt", "NeutralToolCall", "未使用的冗余中立 ToolCall 数据模型"),
+            Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/usage/UsageModels.kt", "WeekdayUsageBucket", "未使用的星期分布聚合桶模型"),
+            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/host/app/AppHostManager.kt", "buildWindowsShimScript", "废弃的 Windows 命令脚本生成（已由 WindowsShimBinary 替代）"),
+            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/host/ownership/HostOwnershipStore.kt", "buildEnvironmentReceipt", "未使用的私有收据构建方法（已内联构建）"),
+            Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/ReasoningMappingSupport.kt", "parseLevel", "未使用的私有推理等级解析方法"),
+            Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/ModelCompressionPolicy.kt", "preset200k", "废弃的 Checkpointer 压缩预设工厂方法"),
+            Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/ModelIdentity.kt", "configuredModelDisplayName", "废弃的模型展示名称方法（已由 ModelDisplayNameResolver 替代）"),
+            Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/ModelIdentity.kt", "reasoningLabel", "未使用的私有推理等级展示方法"),
+            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/SystemCredentialInjector.kt", "ERROR_NOT_FOUND", "未使用的私有常量定义"),
+            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/GoogleAuthService.kt", "clearOAuthFlow", "未使用的私有 OAuth 清理方法"),
+            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/GoogleAuthService.kt", "GoogleTokenResponse", "未使用的 Google 响应反序列化类（已由手动提取替代）"),
+            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/HostAccountDetector.kt", "isMacOs", "未使用的私有操作系统探测方法"),
+            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/HostAccountDetector.kt", "detectIdeActiveEmail", "未使用的废弃 IDE 邮箱探测方法"),
+            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/HostAccountDetector.kt", "resolveSharedExternalCredentialsFile", "废弃的共享凭据文件定位方法"),
+            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/session/data/source/AgyHubSummariesDecoder.kt", "fun sanitizeWorkspace(", "未使用的私有工作空间净化方法"),
+            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/session/data/sync/SessionHostSyncService.kt", "val httpClient", "未使用的私有 HTTP 客户端实例"),
+            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/adapters/ProviderAdapter.kt", "readLimitedResponseBytes", "已废弃未使用的响应读取包装方法"),
+            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/encoder/ResponseEncoder.kt", "encodeChunkToGeminiSse", "已废弃未使用的无状态流编码方法（已由 newStreamEncoder 替代）"),
+            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/OfficialPassthroughUsage.kt", "extractUsageFromSseBuffer", "已废弃未使用的包装方法"),
+            Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageComponents.kt", "TokenCompositionCard", "旧版用量五维构成卡片（已整合入 KPI 概览）"),
+            Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageComponents.kt", "TopConversationsCard", "旧版会话消耗排行卡片"),
+            Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageComponents.kt", "CustomDateRangeDialog", "旧版自定义日期弹窗（已由 UsageDateRangePicker 替代）"),
+            Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageKpiGrid.kt", "TokenCompositionBar", "未使用的废弃 Token 构成条组件"),
+            Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageSkeletonDashboard.kt", "ActivityHeatmapSkeleton", "废弃的热力图骨架"),
+            Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageSkeletonDashboard.kt", "TopConversationsSkeleton", "废弃的会话排行骨架")
         )
 
         for ((relPath, symbol, reason) in deadCodeSignatures) {

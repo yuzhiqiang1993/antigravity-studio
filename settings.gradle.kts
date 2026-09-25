@@ -31,5 +31,8 @@ plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
 
+include(":core:model")
+include(":core:database")
+include(":engine")
+include(":ui")
 include(":desktopApp")
-include(":shared")
