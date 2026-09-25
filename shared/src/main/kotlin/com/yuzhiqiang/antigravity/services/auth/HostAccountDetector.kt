@@ -88,15 +88,6 @@ object HostAccountDetector {
         }
     }
 
-    fun resolveSharedExternalCredentialsFile(): File {
-        val customDataDir = System.getenv("ANTIGRAVITY_DATA_DIR")
-            ?: System.getenv("GEMINI_DATA_DIR")
-        if (!customDataDir.isNullOrBlank()) {
-            return File(customDataDir, "oauth_credentials.json")
-        }
-        return File(System.getProperty("user.home"), ".gemini/oauth_creds.json")
-    }
-
     /**
      * 解析当前操作系统下 Antigravity App 的 OAuth 凭据文件路径。
      */

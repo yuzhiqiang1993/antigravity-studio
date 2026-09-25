@@ -14,10 +14,12 @@ import java.util.LinkedHashMap
  * 会话隔离策略选择器。
  *
  * 核心机制：
- * 1. 防泄漏 LRU 机制：维护容量限制 (默认 300) 的访问淘汰有序映射，防止无界会话导致内存膨胀；
- * 2. 子代理跟随：自动穿透为父会话维度，透明复用父会话绑定账号；
- * 3. 辅助任务不占坑：后台轻量任务仅复用已有绑定，未绑定时不创建独立会话映射；
- * 4. 新会话均衡绑定：minBy { 绑定数 } -> thenBy { AccountUtilityComparator 评分 }。
+ * 1. 独占优先原则 (Exclusive Binding First)：在账号充裕 (存在空闲账号) 时，新会话必须独占绑定一个全新账号；
+ *    仅在账号不够用 (全池账号均已被占用) 时，才退化为在绑定数最少的账号群体中平滑共享分摊；
+ * 2. 长效强粘性保留 (Long-term Sticky Retention)：运行期间永久保留会话 ID 与账号映射 (容量限制扩至 1000)，
+ *    同一会话发起的后续所有请求 100% 直奔原账号，最大化守护服务端 Prompt Cache (上下文缓存)；
+ * 3. 子代理穿透：自动穿透为父会话维度，透明复用父会话绑定账号；
+ * 4. 辅助任务不占坑：后台轻量任务仅复用已有绑定，未绑定时不创建独立会话映射。
  */
 class StickySessionAccountSelector(
     private val maxCapacity: Int = DEFAULT_MAX_CAPACITY,
@@ -26,7 +28,7 @@ class StickySessionAccountSelector(
     override val strategy: AccountPoolRelayStrategy = AccountPoolRelayStrategy.STICKY_SESSION
 
     companion object {
-        const val DEFAULT_MAX_CAPACITY = 300
+        const val DEFAULT_MAX_CAPACITY = 1000
         private const val LOG_TAG = "Proxy/StickySession"
     }
 
@@ -55,12 +57,6 @@ class StickySessionAccountSelector(
         syncState()
     }
 
-    fun removeBinding(sessionKey: String): String? = synchronized(lock) {
-        val removed = sessionServingAccountsMap.remove(sessionKey)
-        if (removed != null) syncState()
-        removed
-    }
-
     fun removeBindingsForAccount(accountId: String) = synchronized(lock) {
         val removed = sessionServingAccountsMap.entries.removeIf { it.value == accountId }
         if (removed) syncState()
@@ -79,7 +75,7 @@ class StickySessionAccountSelector(
         if (sessionServingAccountsMap.isNotEmpty()) {
             val removedKeys = sessionServingAccountsMap.keys.filter { key ->
                 val rawId = key.substringBeforeLast(':').trim()
-                isInvalidSessionKey(key) ||
+                isInvalidSessionKey(rawId) ||
                     ParentSessionResolver.resolveParentSessionId(rawId) != null
             }
             if (removedKeys.isNotEmpty()) {
@@ -90,14 +86,8 @@ class StickySessionAccountSelector(
         }
     }
 
-    private fun isInvalidSessionKey(key: String): Boolean {
-        val rawId = key.substringBeforeLast(':').trim()
-        return rawId.isBlank() ||
-                rawId.equals("default_session", ignoreCase = true) ||
-                rawId.equals("Antigravity 2.0", ignoreCase = true) ||
-                rawId.equals("VS Code", ignoreCase = true) ||
-                rawId.equals("VS Code Extension", ignoreCase = true) ||
-                rawId.equals("CLI", ignoreCase = true)
+    private fun isInvalidSessionKey(rawId: String): Boolean {
+        return rawId.isBlank()
     }
 
     override fun selectAccount(
@@ -162,7 +152,7 @@ class StickySessionAccountSelector(
                 return currentBoundAccount
             }
 
-            // 全新会话（或父会话首次被触发）：进行负载均衡绑定
+            // 全新会话（或父会话首次被触发）：独占优先与平滑分摊
             if (routingPool.isNotEmpty()) {
                 val boundCounts = mutableMapOf<String, Int>()
                 for ((_, accId) in sessionServingAccountsMap) {
@@ -174,10 +164,19 @@ class StickySessionAccountSelector(
                     modelId = context.modelId,
                     quotaEvaluator = evaluator
                 )
-                val candidate = routingPool.minWithOrNull(
-                    compareBy<AccountInfo> { boundCounts[it.id] ?: 0 }
-                        .thenComparator { a, b -> utilityComparator.compare(a, b) }
-                ) ?: routingPool.first()
+
+                // 核心原则：账号充裕 (存在空闲账号) 时绝对独占；账号不足时才平滑共享分摊！
+                val unallocatedAccounts = routingPool.filter { (boundCounts[it.id] ?: 0) == 0 }
+                val candidate = if (unallocatedAccounts.isNotEmpty()) {
+                    // 1. 账号充裕：强制从空闲账号中通过最新算法挑选最优账号独占绑定，绝不与已有会话共用！
+                    unallocatedAccounts.minWithOrNull(utilityComparator) ?: unallocatedAccounts.first()
+                } else {
+                    // 2. 账号不足：全池账号均已被占用，在绑定数最少的账号群体中按评分最优平滑分摊
+                    routingPool.minWithOrNull(
+                        compareBy<AccountInfo> { boundCounts[it.id] ?: 0 }
+                            .thenComparator { a, b -> utilityComparator.compare(a, b) }
+                    ) ?: routingPool.first()
+                }
 
                 sessionServingAccountsMap[sessionKey] = candidate.id
                 syncState()
@@ -219,13 +218,18 @@ class StickySessionAccountSelector(
             }
         }
 
-        val nextAccount = routingPool.minWithOrNull(
-            compareBy<AccountInfo> { boundCounts[it.id] ?: 0 }
-                .thenComparator { a, b -> utilityComparator.compare(a, b) }
-        ) ?: AccountSelectionStrategyEngine.rankBackupCandidates(context, tracker, evaluator)
-            .firstOrNull { it.id != failedAccountId }
-            ?: AccountSelectionStrategyEngine.selectLastGaspFallbackAccount(context, tracker, evaluator)
-                ?.takeIf { it.id != failedAccountId }
+        val unallocatedAccounts = routingPool.filter { (boundCounts[it.id] ?: 0) == 0 }
+        val nextAccount = if (unallocatedAccounts.isNotEmpty()) {
+            unallocatedAccounts.minWithOrNull(utilityComparator) ?: unallocatedAccounts.first()
+        } else {
+            routingPool.minWithOrNull(
+                compareBy<AccountInfo> { boundCounts[it.id] ?: 0 }
+                    .thenComparator { a, b -> utilityComparator.compare(a, b) }
+            ) ?: AccountSelectionStrategyEngine.rankBackupCandidates(context, tracker, evaluator)
+                .firstOrNull { it.id != failedAccountId }
+                ?: AccountSelectionStrategyEngine.selectLastGaspFallbackAccount(context, tracker, evaluator)
+                    ?.takeIf { it.id != failedAccountId }
+        }
 
         if (nextAccount != null && context.sessionId != null) {
             val parentId = ParentSessionResolver.resolveParentSessionId(context.sessionId)

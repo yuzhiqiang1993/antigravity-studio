@@ -296,9 +296,6 @@ object OfficialCatalogProbe {
         }
     }
 
-    fun parseOfficialCatalogModels(body: String): List<OfficialCatalogModel> =
-        parseOfficialCatalogSnapshot(body).models
-
     fun parseOfficialCatalogSnapshot(body: String): OfficialCatalogSnapshot {
         return try {
             val root = json.parseToJsonElement(body) as? JsonObject ?: return OfficialCatalogSnapshot()

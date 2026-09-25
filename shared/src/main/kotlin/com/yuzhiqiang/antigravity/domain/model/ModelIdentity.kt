@@ -146,15 +146,4 @@ object ModelIdentity {
     }
 
     private fun reasoningSlug(level: ReasoningLevel): String = level.name.lowercase().replace('_', '-')
-
-    private fun reasoningLabel(level: ReasoningLevel): String = when (level) {
-        ReasoningLevel.OFF -> "Off"
-        ReasoningLevel.LOW -> "Low"
-        ReasoningLevel.MEDIUM -> "Medium"
-        ReasoningLevel.HIGH -> "High"
-        ReasoningLevel.X_HIGH -> "X-High"
-        ReasoningLevel.MAX -> "Max"
-        ReasoningLevel.ADAPTIVE -> "Adaptive"
-        ReasoningLevel.AUTO -> "Custom"
-    }
 }

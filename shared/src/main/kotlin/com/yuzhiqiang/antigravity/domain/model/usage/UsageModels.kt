@@ -131,25 +131,6 @@ data class HourlyUsageBucket(
 }
 
 /**
- * 星期分布聚合桶 (0=周一 .. 6=周日)
- */
-@Serializable
-data class WeekdayUsageBucket(
-    val day: Int, // 0=Mon .. 6=Sun
-    val label: String, // "Mon", "Tue", etc.
-    val input: Long = 0L,
-    val output: Long = 0L,
-    val cacheRead: Long = 0L,
-    val cacheWrite: Long = 0L,
-    val reasoning: Long = 0L,
-    val unattributed: Long = 0L,
-    val calls: Long = 0L
-) {
-    val totalTokens: Long
-        get() = input + output + cacheRead + cacheWrite + reasoning + unattributed
-}
-
-/**
  * 自然月度账单聚合桶 (YYYY-MM)
  */
 @Serializable
@@ -344,7 +325,6 @@ data class DeepUsageStats(
     val dateRangeTo: String = "",
     val dailyBuckets: List<DailyUsageBucket> = emptyList(),
     val hourlyBuckets: List<HourlyUsageBucket> = emptyList(),
-    val weekdayBuckets: List<WeekdayUsageBucket> = emptyList(),
     val monthlyBuckets: List<MonthlyUsageBucket> = emptyList(),
     val modelBuckets: List<ModelUsageBucket> = emptyList(),
     val sourceBuckets: List<AppSourceUsageBucket> = emptyList(),

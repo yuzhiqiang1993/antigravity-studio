@@ -156,11 +156,6 @@ class UsageLogScanner(
         batchResult
     }
 
-    /** 兼容旧 API；不返回不完整目标。 */
-    suspend fun parseConversations(
-        targets: List<ScannedConversationTarget>
-    ): List<ConversationUsageData> = parseConversationResults(targets).conversations
-
     private suspend fun parseTarget(
         target: ScannedConversationTarget,
         existing: ConversationUsageData? = null

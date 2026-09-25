@@ -647,6 +647,5 @@ class AccountPoolManager(
         private val JWT_EMAIL_REGEX = Regex(""""email"\s*:\s*"([^"]+)"""")
 
         fun ClaudeStatus.priorityRank(): Int = AccountUtilityComparator.Companion.run { priorityRank() }
-        fun ClaudeStatus.isBetterThan(other: ClaudeStatus): Boolean = this.priorityRank() > other.priorityRank()
     }
 }

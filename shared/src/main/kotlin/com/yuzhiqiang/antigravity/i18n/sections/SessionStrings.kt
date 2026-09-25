@@ -19,11 +19,7 @@ interface SessionStrings {
     val sessionsSourceAll: String
     val sessionsEmptyTitle: String
     val sessionsEmptyDesc: String
-    val sessionsNoDetailTitle: String
-    val sessionsNoDetailDesc: String
     fun sessionsStepsCount(count: Int): String
-    val sessionsLoadMore: String
-    val sessionsLoadingMore: String
     val sessionsRefresh: String
     val sessionsRename: String
     val sessionsDelete: String
@@ -106,8 +102,6 @@ interface SessionStrings {
     val sessionsAutoRefreshInactive: String
     val sessionsDimensionSource: String
     val sessionsDimensionWorkspace: String
-    fun sessionsMoreWorkspaces(count: Int): String
-    val sessionsMore: String
     fun sessionsBatchMoveCount(count: Int): String
     fun sessionsBatchDeleteCount(count: Int): String
     val sessionsSearchWorkspacePlaceholder: String
@@ -118,36 +112,14 @@ interface SessionStrings {
     // 5. 右键上下文菜单与卡片快捷操作
     val sessionsCopySessionId: String
     val sessionsCopySessionIdSuccess: String
-    fun sessionsCopyWorkspacePathTooltip(path: String): String
-    fun sessionsUpdatedTime(time: String): String
 
-    fun sessionsUserInstruction(step: Int): String
-    fun sessionsAgentResponse(step: Int): String
-    fun sessionsToolExecution(step: Int): String
-    val sessionsCollapseLogs: String
-    val sessionsExpandLogs: String
-    val sessionsExecutionLogs: String
-    val sessionsCopyLogs: String
-    val sessionsCopyLogsTooltip: String
-    val sessionsNoConsoleOutput: String
 
     // 7. 指标看板
-    val sessionsDefaultOfficialModel: String
-    val sessionsMetricDuration: String
-    val sessionsMetricInteractions: String
-    fun sessionsInteractionsDetail(userCount: Int, toolCount: Int): String
-    val sessionsMetricTokens: String
-    val sessionsTokensUncounted: String
-    val sessionsMetricSize: String
 
     // 8. 空白态与快捷键指引
     fun sessionsSearchNoResults(query: String): String
     val sessionsSearchNoResultsDesc: String
     val sessionsResetAllFilters: String
-    val sessionsShortcutTitle: String
-    val sessionsShortcutSwitchFocus: String
-    val sessionsShortcutContextMenu: String
-    val sessionsShortcutCopyId: String
 
     // 9. 业务代理层提示通知
     fun sessionsDeleteSuccess(count: Int): String
@@ -165,8 +137,6 @@ interface SessionStrings {
 
     val sessionsClear: String
     val sessionsUnknownError: String
-    val sessionsEmptyDetailTitle: String get() = sessionsNoDetailTitle
-    val sessionsEmptyDetailDesc: String get() = sessionsNoDetailDesc
 }
 
 object SessionStringsZh : SessionStrings {
@@ -188,11 +158,7 @@ object SessionStringsZh : SessionStrings {
     override val sessionsSourceAll = "全部"
     override val sessionsEmptyTitle = "未发现匹配会话"
     override val sessionsEmptyDesc = "没有找到符合筛选条件的会话记录，可在上方调整过滤条件或在 IDE 中开启新对话"
-    override val sessionsNoDetailTitle = "未选择会话"
-    override val sessionsNoDetailDesc = "请在左侧列表中选择一个会话以查看该任务的完整交互步骤、工具调用与思考过程"
     override fun sessionsStepsCount(count: Int) = "$count 步"
-    override val sessionsLoadMore = "加载更早历史步骤"
-    override val sessionsLoadingMore = "正在拉取历史步骤..."
     override val sessionsRefresh = "刷新会话"
     override val sessionsRename = "重命名标题"
     override val sessionsDelete = "删除会话"
@@ -275,8 +241,6 @@ object SessionStringsZh : SessionStrings {
     override val sessionsAutoRefreshInactive = "自动刷新：已关闭（点击设置）"
     override val sessionsDimensionSource = "来源"
     override val sessionsDimensionWorkspace = "工程"
-    override fun sessionsMoreWorkspaces(count: Int) = "更多 ($count)"
-    override val sessionsMore = "更多"
     override fun sessionsBatchMoveCount(count: Int) = "迁移 ($count)"
     override fun sessionsBatchDeleteCount(count: Int) = "删除 ($count)"
     override val sessionsSearchWorkspacePlaceholder = "搜索工程名称或路径..."
@@ -287,36 +251,14 @@ object SessionStringsZh : SessionStrings {
     // 5. 右键上下文菜单与卡片快捷操作
     override val sessionsCopySessionId = "复制会话 ID"
     override val sessionsCopySessionIdSuccess = "已复制会话 ID 与路径到剪贴板"
-    override fun sessionsCopyWorkspacePathTooltip(path: String) = "工程绝对路径: $path\n点击复制路径"
-    override fun sessionsUpdatedTime(time: String) = "更新于 $time"
 
-    override fun sessionsUserInstruction(step: Int) = "用户指令 #$step"
-    override fun sessionsAgentResponse(step: Int) = "智能体响应 #$step"
-    override fun sessionsToolExecution(step: Int) = "工具执行 #$step"
-    override val sessionsCollapseLogs = "收起"
-    override val sessionsExpandLogs = "展开日志"
-    override val sessionsExecutionLogs = "执行输出日志"
-    override val sessionsCopyLogs = "复制日志"
-    override val sessionsCopyLogsTooltip = "复制执行日志"
-    override val sessionsNoConsoleOutput = "（无控制台输出）"
 
     // 7. 指标看板
-    override val sessionsDefaultOfficialModel = "官方默认模型"
-    override val sessionsMetricDuration = "会话跨度"
-    override val sessionsMetricInteractions = "步骤交互"
-    override fun sessionsInteractionsDetail(userCount: Int, toolCount: Int) = "${userCount}问 · ${toolCount}工具"
-    override val sessionsMetricTokens = "Token 消耗"
-    override val sessionsTokensUncounted = "未计入"
-    override val sessionsMetricSize = "物理体积"
 
     // 8. 空白态与快捷键指引
     override fun sessionsSearchNoResults(query: String) = "未找到与 \"$query\" 相关的会话"
     override val sessionsSearchNoResultsDesc = "请尝试更换关键词，或重置筛选条件重新检索"
     override val sessionsResetAllFilters = "重置所有筛选条件"
-    override val sessionsShortcutTitle = "桌面原生快捷交互支持"
-    override val sessionsShortcutSwitchFocus = "↑ / ↓ 切换焦点"
-    override val sessionsShortcutContextMenu = "右键 唤起菜单"
-    override val sessionsShortcutCopyId = "⌘C 复制 ID"
 
     // 9. 业务代理层提示通知
     override fun sessionsDeleteSuccess(count: Int) = "已成功删除 $count 个会话"
@@ -355,11 +297,7 @@ object SessionStringsEn : SessionStrings {
     override val sessionsSourceAll = "All"
     override val sessionsEmptyTitle = "No Sessions Found"
     override val sessionsEmptyDesc = "No conversation records matched your filters. Try adjusting filter criteria or start a chat in IDE."
-    override val sessionsNoDetailTitle = "No Session Selected"
-    override val sessionsNoDetailDesc = "Select a session from the list on the left to inspect its detailed interaction steps, tool calls, and thinking traces."
     override fun sessionsStepsCount(count: Int) = "$count steps"
-    override val sessionsLoadMore = "Load older steps"
-    override val sessionsLoadingMore = "Loading older steps..."
     override val sessionsRefresh = "Refresh"
     override val sessionsRename = "Rename Title"
     override val sessionsDelete = "Delete Session"
@@ -442,8 +380,6 @@ object SessionStringsEn : SessionStrings {
     override val sessionsAutoRefreshInactive = "Auto-refresh: Off (click to set)"
     override val sessionsDimensionSource = "Source"
     override val sessionsDimensionWorkspace = "Project"
-    override fun sessionsMoreWorkspaces(count: Int) = "More ($count)"
-    override val sessionsMore = "More"
     override fun sessionsBatchMoveCount(count: Int) = "Move ($count)"
     override fun sessionsBatchDeleteCount(count: Int) = "Delete ($count)"
     override val sessionsSearchWorkspacePlaceholder = "Search project name or path..."
@@ -454,36 +390,14 @@ object SessionStringsEn : SessionStrings {
     // 5. 右键上下文菜单与卡片快捷操作
     override val sessionsCopySessionId = "Copy Session ID"
     override val sessionsCopySessionIdSuccess = "Session ID and path copied to clipboard"
-    override fun sessionsCopyWorkspacePathTooltip(path: String) = "Project absolute path: $path\nClick to copy"
-    override fun sessionsUpdatedTime(time: String) = "Updated $time"
 
-    override fun sessionsUserInstruction(step: Int) = "User Request #$step"
-    override fun sessionsAgentResponse(step: Int) = "Agent Response #$step"
-    override fun sessionsToolExecution(step: Int) = "Tool Execution #$step"
-    override val sessionsCollapseLogs = "Collapse"
-    override val sessionsExpandLogs = "Expand Logs"
-    override val sessionsExecutionLogs = "Execution Output Logs"
-    override val sessionsCopyLogs = "Copy Logs"
-    override val sessionsCopyLogsTooltip = "Copy execution logs"
-    override val sessionsNoConsoleOutput = "(No console output)"
 
     // 7. 指标看板
-    override val sessionsDefaultOfficialModel = "Official Default Model"
-    override val sessionsMetricDuration = "Session span"
-    override val sessionsMetricInteractions = "Interactions"
-    override fun sessionsInteractionsDetail(userCount: Int, toolCount: Int) = "${userCount} prompts · ${toolCount} tools"
-    override val sessionsMetricTokens = "Tokens"
-    override val sessionsTokensUncounted = "Uncounted"
-    override val sessionsMetricSize = "Disk Size"
 
     // 8. 空白态与快捷键指引
     override fun sessionsSearchNoResults(query: String) = "No sessions found for \"$query\""
     override val sessionsSearchNoResultsDesc = "Try different keywords or reset filter criteria"
     override val sessionsResetAllFilters = "Reset all filters"
-    override val sessionsShortcutTitle = "Desktop Keyboard Shortcuts"
-    override val sessionsShortcutSwitchFocus = "↑ / ↓ Navigate"
-    override val sessionsShortcutContextMenu = "Right Click Menu"
-    override val sessionsShortcutCopyId = "⌘C Copy ID"
 
     // 9. 业务代理层提示通知
     override fun sessionsDeleteSuccess(count: Int) = "Successfully deleted $count sessions"

@@ -32,14 +32,6 @@ interface ActivityLogDao {
     @Query("SELECT * FROM activity_logs ORDER BY timestamp DESC LIMIT :limit OFFSET :offset")
     suspend fun getRecentLogs(limit: Int = 100, offset: Int = 0): List<ActivityLogEntity>
 
-    @Query("SELECT * FROM activity_logs WHERE timestamp >= :startTime AND timestamp <= :endTime ORDER BY timestamp DESC LIMIT :limit OFFSET :offset")
-    suspend fun queryLogsByTimeRange(
-        startTime: Long,
-        endTime: Long,
-        limit: Int = 100,
-        offset: Int = 0
-    ): List<ActivityLogEntity>
-
     @Query("SELECT * FROM activity_payloads WHERE log_id = :logId")
     suspend fun getPayloadByLogId(logId: String): ActivityPayloadEntity?
 

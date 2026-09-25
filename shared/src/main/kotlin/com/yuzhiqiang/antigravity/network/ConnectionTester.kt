@@ -85,43 +85,6 @@ object ConnectionTester {
         }
 
     /**
-     * 测试上游 Provider 是否可达。
-     * 对标 agy-byok 的 provider 连通性检测。
-     */
-    suspend fun testUpstream(baseUrl: String, apiKey: String? = null): TestResult = withContext(Dispatchers.IO) {
-        val startTime = System.currentTimeMillis()
-        try {
-            val url = URI(appendPath(baseUrl, "/models")).toURL()
-            val connection = url.openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 10000
-            connection.readTimeout = 10000
-            connection.setRequestProperty("Accept", "application/json")
-            if (!apiKey.isNullOrBlank()) {
-                connection.setRequestProperty("Authorization", "Bearer $apiKey")
-            }
-
-            val responseCode = connection.responseCode
-            val latency = System.currentTimeMillis() - startTime
-
-            connection.disconnect()
-
-            TestResult(
-                success = responseCode in 200..299,
-                latencyMs = latency,
-                statusCode = responseCode
-            )
-        } catch (e: Exception) {
-            val latency = System.currentTimeMillis() - startTime
-            TestResult(
-                success = false,
-                latencyMs = latency,
-                error = e.message ?: "Unknown error"
-            )
-        }
-    }
-
-    /**
      * 测试指定 Provider 及其模型连通性。
      * 对标 agy-byok 的 test_model_connection 逻辑：
      * - 若指定 modelId，则针对协议发送最小补全请求（Reply with OK.），校验鉴权、模型有效性及额度；

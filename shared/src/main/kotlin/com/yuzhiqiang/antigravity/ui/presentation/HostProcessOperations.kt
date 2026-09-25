@@ -31,14 +31,8 @@ class HostProcessOperations(
     suspend fun killApp(): Boolean = AppHostManager.terminate(customHostPaths["app"], force = true)
     fun isAppRunning(): Boolean = AppHostManager.isRunning(customHostPaths["app"])
     fun isAppActive(actualPort: Int): Boolean = AppHostManager.isActive(actualPort, customHostPaths["app"])
-    fun enableApp(actualPort: Int): Boolean = AppHostManager.enable(actualPort, customHostPaths["app"])
-    fun disableApp(): Boolean = AppHostManager.forceReset(customHostPaths["app"])
-    fun forceResetApp(): Boolean = AppHostManager.forceReset(customHostPaths["app"])
 
     // --- CLI 操作 ---
-    fun enableCli(actualPort: Int): Boolean = CliHostManager.enable(actualPort, customHostPaths["cli"])
-    fun disableCli(): Boolean = CliHostManager.disable()
-    fun forceResetCli(): Boolean = CliHostManager.forceReset()
     fun isCliActive(actualPort: Int): Boolean = CliHostManager.isActive(actualPort)
 
     // --- EXTENSION 操作 ---

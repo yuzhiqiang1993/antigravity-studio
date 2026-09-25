@@ -30,15 +30,12 @@ object CoreStringsEn : CoreStrings {
     override val accountsBadgeSuspended = "Suspended"
     override val accountsBadgeHostSuspendedTooltip = "Primary account quota low; backup account is serving requests"
     override val accountsBadgeStandbyReady = "Standby"
-    override val accountsBadgeDisabled = "Disabled"
     override val accountsBadgeRelayServing = "Relaying"
     override val accountsBadgeRoundRobinPool = "In Pool"
     override val accountsBadgeRoundRobinPoolTooltip = "Load balancing pool member, sharing incoming requests"
     override fun accountsBadgeSessionBound(count: Int) = if (count <= 1) "1 Session" else "$count Sessions"
     override fun accountsBadgeSessionBoundTooltip(count: Int) = if (count <= 1) "Assigned to 1 session" else "Assigned to $count sessions"
     override val accountsClickToViewSession = "Click to view session"
-    override val accountsBadgeStandbyIdle = "Standby"
-    override val accountsBadgeStandbyIdleTooltip = "Sticky session candidate, idle in pool"
     override val accountsRelaySwitchToHost = "Switch Back to Primary"
     override val accountsRelayConfigSaved = "Dispatch configuration saved"
     override val accountsRelayAutomaticRestored = "Auto relay restored. Backup accounts will be used if the primary account is restricted."
@@ -74,9 +71,6 @@ object CoreStringsEn : CoreStrings {
     override val accountsClaudeScreeningStatusFirstRateLimit = "Rate limited on first attempt"
     override fun accountsClaudeScreeningResultsSaved(count: Int) = "Saved test results for $count accounts"
     override val accountsClaudeScreeningRunInBackground = "Run in background"
-    override val accountsClaudeStatusAvailable = "Available"
-    override val accountsClaudeStatusRestricted = "Restricted"
-    override val accountsClaudeStatusUntested = "Untested"
     override val commonFetchFailed = "Fetch failed"
     override fun claudeModelFetchFailed(error: String) = "Failed to fetch official Claude models: $error"
     override fun claudeModelSyncSuccess(count: Int) = "Synced $count official Claude model(s)"
@@ -88,7 +82,6 @@ object CoreStringsEn : CoreStrings {
     override val accountsProxyConfigDesc = "Configure a dedicated outbound proxy for this account"
     override val accountsProxyInheritGlobal = "Inherit Global Proxy (Default)"
     override val accountsProxyCustomDedicated = "Custom Dedicated Proxy"
-    override val accountsProxyProtocol = "Proxy Protocol"
     override val accountsProxyHost = "Proxy Host / IP"
     override val accountsProxyPort = "Proxy Port"
     override val accountsProxyUsername = "Username (Optional)"
@@ -99,28 +92,9 @@ object CoreStringsEn : CoreStrings {
     override fun accountsProxyTestFailed(reason: String) = "Proxy test failed: $reason"
     override val relayDialogTitle = "Account Pool Dispatch Settings"
     override val relayDialogSubtitle = "Applies to local proxy traffic. Prioritizes accounts nearing reset with high quota to maximize usage before refresh."
-    override val relayDialogThresholdLabel = "Relay Threshold"
-    override val relayDialogRecommendedSuffix = "(Recommended)"
-    override val relayDialogCandidateMinLabel = "Standby Minimum"
-    override val relayDialogCandidateMinLabelForPool = "Minimum Available Quota"
-    override val relayDialogAllowedAccountsLabel = "Backup accounts for relay:"
-    override val relayDialogResetDefault = "Reset to Defaults"
 
     // Account Pool Relay Config Dialog Refactoring (G1 - G7)
-    override val relayDialogMasterSwitchLabel = "Auto-Dispatch Switch"
-    override val relayDialogStatusEnabled = "Standby Ready"
-    override val relayDialogStatusDisabled = "Disabled"
     override val relayDialogStatusRelaying = "Relaying"
-    override val relayDialogHostSectionTitle = "Host Environment Primary Account"
-    override val relayDialogHostSectionSubtitle = "Active primary account used by IDE/App. Requests automatically relay when quota is exhausted or 429 occurs."
-    override val relayDialogHostStatusDirect = "Serving Directly"
-    override val relayDialogHostStatusRelayed = "Relayed (Standby Active)"
-    override val relayDialogHostEmpty = "No active host account detected"
-    override val relayDialogHostRoleIde = "IDE Active"
-    override val relayDialogHostRoleAppCli = "App & CLI Active"
-    override val relayDialogHostRoleDual = "IDE & App & CLI Active"
-    override val relayDialogHostRoleDefault = "Default Primary"
-    override val relayDialogHostBadge = "Host Main"
     override val relayDialogStrategyLabel = "Relay Strategy"
     override val relayDialogStrategyFailover = "Smart Relay"
     override val relayDialogStrategySticky = "Session Isolation"
@@ -166,17 +140,9 @@ object CoreStringsEn : CoreStrings {
     // Aggregate Capacity Pool & Relay Runway
     override val accountsAggregatePoolTitle = "Account Pool Dispatch"
     override val accountsAggregatePoolShortTitle = "Dispatch"
-    override val accountsRelayTooltip = "Intelligent account pool dispatching: supports Smart Relay (host first, optimal sprint failover), Round-Robin load balancing, and Sticky Sessions, preventing quota exhaustion."
-    override val accountsRelayDisabledGuide = "Supports Smart Relay, Round-Robin, and Session Isolation for continuous coding"
-    override fun accountsRelayDetectAccounts(count: Int) = "$count accounts detected"
     override val accountsRelayEnabledNotice = "Account pool dispatch enabled"
     override val accountsRelayDisabledNotice = "Account pool dispatch disabled"
     override val accountsRelayConfigureBtn = "Settings"
-    override val accountsRelayEnableBtn = "Enable Dispatch"
-    override val accountsRelayDisableBtn = "Disable"
-    override fun relayDashboardThresholdChip(threshold: Int) = "Trigger: Rem. ≤ $threshold%"
-    override fun relayDashboardThresholdTooltip(threshold: Int) = "Active Strategy: Auto-relays when quota drops below $threshold% (click to adjust)"
-    override val accountsPipelineRolePrimaryStandby = "Standby"
 
     // Multi-Strategy Dispatch Runway & Badges
     override val accountsPoolStrategyRelay = "Smart Relay"
@@ -186,13 +152,6 @@ object CoreStringsEn : CoreStrings {
     override val accountsPoolStatusRelaying = "Smart Relay active"
     override val accountsPoolNoStandby = "No standby account"
     override val accountsPoolStatusRoundRobin = "Round robin enabled"
-    override val accountsPoolStatusSticky = "Sticky sessions enabled"
-    override val accountsPoolRunwayRoundRobinTag = "Instant Round-Robin"
-    override val accountsPoolRunwayStickyTag = "Session Affinity"
-    override fun accountsPoolRunwayRoundRobinDesc(count: Int) = "$count healthy accounts actively shared"
-    override fun accountsPoolRunwayStickyDesc(count: Int) = "$count accounts assigned across sessions"
-    override fun accountsPoolStrategyTooltip(strategyName: String) = "Active Strategy: $strategyName (click to adjust)"
-    override val accountsPoolRoleActive = "Active"
     override val accountsPoolDisabledStatus = "Dispatch is off"
     override fun accountsPoolBindingCount(count: Int) = if (count <= 1) "$count session assigned" else "$count sessions assigned"
     override val accountsPoolBindingDetails = "Session Allocations"
@@ -201,8 +160,6 @@ object CoreStringsEn : CoreStrings {
     override val accountsPoolNoAssignedSessionsHint = "Independent accounts will be allocated automatically when starting new chats"
     override val accountsPoolAssignedSessionIdCopied = "Session ID copied"
     override fun accountsPoolAssignedToAccount(email: String) = "Assigned to $email"
-    override val accountsPoolBadgeSubagent = "Subagent"
-    override fun accountsPoolSubagentTitle(shortId: String) = "Subagent ($shortId)"
 
     // Relay dispatch details popover
     override val accountsPoolRelayDetails = "Relay Dispatch Details"
@@ -232,7 +189,6 @@ object CoreStringsEn : CoreStrings {
     override val accountsPoolQuotaTooltip = "Click to view more information"
     override val accountsPoolQuotaKnownOnly = "Real-time sum of remaining quota across synced accounts"
     override val accountsPoolQuotaNoData = "No data yet"
-    override val accountsPoolQuotaAverageLabel = "Available"
     override fun accountsPoolQuotaSampleCount(count: Int) = if (count <= 1) "1 account" else "$count accounts"
 
     override val overviewProxyCardTitle = "Local Proxy Server"
@@ -348,7 +304,6 @@ object CoreStringsEn : CoreStrings {
     override val hostIdeUpdatedAndRestarted = "IDE proxy config updated; restart IDE to apply"
     override val hostIdeEnabledAndRestarted = "IDE proxy enabled; restart IDE to apply"
     override val hostIdeEnabledPendingStart = "IDE proxy mode enabled; will apply on next launch"
-    override val hostIdeConfigUpdatedRestartFailed = "Config updated, but failed to auto-restart IDE. Please restart manually"
     override val hostIdeEnableFailed = "Failed to configure Antigravity IDE proxy"
     override val hostIdeRestoredAndRestarted = "Official direct mode configured; restart IDE to apply"
     override val hostIdeRestored = "Restored to official direct mode"
@@ -400,28 +355,20 @@ object CoreStringsEn : CoreStrings {
         "Proxy port changed to $port. Restart VS Code or reload window to take effect. Continue?"
     override fun hostExtensionUpdateConfirmMessageStopped(endpoint: String, port: Int) =
         hostExtensionUpdateConfirmMessageRunning(endpoint, port)
-    override fun hostExtensionUpdateConfirmMessage(port: Int) =
-        "Proxy port changed to $port. Restart VS Code or reload window to take effect. Continue?"
     override val hostExtensionEnableConfirmTitle = "Enable Antigravity for VS Code Proxy"
     override val hostExtensionEnableConfirmMessageRunning =
         "Requests from VS Code will route through Studio proxy. Restart VS Code or reload window to apply. Continue?"
     override val hostExtensionEnableConfirmMessageStopped =
         "Proxy enabled. Launch Visual Studio Code to route requests through Studio proxy. Continue?"
-    override val hostExtensionEnableConfirmMessage =
-        hostExtensionEnableConfirmMessageRunning
     override val hostExtensionDisableConfirmTitle = "Restore Antigravity for VS Code Official Direct"
     override val hostExtensionDisableConfirmMessageRunning =
         "Proxy configuration will be removed. Restart VS Code or reload window to apply. Continue?"
     override val hostExtensionDisableConfirmMessageStopped =
         "Proxy configuration removed. Launching Visual Studio Code will connect directly to official servers. Continue?"
-    override val hostExtensionDisableConfirmMessage =
-        hostExtensionDisableConfirmMessageRunning
     override val hostExtensionEnabledPendingStart = "Antigravity for VS Code proxy ready. Launch to connect"
     override val hostExtensionEnabledRunning = "Proxy enabled. Restart VS Code or reload window to apply"
-    override val hostExtensionEnabledNotice = hostExtensionEnabledRunning
     override val hostExtensionRestored = "Official direct mode restored"
     override val hostExtensionRestoredRunning = "Configured for direct mode. Restart VS Code or reload window to apply"
-    override val hostExtensionDisabledNotice = hostExtensionRestoredRunning
     override val hostExtensionEnableFailed = "Failed to configure Antigravity for VS Code proxy"
     override val hostExtensionDisableFailed = "Failed to restore official direct mode"
     override val hostExtensionNotInstalled = "Antigravity for VS Code not detected"
@@ -458,7 +405,6 @@ object CoreStringsEn : CoreStrings {
     override fun hostKillSuccess(hostName: String) = "Terminated $hostName process"
     override fun hostKillFailed(hostName: String) = "Failed to terminate $hostName process"
     override fun hostVersionUpdateAvailable(version: String) = "Update to $version"
-    override fun hostVersionUpToDate(version: String) = "Up to date ($version)"
     override val hostOpenOfficialPageTooltip = "Open official page in browser"
 
     override fun hostPathDialogTitle(hostTitle: String) = "Configure $hostTitle Path"

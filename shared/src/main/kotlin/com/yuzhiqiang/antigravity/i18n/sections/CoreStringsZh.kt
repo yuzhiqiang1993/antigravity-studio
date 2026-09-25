@@ -29,15 +29,12 @@ object CoreStringsZh : CoreStrings {
     override val accountsBadgeSuspended = "挂起"
     override val accountsBadgeHostSuspendedTooltip = "主号额度不足，当前由备用账号接力服务"
     override val accountsBadgeStandbyReady = "待命"
-    override val accountsBadgeDisabled = "未开启"
     override val accountsBadgeRelayServing = "接力中"
     override val accountsBadgeRoundRobinPool = "均衡池"
     override val accountsBadgeRoundRobinPoolTooltip = "负载均衡成员，参与请求轮流分发"
     override fun accountsBadgeSessionBound(count: Int) = "$count 个会话"
     override fun accountsBadgeSessionBoundTooltip(count: Int) = "当前已分配 $count 个会话"
     override val accountsClickToViewSession = "点击跳转查看会话"
-    override val accountsBadgeStandbyIdle = "待分配"
-    override val accountsBadgeStandbyIdleTooltip = "会话隔离候选账号，待命中"
     override val accountsRelaySwitchToHost = "切回主账号"
     override val accountsRelayConfigSaved = "调度配置已保存"
     override val accountsRelayAutomaticRestored = "已切回主账号，后续额度不足时仍会自动切换备用账号"
@@ -73,9 +70,6 @@ object CoreStringsZh : CoreStrings {
     override val accountsClaudeScreeningStatusFirstRateLimit = "首次限流"
     override fun accountsClaudeScreeningResultsSaved(count: Int) = "已保存 $count 个账号的检测结果"
     override val accountsClaudeScreeningRunInBackground = "后台运行"
-    override val accountsClaudeStatusAvailable = "可用"
-    override val accountsClaudeStatusRestricted = "受限"
-    override val accountsClaudeStatusUntested = "未检测"
     override val commonFetchFailed = "拉取失败"
     override fun claudeModelFetchFailed(error: String) = "拉取官方 Claude 模型失败: $error"
     override fun claudeModelSyncSuccess(count: Int) = "已同步 $count 个官方 Claude 族模型"
@@ -87,7 +81,6 @@ object CoreStringsZh : CoreStrings {
     override val accountsProxyConfigDesc = "为该账号配置独立的出网代理"
     override val accountsProxyInheritGlobal = "跟随全局网络代理 (默认)"
     override val accountsProxyCustomDedicated = "配置独立专属代理"
-    override val accountsProxyProtocol = "代理协议"
     override val accountsProxyHost = "代理主机 / IP"
     override val accountsProxyPort = "代理端口"
     override val accountsProxyUsername = "用户名 (选填)"
@@ -98,28 +91,9 @@ object CoreStringsZh : CoreStrings {
     override fun accountsProxyTestFailed(reason: String) = "代理连接失败: $reason"
     override val relayDialogTitle = "账号池调度设置"
     override val relayDialogSubtitle = "仅对本地代理生效。算法优先调度即将重置且额度充裕的账号，避免配额刷新被白白浪费。"
-    override val relayDialogThresholdLabel = "触发接力阈值"
-    override val relayDialogRecommendedSuffix = "(系统推荐)"
-    override val relayDialogCandidateMinLabel = "备用准入门槛"
-    override val relayDialogCandidateMinLabelForPool = "最低可用额度"
-    override val relayDialogAllowedAccountsLabel = "参与调度的备用账号："
-    override val relayDialogResetDefault = "恢复默认设置"
 
     // Account Pool Relay Config Dialog Refactoring (G1 - G7)
-    override val relayDialogMasterSwitchLabel = "自动调度总开关"
-    override val relayDialogStatusEnabled = "待命中"
-    override val relayDialogStatusDisabled = "未开启"
     override val relayDialogStatusRelaying = "接力服务中"
-    override val relayDialogHostSectionTitle = "宿主环境主账号"
-    override val relayDialogHostSectionSubtitle = "IDE / App 活跃登录账号，根据所选策略参与调度与协同分发。"
-    override val relayDialogHostStatusDirect = "直接代理服务中"
-    override val relayDialogHostStatusRelayed = "已接力代跑中"
-    override val relayDialogHostEmpty = "未检测到活跃的宿主主账号"
-    override val relayDialogHostRoleIde = "IDE 登录"
-    override val relayDialogHostRoleAppCli = "App & CLI 登录"
-    override val relayDialogHostRoleDual = "IDE & App & CLI 登录"
-    override val relayDialogHostRoleDefault = "系统主账号"
-    override val relayDialogHostBadge = "宿主主号"
     override val relayDialogStrategyLabel = "调度策略"
     override val relayDialogStrategyFailover = "智能接力"
     override val relayDialogStrategySticky = "会话隔离"
@@ -165,17 +139,9 @@ object CoreStringsZh : CoreStrings {
     // Aggregate Capacity Pool & Relay Runway
     override val accountsAggregatePoolTitle = "账号池调度"
     override val accountsAggregatePoolShortTitle = "调度"
-    override val accountsRelayTooltip = "账号池调度：支持智能接力（单号优先，耗尽最优接棒）、负载均衡（请求按序平摊）与会话隔离（多会话独立用号），避免写代码时配额中断。"
-    override val accountsRelayDisabledGuide = "支持智能接力、负载均衡与会话隔离，保持编码不中断"
-    override fun accountsRelayDetectAccounts(count: Int) = "检测到 $count 个账号"
     override val accountsRelayEnabledNotice = "已开启账号池调度"
     override val accountsRelayDisabledNotice = "已停用账号池调度"
     override val accountsRelayConfigureBtn = "调度配置"
-    override val accountsRelayEnableBtn = "开启调度"
-    override val accountsRelayDisableBtn = "停用调度"
-    override fun relayDashboardThresholdChip(threshold: Int) = "触发阈值: 余量 ≤ $threshold%"
-    override fun relayDashboardThresholdTooltip(threshold: Int) = "服务账号余量低于 $threshold% 时自动切换备用账号"
-    override val accountsPipelineRolePrimaryStandby = "待命"
 
     // Multi-Strategy Dispatch Runway & Badges
     override val accountsPoolStrategyRelay = "智能接力"
@@ -185,13 +151,6 @@ object CoreStringsZh : CoreStrings {
     override val accountsPoolStatusRelaying = "正在接力"
     override val accountsPoolNoStandby = "暂无待命账号"
     override val accountsPoolStatusRoundRobin = "负载均衡已开启"
-    override val accountsPoolStatusSticky = "会话隔离已开启"
-    override val accountsPoolRunwayRoundRobinTag = "轮流服务 · 均匀分摊"
-    override val accountsPoolRunwayStickyTag = "会话分配 · 独立用号"
-    override fun accountsPoolRunwayRoundRobinDesc(count: Int) = "共 $count 个健康账号协同服务"
-    override fun accountsPoolRunwayStickyDesc(count: Int) = "共 $count 个账号参与会话隔离池"
-    override fun accountsPoolStrategyTooltip(strategyName: String) = "当前调度策略：$strategyName (点击调整规则)"
-    override val accountsPoolRoleActive = "活跃"
     override val accountsPoolDisabledStatus = "调度已关闭"
     override fun accountsPoolBindingCount(count: Int) = "已分配 $count 个会话"
     override val accountsPoolBindingDetails = "会话分配详情"
@@ -200,8 +159,6 @@ object CoreStringsZh : CoreStrings {
     override val accountsPoolNoAssignedSessionsHint = "发起新对话后，系统将自动分配独立账号"
     override val accountsPoolAssignedSessionIdCopied = "已复制会话 ID"
     override fun accountsPoolAssignedToAccount(email: String) = "分配给 $email"
-    override val accountsPoolBadgeSubagent = "子代理"
-    override fun accountsPoolSubagentTitle(shortId: String) = "子代理任务 ($shortId)"
 
     // Relay dispatch details popover
     override val accountsPoolRelayDetails = "接力调度详情"
@@ -231,7 +188,6 @@ object CoreStringsZh : CoreStrings {
     override val accountsPoolQuotaTooltip = "点击查看更多信息"
     override val accountsPoolQuotaKnownOnly = "按已同步账号的剩余配额实时累计"
     override val accountsPoolQuotaNoData = "暂无数据"
-    override val accountsPoolQuotaAverageLabel = "可用"
     override fun accountsPoolQuotaSampleCount(count: Int) = "$count 个账号"
 
     override val overviewProxyCardTitle = "本地代理服务"
@@ -345,7 +301,6 @@ object CoreStringsZh : CoreStrings {
     override val hostIdeUpdatedAndRestarted = "Antigravity IDE 代理配置已更新，请重启 IDE 生效"
     override val hostIdeEnabledAndRestarted = "已接入代理，请重启 Antigravity IDE 生效"
     override val hostIdeEnabledPendingStart = "已接入代理，下次打开 Antigravity IDE 生效"
-    override val hostIdeConfigUpdatedRestartFailed = "配置已更新，但自动重启 Antigravity IDE 失败，请手动打开"
     override val hostIdeEnableFailed = "Antigravity IDE 代理配置失败"
     override val hostIdeRestoredAndRestarted = "已配置为官方直连，请重启 Antigravity IDE 生效"
     override val hostIdeRestored = "已恢复官方直连"
@@ -397,28 +352,20 @@ object CoreStringsZh : CoreStrings {
         "代理端口已变更为 $port。更新配置后请重启 Visual Studio Code 或重载窗口生效，是否继续？"
     override fun hostExtensionUpdateConfirmMessageStopped(endpoint: String, port: Int) =
         hostExtensionUpdateConfirmMessageRunning(endpoint, port)
-    override fun hostExtensionUpdateConfirmMessage(port: Int) =
-        "代理端口已变更为 $port。更新配置后请重启 Visual Studio Code 或重载窗口生效，是否继续？"
     override val hostExtensionEnableConfirmTitle = "接入 Antigravity for VS Code 代理"
     override val hostExtensionEnableConfirmMessageRunning =
         "接入后，VS Code 请求将走 Studio 本地代理；当前运行中的实例需重启 VS Code 或重载窗口生效，是否继续？"
     override val hostExtensionEnableConfirmMessageStopped =
         "接入后，从 Studio 点击「打开」启动 Visual Studio Code 即可走代理。是否继续？"
-    override val hostExtensionEnableConfirmMessage =
-        hostExtensionEnableConfirmMessageRunning
     override val hostExtensionDisableConfirmTitle = "恢复 Antigravity for VS Code 官方直连"
     override val hostExtensionDisableConfirmMessageRunning =
         "恢复官方直连后，当前运行中的实例需重启 VS Code 或重载窗口生效，是否继续？"
     override val hostExtensionDisableConfirmMessageStopped =
         "恢复官方直连后，启动 Visual Studio Code 将直连官方服务。是否继续？"
-    override val hostExtensionDisableConfirmMessage =
-        hostExtensionDisableConfirmMessageRunning
     override val hostExtensionEnabledPendingStart = "Antigravity for VS Code 代理已就绪，点击「打开」启动即可"
     override val hostExtensionEnabledRunning = "已接入代理，请重启 Visual Studio Code 或重载窗口生效"
-    override val hostExtensionEnabledNotice = hostExtensionEnabledRunning
     override val hostExtensionRestored = "已恢复官方直连"
     override val hostExtensionRestoredRunning = "已配置为官方直连，请重启 Visual Studio Code 或重载窗口生效"
-    override val hostExtensionDisabledNotice = hostExtensionRestoredRunning
     override val hostExtensionEnableFailed = "Antigravity for VS Code 代理配置失败"
     override val hostExtensionDisableFailed = "恢复官方直连失败"
     override val hostExtensionNotInstalled = "未检测到 Antigravity for VS Code 安装"
@@ -453,7 +400,6 @@ object CoreStringsZh : CoreStrings {
     override fun hostKillSuccess(hostName: String) = "已终止 $hostName 进程"
     override fun hostKillFailed(hostName: String) = "终止 $hostName 进程失败"
     override fun hostVersionUpdateAvailable(version: String) = "可更新至 $version"
-    override fun hostVersionUpToDate(version: String) = "已是最新版本 ($version)"
     override val hostOpenOfficialPageTooltip = "在浏览器中打开官方页面"
 
     override fun hostPathDialogTitle(hostTitle: String) = "配置 $hostTitle 路径"

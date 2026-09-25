@@ -383,7 +383,6 @@ class AppViewModel(
     fun closeDoctorDialog() = doctorDelegate.closeDoctorDialog()
     fun runDoctor() = doctorDelegate.runDoctor()
     suspend fun runDoctorAutoFix(action: DoctorFixAction) = doctorDelegate.runDoctorAutoFix(action)
-    fun runDoctorAutoFixAsync(action: DoctorFixAction) = viewModelScope.launch { doctorDelegate.runDoctorAutoFix(action) }
 
     val hostVersionUpdates = hostDelegate.hostVersionUpdates
     fun refreshHostStatus(forceVersionCheck: Boolean = false) = hostDelegate.refreshHostStatus(actualProxyPort.value, forceVersionCheck)

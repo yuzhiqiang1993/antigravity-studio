@@ -29,12 +29,6 @@ sealed class NeutralContent {
     ) : NeutralContent()
 }
 
-data class NeutralToolCall(
-    val id: String,
-    val functionName: String,
-    val argumentsJson: String
-)
-
 data class NeutralToolDefinition(
     val name: String,
     val description: String = "",
@@ -44,7 +38,6 @@ data class NeutralToolDefinition(
 data class NeutralMessage(
     val role: NeutralRole,
     val contents: List<NeutralContent>,
-    val toolCalls: List<NeutralToolCall>? = null,
     val toolCallId: String? = null,
     val name: String? = null
 )

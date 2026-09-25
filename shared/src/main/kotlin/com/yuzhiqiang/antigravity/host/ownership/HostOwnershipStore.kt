@@ -258,32 +258,6 @@ object HostOwnershipStore {
         )
     }
 
-    /** 详细探测系统共享环境变量的代理集成状态与端点。 */
-    fun inspectEnvironmentIntegration(owner: EnvironmentOwner, proxyPort: Int): IntegrationInspectResult {
-        val target = localEndpoint(proxyPort)
-        val endpoint = readEnvironmentEndpoint().getOrNull()
-            ?: return IntegrationInspectResult(
-                com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.OFFICIAL,
-                null,
-                false,
-                false
-            )
-        val matches = endpoint == target
-        val receipt = readEnvironmentReceipt().getOrNull()
-        val isManaged = receipt?.managedEndpoint == endpoint && receipt.hasOwner(owner)
-        val state = when {
-            matches && isManaged -> com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.MANAGED
-            matches -> com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.EXTERNAL
-            else -> com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.MISMATCH
-        }
-        return IntegrationInspectResult(
-            state = state,
-            configuredEndpoint = endpoint,
-            endpointMatches = matches,
-            canDisable = true
-        )
-    }
-
     /** 强制重置 IDE 代理配置至官方直连（无视 receipt 记录，直接剔除配置并清理 receipt）。 */
     fun forceResetIde(settingsFile: File): Result<Unit> {
         val candidateFiles =
@@ -312,13 +286,6 @@ object HostOwnershipStore {
         return removeEnvironmentReceipts()
     }
 
-    /** 强制重置所有宿主接入状态至干净的官方模式。 */
-    fun forceResetAll(): Result<Unit> {
-        forceResetEnvironment().getOrElse { error -> return Result.failure(error) }
-        forceResetIde(com.yuzhiqiang.antigravity.host.ide.IdeHostManager.getSettingsFile()).getOrElse { error -> return Result.failure(error) }
-        return forceResetExtension(com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.getCandidateSettingsFiles())
-    }
-
     /** 判断指定代理端口当前是否已经写入宿主环境变量。 */
     fun isEnvironmentConfigured(proxyPort: Int): Boolean {
         val endpoint = readEnvironmentEndpoint().getOrNull()
@@ -341,12 +308,6 @@ object HostOwnershipStore {
         val receipt = readIdeReceipt().getOrNull() ?: return false
         return receipt.settingsPath == settingsFile.absoluteFile.normalize().path &&
                 receipt.managedEndpoint == endpoint
-    }
-
-    /** 判断指定 VS Code 当前是否处于代理接管配置。 */
-    fun isExtensionConfigured(settingsFile: File, proxyPort: Int): Boolean {
-        val receipt = readExtensionReceipt().getOrNull() ?: return false
-        return receipt.managedEndpoint == localEndpoint(proxyPort)
     }
 
     /** 读取当前配置给 VS Code 扩展的代理端点。 */

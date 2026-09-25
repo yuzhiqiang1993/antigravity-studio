@@ -50,9 +50,7 @@ interface ActivityStrings {
     fun activityModelLatencyCompletedCalls(completed: Int, total: Int): String
     val activityFirstTokenLabel: String
     val activityDurationLabel: String
-    val activityThroughputLabel: String
     val activityTpsTooltip: String
-    val activityE2eTpsTooltip: String
     val activityPending: String
     val activityProcessing: String
     val activityTagFilterTitle: String
@@ -92,8 +90,6 @@ interface ActivityStrings {
     val activityEndpointCommandExec: String
     val activityEndpointWebSearchTool: String
     fun activityEndpointCustomTool(name: String): String
-    val activityContextCompressedBadge: String
-    fun activityContextCompressedWithIndexBadge(index: Int): String
     val activityDetailContextStateLabel: String
     val activityDetailToolCall: String
     val activityContextNormal: String
@@ -132,27 +128,20 @@ interface ActivityStrings {
     val activityDetailRoutedAccount: String
     val activityDetailRoutedAccountId: String
     val activityDetailHostAccount: String
-    val activityDetailRelayedAccount: String
-    val activityDetailRelayActive: String
-    val activityDetailRelayed: String
     val activityDetailStrategy: String
     val activityDetailRouteStatus: String
     val activityDetailStrategyFailover: String
     val activityDetailStrategyRoundRobin: String
     val activityDetailStrategySticky: String
-    val activityDetailStrategyDirect: String
     val activityDetailStatusDirect: String
     val activityDetailStatusRelayed: String
     val activityDetailStatusRoundRobin: String
     val activityDetailStatusSticky: String
-    val activityDetailStatusLastGasp: String
     fun activityTooltipDirect(host: String): String
     fun activityTooltipRelayed(host: String): String
     fun activityTooltipRoundRobin(host: String): String
     fun activityTooltipSticky(host: String): String
-    val activityTooltipLastGasp: String
     val activitySessionId: String
-    val activityAccountBadgeRelayed: String
     val activityDetailTokenSection: String
     val activityDetailPromptTokens: String
     val activityDetailCompletionTokens: String
@@ -238,9 +227,7 @@ object ActivityStringsZh : ActivityStrings {
     override fun activityModelLatencyCompletedCalls(completed: Int, total: Int) = "$completed / $total 次完成"
     override val activityFirstTokenLabel = "首字"
     override val activityDurationLabel = "总耗时"
-    override val activityThroughputLabel = "E2E TPS"
     override val activityTpsTooltip = "生成速率 (TPS)：模型纯吐字速度，已剔除首字与等待时间"
-    override val activityE2eTpsTooltip = "端到端速率 (E2E TPS)：整次请求的总体速率（输出 Token / 总耗时）"
     override val activityPending = "请求中"
     override val activityProcessing = "处理中..."
     override val activityTagFilterTitle = "日志筛选"
@@ -307,8 +294,6 @@ object ActivityStringsZh : ActivityStrings {
     override val activityEndpointCommandExec = "命令执行"
     override val activityEndpointWebSearchTool = "联网检索"
     override fun activityEndpointCustomTool(name: String) = "工具: $name"
-    override val activityContextCompressedBadge = "压缩上下文"
-    override fun activityContextCompressedWithIndexBadge(index: Int) = "压缩上下文 #$index"
     override val activityDetailContextStateLabel = "上下文状态"
     override val activityDetailToolCall = "智能体操作"
     override val activityContextNormal = "完整上下文"
@@ -363,27 +348,20 @@ object ActivityStringsZh : ActivityStrings {
     override val activityDetailRoutedAccount = "出口账号"
     override val activityDetailRoutedAccountId = "账号 ID"
     override val activityDetailHostAccount = "宿主主账号"
-    override val activityDetailRelayedAccount = "接力服务账号"
-    override val activityDetailRelayActive = "⚡️ 接力生效"
-    override val activityDetailRelayed = "接力状态"
     override val activityDetailStrategy = "调度策略"
     override val activityDetailRouteStatus = "路由状态"
     override val activityDetailStrategyFailover = "智能接力 (Smart Relay)"
     override val activityDetailStrategyRoundRobin = "负载均衡 (Round Robin)"
     override val activityDetailStrategySticky = "会话隔离 (Sticky Session)"
-    override val activityDetailStrategyDirect = "主号直连 (Direct)"
     override val activityDetailStatusDirect = "主号直接响应"
     override val activityDetailStatusRelayed = "⚡️ 备用账号接力 (主号额度不足/429)"
     override val activityDetailStatusRoundRobin = "🔄 负载均衡分发"
     override val activityDetailStatusSticky = "🔗 会话绑定分发"
-    override val activityDetailStatusLastGasp = "⚠️ 保底模式响应 (全池额度偏低)"
     override fun activityTooltipDirect(host: String) = "主账号直接响应 ($host)"
     override fun activityTooltipRelayed(host: String) = "⚡ 备用账号接力 (主号 $host 额度不足/429)"
     override fun activityTooltipRoundRobin(host: String) = "🔄 负载均衡轮流分发 (主号: $host)"
     override fun activityTooltipSticky(host: String) = "🔗 会话隔离独立绑定 (主号: $host)"
-    override val activityTooltipLastGasp = "⚠️ 保底模式响应 (全池账号额度均低于安全阈值)"
     override val activitySessionId = "会话 ID"
-    override val activityAccountBadgeRelayed = "接力"
     override val activityDetailTokenSection = "Token 消耗明细"
     override val activityDetailPromptTokens = "输入 (Prompt)"
     override val activityDetailCompletionTokens = "输出 (Completion)"
@@ -472,9 +450,7 @@ object ActivityStringsEn : ActivityStrings {
     override fun activityModelLatencyCompletedCalls(completed: Int, total: Int) = "$completed / $total completed"
     override val activityFirstTokenLabel = "TTFT"
     override val activityDurationLabel = "Total"
-    override val activityThroughputLabel = "E2E TPS"
     override val activityTpsTooltip = "Generation Speed (TPS): Net token generation speed, excluding wait and TTFT"
-    override val activityE2eTpsTooltip = "End-to-End Speed (E2E TPS): Overall throughput across entire request (Output Tokens / Duration)"
     override val activityPending = "Processing"
     override val activityProcessing = "In progress..."
     override val activityTagFilterTitle = "Log Filter"
@@ -541,8 +517,6 @@ object ActivityStringsEn : ActivityStrings {
     override val activityEndpointCommandExec = "Command Execution"
     override val activityEndpointWebSearchTool = "Web Search"
     override fun activityEndpointCustomTool(name: String) = "Tool: $name"
-    override val activityContextCompressedBadge = "Compressed Context"
-    override fun activityContextCompressedWithIndexBadge(index: Int) = "Compressed Context #$index"
     override val activityDetailContextStateLabel = "Context State"
     override val activityDetailToolCall = "Agent Action"
     override val activityContextNormal = "Full Context"
@@ -597,27 +571,20 @@ object ActivityStringsEn : ActivityStrings {
     override val activityDetailRoutedAccount = "Routed Account"
     override val activityDetailRoutedAccountId = "Account ID"
     override val activityDetailHostAccount = "Host Account"
-    override val activityDetailRelayedAccount = "Relaying Account"
-    override val activityDetailRelayActive = "⚡️ Relay Active"
-    override val activityDetailRelayed = "Relay Status"
     override val activityDetailStrategy = "Dispatch Strategy"
     override val activityDetailRouteStatus = "Routing Status"
     override val activityDetailStrategyFailover = "Smart Relay"
     override val activityDetailStrategyRoundRobin = "Round Robin"
     override val activityDetailStrategySticky = "Sticky Session"
-    override val activityDetailStrategyDirect = "Direct (Host)"
     override val activityDetailStatusDirect = "Native Primary (Active Host)"
     override val activityDetailStatusRelayed = "⚡️ Smart Relay (Quota low / 429)"
     override val activityDetailStatusRoundRobin = "🔄 Round Robin (Load balanced across pool)"
     override val activityDetailStatusSticky = "🔗 Sticky Session (Dedicated to client/session)"
-    override val activityDetailStatusLastGasp = "⚠️ Emergency Fallback (Exhaustion mode)"
     override fun activityTooltipDirect(host: String) = "Primary Host Account: $host"
     override fun activityTooltipRelayed(host: String) = "⚡ Smart Relay (Primary $host low quota / 429)"
     override fun activityTooltipRoundRobin(host: String) = "🔄 Round Robin Dispatch (Primary: $host)"
     override fun activityTooltipSticky(host: String) = "🔗 Sticky Session (Primary: $host)"
-    override val activityTooltipLastGasp = "⚠️ Emergency Fallback (All accounts below safe threshold)"
     override val activitySessionId = "Session ID"
-    override val activityAccountBadgeRelayed = "Relay"
     override val activityDetailTokenSection = "Token Usage Metrics (Unmasked)"
     override val activityDetailPromptTokens = "Prompt Tokens"
     override val activityDetailCompletionTokens = "Completion Tokens"

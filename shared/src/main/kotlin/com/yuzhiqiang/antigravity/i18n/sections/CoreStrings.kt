@@ -30,15 +30,12 @@ interface CoreStrings {
     val accountsBadgeSuspended: String
     val accountsBadgeHostSuspendedTooltip: String
     val accountsBadgeStandbyReady: String
-    val accountsBadgeDisabled: String
     val accountsBadgeRelayServing: String
     val accountsBadgeRoundRobinPool: String
     val accountsBadgeRoundRobinPoolTooltip: String
     fun accountsBadgeSessionBound(count: Int): String
     fun accountsBadgeSessionBoundTooltip(count: Int): String
     val accountsClickToViewSession: String
-    val accountsBadgeStandbyIdle: String
-    val accountsBadgeStandbyIdleTooltip: String
     val accountsRelaySwitchToHost: String
     val accountsRelayConfigSaved: String
     val accountsRelayAutomaticRestored: String
@@ -73,9 +70,6 @@ interface CoreStrings {
     val accountsClaudeScreeningStatusFirstRateLimit: String
     fun accountsClaudeScreeningResultsSaved(count: Int): String
     val accountsClaudeScreeningRunInBackground: String
-    val accountsClaudeStatusAvailable: String
-    val accountsClaudeStatusRestricted: String
-    val accountsClaudeStatusUntested: String
     val commonFetchFailed: String
     fun claudeModelFetchFailed(error: String): String
     fun claudeModelSyncSuccess(count: Int): String
@@ -87,7 +81,6 @@ interface CoreStrings {
     val accountsProxyConfigDesc: String
     val accountsProxyInheritGlobal: String
     val accountsProxyCustomDedicated: String
-    val accountsProxyProtocol: String
     val accountsProxyHost: String
     val accountsProxyPort: String
     val accountsProxyUsername: String
@@ -98,27 +91,9 @@ interface CoreStrings {
     fun accountsProxyTestFailed(reason: String): String
     val relayDialogTitle: String
     val relayDialogSubtitle: String
-    val relayDialogThresholdLabel: String
-    val relayDialogRecommendedSuffix: String
-    val relayDialogCandidateMinLabel: String
-    val relayDialogCandidateMinLabelForPool: String
-    val relayDialogAllowedAccountsLabel: String
-    val relayDialogResetDefault: String
 
     // Account Pool Relay Config Dialog Refactoring (G1 - G7)
-    val relayDialogMasterSwitchLabel: String
-    val relayDialogStatusEnabled: String
-    val relayDialogStatusDisabled: String
     val relayDialogStatusRelaying: String
-    val relayDialogHostSectionTitle: String
-    val relayDialogHostSectionSubtitle: String
-    val relayDialogHostStatusDirect: String
-    val relayDialogHostStatusRelayed: String
-    val relayDialogHostEmpty: String
-    val relayDialogHostRoleIde: String
-    val relayDialogHostRoleAppCli: String
-    val relayDialogHostRoleDual: String
-    val relayDialogHostRoleDefault: String
     val relayDialogStrategyLabel: String
     val relayDialogStrategyFailover: String
     val relayDialogStrategySticky: String
@@ -131,7 +106,6 @@ interface CoreStrings {
     val relayDialogStrategyRoundRobinDesc: String
     val relayDialogSelectionHelpTitle: String
     val relayDialogSelectionHelpTooltip: String
-    val relayDialogHostBadge: String
     val relayDialogNotifyLabel: String
     val relayDialogNotifyDesc: String
     val relayDialogCandidateSectionTitle: String
@@ -163,17 +137,9 @@ interface CoreStrings {
     // Aggregate Capacity Pool & Relay Runway
     val accountsAggregatePoolTitle: String
     val accountsAggregatePoolShortTitle: String
-    val accountsRelayTooltip: String
-    val accountsRelayDisabledGuide: String
-    fun accountsRelayDetectAccounts(count: Int): String
     val accountsRelayEnabledNotice: String
     val accountsRelayDisabledNotice: String
     val accountsRelayConfigureBtn: String
-    val accountsRelayEnableBtn: String
-    val accountsRelayDisableBtn: String
-    fun relayDashboardThresholdChip(threshold: Int): String
-    fun relayDashboardThresholdTooltip(threshold: Int): String
-    val accountsPipelineRolePrimaryStandby: String
 
     // Multi-Strategy Dispatch Runway & Badges
     val accountsPoolStrategyRelay: String
@@ -183,13 +149,6 @@ interface CoreStrings {
     val accountsPoolStatusRelaying: String
     val accountsPoolNoStandby: String
     val accountsPoolStatusRoundRobin: String
-    val accountsPoolStatusSticky: String
-    val accountsPoolRunwayRoundRobinTag: String
-    val accountsPoolRunwayStickyTag: String
-    fun accountsPoolRunwayRoundRobinDesc(count: Int): String
-    fun accountsPoolRunwayStickyDesc(count: Int): String
-    fun accountsPoolStrategyTooltip(strategyName: String): String
-    val accountsPoolRoleActive: String
     val accountsPoolDisabledStatus: String
     fun accountsPoolBindingCount(count: Int): String
     val accountsPoolBindingDetails: String
@@ -198,8 +157,6 @@ interface CoreStrings {
     val accountsPoolNoAssignedSessionsHint: String
     val accountsPoolAssignedSessionIdCopied: String
     fun accountsPoolAssignedToAccount(email: String): String
-    val accountsPoolBadgeSubagent: String
-    fun accountsPoolSubagentTitle(shortId: String): String
 
     // Relay dispatch details popover
     val accountsPoolRelayDetails: String
@@ -229,7 +186,6 @@ interface CoreStrings {
     val accountsPoolQuotaTooltip: String
     val accountsPoolQuotaKnownOnly: String
     val accountsPoolQuotaNoData: String
-    val accountsPoolQuotaAverageLabel: String
     fun accountsPoolQuotaSampleCount(count: Int): String
 
     // Overview & Proxy Card
@@ -342,7 +298,6 @@ interface CoreStrings {
     val hostIdeUpdatedAndRestarted: String
     val hostIdeEnabledAndRestarted: String
     val hostIdeEnabledPendingStart: String
-    val hostIdeConfigUpdatedRestartFailed: String
     val hostIdeEnableFailed: String
     val hostIdeRestoredAndRestarted: String
     val hostIdeRestored: String
@@ -380,21 +335,16 @@ interface CoreStrings {
     val hostExtensionUpdateConfirmTitle: String
     fun hostExtensionUpdateConfirmMessageRunning(endpoint: String, port: Int): String
     fun hostExtensionUpdateConfirmMessageStopped(endpoint: String, port: Int): String
-    fun hostExtensionUpdateConfirmMessage(port: Int): String
     val hostExtensionEnableConfirmTitle: String
     val hostExtensionEnableConfirmMessageRunning: String
     val hostExtensionEnableConfirmMessageStopped: String
-    val hostExtensionEnableConfirmMessage: String
     val hostExtensionDisableConfirmTitle: String
     val hostExtensionDisableConfirmMessageRunning: String
     val hostExtensionDisableConfirmMessageStopped: String
-    val hostExtensionDisableConfirmMessage: String
     val hostExtensionEnabledPendingStart: String
     val hostExtensionEnabledRunning: String
-    val hostExtensionEnabledNotice: String
     val hostExtensionRestored: String
     val hostExtensionRestoredRunning: String
-    val hostExtensionDisabledNotice: String
     val hostExtensionEnableFailed: String
     val hostExtensionDisableFailed: String
     val hostExtensionNotInstalled: String
@@ -421,7 +371,6 @@ interface CoreStrings {
     fun hostKillSuccess(hostName: String): String
     fun hostKillFailed(hostName: String): String
     fun hostVersionUpdateAvailable(version: String): String
-    fun hostVersionUpToDate(version: String): String
     val hostOpenOfficialPageTooltip: String
 
     // Custom Host Path Dialog

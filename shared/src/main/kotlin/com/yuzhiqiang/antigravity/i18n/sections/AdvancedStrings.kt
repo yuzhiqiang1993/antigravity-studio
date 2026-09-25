@@ -15,7 +15,6 @@ interface AdvancedStrings {
     val accountsSwitchRememberChoice: String
     val accountsSwitching: String
     val accountsSwitchConfirmRestart: String
-    val accountsSwitchConfirmLaunch: String
     val accountsSwitchConfirm: String
     val accountsSwitchTargetIde: String
     val accountsSwitchTargetAppCli: String
@@ -28,8 +27,6 @@ interface AdvancedStrings {
     val accountsSwitchStatusAppAndExtensionRunning: String
 
     val hotSwitchTaskAlreadyRunning: String
-    val hotSwitchIdeNotApplied: String
-    val hotSwitchNotAllTargetsApplied: String
 
     // Quota Auto-Refresh Dialog
     val quotaRefreshTitle: String
@@ -92,7 +89,6 @@ interface AdvancedStrings {
     val quotaWindowGeneral: String
     val accountsSearchPlaceholder: String
     val accountsSortByDefault: String
-    val accountsSortByQuotaDesc: String
     val accountsSortByQuotaDescActive: String
     val accountsSortChipLabel: String
     val accountsSortByClaudeAvailability: String
@@ -125,9 +121,6 @@ interface AdvancedStrings {
     val overviewRouteUpstreamStatus: String
     val overviewOfficialDirect: String
     fun overviewCustomUpstreamSummary(providerCount: Int, modelCount: Int): String
-    fun overviewSourceInUse(sources: String): String
-    val overviewActiveAccountBadge: String
-    val overviewSyncingQuotas: String
 
     // Notices & ViewModel Messages
     val noticeAuthLinkCopied: String
@@ -180,8 +173,6 @@ interface AdvancedStrings {
 
     // Other UI Components & Relative Times
     val settingsAccountAndAppCardTitle: String
-    val accountsFiveHourLabel: String
-    val accountsWeeklyLabel: String
     val timeNeverRefreshed: String
     val timeJustNow: String
     fun timeMinutesAgo(min: Long): String
@@ -209,7 +200,6 @@ object AdvancedStringsZh : AdvancedStrings {
     override val accountsSwitchRememberChoice = "记住本次选择"
     override val accountsSwitching = "正在切换..."
     override val accountsSwitchConfirmRestart = "确定并重启"
-    override val accountsSwitchConfirmLaunch = "确定并启动"
     override val accountsSwitchConfirm = "确定切换"
     override val accountsSwitchTargetIde = "Antigravity IDE"
     override val accountsSwitchTargetAppCli = "Antigravity App & CLI"
@@ -222,8 +212,6 @@ object AdvancedStringsZh : AdvancedStrings {
     override val accountsSwitchAutoRestartSubtitle = "检测到目标应用正在运行，切号后自动重启生效；取消则仅写入凭据"
 
     override val hotSwitchTaskAlreadyRunning = "已有账号切换任务正在执行，请稍后再试"
-    override val hotSwitchIdeNotApplied = "IDE 账号尚未生效"
-    override val hotSwitchNotAllTargetsApplied = "账号尚未在所有目标应用生效"
 
     // Quota Auto-Refresh Dialog
     override val quotaRefreshTitle = "配额自动刷新频率"
@@ -286,7 +274,6 @@ object AdvancedStringsZh : AdvancedStrings {
     override val quotaWindowGeneral = "周期额度"
     override val accountsSearchPlaceholder = "按邮箱快速检索..."
     override val accountsSortByDefault = "默认排序"
-    override val accountsSortByQuotaDesc = "按账号剩余配额从高到低排序"
     override val accountsSortByQuotaDescActive = "当前按剩余配额从高到低排序"
     override val accountsSortChipLabel = "按配额排序"
     override val accountsSortByClaudeAvailability = "按 Claude 可用性排序"
@@ -328,9 +315,6 @@ object AdvancedStringsZh : AdvancedStrings {
     override fun overviewCustomUpstreamSummary(providerCount: Int, modelCount: Int) =
         "$providerCount 个服务商 · $modelCount 个模型"
 
-    override fun overviewSourceInUse(sources: String) = "$sources 正在使用"
-    override val overviewActiveAccountBadge = "当前生效账号"
-    override val overviewSyncingQuotas = "正在同步配额数据..."
 
     // Notices & ViewModel Messages
     override val noticeAuthLinkCopied = "授权链接已复制到剪贴板"
@@ -392,8 +376,6 @@ object AdvancedStringsZh : AdvancedStrings {
 
     // Other UI Components & Relative Times
     override val settingsAccountAndAppCardTitle = "账号与应用设置"
-    override val accountsFiveHourLabel = "5小时"
-    override val accountsWeeklyLabel = "周"
     override val timeNeverRefreshed = "从未刷新"
     override val timeJustNow = "刚刚更新"
     override fun timeMinutesAgo(min: Long) = "上次刷新 $min 分钟前"
@@ -421,7 +403,6 @@ object AdvancedStringsEn : AdvancedStrings {
     override val accountsSwitchRememberChoice = "Remember selection"
     override val accountsSwitching = "Switching..."
     override val accountsSwitchConfirmRestart = "Confirm & Restart"
-    override val accountsSwitchConfirmLaunch = "Confirm & Launch"
     override val accountsSwitchConfirm = "Confirm Switch"
     override val accountsSwitchTargetIde = "Antigravity IDE"
     override val accountsSwitchTargetAppCli = "Antigravity App & CLI"
@@ -434,8 +415,6 @@ object AdvancedStringsEn : AdvancedStrings {
     override val accountsSwitchAutoRestartSubtitle = "Running host(s) detected. Automatically restart after switch; if unchecked, only updates credentials"
 
     override val hotSwitchTaskAlreadyRunning = "Another account switch task is already running, please try again later"
-    override val hotSwitchIdeNotApplied = "IDE account is not yet active"
-    override val hotSwitchNotAllTargetsApplied = "Account not yet active in all target applications"
 
     // Quota Auto-Refresh Dialog
     override val quotaRefreshTitle = "Quota Auto-Refresh Frequency"
@@ -500,7 +479,6 @@ object AdvancedStringsEn : AdvancedStrings {
     override val quotaWindowGeneral = "Period Quota"
     override val accountsSearchPlaceholder = "Search by email..."
     override val accountsSortByDefault = "Default Order"
-    override val accountsSortByQuotaDesc = "Sort by remaining quota (High to Low)"
     override val accountsSortByQuotaDescActive = "Currently sorted by quota"
     override val accountsSortChipLabel = "Sort by Quota"
     override val accountsSortByClaudeAvailability = "Sort by Claude Availability"
@@ -542,9 +520,6 @@ object AdvancedStringsEn : AdvancedStrings {
     override fun overviewCustomUpstreamSummary(providerCount: Int, modelCount: Int) =
         "$providerCount providers · $modelCount models"
 
-    override fun overviewSourceInUse(sources: String) = "$sources in use"
-    override val overviewActiveAccountBadge = "Active Account"
-    override val overviewSyncingQuotas = "Syncing quota data..."
 
     // Notices & ViewModel Messages
     override val noticeAuthLinkCopied = "Authorization link copied to clipboard"
@@ -608,8 +583,6 @@ object AdvancedStringsEn : AdvancedStrings {
 
     // Other UI Components & Relative Times
     override val settingsAccountAndAppCardTitle = "Accounts & Applications"
-    override val accountsFiveHourLabel = "5h"
-    override val accountsWeeklyLabel = "Weekly"
     override val timeNeverRefreshed = "Never synced"
     override val timeJustNow = "Just now"
     override fun timeMinutesAgo(min: Long) = "Synced $min min ago"

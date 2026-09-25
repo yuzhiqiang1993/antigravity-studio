@@ -387,7 +387,6 @@ object UsageAggregator {
             dateRangeTo = resolvedToDate?.toString().orEmpty(),
             dailyBuckets = sortedDaily,
             hourlyBuckets = sortedHourly,
-            weekdayBuckets = emptyList(),
             monthlyBuckets = sortedMonthly,
             modelBuckets = sortedModels,
             sourceBuckets = sortedSources,

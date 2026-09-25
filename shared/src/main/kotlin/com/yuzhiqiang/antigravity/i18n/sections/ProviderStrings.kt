@@ -92,8 +92,6 @@ interface ProviderStrings {
     val providerBatchOutputTitle: String
     fun providerIncompleteWarningMessage(count: Int): String
     val providerTokenLimitRequiredPrompt: String
-    val providerBatchApplyPrompt: String
-
 }
 
 object ProviderStringsZh : ProviderStrings {
@@ -188,8 +186,6 @@ object ProviderStringsZh : ProviderStrings {
     override val providerBatchOutputTitle = "批量设置最大输出限制 (Tokens)"
     override fun providerIncompleteWarningMessage(count: Int) = "选中的模型中有 $count 个尚未配置模型上下文或最大输出限制，请完善后保存。"
     override val providerTokenLimitRequiredPrompt = "已选模型必须完整配置模型上下文与最大输出"
-    override val providerBatchApplyPrompt = "应用到所选模型"
-
 }
 
 object ProviderStringsEn : ProviderStrings {
@@ -285,6 +281,4 @@ object ProviderStringsEn : ProviderStrings {
     override val providerBatchOutputTitle = "Batch Set Max Output Limit (Tokens)"
     override fun providerIncompleteWarningMessage(count: Int) = "$count selected model(s) are missing context window or max output limits. Please configure them before saving."
     override val providerTokenLimitRequiredPrompt = "Selected models must have both context window and max output limits configured."
-    override val providerBatchApplyPrompt = "Apply to Selected Models"
-
 }
