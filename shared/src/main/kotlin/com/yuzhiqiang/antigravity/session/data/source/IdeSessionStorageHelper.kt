@@ -112,11 +112,7 @@ internal object IdeSessionStorageHelper {
                     val blob = existingBlob
                     if (blob != null && blob.isNotEmpty()) {
                         val cleanPath = WorkspacePathUtils.sanitizeWorkspacePath(newWorkspacePath)
-                        val newUri = if (newWorkspacePath.startsWith("file://") || newWorkspacePath.startsWith("vscode-remote://") || newWorkspacePath.startsWith("ssh://")) {
-                            newWorkspacePath
-                        } else {
-                            "file://$cleanPath"
-                        }
+                        val newUri = WorkspacePathUtils.toFileUri(newWorkspacePath)
                         val dir = File(cleanPath).takeIf { it.exists() && it.isDirectory }
                         val updatedBlob = com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService.updateTrajectoryMetadataBlob(blob, newUri, dir)
                         conn.prepareStatement("UPDATE trajectory_metadata_blob SET data = ? WHERE id = 'main'").use { pstmt ->

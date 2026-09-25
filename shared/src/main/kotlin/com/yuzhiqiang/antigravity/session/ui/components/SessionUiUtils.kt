@@ -7,6 +7,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import com.yuzhiqiang.antigravity.session.data.source.SessionTitleGenerator
+import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.ui.utils.formatLastRefreshedText
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -84,9 +85,10 @@ fun cleanDisplayTitle(
  * 路径紧凑格式化（将长用户根目录替换为 ~，便于在桌面紧凑空间中展示）
  */
 fun formatDisplayPath(rawPath: String): String {
-    val clean = rawPath.removePrefix("file://")
-    val userHome = System.getProperty("user.home") ?: ""
-    return if (userHome.isNotBlank() && clean.startsWith(userHome)) {
+    val clean = WorkspacePathUtils.sanitizeWorkspacePath(rawPath)
+    val rawUserHome = System.getProperty("user.home") ?: ""
+    val userHome = rawUserHome.replace('\\', '/').trimEnd('/')
+    return if (userHome.isNotBlank() && clean.startsWith(userHome, ignoreCase = true)) {
         "~" + clean.substring(userHome.length)
     } else {
         clean

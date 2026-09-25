@@ -140,7 +140,7 @@ internal fun WorkspaceFilterDropdown(
             compareByDescending<String> { ws ->
                 workspaceSessionCounts[WorkspacePathUtils.sanitizeWorkspacePath(ws)] ?: 0
             }.thenBy { ws ->
-                File(ws.removePrefix("file://")).name.lowercase()
+                File(WorkspacePathUtils.sanitizeWorkspacePath(ws)).name.lowercase()
             }
         )
     }
@@ -151,7 +151,7 @@ internal fun WorkspaceFilterDropdown(
         } else {
             val q = searchQuery.trim().lowercase()
             sortedWorkspaces.filter { ws ->
-                val name = File(ws.removePrefix("file://")).name.lowercase()
+                val name = File(WorkspacePathUtils.sanitizeWorkspacePath(ws)).name.lowercase()
                 val path = ws.lowercase()
                 name.contains(q) || path.contains(q)
             }
@@ -277,7 +277,7 @@ internal fun WorkspaceFilterDropdown(
                 } else {
                     filteredWorkspaces.forEach { ws ->
                         val cleanWs = WorkspacePathUtils.sanitizeWorkspacePath(ws)
-                        val wsName = File(ws.removePrefix("file://")).name.ifBlank { ws }
+                        val wsName = File(cleanWs).name.ifBlank { ws }
                         val displayPath = formatDisplayPath(ws)
                         val count = workspaceSessionCounts[cleanWs] ?: 0
                         val isSelected = cleanCurrentWs == cleanWs

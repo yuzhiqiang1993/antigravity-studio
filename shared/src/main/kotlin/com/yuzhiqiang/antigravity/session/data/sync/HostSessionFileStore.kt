@@ -99,11 +99,7 @@ object HostSessionFileStore {
         if (!summaryFile.exists() || !summaryFile.isFile || summaryFile.length() <= 0L) return false
 
         val cleanPath = WorkspacePathUtils.sanitizeWorkspacePath(newWorkspacePath)
-        val newUri = if (newWorkspacePath.startsWith("file://") || newWorkspacePath.startsWith("vscode-remote://") || newWorkspacePath.startsWith("ssh://")) {
-            newWorkspacePath
-        } else {
-            "file://$cleanPath"
-        }
+        val newUri = WorkspacePathUtils.toFileUri(newWorkspacePath)
         val dir = File(cleanPath).takeIf { it.exists() && it.isDirectory }
 
         return try {
@@ -255,11 +251,7 @@ object HostSessionFileStore {
         if (stateDbFile == null || !stateDbFile.exists() || !stateDbFile.isFile) return false
 
         val cleanPath = WorkspacePathUtils.sanitizeWorkspacePath(newWorkspacePath)
-        val newUri = if (newWorkspacePath.startsWith("file://") || newWorkspacePath.startsWith("vscode-remote://") || newWorkspacePath.startsWith("ssh://")) {
-            newWorkspacePath
-        } else {
-            "file://$cleanPath"
-        }
+        val newUri = WorkspacePathUtils.toFileUri(newWorkspacePath)
         val dir = File(cleanPath).takeIf { it.exists() && it.isDirectory }
 
         return try {

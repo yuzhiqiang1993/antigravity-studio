@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.i18n.strings
+import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
 import com.yuzhiqiang.antigravity.session.domain.model.copyText
@@ -221,7 +222,7 @@ fun CompactSessionCard(
                                         icon = Icons.AutoMirrored.Outlined.OpenInNew,
                                         tooltip = s.sessionsOpenWorkspace,
                                         onClick = {
-                                            val cleanPath = session.workspacePath.removePrefix("file://")
+                                            val cleanPath = WorkspacePathUtils.sanitizeWorkspacePath(session.workspacePath)
                                             val file = File(cleanPath)
                                             val parent = file.parentFile
                                             if (file.exists()) {

@@ -40,6 +40,26 @@ object WorkspacePathUtils {
         return cleaned.trimEnd('/')
     }
 
+    /**
+     * 将本地路径或已有 URI 转换为合规的标准 file:// 协议 URI（遵循 RFC 8089 规范）：
+     * 1. 保持 vscode-remote://、ssh:// 等远程协议原样；
+     * 2. 对本地路径统一清洗；
+     * 3. 针对 Unix/macOS 路径（如 /Users/foo）生成 3 个斜杠：file:///Users/foo；
+     * 4. 针对 Windows 盘符路径（如 C:/foo）生成 3 个斜杠：file:///C:/foo（杜绝 2 个斜杠被 VS Code 误判为 UNC 共享主机名）。
+     */
+    fun toFileUri(path: String): String {
+        if (path.isBlank()) return ""
+        val trimmed = path.trim()
+        if (trimmed.startsWith("vscode-remote://", ignoreCase = true) ||
+            trimmed.startsWith("ssh://", ignoreCase = true)
+        ) {
+            return trimmed
+        }
+        val sanitized = sanitizeWorkspacePath(trimmed)
+        if (sanitized.isBlank()) return ""
+        return if (sanitized.startsWith("/")) "file://$sanitized" else "file:///$sanitized"
+    }
+
     const val UNCATEGORIZED_WORKSPACE_KEY = "未归类工作区"
 
     /**
