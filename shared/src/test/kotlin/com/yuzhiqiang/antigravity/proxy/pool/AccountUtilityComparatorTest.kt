@@ -128,16 +128,16 @@ class AccountUtilityComparatorTest {
             nowEpochSecondsProvider = { fixedNow }
         )
 
-        // 冲刺号 (Tier 2) 应排在满额号 (Tier 3) 之前
+        // 冲刺号 (Tier 2) 应排在满额尾声号之前
         val diffSprintVsFull = comparator.compare(accSprint, accFull)
-        assertTrue(diffSprintVsFull < 0, "临期冲刺号 (30%, 15m) 必须优先于满额账号 (100%, 5m)")
+        assertTrue(diffSprintVsFull < 0, "临期冲刺号 (30%, 15m) 必须优先于尾声满额账号 (100%, 5m)")
 
-        // 在常规梯队中，满额号 (100%) 额度高于充裕号 (80%)
-        val diffFullVsAbundant = comparator.compare(accFull, accAbundant)
-        assertTrue(diffFullVsAbundant < 0, "满额账号 (100%) 在常规梯队中优先于充裕号 (80%)")
+        // 平滑无阻断模型下：4h 待抢救的充裕号 (80%, 得分 5.55e-5) 优先于 5m 尾声满额号 (重置在即且本来就是满的)
+        val diffAbundantVsFull = comparator.compare(accAbundant, accFull)
+        assertTrue(diffAbundantVsFull < 0, "4h 充裕待消耗号 (80%) 优先于 5m 尾声满额号")
 
         val sorted = listOf(accAbundant, accSprint, accFull).sortedWith(comparator)
-        assertEquals(listOf(accSprint, accFull, accAbundant), sorted)
+        assertEquals(listOf(accSprint, accAbundant, accFull), sorted)
     }
 
     @Test
@@ -331,18 +331,261 @@ class AccountUtilityComparatorTest {
 
         // 验证两两比较
         assertTrue(comparator.compare(accXeon, accWork) < 0, "173m/98% 必须优先于 179m/98%")
-        assertTrue(comparator.compare(accWork, accLowUrgent) < 0, "179m/98% 紧迫得分远高于 173m/10%")
-        assertTrue(comparator.compare(accLowUrgent, accFar) < 0, "173m/10% 处于 3h 临期冲刺，优先于 299m 远期号")
-        assertTrue(comparator.compare(accFar, accUnactivated) < 0, "远期 100% 满额号优先于未激活号（开辟新时钟）")
+        assertTrue(comparator.compare(accWork, accFar) < 0, "179m/98% (9.12e-5) 紧迫得分高于 299m/100% (5.57e-5)")
+        assertTrue(comparator.compare(accFar, accLowUrgent) < 0, "299m/100% (5.57e-5) 紧迫得分高于 173m/10% (0.96e-5)")
+        assertTrue(comparator.compare(accLowUrgent, accUnactivated) < 0, "倒计时在走的号优先于未激活号（开辟新时钟）")
 
-        // 验证整体排序
+        // 验证整体排序（单调平滑递减）
         val inputList = listOf(accUnactivated, accFar, accLowUrgent, accWork, accXeon)
         val sorted = inputList.sortedWith(comparator)
         assertEquals(
-            listOf(accXeon, accWork, accLowUrgent, accFar, accUnactivated),
+            listOf(accXeon, accWork, accFar, accLowUrgent, accUnactivated),
             sorted,
             "多账号真实场景下，排序必须严格符合配额最大化利用的最优解"
         )
     }
+
+    @Test
+    fun testWeeklyExcessiveDepletionProtection() {
+        val accHollow = createAccount("hollow", "hollow@example.com")
+        val accSolid = createAccount("solid", "solid@example.com")
+
+        // accHollow: 5h 剩余 90%，但周配额已被严重透支仅剩 10% (4 天重置)；倒计时 60 分钟 (3600s)
+        val snapHollow = createSnapshot(
+            account = accHollow,
+            fiveHourPct = 90,
+            fiveHourResetSeconds = 60 * 60L,
+            weeklyPct = 10,
+            weeklyResetSeconds = 4 * 24 * 3600L
+        )
+
+        // accSolid: 5h 剩余 60%，周配额充裕 90% (4 天重置)；倒计时 60 分钟 (3600s)
+        val snapSolid = createSnapshot(
+            account = accSolid,
+            fiveHourPct = 60,
+            fiveHourResetSeconds = 60 * 60L,
+            weeklyPct = 90,
+            weeklyResetSeconds = 4 * 24 * 3600L
+        )
+
+        val comparator = AccountUtilityComparator(
+            quotas = mapOf(accHollow.id to snapHollow, accSolid.id to snapSolid),
+            family = "gemini",
+            nowEpochSecondsProvider = { fixedNow }
+        )
+
+        // 周配额相差 80% (>= 20%)，周配额充裕的 accSolid 胜出，防止单号周预算被过度透支
+        val diff = comparator.compare(accSolid, accHollow)
+        assertTrue(diff < 0, "周配额严重透支保护生效：周配额充裕号 (90%) 优先于过度透支号 (10% 周配额)")
+
+        val sorted = listOf(accHollow, accSolid).sortedWith(comparator)
+        assertEquals(listOf(accSolid, accHollow), sorted)
+    }
+
+    @Test
+    fun testNoDimensionalTruncationWhenWeeklyQuotaIsSufficient() {
+        val accHigh5h = createAccount("high_5h", "high5h@example.com")
+        val accLow5h = createAccount("low_5h", "low5h@example.com")
+
+        // 两个账号周配额相近 (10% vs 12%)，未触发透支保护
+        // 关键物理事实：周额度的 10% 对应绝对量往往相当于 5h 额度的 80%~100%，足以支撑 5h 消耗！
+        // 此时 5h 紧迫度绝不能被周配额百分比粗暴截断为 10%！
+        val snapHigh = createSnapshot(
+            account = accHigh5h,
+            fiveHourPct = 90,
+            fiveHourResetSeconds = 60 * 60L,
+            weeklyPct = 10,
+            weeklyResetSeconds = 4 * 24 * 3600L
+        )
+
+        val snapLow = createSnapshot(
+            account = accLow5h,
+            fiveHourPct = 40,
+            fiveHourResetSeconds = 60 * 60L,
+            weeklyPct = 12,
+            weeklyResetSeconds = 4 * 24 * 3600L
+        )
+
+        val comparator = AccountUtilityComparator(
+            quotas = mapOf(accHigh5h.id to snapHigh, accLow5h.id to snapLow),
+            family = "gemini",
+            nowEpochSecondsProvider = { fixedNow }
+        )
+
+        // 5h 90% 的账号在 60 分钟内有更多 5h 配额待抢救，得分 0.90/3600 > 0.40/3600，胜出！
+        val diff = comparator.compare(accHigh5h, accLow5h)
+        assertTrue(diff < 0, "消除无量纲截断：周配额相近时，5h 90% 账号按真实 5h 配额抢跑，优先于 5h 40% 账号")
+
+        val sorted = listOf(accLow5h, accHigh5h).sortedWith(comparator)
+        assertEquals(listOf(accHigh5h, accLow5h), sorted)
+    }
+
+    @Test
+    fun testWeeklyResetTimeTieBreakerWhenFiveHourStatusTied() {
+        val accWeeklySooner = createAccount("sooner", "sooner@example.com")
+        val accWeeklyLater = createAccount("later", "later@example.com")
+
+        // 两个账号 5h 状态完全一致：98% 满额，还剩 173 分钟重置
+        // 但 accWeeklySooner 离周重置仅剩 36 小时 (1.5 天)
+        val snapSooner = createSnapshot(
+            account = accWeeklySooner,
+            fiveHourPct = 98,
+            fiveHourResetSeconds = 173 * 60L,
+            weeklyPct = 85,
+            weeklyResetSeconds = 36 * 3600L
+        )
+
+        // accWeeklyLater 离周重置还有 144 小时 (6 天)
+        val snapLater = createSnapshot(
+            account = accWeeklyLater,
+            fiveHourPct = 98,
+            fiveHourResetSeconds = 173 * 60L,
+            weeklyPct = 85,
+            weeklyResetSeconds = 144 * 3600L
+        )
+
+        val comparator = AccountUtilityComparator(
+            quotas = mapOf(accWeeklySooner.id to snapSooner, accWeeklyLater.id to snapLater),
+            family = "gemini",
+            nowEpochSecondsProvider = { fixedNow }
+        )
+
+        val diff = comparator.compare(accWeeklySooner, accWeeklyLater)
+        assertTrue(diff < 0, "5h 得分打平时，周重置更早到来 (1.5天 vs 6天) 的账号优先抢救周配额")
+
+        val sorted = listOf(accWeeklyLater, accWeeklySooner).sortedWith(comparator)
+        assertEquals(listOf(accWeeklySooner, accWeeklyLater), sorted)
+    }
+
+    @Test
+    fun testDynamicModelFamilySeparation() {
+        val accClaudeDeadGeminiHealth = createAccount("acc1", "acc1@example.com", claudeStatus = ClaudeStatus.RATE_LIMITED)
+        val accClaudeHealthGeminiUrgent = createAccount("acc2", "acc2@example.com", claudeStatus = ClaudeStatus.AVAILABLE)
+
+        // acc1: Gemini 80% (4h 重置，非临期)；Claude 2% (10m 重置，濒死)
+        val snap1 = createMultiFamilySnapshot(
+            account = accClaudeDeadGeminiHealth,
+            gemini5hPct = 80,
+            gemini5hResetSeconds = 4 * 3600L,
+            geminiWeeklyPct = 90,
+            geminiWeeklyResetSeconds = 3 * 24 * 3600L,
+            claude5hPct = 2,
+            claude5hResetSeconds = 10 * 60L,
+            claudeWeeklyPct = 2,
+            claudeWeeklyResetSeconds = 3 * 24 * 3600L
+        )
+
+        // acc2: Gemini 90% (2h 重置，处于 3h 临期冲刺)；Claude 95% (4h 重置，健康充裕)
+        val snap2 = createMultiFamilySnapshot(
+            account = accClaudeHealthGeminiUrgent,
+            gemini5hPct = 90,
+            gemini5hResetSeconds = 2 * 3600L,
+            geminiWeeklyPct = 90,
+            geminiWeeklyResetSeconds = 3 * 24 * 3600L,
+            claude5hPct = 95,
+            claude5hResetSeconds = 4 * 3600L,
+            claudeWeeklyPct = 95,
+            claudeWeeklyResetSeconds = 3 * 24 * 3600L
+        )
+
+        val quotas = mapOf(accClaudeDeadGeminiHealth.id to snap1, accClaudeHealthGeminiUrgent.id to snap2)
+
+        // 场景 1：当前请求为 Gemini 模型
+        val geminiComparator = AccountUtilityComparator(
+            quotas = quotas,
+            family = "gemini",
+            nowEpochSecondsProvider = { fixedNow }
+        )
+        // 在 Gemini 模式下：acc2 (Gemini 90%, 2h 临期) 必须优先于 acc1 (Gemini 80%, 4h)
+        // 且 acc1 的 Claude 濒死绝对不能影响其参与 Gemini 调度！
+        val diffGemini = geminiComparator.compare(accClaudeHealthGeminiUrgent, accClaudeDeadGeminiHealth)
+        assertTrue(diffGemini < 0, "Gemini 请求下只看 Gemini：2h 临期号 (acc2) 优先于 4h 号 (acc1)，且不被 Claude 濒死误杀")
+
+        // 场景 2：当前请求为 Claude 模型
+        val claudeComparator = AccountUtilityComparator(
+            quotas = quotas,
+            family = "claude",
+            nowEpochSecondsProvider = { fixedNow }
+        )
+        // 在 Claude 模式下：acc1 的 Claude 配额仅 2% 且 RATE_LIMITED，必须被严格排在最后！acc2 胜出
+        val diffClaude = claudeComparator.compare(accClaudeHealthGeminiUrgent, accClaudeDeadGeminiHealth)
+        assertTrue(diffClaude < 0, "Claude 请求下只看 Claude：Claude 濒死账号必须排在最后")
+    }
+
+    private fun createMultiFamilySnapshot(
+        account: AccountInfo,
+        gemini5hPct: Int,
+        gemini5hResetSeconds: Long? = null,
+        geminiWeeklyPct: Int? = null,
+        geminiWeeklyResetSeconds: Long? = null,
+        claude5hPct: Int? = null,
+        claude5hResetSeconds: Long? = null,
+        claudeWeeklyPct: Int? = null,
+        claudeWeeklyResetSeconds: Long? = null
+    ): AccountQuotaSnapshot {
+        val groups = mutableListOf<QuotaGroup>()
+        val geminiBuckets = mutableListOf<ModelQuotaInfo>()
+        geminiBuckets.add(
+            ModelQuotaInfo(
+                id = "gemini-5h",
+                displayName = "Gemini 5h",
+                family = "gemini",
+                window = QuotaWindow.FIVE_HOUR,
+                remainingFraction = gemini5hPct / 100.0,
+                percentage = gemini5hPct,
+                resetTimeEpochSeconds = gemini5hResetSeconds?.let { fixedNow + it }
+            )
+        )
+        if (geminiWeeklyPct != null) {
+            geminiBuckets.add(
+                ModelQuotaInfo(
+                    id = "gemini-weekly",
+                    displayName = "Gemini Weekly",
+                    family = "gemini",
+                    window = QuotaWindow.WEEKLY,
+                    remainingFraction = geminiWeeklyPct / 100.0,
+                    percentage = geminiWeeklyPct,
+                    resetTimeEpochSeconds = geminiWeeklyResetSeconds?.let { fixedNow + it }
+                )
+            )
+        }
+        groups.add(QuotaGroup(family = "gemini", label = "Gemini", displayName = "Gemini Group", buckets = geminiBuckets))
+
+        if (claude5hPct != null) {
+            val claudeBuckets = mutableListOf<ModelQuotaInfo>()
+            claudeBuckets.add(
+                ModelQuotaInfo(
+                    id = "claude-5h",
+                    displayName = "Claude 5h",
+                    family = "claude",
+                    window = QuotaWindow.FIVE_HOUR,
+                    remainingFraction = claude5hPct / 100.0,
+                    percentage = claude5hPct,
+                    resetTimeEpochSeconds = claude5hResetSeconds?.let { fixedNow + it }
+                )
+            )
+            if (claudeWeeklyPct != null) {
+                claudeBuckets.add(
+                    ModelQuotaInfo(
+                        id = "claude-weekly",
+                        displayName = "Claude Weekly",
+                        family = "claude",
+                        window = QuotaWindow.WEEKLY,
+                        remainingFraction = claudeWeeklyPct / 100.0,
+                        percentage = claudeWeeklyPct,
+                        resetTimeEpochSeconds = claudeWeeklyResetSeconds?.let { fixedNow + it }
+                    )
+                )
+            }
+            groups.add(QuotaGroup(family = "claude", label = "Claude", displayName = "Claude Group", buckets = claudeBuckets))
+        }
+
+        return AccountQuotaSnapshot(
+            accountId = account.id,
+            email = account.email,
+            groups = groups
+        )
+    }
 }
+
 
