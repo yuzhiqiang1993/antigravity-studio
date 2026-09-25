@@ -43,7 +43,7 @@ internal class OfficialPassthroughForwarder(
         val resolvedModelId = modelId ?: extractPathModelId(path)
         val shouldRecord = isAiChatOrCompletion(path, resolvedModelId) || configStore.currentConfig.collectNonChatLogs
         val compressionDetection = ContextCompressionDetector.detect(rawBody, path)
-        val sessionId = extractSessionId(call, null as CharSequence?) ?: compressionDetection.extractedSessionId
+        val sessionId = extractSessionId(call, rawBody) ?: compressionDetection.extractedSessionId
 
         val incomingAuth = call.request.headers[HttpHeaders.Authorization]
         val incomingToken = incomingAuth?.removePrefix("Bearer ")?.removePrefix("bearer ")?.trim()

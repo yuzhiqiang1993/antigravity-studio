@@ -179,4 +179,94 @@ class StickySessionAccountSelectorTest {
         // 辅助任务绝不能创建绑定
         assertTrue(selector.currentBindings().isEmpty(), "后台辅助轻量任务严禁创建独立会话绑定")
     }
+
+    @Test
+    fun testExclusiveBindingWhenAccountsAreSufficient() {
+        val selector = StickySessionAccountSelector()
+        val accountA = createAccount("acc_a", "a@example.com")
+        val accountB = createAccount("acc_b", "b@example.com")
+        val accountC = createAccount("acc_c", "c@example.com")
+        val allAccounts = listOf(accountA, accountB, accountC)
+
+        val tracker = AccountCooldownTracker()
+        val evaluator = AccountQuotaEvaluator()
+
+        val quotas = mapOf(
+            accountA.id to createSnapshot(accountA, 95),
+            accountB.id to createSnapshot(accountB, 90),
+            accountC.id to createSnapshot(accountC, 85)
+        )
+
+        // 1. 会话 1 (如 App 对话)：应从 3 个空闲账号中独占最优的 accountA
+        val context1 = AccountSelectionContext(
+            allAccounts = allAccounts,
+            effectiveHost = null,
+            config = AccountPoolRelayConfig(enabled = true, strategy = AccountPoolRelayStrategy.STICKY_SESSION),
+            quotas = quotas,
+            effectiveCooldownMs = 60_000L,
+            modelId = "gemini-2.5-pro",
+            sessionId = "session_app_1"
+        )
+        val selected1 = selector.selectAccount(context1, tracker, evaluator)
+        assertEquals(accountA.id, selected1?.id, "会话 1 应独占绑定当时全池最优的账号 A")
+
+        // 2. 会话 2 (如 IDE 对话)：池中还有空闲账号 B 和 C (账号充裕！必须独占！绝不抢 A！)
+        val context2 = context1.copy(sessionId = "session_ide_1")
+        val selected2 = selector.selectAccount(context2, tracker, evaluator)
+        assertEquals(accountB.id, selected2?.id, "账号充裕时，会话 2 必须独占全新的空闲账号 B，绝不与会话 1 挤占账号 A")
+
+        // 3. 会话 3 (又一个新会话)：池中还有空闲账号 C
+        val context3 = context1.copy(sessionId = "session_other_1")
+        val selected3 = selector.selectAccount(context3, tracker, evaluator)
+        assertEquals(accountC.id, selected3?.id, "账号充裕时，会话 3 必须独占全新的空闲账号 C")
+
+        // 4. 验证长效强粘性：切回会话 1 (App 对话) 再次发请求
+        val selected1Again = selector.selectAccount(context1, tracker, evaluator)
+        assertEquals(accountA.id, selected1Again?.id, "切回会话 1 必须 100% 保持在账号 A 上，Prompt Cache 完美命中！")
+
+        // 5. 验证长效强粘性：切回会话 2 (IDE 对话) 再次发请求
+        val selected2Again = selector.selectAccount(context2, tracker, evaluator)
+        assertEquals(accountB.id, selected2Again?.id, "切回会话 2 必须 100% 保持在账号 B 上，IDE 代码库 Cache 完美命中！")
+    }
+
+    @Test
+    fun testGracefulSharingWhenAccountsAreInsufficient() {
+        val selector = StickySessionAccountSelector()
+        val accountA = createAccount("acc_a", "a@example.com")
+        val accountB = createAccount("acc_b", "b@example.com")
+        val allAccounts = listOf(accountA, accountB)
+
+        val tracker = AccountCooldownTracker()
+        val evaluator = AccountQuotaEvaluator()
+
+        val quotas = mapOf(
+            accountA.id to createSnapshot(accountA, 95),
+            accountB.id to createSnapshot(accountB, 90)
+        )
+
+        val baseContext = AccountSelectionContext(
+            allAccounts = allAccounts,
+            effectiveHost = null,
+            config = AccountPoolRelayConfig(enabled = true, strategy = AccountPoolRelayStrategy.STICKY_SESSION),
+            quotas = quotas,
+            effectiveCooldownMs = 60_000L,
+            modelId = "gemini-2.5-pro",
+            sessionId = "s1"
+        )
+
+        // 会话 1 独占 A，会话 2 独占 B
+        val s1 = selector.selectAccount(baseContext.copy(sessionId = "s1"), tracker, evaluator)
+        val s2 = selector.selectAccount(baseContext.copy(sessionId = "s2"), tracker, evaluator)
+        assertEquals(accountA.id, s1?.id)
+        assertEquals(accountB.id, s2?.id)
+
+        // 会话 3 到来：此时所有账号已被绑定，账号不够用！退化为在绑定数最少的账号中按评分挑最优 (A 评分高于 B)
+        val s3 = selector.selectAccount(baseContext.copy(sessionId = "s3"), tracker, evaluator)
+        assertEquals(accountA.id, s3?.id, "账号不足时，平滑分摊到评分最高的账号 A")
+
+        // 会话 4 到来：此时 A 绑了 2 个，B 绑了 1 个，B 的绑定数更少，分给 B
+        val s4 = selector.selectAccount(baseContext.copy(sessionId = "s4"), tracker, evaluator)
+        assertEquals(accountB.id, s4?.id, "账号不足时，平滑分摊到当前绑定数最少的账号 B")
+    }
 }
+
