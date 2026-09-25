@@ -130,6 +130,30 @@ fun StudioAccountCard(
     val isStickyBound = isEffectiveSticky && effectiveBoundCount > 0
     val isStickyIdle = isEffectiveSticky && isInPool && effectiveBoundCount == 0
 
+    val activeHostLabel = when {
+        isDualActive -> "IDE & App"
+        isIdeActive -> "IDE"
+        effectiveAppCliActive -> "App & CLI"
+        else -> null
+    }
+
+    val tier: AccountTier = when {
+        quotaSnapshot?.tier == AccountTier.ULTRA ||
+                quotaSnapshot?.tierName?.contains("ultra", ignoreCase = true) == true ||
+                account.profile.tier == AccountTier.ULTRA -> AccountTier.ULTRA
+
+        quotaSnapshot?.tier == AccountTier.ENTERPRISE ||
+                quotaSnapshot?.tierName?.contains("enterprise", ignoreCase = true) == true ||
+                account.profile.tier == AccountTier.ENTERPRISE -> AccountTier.ENTERPRISE
+
+        quotaSnapshot?.tier == AccountTier.PRO ||
+                quotaSnapshot?.isPro == true ||
+                quotaSnapshot?.tierName?.contains("pro", ignoreCase = true) == true ||
+                account.profile.tier == AccountTier.PRO -> AccountTier.PRO
+
+        else -> AccountTier.FREE
+    }
+
     // 1. 卡片整体背景 (与全局所有页面卡片严格保持一致)
     val targetCardBg = StudioGlassTokens.cardBackgroundColor(isDark)
 
@@ -272,18 +296,18 @@ fun StudioAccountCard(
             verticalArrangement = Arrangement.spacedBy(StudioDesignTokens.Padding.spaceBetweenRows)
         ) {
 
-            // 1. 顶部身份行: [邮箱] [当前激活] [PRO/FREE]
+            // 1. 顶部身份行: [邮箱 (左)] + [状态徽章组 (右)]
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // 左侧：邮箱地址 (占据剩余宽度)
                 val emailInteractionSource = remember { MutableInteractionSource() }
                 val isEmailHovered by emailInteractionSource.collectIsHoveredAsState()
 
                 Row(
                     modifier = Modifier.weight(1f, fill = false).padding(end = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     StudioTooltip(
@@ -296,7 +320,7 @@ fun StudioAccountCard(
                                 .clip(RoundedCornerShape(StudioDesignTokens.CornerRadius.xs))
                                 .background(
                                     if (isEmailHovered) {
-                                        MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.10f else 0.06f)
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.05f)
                                     } else {
                                         Color.Transparent
                                     }
@@ -310,7 +334,7 @@ fun StudioAccountCard(
                                         onCopyEmail?.invoke()
                                     }
                                 }
-                                .padding(start = 0.dp, end = 6.dp, top = 2.dp, bottom = 2.dp)
+                                .padding(horizontal = 2.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = displayEmail,
@@ -327,41 +351,47 @@ fun StudioAccountCard(
                     }
                 }
 
-                // 右侧状态徽章组
+                // 右侧状态与属性徽章组 (极致紧凑排版)
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(3.5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val activeHostLabel = when {
-                        isDualActive -> "IDE & App & CLI"
-                        isIdeActive -> "IDE"
-                        effectiveAppCliActive -> "App & CLI"
-                        else -> null
-                    }
+                    // 1. 宿主激活徽章 (IDE / App & CLI)
                     if (activeHostLabel != null) {
                         val hostBadgeStyle = StudioBadgeColors.hostBadge(
                             isDualActive = isDualActive,
                             isIdeActive = isIdeActive,
                             isDark = isDark
                         )
-                        Surface(
-                            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                            color = hostBadgeStyle.bg,
-                            border = if (hostBadgeStyle.border != Color.Transparent) BorderStroke(
-                                1.dp,
-                                hostBadgeStyle.border
-                            ) else null
+                        val hostTooltip = when {
+                            isDualActive -> "已同时激活至 IDE、桌面端 App 与 CLI"
+                            isIdeActive -> "当前激活至 IDE"
+                            effectiveAppCliActive -> "当前激活至 Desktop App 与 CLI"
+                            else -> null
+                        }
+                        StudioTooltip(
+                            text = hostTooltip ?: activeHostLabel,
+                            positioning = TooltipAnchorPosition.Below
                         ) {
-                            Text(
-                                text = activeHostLabel,
-                                fontSize = StudioDesignTokens.TextSize.badge,
-                                fontWeight = FontWeight.Bold,
-                                color = hostBadgeStyle.text,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                color = hostBadgeStyle.bg,
+                                border = if (hostBadgeStyle.border != Color.Transparent) BorderStroke(
+                                    1.dp,
+                                    hostBadgeStyle.border
+                                ) else null
+                            ) {
+                                Text(
+                                    text = activeHostLabel,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = hostBadgeStyle.text,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                )
+                            }
                         }
 
-                        // 宿主仅在主备接力模式下因额度不足被接力代跑时，展示独立的挂起状态 Tag
+                        // 挂起状态
                         if (effectiveHostSuspended) {
                             val suspendedBadgeStyle = StudioBadgeColors.suspendedBadge(isDark)
                             StudioTooltip(
@@ -375,188 +405,53 @@ fun StudioAccountCard(
                                 ) {
                                     Text(
                                         text = s.accountsBadgeSuspended,
-                                        fontSize = StudioDesignTokens.TextSize.badge,
+                                        fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = suspendedBadgeStyle.text,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        // 负载均衡下，若宿主主账号也参与全池协同轮询，展示均衡池徽章
-                        if (isEffectiveRoundRobin && isInPool) {
-                            StudioTooltip(
-                                text = s.accountsBadgeRoundRobinPoolTooltip,
-                                positioning = TooltipAnchorPosition.Below
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.50f else 0.70f),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Autorenew,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(10.dp)
-                                        )
-                                        Text(
-                                            text = s.accountsBadgeRoundRobinPool,
-                                            fontSize = StudioDesignTokens.TextSize.badge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // 会话隔离下，若宿主主账号也分配绑定了会话，一并展示绑定会话数
-                        if (isEffectiveSticky && effectiveBoundCount > 0) {
-                            SessionBoundBadge(
-                                boundSessions = boundSessions,
-                                boundSessionCount = effectiveBoundCount,
-                                isDark = isDark,
-                                onNavigateToSession = onNavigateToSession,
-                                s = s
-                            )
-                        }
-                    }
-
-                    if (activeHostLabel == null) {
-                        when {
-                            isRealFailoverServing -> {
-                                val servingBadgeStyle = StudioBadgeColors.relayServingBadge(isDark)
-                                Surface(
-                                    shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                                    color = servingBadgeStyle.bg,
-                                    border = BorderStroke(1.dp, servingBadgeStyle.border)
-                                ) {
-                                    Text(
-                                        text = s.accountsBadgeRelayServing,
-                                        fontSize = StudioDesignTokens.TextSize.badge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = servingBadgeStyle.text,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                            isRoundRobinPoolMember -> {
-                                StudioTooltip(
-                                    text = s.accountsBadgeRoundRobinPoolTooltip,
-                                    positioning = TooltipAnchorPosition.Below
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.50f else 0.70f),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Autorenew,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(10.dp)
-                                            )
-                                            Text(
-                                                text = s.accountsBadgeRoundRobinPool,
-                                                fontSize = StudioDesignTokens.TextSize.badge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            isEffectiveSticky -> {
-                                if (effectiveBoundCount > 0) {
-                                    SessionBoundBadge(
-                                        boundSessions = boundSessions,
-                                        boundSessionCount = effectiveBoundCount,
-                                        isDark = isDark,
-                                        onNavigateToSession = onNavigateToSession,
-                                        s = s
-                                    )
-                                }
-                            }
-                            relayStandbyLabel != null -> {
-                                val standbyBadgeStyle = StudioBadgeColors.relayStandbyBadge(isDark)
-                                Surface(
-                                    shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                                    color = standbyBadgeStyle.bg,
-                                    border = BorderStroke(1.dp, standbyBadgeStyle.border)
-                                ) {
-                                    Text(
-                                        text = relayStandbyLabel,
-                                        fontSize = StudioDesignTokens.TextSize.badge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = standbyBadgeStyle.text,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
                                     )
                                 }
                             }
                         }
                     }
 
+                    // 2. 负载均衡池徽章
+                    if (isEffectiveRoundRobin && isInPool) {
+                        RoundRobinPoolBadge(isDark = isDark, s = s)
+                    }
+
+                    // 3. 会话绑定徽章 (🔗 1 个会话)
+                    if (isEffectiveSticky && effectiveBoundCount > 0) {
+                        SessionBoundBadge(
+                            boundSessions = boundSessions,
+                            boundSessionCount = effectiveBoundCount,
+                            isDark = isDark,
+                            onNavigateToSession = onNavigateToSession,
+                            s = s
+                        )
+                    }
+
+                    // 4. 接力中服务态 (非宿主)
+                    if (isRealFailoverServing && activeHostLabel == null) {
+                        RelayServingBadge(isDark = isDark, s = s)
+                    }
+
+                    // 5. 待命候补
+                    if (relayStandbyLabel != null && activeHostLabel == null) {
+                        RelayStandbyBadge(label = relayStandbyLabel, isDark = isDark)
+                    }
+
+                    // 6. 专属代理微徽章
                     if (account.proxyConfig?.isValid() == true) {
-                        val proxy = account.proxyConfig
-                        val proxyBadgeStyle = StudioBadgeColors.hostBadge(isDualActive = false, isIdeActive = true, isDark = isDark)
-                        StudioTooltip(text = "${s.accountsProxyConfigTitle}: ${proxy.protocol.name}://${proxy.host}:${proxy.port}") {
-                            Surface(
-                                shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-                                color = proxyBadgeStyle.bg,
-                                border = BorderStroke(1.dp, proxyBadgeStyle.border),
-                                modifier = if (onConfigureProxy != null) Modifier.clickable { onConfigureProxy() } else Modifier
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Dns,
-                                        contentDescription = null,
-                                        tint = proxyBadgeStyle.text,
-                                        modifier = Modifier.size(10.dp)
-                                    )
-                                    Text(
-                                        text = "${proxy.protocol.name} ${proxy.port}",
-                                        fontSize = StudioDesignTokens.TextSize.badge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = proxyBadgeStyle.text
-                                    )
-                                }
-                            }
-                        }
+                        ProxyConfigBadge(
+                            proxy = account.proxyConfig,
+                            isDark = isDark,
+                            s = s,
+                            onConfigureProxy = onConfigureProxy
+                        )
                     }
 
-                    val tier: AccountTier = when {
-                        quotaSnapshot?.tier == AccountTier.ULTRA ||
-                                quotaSnapshot?.tierName?.contains("ultra", ignoreCase = true) == true ||
-                                account.profile.tier == AccountTier.ULTRA -> AccountTier.ULTRA
-
-                        quotaSnapshot?.tier == AccountTier.ENTERPRISE ||
-                                quotaSnapshot?.tierName?.contains("enterprise", ignoreCase = true) == true ||
-                                account.profile.tier == AccountTier.ENTERPRISE -> AccountTier.ENTERPRISE
-
-                        quotaSnapshot?.tier == AccountTier.PRO ||
-                                quotaSnapshot?.isPro == true ||
-                                quotaSnapshot?.tierName?.contains("pro", ignoreCase = true) == true ||
-                                account.profile.tier == AccountTier.PRO -> AccountTier.PRO
-
-                        else -> AccountTier.FREE
-                    }
-
+                    // 7. 账号订阅级别 (Ultra, Pro, Enterprise, Free)
                     val tierBadgeStyle = StudioBadgeColors.tierBadge(tier, isDark)
                     val badgeLabel = when (tier) {
                         AccountTier.ULTRA -> "Ultra"
@@ -575,13 +470,13 @@ fun StudioAccountCard(
                     ) {
                         Text(
                             text = badgeLabel,
-                            fontSize = StudioDesignTokens.TextSize.badge,
-                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.1.sp,
                             color = tierBadgeStyle.text,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
                         )
                     }
-
                 }
             }
 
@@ -908,7 +803,7 @@ private fun servingBorder(
 }
 
 /**
- * 账号卡片右上角绑定的会话徽章（支持悬浮展示会话标题与点击跳转到会话管理高亮）
+ * 账号卡片绑定的会话徽章（支持悬浮展示会话标题与点击跳转到会话管理高亮）
  */
 @Composable
 private fun SessionBoundBadge(
@@ -991,7 +886,7 @@ private fun SessionBoundBadge(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Link,
@@ -1001,9 +896,149 @@ private fun SessionBoundBadge(
                 )
                 Text(
                     text = s.accountsBadgeSessionBound(count),
-                    fontSize = StudioDesignTokens.TextSize.badge,
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 负载均衡池成员徽章
+ */
+@Composable
+private fun RoundRobinPoolBadge(
+    isDark: Boolean,
+    s: com.yuzhiqiang.antigravity.i18n.Strings
+) {
+    StudioTooltip(
+        text = s.accountsBadgeRoundRobinPoolTooltip,
+        positioning = TooltipAnchorPosition.Below
+    ) {
+        Surface(
+            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.50f else 0.70f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Autorenew,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(10.dp)
+                )
+                Text(
+                    text = s.accountsBadgeRoundRobinPool,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 主备接力服务中徽章
+ */
+@Composable
+private fun RelayServingBadge(
+    isDark: Boolean,
+    s: com.yuzhiqiang.antigravity.i18n.Strings
+) {
+    val servingBadgeStyle = StudioBadgeColors.relayServingBadge(isDark)
+    Surface(
+        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+        color = servingBadgeStyle.bg,
+        border = BorderStroke(1.dp, servingBadgeStyle.border)
+    ) {
+        Text(
+            text = s.accountsBadgeRelayServing,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = servingBadgeStyle.text,
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+        )
+    }
+}
+
+/**
+ * 主备接力待命候补徽章
+ */
+@Composable
+private fun RelayStandbyBadge(
+    label: String,
+    isDark: Boolean
+) {
+    val standbyBadgeStyle = StudioBadgeColors.relayStandbyBadge(isDark)
+    Surface(
+        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+        color = standbyBadgeStyle.bg,
+        border = BorderStroke(1.dp, standbyBadgeStyle.border)
+    ) {
+        Text(
+            text = label,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = standbyBadgeStyle.text,
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+        )
+    }
+}
+
+/**
+ * 账号专属代理配置微徽章 (点击可唤起代理配置弹窗)
+ */
+@Composable
+private fun ProxyConfigBadge(
+    proxy: com.yuzhiqiang.antigravity.domain.model.account.AccountProxyConfig,
+    isDark: Boolean,
+    s: com.yuzhiqiang.antigravity.i18n.Strings,
+    onConfigureProxy: (() -> Unit)?
+) {
+    val proxyBadgeStyle = StudioBadgeColors.hostBadge(isDualActive = false, isIdeActive = true, isDark = isDark)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+
+    StudioTooltip(text = "${s.accountsProxyConfigTitle}: ${proxy.protocol.name}://${proxy.host}:${proxy.port}") {
+        Surface(
+            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+            color = if (onConfigureProxy != null && isHovered) proxyBadgeStyle.bg.copy(alpha = 0.90f) else proxyBadgeStyle.bg,
+            border = BorderStroke(1.dp, proxyBadgeStyle.border),
+            modifier = if (onConfigureProxy != null) {
+                Modifier
+                    .hoverable(interactionSource)
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null
+                    ) { onConfigureProxy() }
+            } else {
+                Modifier
+            }
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Dns,
+                    contentDescription = null,
+                    tint = proxyBadgeStyle.text,
+                    modifier = Modifier.size(10.dp)
+                )
+                Text(
+                    text = "${proxy.protocol.name} ${proxy.port}",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = proxyBadgeStyle.text
                 )
             }
         }
