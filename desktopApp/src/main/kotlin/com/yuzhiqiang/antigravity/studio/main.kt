@@ -24,6 +24,8 @@ import java.awt.desktop.AppReopenedListener
 import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -128,12 +130,14 @@ internal fun configureDesktopSystemProperties() {
 private const val MIN_WINDOW_WIDTH = 1280
 private const val MIN_WINDOW_HEIGHT = 720
 
+@OptIn(kotlinx.coroutines.FlowPreview::class)
 fun main() {
     configureDesktopSystemProperties()
 
     startKoin {
         modules(appModule)
     }
+    com.yuzhiqiang.antigravity.di.registerDefaultAppCloseables()
 
     Runtime.getRuntime().addShutdownHook(Thread {
         cleanupAppResources()
@@ -144,10 +148,13 @@ fun main() {
     application {
         val exitScope = rememberCoroutineScope()
         var isExiting by remember { mutableStateOf(false) }
+        val windowStateStore = remember {
+            org.koin.core.context.GlobalContext.get().get<com.yuzhiqiang.antigravity.data.storage.WindowStateStore>()
+        }
         val configStore = remember {
             org.koin.core.context.GlobalContext.get().get<com.yuzhiqiang.antigravity.data.storage.ConfigStore>()
         }
-        val savedBounds = remember { configStore.currentConfig.windowState }
+        val savedBounds = remember { windowStateStore.currentWindowState }
 
         // 获取屏幕可用工作区 (避让任务栏、Dock 与菜单栏)，自适应笔记本高分屏与缩放场景
         val workArea = remember {
@@ -225,11 +232,23 @@ fun main() {
                         y = posY,
                         isMaximized = isMaximized
                     )
-                    configStore.updateConfig {
-                        it.copy(windowState = newState)
-                    }
+                    windowStateStore.saveWindowState(newState)
                 } catch (_: Throwable) {}
             }
+        }
+
+        LaunchedEffect(windowState) {
+            snapshotFlow {
+                val pos = windowState.position
+                val posX = (pos as? WindowPosition.Absolute)?.x?.value?.toInt()
+                val posY = (pos as? WindowPosition.Absolute)?.y?.value?.toInt()
+                Triple(windowState.size, posX to posY, windowState.placement)
+            }
+                .drop(1)
+                .debounce(300L)
+                .collect {
+                    persistWindowState()
+                }
         }
 
         var isVisible by remember { mutableStateOf(true) }

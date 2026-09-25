@@ -9,6 +9,7 @@ import java.io.File
  */
 object AppDataPaths {
     const val CONFIG_FILE_NAME = "config.v2.json"
+    const val WINDOW_STATE_FILE_NAME = "window_state.json"
     const val ACCOUNTS_FILE_NAME = "accounts.v1.json"
     const val QUOTAS_FILE_NAME = "quotas.v1.json"
     const val ENVIRONMENT_RECEIPT_FILE_NAME = "environment-ownership.json"
@@ -47,6 +48,11 @@ object AppDataPaths {
     fun configFile(customRootDir: File? = null): File {
         customRootDir?.let { return File(it, CONFIG_FILE_NAME) }
         return configuredConfigPath() ?: File(rootDir(), CONFIG_FILE_NAME)
+    }
+
+    /** 返回 Studio 窗口状态持久化文件；测试或嵌入场景可传入独立根目录。 */
+    fun windowStateFile(customRootDir: File? = null): File {
+        return File(customRootDir ?: rootDir(), WINDOW_STATE_FILE_NAME)
     }
 
     /** 返回根目录下的 Studio 自有文件。 */
