@@ -1,13 +1,33 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.data.usage.UsageRepository
 import com.yuzhiqiang.antigravity.domain.model.usage.CustomDateRange
 import com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-class UsageViewModel(private val runtime: AppRuntime) : ViewModel() {
-    private val usageRepository = runtime.usageRepository
-    private val configStore = runtime.configStore
-    private val delegate = runtime.usageDelegate
+class UsageViewModel(
+    val usageRepository: UsageRepository,
+    val configStore: ConfigStore,
+    delegate: UsageDelegate? = null,
+    private val runtime: AppRuntime? = null
+) : ViewModel() {
+
+    constructor(runtime: AppRuntime) : this(
+        usageRepository = runtime.usageRepository,
+        configStore = runtime.configStore,
+        delegate = runtime.usageDelegate,
+        runtime = runtime
+    )
+
+    private val delegate = delegate ?: UsageDelegate(
+        scope = viewModelScope,
+        usageRepository = usageRepository
+    )
 
     val usageStats get() = delegate.usageStats
     val isRefreshing get() = delegate.isRefreshing
@@ -29,12 +49,20 @@ class UsageViewModel(private val runtime: AppRuntime) : ViewModel() {
 
     fun updateCustomPricingPath(path: String?) {
         val trimmed = path?.trim()?.takeIf { it.isNotEmpty() }
-        runtime.saveSetting {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                configStore.updateConfig { it.copy(customPricingPath = trimmed) }
+        if (runtime != null) {
+            runtime.saveSetting {
+                withContext(Dispatchers.IO) {
+                    configStore.updateConfig { it.copy(customPricingPath = trimmed) }
+                }
+                usageRepository.pricingService.setCustomPricingSource(trimmed)
+                delegate.recompute()
             }
-            usageRepository.pricingService.setCustomPricingSource(trimmed)
-            delegate.recompute()
+        } else {
+            viewModelScope.launch(Dispatchers.IO) {
+                configStore.updateConfig { it.copy(customPricingPath = trimmed) }
+                usageRepository.pricingService.setCustomPricingSource(trimmed)
+                delegate.recompute()
+            }
         }
     }
 }

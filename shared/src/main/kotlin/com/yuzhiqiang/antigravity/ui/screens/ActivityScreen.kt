@@ -26,7 +26,6 @@ import com.yuzhiqiang.antigravity.ui.components.*
 import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
 import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
-import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.ActivityViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
@@ -36,15 +35,15 @@ import org.koin.compose.viewmodel.koinViewModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActivityScreen(
-    viewModel: AppViewModel,
+    onOpenNetworkSettings: () -> Unit = {},
     activityViewModel: ActivityViewModel = koinViewModel(),
     modifier: Modifier = Modifier
 ) {
     val s = strings()
     val tourManager = LocalSpotlightTourManager.current
-    val config by viewModel.config.collectAsState()
+    val config by activityViewModel.config.collectAsState()
     val logs by activityViewModel.activityLogs.collectAsState()
-    val officialModels by viewModel.officialModels.collectAsState()
+    val officialModels by activityViewModel.officialModels.collectAsState()
     val isPrivacyMode by activityViewModel.isPrivacyMode.collectAsState()
     val currentPage by activityViewModel.currentPage.collectAsState()
     val pageSize by activityViewModel.pageSize.collectAsState()
@@ -309,7 +308,7 @@ fun ActivityScreen(
                                             log = log,
                                             onDismiss = { selectedLog = null },
                                             onCopyNotice = { UiEventBus.showNotice(it) },
-                                            onOpenNetworkSettings = viewModel::openNetworkSettings,
+                                            onOpenNetworkSettings = onOpenNetworkSettings,
                                             isDebugMode = config.isDebugMode,
                                             isPrivacyMode = isPrivacyMode,
                                             embedded = true
@@ -327,7 +326,7 @@ fun ActivityScreen(
                                     log = log,
                                     onDismiss = { selectedLog = null },
                                     onCopyNotice = { UiEventBus.showNotice(it) },
-                                    onOpenNetworkSettings = viewModel::openNetworkSettings,
+                                    onOpenNetworkSettings = onOpenNetworkSettings,
                                     isDebugMode = config.isDebugMode,
                                     isPrivacyMode = isPrivacyMode
                                 )

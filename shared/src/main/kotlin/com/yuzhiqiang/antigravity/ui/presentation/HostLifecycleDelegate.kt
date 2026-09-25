@@ -138,7 +138,7 @@ class HostLifecycleDelegate(
                 val targetEndpoint = "http://127.0.0.1:$actualPort"
                 scope.launch(Dispatchers.IO) {
                     runCatching {
-                        com.yuzhiqiang.antigravity.session.data.sync.LanguageServerRpcNotifier.broadcastCloudCodeUrl(
+                        com.yuzhiqiang.antigravity.host.ipc.LanguageServerRpcNotifier.broadcastCloudCodeUrl(
                             targetEndpoint,
                             com.yuzhiqiang.antigravity.host.model.HostType.APP
                         )
@@ -150,7 +150,7 @@ class HostLifecycleDelegate(
                 val targetEndpoint = "http://127.0.0.1:$actualPort"
                 scope.launch(Dispatchers.IO) {
                     runCatching {
-                        com.yuzhiqiang.antigravity.session.data.sync.LanguageServerRpcNotifier.broadcastCloudCodeUrl(
+                        com.yuzhiqiang.antigravity.host.ipc.LanguageServerRpcNotifier.broadcastCloudCodeUrl(
                             targetEndpoint,
                             com.yuzhiqiang.antigravity.host.model.HostType.EXTENSION
                         )

@@ -2,30 +2,21 @@ package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.ui.components.NoticeState
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * 全局 UI 事件总线：承载跨 ViewModel 的通知与确认对话框状态。
+ * 全局 UI 事件总线门面：向后兼容桥接到受管的 [UiNotificationCenter]。
  * 解耦各领域 ViewModel 对 AppViewModel 的回调依赖。
  */
 object UiEventBus {
 
-    // region Notice
-    private val _notice = MutableStateFlow<NoticeState?>(null)
-    val notice: StateFlow<NoticeState?> = _notice.asStateFlow()
+    @Volatile
+    private var delegate: UiNotificationCenter? = null
 
-    fun showNotice(message: String, kind: NoticeKind = NoticeKind.SUCCESS) {
-        _notice.value = NoticeState(message = message, kind = kind)
+    fun initialize(center: UiNotificationCenter) {
+        delegate = center
     }
 
-    fun dismissNotice() {
-        _notice.value = null
-    }
-    // endregion
-
-    // region ConfirmDialog
     data class ConfirmDialogState(
         val title: String,
         val message: String,
@@ -34,17 +25,50 @@ object UiEventBus {
         val isDestructive: Boolean = false,
         val onConfirm: () -> Unit,
         val onDismiss: (() -> Unit)? = null
-    )
+    ) {
+        fun toNotificationCenterState() = UiNotificationCenter.ConfirmDialogState(
+            title = title,
+            message = message,
+            confirmLabel = confirmLabel,
+            cancelLabel = cancelLabel,
+            isDestructive = isDestructive,
+            onConfirm = onConfirm,
+            onDismiss = onDismiss
+        )
+    }
 
-    private val _confirmDialog = MutableStateFlow<ConfirmDialogState?>(null)
-    val confirmDialog: StateFlow<ConfirmDialogState?> = _confirmDialog.asStateFlow()
+    private val fallbackCenter = UiNotificationCenter()
+    private val activeCenter: UiNotificationCenter get() = delegate ?: fallbackCenter
+
+    // region Notice
+    val notice: StateFlow<NoticeState?> get() = activeCenter.notice
+
+    fun showNotice(message: String, kind: NoticeKind = NoticeKind.SUCCESS) {
+        activeCenter.showNotice(message, kind)
+    }
+
+    fun dismissNotice() {
+        activeCenter.dismissNotice()
+    }
+    // endregion
+
+    // region ConfirmDialog
+    val confirmDialog: StateFlow<UiNotificationCenter.ConfirmDialogState?> get() = activeCenter.confirmDialog
 
     fun showConfirmDialog(state: ConfirmDialogState) {
-        _confirmDialog.value = state
+        activeCenter.showConfirmDialog(state.toNotificationCenterState())
+    }
+
+    fun showConfirmDialog(state: UiNotificationCenter.ConfirmDialogState) {
+        activeCenter.showConfirmDialog(state)
     }
 
     fun dismissConfirmDialog() {
-        _confirmDialog.value = null
+        activeCenter.dismissConfirmDialog()
     }
     // endregion
+
+    fun reset() {
+        activeCenter.reset()
+    }
 }

@@ -2,39 +2,68 @@ package com.yuzhiqiang.antigravity.ui.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
+import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
+import com.yuzhiqiang.antigravity.services.account.ClaudeScreeningService
+import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
+import com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator
+import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
+import com.yuzhiqiang.antigravity.services.quota.QuotaFetchService
+import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
+import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 /**
  * 账号管理 ViewModel —— 从 AppViewModel 拆分。
  *
  * 负责 OAuth 认证、账号切换、配额刷新、接力换号和 Claude 检测。
- * 内部委托给 AccountDelegate 完成实际操作，
- * 运行态由 AppRuntime 统一持有，页面不重复创建后台任务。
+ * 内部委托给 AccountDelegate 完成实际操作，支持通过 DI 容器直接构造注入。
  */
-class AccountViewModel(private val runtime: AppRuntime) : ViewModel() {
-    val configStore = runtime.configStore
-    val accountStore = runtime.accountStore
-    val googleAuthService = runtime.googleAuthService
-    val accountPoolManager = runtime.accountPoolManager
-    val quotaFetchService = runtime.quotaFetchService
-    val hotSwitchCoordinator = runtime.hotSwitchCoordinator
-    val tokenRenewalManager = runtime.tokenRenewalManager
-    val quotaPoller = runtime.quotaPoller
-    val config = runtime.config
-    val actualProxyPort = runtime.actualProxyPort
-    val appCliActiveEmail = runtime.appCliActiveEmail
-    val appActiveEmail get() = appCliActiveEmail
-    val cliActiveEmail get() = appCliActiveEmail
-    val ideActiveEmail = runtime.ideActiveEmail
-    val isAccountSwitching = runtime.isAccountSwitching
-    val isOAuthAuthorizing = runtime.isOAuthAuthorizing
-    val oauthAuthUrl = runtime.oauthAuthUrl
+class AccountViewModel(
+    val configStore: ConfigStore,
+    val accountStore: AccountStore,
+    val googleAuthService: GoogleAuthService,
+    val accountPoolManager: AccountPoolManager,
+    val quotaFetchService: QuotaFetchService,
+    val hotSwitchCoordinator: HotSwitchCoordinator,
+    val tokenRenewalManager: TokenRenewalManager,
+    val quotaPoller: QuotaPoller,
+    val accountDelegate: AccountDelegate,
+    val sessionRepository: SessionRepository,
+    private val runtime: AppRuntime? = null
+) : ViewModel() {
+
+    constructor(runtime: AppRuntime) : this(
+        configStore = runtime.configStore,
+        accountStore = runtime.accountStore,
+        googleAuthService = runtime.googleAuthService,
+        accountPoolManager = runtime.accountPoolManager,
+        quotaFetchService = runtime.quotaFetchService,
+        hotSwitchCoordinator = runtime.hotSwitchCoordinator,
+        tokenRenewalManager = runtime.tokenRenewalManager,
+        quotaPoller = runtime.quotaPoller,
+        accountDelegate = runtime.accountDelegate,
+        sessionRepository = runtime.sessionRepository,
+        runtime = runtime
+    )
+
+    val config = configStore.configState
+    val actualProxyPort = runtime?.actualProxyPort ?: configStore.configState
+    val appCliActiveEmail: StateFlow<String?> = runtime?.appCliActiveEmail ?: accountDelegate.appCliActiveEmailFlow
+    val appActiveEmail: StateFlow<String?> get() = appCliActiveEmail
+    val cliActiveEmail: StateFlow<String?> get() = appCliActiveEmail
+    val ideActiveEmail: StateFlow<String?> = runtime?.ideActiveEmail ?: accountDelegate.ideActiveEmailFlow
+    val isAccountSwitching: StateFlow<Boolean> = runtime?.isAccountSwitching ?: accountDelegate.isAccountSwitchingFlow
+    val isOAuthAuthorizing: StateFlow<Boolean> = runtime?.isOAuthAuthorizing ?: accountDelegate.isOAuthAuthorizingFlow
+    val oauthAuthUrl: StateFlow<String?> = runtime?.oauthAuthUrl ?: accountDelegate.oauthAuthUrlFlow
     val accounts = accountStore.accountsState
     val accountLoadError = accountStore.loadError
     val activeAccount = accountStore.activeAccountState
@@ -46,9 +75,10 @@ class AccountViewModel(private val runtime: AppRuntime) : ViewModel() {
     val hostServingAccounts = accountPoolManager.hostServingAccounts
     val allServingAccountIds = accountPoolManager.allServingAccountIds
     val sessionServingAccounts = accountPoolManager.sessionServingAccounts
-    val sessions = runtime.sessionRepository.sessionsFlow
-    val claudeScreeningService get() = runtime.claudeScreeningService
-    val accountDelegate = runtime.accountDelegate
+    val sessions = sessionRepository.sessionsFlow
+    val claudeScreeningService: ClaudeScreeningService by lazy {
+        runtime?.claudeScreeningService ?: ClaudeScreeningService(accountStore, googleAuthService)
+    }
 
     private val s get() = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
 
@@ -100,9 +130,39 @@ class AccountViewModel(private val runtime: AppRuntime) : ViewModel() {
         accountDelegate.refreshSingleAccountQuota(accountId, isManual = isManual)
 
     // --- 接力方法 ---
-    fun saveAccountPoolRelayConfig(relayConfig: AccountPoolRelayConfig) = runtime.saveRelayConfig { relayConfig }
-    fun toggleAccountPoolRelay(enabled: Boolean) = runtime.saveRelayConfig { it.copy(enabled = enabled) }
-    fun updateRelayStrategy(strategy: AccountPoolRelayStrategy) = runtime.saveRelayConfig { it.copy(strategy = strategy) }
+    fun saveAccountPoolRelayConfig(relayConfig: AccountPoolRelayConfig): Job {
+        return if (runtime != null) {
+            runtime.saveRelayConfig { relayConfig }
+        } else {
+            viewModelScope.launch(Dispatchers.IO) {
+                configStore.updateConfig { it.copy(accountPoolRelayConfig = relayConfig) }
+            }
+        }
+    }
+
+    fun toggleAccountPoolRelay(enabled: Boolean): Job {
+        return if (runtime != null) {
+            runtime.saveRelayConfig { it.copy(enabled = enabled) }
+        } else {
+            viewModelScope.launch(Dispatchers.IO) {
+                configStore.updateConfig { current ->
+                    current.copy(accountPoolRelayConfig = current.accountPoolRelayConfig.copy(enabled = enabled))
+                }
+            }
+        }
+    }
+
+    fun updateRelayStrategy(strategy: AccountPoolRelayStrategy): Job {
+        return if (runtime != null) {
+            runtime.saveRelayConfig { it.copy(strategy = strategy) }
+        } else {
+            viewModelScope.launch(Dispatchers.IO) {
+                configStore.updateConfig { current ->
+                    current.copy(accountPoolRelayConfig = current.accountPoolRelayConfig.copy(strategy = strategy))
+                }
+            }
+        }
+    }
 
     fun resetRelayToHostActive() {
         accountPoolManager.resetToHostActive()
@@ -155,7 +215,7 @@ class AccountViewModel(private val runtime: AppRuntime) : ViewModel() {
         rounds: Int
     ) {
         claudeScreeningService.startScreening(
-            scope = runtime.scope,
+            scope = runtime?.scope ?: viewModelScope,
             accounts = accounts,
             selectedModels = selectedModels,
             rounds = rounds,
@@ -174,5 +234,4 @@ class AccountViewModel(private val runtime: AppRuntime) : ViewModel() {
         claudeScreeningService.stopScreening()
         UiEventBus.showNotice(s.claudeScreeningStopped, NoticeKind.INFO)
     }
-
 }

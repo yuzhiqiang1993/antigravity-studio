@@ -113,7 +113,7 @@ class AppViewModel(
     val showDoctorDialog: StateFlow<Boolean> = _showDoctorDialog.asStateFlow()
 
     val notice: StateFlow<NoticeState?> get() = UiEventBus.notice
-    val confirmDialog: StateFlow<UiEventBus.ConfirmDialogState?> get() = UiEventBus.confirmDialog
+    val confirmDialog: StateFlow<UiNotificationCenter.ConfirmDialogState?> get() = UiEventBus.confirmDialog
 
 
     private val providerModelDelegate = runtime.providerModelDelegate

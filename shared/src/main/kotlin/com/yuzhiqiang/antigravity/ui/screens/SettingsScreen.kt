@@ -21,11 +21,13 @@ import com.yuzhiqiang.antigravity.ui.components.StudioSlidingTabLayout
 import com.yuzhiqiang.antigravity.ui.components.StudioTabItem
 import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
-import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.SettingsViewModel
 import com.yuzhiqiang.antigravity.ui.screens.settings.*
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import androidx.lifecycle.viewModelScope
+import org.koin.compose.viewmodel.koinViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -33,17 +35,20 @@ import java.io.File
 
 @Composable
 fun SettingsScreen(
-    viewModel: AppViewModel,
+    onConfigureHostPath: (String, String) -> Unit = { _, _ -> },
+    onOpenOnboarding: () -> Unit = {},
+    settingsViewModel: SettingsViewModel = koinViewModel(),
     modifier: Modifier = Modifier
 ) {
     val s = strings()
+    val scope = rememberCoroutineScope()
     val tourManager = LocalSpotlightTourManager.current
-    val config by viewModel.config.collectAsState()
-    val loadError by viewModel.configLoadError.collectAsState()
-    val updateState by viewModel.updateState.collectAsState()
-    val networkSettingsRequest by viewModel.networkSettingsRequest.collectAsState()
-    val isTestingOutboundProxy by viewModel.isTestingOutboundProxy.collectAsState()
-    val outboundProxyTestResult by viewModel.outboundProxyTestResult.collectAsState()
+    val config by settingsViewModel.config.collectAsState()
+    val loadError by settingsViewModel.configLoadError.collectAsState()
+    val updateState by settingsViewModel.updateState.collectAsState()
+    val networkSettingsRequest by settingsViewModel.networkSettingsRequest.collectAsState()
+    val isTestingOutboundProxy by settingsViewModel.isTestingOutboundProxy.collectAsState()
+    val outboundProxyTestResult by settingsViewModel.outboundProxyTestResult.collectAsState()
 
     var selectedSection by remember { mutableStateOf(SettingsSection.GENERAL) }
     var portInput by remember(config.proxyPort) { mutableStateOf(config.proxyPort.toString()) }
@@ -65,7 +70,7 @@ fun SettingsScreen(
         }
     }
 
-    val hasUpdateBadge by viewModel.hasNewVersionBadge.collectAsState()
+    val hasUpdateBadge by settingsViewModel.hasNewVersionBadge.collectAsState()
     val sections = remember { SettingsSection.values() }
     val tabItems = remember(s, hasUpdateBadge) {
         sections.map { section ->
@@ -123,17 +128,17 @@ fun SettingsScreen(
                 portInput = portInput,
                 portError = portError,
                 openDirectoryError = openDirectoryError,
-                onUpdateLanguage = { viewModel.updateLanguage(it) },
-                onUpdateThemeMode = { viewModel.updateThemeMode(it) },
-                onUpdateThemePalette = { viewModel.updateThemePalette(it) },
-                onUpdateAutoCheckUpdate = { viewModel.updateAutoCheckUpdate(it) },
-                onUpdateDefaultSwitchTarget = { viewModel.updateDefaultSwitchTarget(it) },
-                onUpdateAiTitleModel = { viewModel.updateAiTitleModel(it) },
-                onUpdateDeveloperMode = { viewModel.updateDeveloperMode(it) },
-                onToggleDeveloperMode = { viewModel.toggleDeveloperMode() },
+                onUpdateLanguage = { settingsViewModel.updateLanguage(it) },
+                onUpdateThemeMode = { settingsViewModel.updateThemeMode(it) },
+                onUpdateThemePalette = { settingsViewModel.updateThemePalette(it) },
+                onUpdateAutoCheckUpdate = { settingsViewModel.updateAutoCheckUpdate(it) },
+                onUpdateDefaultSwitchTarget = { settingsViewModel.updateDefaultSwitchTarget(it) },
+                onUpdateAiTitleModel = { settingsViewModel.updateAiTitleModel(it) },
+                onUpdateDeveloperMode = { settingsViewModel.updateDeveloperMode(it) },
+                onToggleDeveloperMode = { settingsViewModel.toggleDeveloperMode() },
                 updateState = updateState,
-                onCheckUpdate = { viewModel.checkForUpdates(isManual = true) },
-                onOpenUpdateDialog = { viewModel.openUpdateDialog() },
+                onCheckUpdate = { settingsViewModel.checkForUpdates(isManual = true) },
+                onOpenUpdateDialog = { settingsViewModel.openUpdateDialog() },
                 onPortInputChange = {
                     portInput = it
                     portError = null
@@ -144,24 +149,24 @@ fun SettingsScreen(
                         portError = s.settingsPortInvalid
                     } else {
                         portError = null
-                        viewModel.updateProxyPort(port)
+                        settingsViewModel.updateProxyPort(port)
                     }
                 },
                 outboundProxyTestResult = outboundProxyTestResult,
                 isTestingOutboundProxy = isTestingOutboundProxy,
-                onSaveOutboundProxy = viewModel::saveOutboundProxy,
-                onTestOutboundProxy = viewModel::testOutboundProxy,
-                onClearOutboundProxyTestResult = viewModel::clearOutboundProxyTestResult,
+                onSaveOutboundProxy = settingsViewModel::saveOutboundProxy,
+                onTestOutboundProxy = settingsViewModel::testOutboundProxy,
+                onClearOutboundProxyTestResult = settingsViewModel::clearOutboundProxyTestResult,
                 onOpenDirectory = {
-                    openConfigDirectory(viewModel) { openDirectoryError = it }
+                    openConfigDirectory(settingsViewModel.configStore.configFile.parentFile, scope) { openDirectoryError = it }
                 },
-                onUpdateCustomPricing = { viewModel.updateCustomPricingPath(it) },
-                onUpdateCollectNonChatLogs = { viewModel.updateCollectNonChatLogs(it) },
-                onUpdateActivityPersistenceEnabled = viewModel::updateActivityPersistenceEnabled,
-                onUpdateActivityRetentionDays = viewModel::updateActivityRetentionDays,
-                onClearActivityHistoryDatabase = viewModel::clearActivityHistoryDatabase,
-                onConfigureHostPath = { key, title -> viewModel.openHostPathDialog(key, title) },
-                onOpenOnboarding = { viewModel.openOnboardingDialog() },
+                onUpdateCustomPricing = { settingsViewModel.updateCustomPricingPath(it) },
+                onUpdateCollectNonChatLogs = { settingsViewModel.updateCollectNonChatLogs(it) },
+                onUpdateActivityPersistenceEnabled = settingsViewModel::updateActivityPersistenceEnabled,
+                onUpdateActivityRetentionDays = settingsViewModel::updateActivityRetentionDays,
+                onClearActivityHistoryDatabase = settingsViewModel::clearActivityHistoryDatabase,
+                onConfigureHostPath = onConfigureHostPath,
+                onOpenOnboarding = onOpenOnboarding,
                 s = s
             )
         }
@@ -265,11 +270,11 @@ private fun SettingsContent(
     }
 }
 
-private fun openConfigDirectory(viewModel: AppViewModel, onResult: (String?) -> Unit) {
+private fun openConfigDirectory(parentDir: File?, scope: CoroutineScope, onResult: (String?) -> Unit) {
     val s = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
-    viewModel.viewModelScope.launch(Dispatchers.IO) {
+    scope.launch(Dispatchers.IO) {
         val err = try {
-            val dir = viewModel.configStore.configFile.parentFile ?: File(System.getProperty("user.home"))
+            val dir = parentDir ?: File(System.getProperty("user.home"))
             if (!dir.exists()) dir.mkdirs()
             val opened = DesktopPlatformService.openDirectory(dir)
             if (opened) null else s.settingsUnsupportedPlatform

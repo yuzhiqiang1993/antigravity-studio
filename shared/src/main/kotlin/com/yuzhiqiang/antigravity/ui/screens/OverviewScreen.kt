@@ -63,8 +63,8 @@ import com.yuzhiqiang.antigravity.ui.components.PageHeader
 import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
 import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
-import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.HostViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.dialogs.HostDiscoveryDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.HostDiscoveryItemState
 import com.yuzhiqiang.antigravity.ui.screens.overview.AddHostDiscoveryCard
@@ -79,13 +79,13 @@ import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 
 @Composable
 fun OverviewScreen(
-    viewModel: AppViewModel,
+    onOpenDiagnostics: () -> Unit = {},
     hostViewModel: HostViewModel = org.koin.compose.viewmodel.koinViewModel(),
     modifier: Modifier = Modifier
 ) {
     val s = strings()
     val tourManager = LocalSpotlightTourManager.current
-    val isRunning by viewModel.isProxyRunning.collectAsState()
+    val isRunning by hostViewModel.isProxyRunning.collectAsState()
     val actualPort by hostViewModel.actualProxyPort.collectAsState()
     val isInitialDetecting by hostViewModel.isInitialHostDetecting.collectAsState()
     val isIdeActive by hostViewModel.isIdeHostActive.collectAsState()
@@ -103,11 +103,11 @@ fun OverviewScreen(
     val appDetailedStatus by hostViewModel.appDetailedStatus.collectAsState()
     val cliDetailedStatus by hostViewModel.cliDetailedStatus.collectAsState()
     val extensionDetailedStatus by hostViewModel.extensionDetailedStatus.collectAsState()
-    val config by viewModel.config.collectAsState()
+    val config by hostViewModel.config.collectAsState()
     val hostVersions by hostViewModel.hostVersionUpdates.collectAsState()
     val operatingHostKeys by hostViewModel.operatingHostKeys.collectAsState()
     val refreshingHostKeys by hostViewModel.refreshingHostKeys.collectAsState()
-    val proxyMetrics by viewModel.proxySummaryMetrics.collectAsState()
+    val proxyMetrics by hostViewModel.proxySummaryMetrics.collectAsState()
     val scrollState = rememberScrollState()
     val address = "127.0.0.1:$actualPort"
     var showDiscoveryDialog by remember { mutableStateOf(false) }
@@ -143,14 +143,14 @@ fun OverviewScreen(
             successRateText = successRateText,
             avgLatencyText = avgLatencyText,
             upstreamSummary = upstreamSummary,
-            onStart = { viewModel.startProxy() },
-            onStop = { viewModel.stopProxy() },
+            onStart = { hostViewModel.startProxy() },
+            onStop = { hostViewModel.stopProxy() },
             onCopyAddress = {
                 if (copyToClipboard("http://$address")) {
-                    viewModel.showNotice(s.overviewCopiedProxyAddress)
+                    UiEventBus.showNotice(s.overviewCopiedProxyAddress)
                 }
             },
-            onDiagnostics = { viewModel.openDoctorDialog() },
+            onDiagnostics = onOpenDiagnostics,
             modifier = Modifier.tourAnchor(TourStep.OVERVIEW_PROXY, tourManager)
         )
 

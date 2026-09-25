@@ -14,8 +14,6 @@ import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
 import com.yuzhiqiang.antigravity.session.ui.components.*
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
 import com.yuzhiqiang.antigravity.ui.components.*
-import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
-import com.yuzhiqiang.antigravity.ui.presentation.NavTab
 import com.yuzhiqiang.antigravity.ui.screens.models.resolveOfficialGeminiTitleOptions
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
@@ -27,22 +25,19 @@ import org.koin.compose.viewmodel.koinViewModel
  */
 @Composable
 fun SessionScreen(
-    viewModel: AppViewModel,
+    onNavigateToAccounts: () -> Unit = {},
     sessionViewModel: SessionViewModel = koinViewModel(),
     modifier: Modifier = Modifier
 ) {
     val s = strings()
     val state by sessionViewModel.uiState.collectAsState()
-    val appConfig by viewModel.config.collectAsState()
-    val accounts by viewModel.accounts.collectAsState()
-    val officialModels by viewModel.officialModels.collectAsState()
+    val appConfig by sessionViewModel.config.collectAsState()
+    val accounts by sessionViewModel.accounts.collectAsState()
+    val officialModels by sessionViewModel.officialModels.collectAsState()
 
     val hasLoggedInAccount = accounts.isNotEmpty()
     val availableGeminiModels = remember(officialModels) {
         resolveOfficialGeminiTitleOptions(officialModels)
-    }
-    val onNavigateToAccounts: () -> Unit = {
-        viewModel.selectTab(NavTab.ACCOUNTS)
     }
 
     // 局部交互对话框状态持有
@@ -113,7 +108,7 @@ fun SessionScreen(
             availableGeminiModels = availableGeminiModels,
             hasLoggedInAccount = hasLoggedInAccount,
             onNavigateToAccounts = onNavigateToAccounts,
-            onUpdateAiTitleModel = viewModel::updateAiTitleModel,
+            onUpdateAiTitleModel = sessionViewModel::updateAiTitleModel,
             onDismiss = { renameTargetSession = null },
             onConfirmRename = { newTitle ->
                 sessionViewModel.onIntent(SessionIntent.RenameSession(targetSession.id, newTitle))

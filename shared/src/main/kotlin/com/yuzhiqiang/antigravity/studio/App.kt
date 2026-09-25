@@ -40,12 +40,15 @@ import com.yuzhiqiang.antigravity.session.ui.screens.SessionScreen
 import com.yuzhiqiang.antigravity.ui.theme.AntigravityTheme
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import org.koin.compose.KoinContext
+import com.yuzhiqiang.antigravity.ui.presentation.UiNotificationCenter
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import java.awt.Window as AwtWindow
 
 @Composable
 fun App(
     viewModel: AppViewModel = koinViewModel(),
+    notificationCenter: UiNotificationCenter = koinInject(),
     window: AwtWindow? = null
 ) {
     val currentLang = I18nManager.currentLanguage
@@ -53,8 +56,8 @@ fun App(
     val config by viewModel.config.collectAsState()
     val currentTab by viewModel.currentTab.collectAsState()
     val showDoctor by viewModel.showDoctorDialog.collectAsState()
-    val notice by UiEventBus.notice.collectAsState()
-    val confirmState by UiEventBus.confirmDialog.collectAsState()
+    val notice by notificationCenter.notice.collectAsState()
+    val confirmState by notificationCenter.confirmDialog.collectAsState()
     val hostPathDialogState by viewModel.hostPathDialogState.collectAsState()
     val showUpdateDialog by viewModel.showUpdateDialog.collectAsState()
     val showUpdateRestrictedDialog by viewModel.showUpdateRestrictedDialog.collectAsState()
@@ -148,13 +151,38 @@ fun App(
                                     modifier = Modifier.fillMaxSize()
                                 ) { tab ->
                                     when (tab) {
-                                        NavTab.OVERVIEW -> OverviewScreen(viewModel = viewModel)
-                                        NavTab.ACCOUNTS -> AccountsScreen(viewModel = viewModel)
-                                        NavTab.MODELS -> ModelsScreen(viewModel = viewModel)
+                                        NavTab.OVERVIEW -> OverviewScreen(
+                                            onOpenDiagnostics = { viewModel.openDoctorDialog() }
+                                        )
+                                        NavTab.ACCOUNTS -> AccountsScreen(
+                                            onNavigateToSession = { sessionId ->
+                                                viewModel.navigateToSession(sessionId)
+                                            }
+                                        )
+                                        NavTab.MODELS -> ModelsScreen(
+                                            onNavigateToAccounts = {
+                                                viewModel.selectTab(NavTab.ACCOUNTS)
+                                            }
+                                        )
                                         NavTab.USAGE -> UsageScreen()
-                                        NavTab.ACTIVITY -> ActivityScreen(viewModel = viewModel)
-                                        NavTab.SESSIONS -> SessionScreen(viewModel = viewModel)
-                                        NavTab.SETTINGS -> SettingsScreen(viewModel = viewModel)
+                                        NavTab.ACTIVITY -> ActivityScreen(
+                                            onOpenNetworkSettings = {
+                                                viewModel.openNetworkSettings()
+                                            }
+                                        )
+                                        NavTab.SESSIONS -> SessionScreen(
+                                            onNavigateToAccounts = {
+                                                viewModel.selectTab(NavTab.ACCOUNTS)
+                                            }
+                                        )
+                                        NavTab.SETTINGS -> SettingsScreen(
+                                            onConfigureHostPath = { key, title ->
+                                                viewModel.openHostPathDialog(key, title)
+                                            },
+                                            onOpenOnboarding = {
+                                                viewModel.openOnboardingDialog()
+                                            }
+                                        )
                                     }
                                 }
                             }
@@ -163,7 +191,7 @@ fun App(
                         // 全局 Toast 通知
                         AppSnackbarHost(
                             notice = notice,
-                            onDismiss = { UiEventBus.dismissNotice() },
+                            onDismiss = { notificationCenter.dismissNotice() },
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
                     }
@@ -188,7 +216,7 @@ fun App(
                         onConfirm = state.onConfirm,
                         onDismiss = {
                             state.onDismiss?.invoke()
-                            UiEventBus.dismissConfirmDialog()
+                            notificationCenter.dismissConfirmDialog()
                         }
                     )
                 }

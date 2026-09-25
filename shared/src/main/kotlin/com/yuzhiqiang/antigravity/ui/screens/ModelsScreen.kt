@@ -28,7 +28,6 @@ import com.yuzhiqiang.antigravity.domain.model.ProviderModelBinding
 import com.yuzhiqiang.antigravity.ui.dialogs.*
 import com.yuzhiqiang.antigravity.ui.components.PageHeader
 import com.yuzhiqiang.antigravity.ui.components.StudioGlassSurface
-import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.ModelViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.HostViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
@@ -36,7 +35,6 @@ import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
 import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
 import com.yuzhiqiang.antigravity.ui.screens.models.*
-import com.yuzhiqiang.antigravity.ui.presentation.NavTab
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
@@ -44,18 +42,18 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun ModelsScreen(
-    viewModel: AppViewModel,
+    onNavigateToAccounts: () -> Unit = {},
     modelViewModel: ModelViewModel = org.koin.compose.viewmodel.koinViewModel(),
     hostViewModel: HostViewModel = org.koin.compose.viewmodel.koinViewModel(),
     modifier: Modifier = Modifier
 ) {
     val tourManager = LocalSpotlightTourManager.current
-    val accounts by viewModel.accounts.collectAsState()
-    val config by viewModel.config.collectAsState()
+    val accounts by modelViewModel.accounts.collectAsState()
+    val config by modelViewModel.config.collectAsState()
     val officialModels by modelViewModel.officialModels.collectAsState()
     val officialModelsError by modelViewModel.officialModelsError.collectAsState()
     val isFetchingOfficial by modelViewModel.isFetchingOfficialModels.collectAsState()
-    val openProviderEditorRequest by viewModel.openProviderEditorRequest.collectAsState()
+    val openProviderEditorRequest by modelViewModel.openProviderEditorRequest.collectAsState()
     val modelTestStatuses by modelViewModel.modelTestStatuses.collectAsState()
     val providerTestingIds by modelViewModel.providerTestingIds.collectAsState()
     val scope = rememberCoroutineScope()
@@ -88,7 +86,7 @@ fun ModelsScreen(
             editingProvider = null
             editingSingleModel = null
             showAddProviderDialog = true
-            viewModel.consumeOpenProviderEditorRequest()
+            modelViewModel.consumeOpenProviderEditorRequest()
         }
     }
 
@@ -241,7 +239,7 @@ fun ModelsScreen(
                     isTesting = isTestingOfficial,
                     fetchError = officialModelsError,
                     hasAccounts = accounts.isNotEmpty(),
-                    onNavigateToAccounts = { viewModel.selectTab(NavTab.ACCOUNTS) },
+                    onNavigateToAccounts = onNavigateToAccounts,
                     onTestConnection = {
                         scope.launch {
                             isTestingOfficial = true
@@ -323,7 +321,7 @@ fun ModelsScreen(
                             showAddProviderDialog = true
                         },
                         onDeleteProvider = {
-                            viewModel.showConfirmDialog(
+                            UiEventBus.showConfirmDialog(
                                 UiEventBus.ConfirmDialogState(
                                     title = s.modelsDeleteProviderConfirmTitle,
                                     message = s.modelsDeleteProviderConfirmMessage(
@@ -348,7 +346,7 @@ fun ModelsScreen(
                             showAddProviderDialog = true
                         },
                         onDeleteSingleModel = { model ->
-                            viewModel.showConfirmDialog(
+                            UiEventBus.showConfirmDialog(
                                 UiEventBus.ConfirmDialogState(
                                     title = s.modelsDeleteModelConfirmTitle,
                                     message = s.modelsDeleteModelConfirmMessage(model.effectiveName),
@@ -378,7 +376,7 @@ fun ModelsScreen(
                         onOpenInfoDetail = { meta ->
                             activeModelMetaInfo = meta
                         },
-                        onCopyNotice = { msg -> viewModel.showNotice(msg) }
+                        onCopyNotice = { msg -> UiEventBus.showNotice(msg) }
                     )
                 }
             }
@@ -490,7 +488,7 @@ fun ModelsScreen(
             },
             onCopy = {
                 if (copyToClipboard(jsonContent)) {
-                    viewModel.showNotice(s.modelsCopiedJson)
+                    UiEventBus.showNotice(s.modelsCopiedJson)
                 }
             }
         )

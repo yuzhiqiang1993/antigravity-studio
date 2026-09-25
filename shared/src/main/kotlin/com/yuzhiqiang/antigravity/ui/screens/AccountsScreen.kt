@@ -68,7 +68,6 @@ import com.yuzhiqiang.antigravity.ui.dialogs.AddAccountDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.QuotaRefreshConfigDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.AccountPoolRelayConfigDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.ClaudeScreeningDialog
-import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.HostViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
@@ -99,7 +98,7 @@ enum class AccountsSortMode {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AccountsScreen(
-    viewModel: AppViewModel,
+    onNavigateToSession: (String) -> Unit = {},
     accountViewModel: AccountViewModel = org.koin.compose.viewmodel.koinViewModel(),
     hostViewModel: HostViewModel = org.koin.compose.viewmodel.koinViewModel(),
     activityViewModel: com.yuzhiqiang.antigravity.ui.presentation.ActivityViewModel = org.koin.compose.viewmodel.koinViewModel(),
@@ -511,7 +510,7 @@ fun AccountsScreen(
                                             accountToConfigureProxy = acc
                                         },
                                         onNavigateToSession = { targetSid: String ->
-                                            viewModel.navigateToSession(targetSid)
+                                            onNavigateToSession(targetSid)
                                         }
                                     )
                                 )
