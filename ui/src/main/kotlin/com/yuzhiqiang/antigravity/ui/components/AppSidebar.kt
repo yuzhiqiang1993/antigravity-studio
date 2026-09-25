@@ -48,7 +48,7 @@ import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
 import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
-import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.AppShellViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.NavTab
 
 private data class SidebarItem(
@@ -59,7 +59,7 @@ private data class SidebarItem(
 
 @Composable
 fun AppSidebar(
-    viewModel: AppViewModel,
+    viewModel: AppShellViewModel,
     modifier: Modifier = Modifier
 ) {
     val s = strings()

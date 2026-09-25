@@ -27,7 +27,7 @@ import com.yuzhiqiang.antigravity.doctor.model.DoctorCheckStatus
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
 import com.yuzhiqiang.antigravity.ui.dialogs.doctor.DoctorBanner
 import com.yuzhiqiang.antigravity.ui.dialogs.doctor.DoctorCategoryCard
-import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.AppShellViewModel
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 
 /**
@@ -38,7 +38,7 @@ import com.yuzhiqiang.antigravity.ui.theme.AppTokens
  */
 @Composable
 fun DoctorDialog(
-    viewModel: AppViewModel,
+    viewModel: AppShellViewModel,
     onDismiss: () -> Unit
 ) {
     val s = com.yuzhiqiang.antigravity.i18n.strings()

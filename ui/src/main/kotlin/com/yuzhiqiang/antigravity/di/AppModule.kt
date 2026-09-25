@@ -19,7 +19,7 @@ import com.yuzhiqiang.antigravity.services.events.HostFileWatcher
 import com.yuzhiqiang.antigravity.services.events.HostProcessWatcher
 import com.yuzhiqiang.antigravity.services.quota.QuotaFetchService
 import com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService
-import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.AppShellViewModel
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
@@ -137,16 +137,9 @@ val appModule = module {
         }
     }
     viewModel {
-        AppViewModel(
+        AppShellViewModel(
             configStore = get(),
-            accountPoolManager = get(),
-            proxyServer = get(),
             doctorEngine = get(),
-            accountStore = get(),
-            googleAuthService = get(),
-            quotaFetchService = get(),
-            usageRepository = get(),
-            sessionRepository = get(),
             runtime = get()
         )
     }

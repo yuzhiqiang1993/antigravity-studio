@@ -26,7 +26,7 @@ import com.yuzhiqiang.antigravity.ui.dialogs.CustomHostPathDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.DoctorDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.UpdateDialog
 import com.yuzhiqiang.antigravity.update.model.AppVersion
-import com.yuzhiqiang.antigravity.ui.presentation.AppViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.AppShellViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.presentation.NavTab
 import com.yuzhiqiang.antigravity.ui.screens.AccountsScreen
@@ -47,7 +47,7 @@ import java.awt.Window as AwtWindow
 
 @Composable
 fun App(
-    viewModel: AppViewModel = koinViewModel(),
+    viewModel: AppShellViewModel = koinViewModel(),
     notificationCenter: UiNotificationCenter = koinInject(),
     window: AwtWindow? = null
 ) {

@@ -104,17 +104,13 @@ class AppRuntimeTest {
     fun shellAndPagesUseTheSameRuntimeEvenAfterRuntimeWasClosed() = runBlocking {
         withRuntime { runtime ->
             runtime.close() // 构造 Shell 时阻止真实启动链；测试只检查接线。
-            val shell = AppViewModel(
-                runtime.configStore, runtime.accountStore, runtime.googleAuthService,
-                runtime.accountPoolManager, runtime.proxyServer,
+            val shell = AppShellViewModel(
+                runtime.configStore,
                 com.yuzhiqiang.antigravity.doctor.engine.DoctorEngine(runtime.configStore, runtime.proxyServer),
-                runtime.quotaFetchService, runtime.usageRepository, runtime.sessionRepository, runtime
+                runtime
             )
             assertSame(HostViewModel(runtime).hostPathDialogState, shell.hostPathDialogState)
-            assertSame(HostViewModel(runtime).isAppRunning, shell.isAppRunning)
-            assertSame(AccountViewModel(runtime).accountQuotas, shell.accountQuotas)
-            assertSame(ActivityViewModel(runtime).isPrivacyMode, shell.isPrivacyMode)
-            assertSame(ModelViewModel(runtime).officialModels, shell.officialModels)
+            assertSame(runtime.hostPathDialogState, shell.hostPathDialogState)
             assertFalse(runtime.scope.isActive)
         }
     }
