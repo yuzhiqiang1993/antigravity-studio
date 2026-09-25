@@ -97,12 +97,6 @@ class AccountUtilityComparator(
     private val family: String? = (family ?: AccountQuotaSnapshot.resolveModelFamily(modelId))?.lowercase()
 
     override fun compare(a: AccountInfo, b: AccountInfo): Int {
-        // 0. Claude 状态排他 (仅针对 claude 模型)
-        if (family == "claude") {
-            val claudeRank = b.claudeStatus.priorityRank() - a.claudeStatus.priorityRank()
-            if (claudeRank != 0) return claudeRank
-        }
-
         // 1. 安全红线：当前模型族濒死账号 (<=5% 或已耗尽) 严格后置，一票否决 (B2)
         val aNearDeath = isNearDeath(a)
         val bNearDeath = isNearDeath(b)

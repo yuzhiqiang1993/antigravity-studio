@@ -234,7 +234,7 @@ class FailoverRelayAccountSelectorTest {
     }
 
     @Test
-    fun testClaudeAvoidsRestrictedHostInFavorOfAvailableBackup() {
+    fun testHostWithSufficientQuotaIsSelectedRegardlessOfClaudeStatus() {
         val host = createAccount("host", "host@example.com", claudeStatus = ClaudeStatus.RESTRICTED)
         val backup = createAccount("backup", "backup@example.com", claudeStatus = ClaudeStatus.AVAILABLE)
         val allAccounts = listOf(host, backup)
@@ -259,6 +259,24 @@ class FailoverRelayAccountSelectorTest {
 
         val selected = selector.selectAccount(context, tracker, evaluator)
         assertNotNull(selected)
-        assertEquals(backup.id, selected.id, "Claude 会话下宿主 RESTRICTED 必须让渡给 AVAILABLE 备用号")
+        assertEquals(host.id, selected.id, "主号配额充足且未限流时，无论探针状态为何值，一律优先走主号原生服务")
+        assertNull(selector.getHostServingAccount(host.id, "claude"), "主号健康直连时接力映射应保持为 null")
+    }
+
+    @Test
+    fun testMultiFamilyRelayMaintainsAllServingAccountIds() {
+        val host = createAccount("host", "host@example.com")
+        val backup1 = createAccount("backup1", "b1@example.com")
+        val backup2 = createAccount("backup2", "b2@example.com")
+
+        val selector = FailoverRelayAccountSelector()
+
+        selector.setHostServingAccount(host.id, backup1.id, "gemini")
+        selector.setHostServingAccount(host.id, backup2.id, "claude")
+
+        val allServing = selector.allServingAccountIds.value
+        assertEquals(2, allServing.size, "多模型族独立接力时应包含所有正在接力的账号")
+        assertTrue(allServing.contains(backup1.id))
+        assertTrue(allServing.contains(backup2.id))
     }
 }

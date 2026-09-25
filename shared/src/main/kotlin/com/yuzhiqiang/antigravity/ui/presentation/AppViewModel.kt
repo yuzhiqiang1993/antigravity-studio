@@ -242,6 +242,7 @@ class AppViewModel(
     fun currentHostActiveAccounts(): List<AccountInfo> = accountDelegate.currentHostActiveAccounts()
 
     val hostServingAccounts: StateFlow<Map<String, String>> = accountPoolManager.hostServingAccounts
+    val allServingAccountIds: StateFlow<Set<String>> = accountPoolManager.allServingAccountIds
     val sessionServingAccounts: StateFlow<Map<String, String>> = accountPoolManager.sessionServingAccounts
 
     val isAccountPoolRelayEnabled: Boolean

@@ -171,17 +171,6 @@ class AccountSelectionStrategyEngine(
             }
             pool.addAll(backups)
 
-            if (family == "claude") {
-                val availableClaudeAccounts = pool.filter { it.claudeStatus == ClaudeStatus.AVAILABLE }
-                if (availableClaudeAccounts.isNotEmpty()) return availableClaudeAccounts
-                val untestedAccounts = pool.filter { it.claudeStatus == ClaudeStatus.UNTESTED }
-                if (untestedAccounts.isNotEmpty()) return untestedAccounts
-                val rateLimitedAccounts = pool.filter { it.claudeStatus == ClaudeStatus.RATE_LIMITED }
-                if (rateLimitedAccounts.isNotEmpty()) return rateLimitedAccounts
-                val nonRestricted = pool.filter { it.claudeStatus != ClaudeStatus.RESTRICTED }
-                if (nonRestricted.isNotEmpty()) return nonRestricted
-            }
-
             return pool
         }
 
@@ -201,39 +190,7 @@ class AccountSelectionStrategyEngine(
                 return evaluator.hasFiveHourQuotaRemaining(context.quotas, accId, family, context.modelId, isRateLimited)
             }
 
-            // 1. 若为 Claude 会话且宿主主号未标记为可用，优先检查是否有标记为可用且有 5 小时额度的备用号
-            if (family == "claude" && effectiveHost != null && effectiveHost.claudeStatus != ClaudeStatus.AVAILABLE) {
-                val claudeBackups = allAccounts.filter { acc ->
-                    acc.id != effectiveHost.id &&
-                            !excludedIds.contains(acc.id) &&
-                            acc.tokens.refreshToken.isNotBlank() &&
-                            acc.claudeStatus == ClaudeStatus.AVAILABLE &&
-                            hasQuota(acc.id)
-                }
-                val bestClaudeBackup = claudeBackups.maxByOrNull { evaluator.getFiveHourFraction(context.quotas, it.id, family, context.modelId) }
-                if (bestClaudeBackup != null) {
-                    AppLog.i("Proxy/StrategyEngine") { "⚡️ [榨干模式] Claude 会话优先选用标记为可用的备用账号 ${bestClaudeBackup.email} 保底服务" }
-                    return bestClaudeBackup
-                }
-
-                // 若宿主为 RESTRICTED，优先寻找 UNTESTED 备用号，避免使用已知受限的宿主
-                if (effectiveHost.claudeStatus == ClaudeStatus.RESTRICTED) {
-                    val untestedBackups = allAccounts.filter { acc ->
-                        acc.id != effectiveHost.id &&
-                                !excludedIds.contains(acc.id) &&
-                                acc.tokens.refreshToken.isNotBlank() &&
-                                acc.claudeStatus == ClaudeStatus.UNTESTED &&
-                                hasQuota(acc.id)
-                    }
-                    val bestUntested = untestedBackups.maxByOrNull { evaluator.getFiveHourFraction(context.quotas, it.id, family, context.modelId) }
-                    if (bestUntested != null) {
-                        AppLog.i("Proxy/StrategyEngine") { "⚡️ [榨干模式] 宿主主号 Claude 受限，优先选用未检测备用账号 ${bestUntested.email} 保底服务" }
-                        return bestUntested
-                    }
-                }
-            }
-
-            // 2. 检查主账号是否有 5 小时可用额度
+            // 1. 优先检查主账号是否有可用额度
             if (effectiveHost != null && !excludedIds.contains(effectiveHost.id)) {
                 if (hasQuota(effectiveHost.id)) {
                     AppLog.i("Proxy/StrategyEngine") { "⚡️ [榨干模式] 全池已无健康账号，优先使用宿主主号 ${effectiveHost.email} 剩余 5 小时额度保底服务" }
@@ -241,7 +198,7 @@ class AccountSelectionStrategyEngine(
                 }
             }
 
-            // 3. 主号不可用，检查勾选的备用账号中是否有 5 小时额度 > 0 的账号
+            // 2. 主号不可用，检查勾选的备用账号中是否有 5 小时额度 > 0 的账号
             val availableBackups = allAccounts.filter { acc ->
                 acc.id != effectiveHost?.id &&
                         !excludedIds.contains(acc.id) &&
@@ -249,17 +206,7 @@ class AccountSelectionStrategyEngine(
                         hasQuota(acc.id)
             }
             if (availableBackups.isNotEmpty()) {
-                val fallback = if (family == "claude") {
-                    availableBackups.filter { it.claudeStatus == ClaudeStatus.AVAILABLE }
-                        .maxByOrNull { evaluator.getFiveHourFraction(context.quotas, it.id, family, context.modelId) }
-                        ?: availableBackups.filter { it.claudeStatus == ClaudeStatus.UNTESTED }
-                            .maxByOrNull { evaluator.getFiveHourFraction(context.quotas, it.id, family, context.modelId) }
-                        ?: availableBackups.filter { it.claudeStatus == ClaudeStatus.RATE_LIMITED }
-                            .maxByOrNull { evaluator.getFiveHourFraction(context.quotas, it.id, family, context.modelId) }
-                        ?: availableBackups.maxByOrNull { evaluator.getFiveHourFraction(context.quotas, it.id, family, context.modelId) }
-                } else {
-                    availableBackups.maxByOrNull { evaluator.getFiveHourFraction(context.quotas, it.id, family, context.modelId) }
-                }
+                val fallback = availableBackups.maxByOrNull { evaluator.getFiveHourFraction(context.quotas, it.id, family, context.modelId) }
                 if (fallback != null) {
                     AppLog.i("Proxy/StrategyEngine") { "⚡️ [榨干模式] 宿主主号已耗尽，调度备用账号 ${fallback.email} (5小时额度仍有剩余) 顶上保底" }
                     return fallback

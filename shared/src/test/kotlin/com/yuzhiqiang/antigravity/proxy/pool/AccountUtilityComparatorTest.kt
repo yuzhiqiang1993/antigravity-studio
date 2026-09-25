@@ -207,13 +207,13 @@ class AccountUtilityComparatorTest {
     }
 
     @Test
-    fun testClaudeRestrictedAccountStrictlyRelegated() {
-        val accRestricted = createAccount("restricted", "restricted@example.com", claudeStatus = ClaudeStatus.RESTRICTED)
+    fun testClaudeSessionUniformlyUsesUrgencyScore() {
+        val accUrgent = createAccount("urgent", "urgent@example.com", claudeStatus = ClaudeStatus.RESTRICTED)
         val accUntested = createAccount("untested", "untested@example.com", claudeStatus = ClaudeStatus.UNTESTED)
         val accAvailable = createAccount("available", "available@example.com", claudeStatus = ClaudeStatus.AVAILABLE)
 
-        // accRestricted 即使处于 5h 临期冲刺 (30%, 10m 后重置)，但被官方封禁 (RESTRICTED)
-        val snapRestricted = createSnapshot(accRestricted, fiveHourPct = 30, fiveHourResetSeconds = 10 * 60L, family = "claude")
+        // accUrgent: 处于 5h 临期冲刺 (30%, 10m 后重置，紧迫度高)
+        val snapUrgent = createSnapshot(accUrgent, fiveHourPct = 30, fiveHourResetSeconds = 10 * 60L, family = "claude")
         // accAvailable: 40% 配额，非临期 (3h 重置)
         val snapAvailable = createSnapshot(accAvailable, fiveHourPct = 40, fiveHourResetSeconds = 3 * 3600L, family = "claude")
         // accUntested: 60% 配额，非临期 (3h 重置)
@@ -221,7 +221,7 @@ class AccountUtilityComparatorTest {
 
         val comparator = AccountUtilityComparator(
             quotas = mapOf(
-                accRestricted.id to snapRestricted,
+                accUrgent.id to snapUrgent,
                 accUntested.id to snapUntested,
                 accAvailable.id to snapAvailable
             ),
@@ -229,11 +229,11 @@ class AccountUtilityComparatorTest {
             nowEpochSecondsProvider = { fixedNow }
         )
 
-        val sorted = listOf(accRestricted, accUntested, accAvailable).sortedWith(comparator)
+        val sorted = listOf(accUntested, accUrgent, accAvailable).sortedWith(comparator)
         assertEquals(
-            listOf(accAvailable, accUntested, accRestricted),
+            listOf(accUrgent, accUntested, accAvailable),
             sorted,
-            "Claude 会话下 AVAILABLE > UNTESTED > RESTRICTED，受限账号必须严格后置"
+            "Claude 会话统一按配额临期紧迫度冲刺优先 (Use-it-or-lose-it)，不受探针状态先验排他影响"
         )
     }
 

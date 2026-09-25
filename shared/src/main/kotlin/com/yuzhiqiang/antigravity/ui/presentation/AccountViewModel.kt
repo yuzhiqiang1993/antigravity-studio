@@ -44,6 +44,7 @@ class AccountViewModel(private val runtime: AppRuntime) : ViewModel() {
     val isRefreshingQuotas get() = quotaPoller.isRefreshing
     val refreshingAccountIds get() = quotaPoller.refreshingAccountIds
     val hostServingAccounts = accountPoolManager.hostServingAccounts
+    val allServingAccountIds = accountPoolManager.allServingAccountIds
     val sessionServingAccounts = accountPoolManager.sessionServingAccounts
     val sessions = runtime.sessionRepository.sessionsFlow
     val claudeScreeningService get() = runtime.claudeScreeningService

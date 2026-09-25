@@ -35,6 +35,9 @@ class FailoverRelayAccountSelector(
     private val _hostServingAccounts = MutableStateFlow<Map<String, String>>(emptyMap())
     val hostServingAccounts: StateFlow<Map<String, String>> = _hostServingAccounts.asStateFlow()
 
+    private val _allServingAccountIds = MutableStateFlow<Set<String>>(emptySet())
+    val allServingAccountIds: StateFlow<Set<String>> = _allServingAccountIds.asStateFlow()
+
     fun getHostServingAccount(hostId: String, family: String? = null): String? = synchronized(servingLock) {
         val targetFamily = family ?: "default"
         return hostServingAccountsByFamily["$hostId:$targetFamily"]
@@ -53,16 +56,20 @@ class FailoverRelayAccountSelector(
 
     private fun syncHostServingAccountsState() = synchronized(servingLock) {
         val map = mutableMapOf<String, String>()
+        val servingSet = mutableSetOf<String>()
         for ((key, servingId) in hostServingAccountsByFamily) {
             val hostId = key.substringBefore(":")
             map[hostId] = servingId
+            servingSet.add(servingId)
         }
         _hostServingAccounts.value = map
+        _allServingAccountIds.value = servingSet
     }
 
     fun clear() = synchronized(servingLock) {
         hostServingAccountsByFamily.clear()
         _hostServingAccounts.value = emptyMap()
+        _allServingAccountIds.value = emptySet()
     }
 
     fun checkAndRestoreHostRelay(
@@ -133,65 +140,7 @@ class FailoverRelayAccountSelector(
             modelId = context.modelId
         )
 
-        val prefersClaude = family == "claude"
-        val hostClaudeAvailable = effectiveHost.claudeStatus == ClaudeStatus.AVAILABLE
-
-        // 1. 如果请求是 Claude 模型，且主账号未标记为可用，优先使用标记为可用的健康备用账号
-        if (prefersClaude && !hostClaudeAvailable) {
-            val currentRelayId = getHostServingAccount(effectiveHost.id, family)
-            if (currentRelayId != null && currentRelayId != effectiveHost.id) {
-                val currentRelay = allAccounts.firstOrNull { it.id == currentRelayId }
-                val isExcluded = context.config.excludedAccountIds.contains(currentRelayId)
-                val currentRelayValid = currentRelay != null && !isExcluded &&
-                        !evaluator.isAccountBelowThreshold(
-                            quotas = context.quotas,
-                            accountId = currentRelay.id,
-                            thresholdPercent = context.config.preemptiveThresholdPercent,
-                            enablePreemptiveRelay = context.config.enablePreemptiveRelay,
-                            isRateLimited = tracker.isAccountRateLimited(currentRelay.id, family, context.effectiveCooldownMs),
-                            modelId = context.modelId
-                        ) &&
-                        (currentRelay.claudeStatus == ClaudeStatus.AVAILABLE ||
-                                (effectiveHost.claudeStatus != ClaudeStatus.AVAILABLE &&
-                                        AccountUtilityComparator.Companion.run { currentRelay.claudeStatus.priorityRank() > effectiveHost.claudeStatus.priorityRank() }))
-                if (currentRelayValid) {
-                    return currentRelay
-                }
-            }
-
-            val rankedBackups = AccountSelectionStrategyEngine.rankBackupCandidates(context, tracker, evaluator)
-                .filter { it.id != currentRelayId }
-            val bestCandidate = rankedBackups.firstOrNull()
-            val shouldRelay = bestCandidate != null && (
-                    bestCandidate.claudeStatus == ClaudeStatus.AVAILABLE ||
-                            (effectiveHost.claudeStatus != ClaudeStatus.AVAILABLE &&
-                                    AccountUtilityComparator.Companion.run { bestCandidate.claudeStatus.priorityRank() > effectiveHost.claudeStatus.priorityRank() })
-                    )
-
-            if (bestCandidate != null && shouldRelay) {
-                setHostServingAccount(effectiveHost.id, bestCandidate.id, family)
-                val reasonText = if (bestCandidate.claudeStatus == ClaudeStatus.AVAILABLE) {
-                    "Claude 会话优先调度 (Claude 可用账号)"
-                } else {
-                    "Claude 会话避障调度 (宿主主号状态较差)"
-                }
-                AppLog.i(LOG_TAG) { "⚡️ Claude 会话调度：宿主主号 ${effectiveHost.email} (${effectiveHost.claudeStatus})，换由备用账号 ${bestCandidate.email} (${bestCandidate.claudeStatus}) 承载服务" }
-                onRelayEvent?.invoke(
-                    AccountRelayEvent(
-                        fromAccount = effectiveHost,
-                        toAccount = bestCandidate,
-                        reason = reasonText,
-                        strategy = context.config.strategy
-                    )
-                )
-                return bestCandidate
-            }
-
-            if (!isHostBelowThreshold && effectiveHost.claudeStatus == ClaudeStatus.UNTESTED) {
-                setHostServingAccount(effectiveHost.id, null, family)
-                return effectiveHost
-            }
-        } else if (!isHostBelowThreshold) {
+        if (!isHostBelowThreshold) {
             // 当前宿主主账号针对该模型状态健康：恢复由主账号服务
             val currentRelayForFamily = getHostServingAccount(effectiveHost.id, family)
             if (currentRelayForFamily != null) {
