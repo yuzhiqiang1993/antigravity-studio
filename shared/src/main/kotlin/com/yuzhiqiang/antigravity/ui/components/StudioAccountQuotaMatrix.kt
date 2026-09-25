@@ -28,6 +28,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
+import com.yuzhiqiang.antigravity.ui.presentation.formattedCountdown
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.ui.animation.*
 import com.yuzhiqiang.antigravity.ui.theme.StudioBadgeColors

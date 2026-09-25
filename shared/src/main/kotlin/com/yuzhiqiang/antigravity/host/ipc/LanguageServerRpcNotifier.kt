@@ -1,4 +1,4 @@
-package com.yuzhiqiang.antigravity.session.data.sync
+package com.yuzhiqiang.antigravity.host.ipc
 
 import com.yuzhiqiang.antigravity.host.model.HostType
 import com.yuzhiqiang.antigravity.logging.AppLog

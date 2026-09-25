@@ -6,6 +6,8 @@ import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
+import com.yuzhiqiang.antigravity.ui.presentation.formattedCountdown
+import com.yuzhiqiang.antigravity.ui.presentation.naturalLanguageDescription
 import kotlin.test.*
 
 class QuotaParserTest {

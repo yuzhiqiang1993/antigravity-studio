@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.session.data.source
 
-import com.yuzhiqiang.antigravity.data.usage.ProtobufLite
+import com.yuzhiqiang.antigravity.core.util.ProtobufLite
 import java.util.Base64
 
 data class TrajectorySummaryItem(

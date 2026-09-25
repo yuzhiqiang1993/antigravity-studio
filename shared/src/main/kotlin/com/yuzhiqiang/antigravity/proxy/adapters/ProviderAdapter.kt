@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.proxy.adapters
 import com.yuzhiqiang.antigravity.domain.model.ParameterOverrides
 import com.yuzhiqiang.antigravity.domain.model.Provider
 import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
+import com.yuzhiqiang.antigravity.network.UrlUtils
 import com.yuzhiqiang.antigravity.proxy.catalog.DiscoveredModelInfo
 import com.yuzhiqiang.antigravity.proxy.model.NeutralChatRequest
 import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
@@ -152,28 +153,11 @@ interface ProviderAdapter {
         }
 
         /** CPA/独立代理要求显式 client_version=1。支持回环 8317 端口、cpa 预设与 URL 特征自动识别。 */
-        fun appendCpaCatalogVersion(url: String, provider: Provider? = null): String {
-            val uri = runCatching { URI(url) }.getOrNull() ?: return url
-            if (!isCpaCatalogUrl(url, provider)) return url
-            val query = uri.rawQuery.orEmpty()
-            if (query.split('&').any { it.substringBefore('=').equals("client_version", ignoreCase = true) }) {
-                return url
-            }
-            return if (query.isBlank()) "$url?client_version=1" else "$url&client_version=1"
-        }
+        fun appendCpaCatalogVersion(url: String, provider: Provider? = null): String =
+            UrlUtils.appendCpaCatalogVersion(url, provider)
 
-        fun isCpaCatalogUrl(url: String, provider: Provider? = null): Boolean {
-            if (provider?.id.equals("cpa", ignoreCase = true) ||
-                provider?.name?.contains("cpa", ignoreCase = true) == true ||
-                provider?.name?.contains("CLIProxyAPI", ignoreCase = true) == true
-            ) {
-                return true
-            }
-            val uri = runCatching { URI(url) }.getOrNull() ?: return false
-            val host = uri.host?.trim('[', ']')?.lowercase()
-            val isLocal = host in setOf("localhost", "127.0.0.1", "::1")
-            return (isLocal && uri.port == 8317) || uri.rawQuery?.contains("client_version") == true
-        }
+        fun isCpaCatalogUrl(url: String, provider: Provider? = null): Boolean =
+            UrlUtils.isCpaCatalogUrl(url, provider)
 
         private val eventSequence = java.util.concurrent.atomic.AtomicLong(0L)
 

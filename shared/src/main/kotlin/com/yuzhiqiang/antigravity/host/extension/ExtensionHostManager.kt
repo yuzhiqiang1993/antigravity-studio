@@ -5,7 +5,7 @@ import com.yuzhiqiang.antigravity.host.model.ClientIntegrationState
 import com.yuzhiqiang.antigravity.host.model.HostDetailedStatus
 import com.yuzhiqiang.antigravity.host.model.HostType
 import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore
-import com.yuzhiqiang.antigravity.session.data.sync.LanguageServerRpcNotifier
+import com.yuzhiqiang.antigravity.host.ipc.LanguageServerRpcNotifier
 import java.io.File
 import java.util.concurrent.TimeUnit
 

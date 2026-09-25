@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.session
 
-import com.yuzhiqiang.antigravity.data.usage.ProtobufLite
+import com.yuzhiqiang.antigravity.core.util.ProtobufLite
 import com.yuzhiqiang.antigravity.session.data.source.AgyHubSummariesDecoder
 import com.yuzhiqiang.antigravity.session.data.source.IdeSessionStorageHelper
 import com.yuzhiqiang.antigravity.session.data.source.TrajectorySummariesDecoder

@@ -178,7 +178,7 @@ class ExtensionHostManagerTest {
     fun testOfficialCloudCodeEndpointConstant() {
         assertEquals(
             "https://daily-cloudcode-pa.googleapis.com",
-            com.yuzhiqiang.antigravity.session.data.sync.LanguageServerRpcNotifier.OFFICIAL_CLOUD_CODE_ENDPOINT
+            com.yuzhiqiang.antigravity.host.ipc.LanguageServerRpcNotifier.OFFICIAL_CLOUD_CODE_ENDPOINT
         )
     }
 

@@ -1,106 +1,85 @@
 package com.yuzhiqiang.antigravity.core.lifecycle
 
 import com.yuzhiqiang.antigravity.logging.AppLog
-import com.yuzhiqiang.antigravity.network.AccountHttpClientRegistry
-import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
-import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
-import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
-import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
-import com.yuzhiqiang.antigravity.services.events.HostFileWatcher
-import com.yuzhiqiang.antigravity.services.events.HostProcessWatcher
-import com.yuzhiqiang.antigravity.ui.presentation.AppRuntime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
-import org.koin.core.context.GlobalContext
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 桌面应用全局资源生命周期协调器：
  * 负责退出时的幂等安全清理（单项失败不阻断其余清理，带合理超时防挂起）。
+ * 遵循生命周期反转原则，各子模块通过 [AppCloseable] 注册自身清理逻辑。
  */
 object AppLifecycle {
     private const val TAG = "AppLifecycle"
     private val isShuttingDown = AtomicBoolean(false)
+    private val closeables = CopyOnWriteArrayList<AppCloseable>()
 
-    private var runtime: AppRuntime? = null
-
-    @Synchronized
-    fun registerRuntime(value: AppRuntime) {
-        if (isShuttingDown.get()) value.close() else runtime = value
+    fun register(closeable: AppCloseable) {
+        val shouldCloseImmediately: Boolean
+        synchronized(this) {
+            if (isShuttingDown.get()) {
+                shouldCloseImmediately = true
+            } else {
+                closeables.removeIf { it.name == closeable.name }
+                closeables.add(closeable)
+                shouldCloseImmediately = false
+            }
+        }
+        if (shouldCloseImmediately) {
+            safeClose(closeable)
+        }
     }
 
-    private fun closeRuntime() {
-        val existing = synchronized(this) {
-            runtime.also { runtime = null }
-        }
-        // 不设置会截断凭据回滚的硬超时；托盘退出在 IO 线程执行，UI 仍可调度清理。
-        runBlocking(Dispatchers.IO) { existing?.closeAndJoin() }
+    fun registerRuntime(closeable: AppCloseable) {
+        register(closeable)
+    }
+
+    @Synchronized
+    fun unregister(name: String) {
+        closeables.removeIf { it.name == name }
+    }
+
+    @Synchronized
+    fun unregister(closeable: AppCloseable) {
+        closeables.remove(closeable)
     }
 
     @Synchronized
     fun resetForTesting() {
         isShuttingDown.set(false)
-        runtime = null
+        closeables.clear()
     }
 
     fun shutdown() {
         if (!isShuttingDown.compareAndSet(false, true)) return
         AppLog.i(TAG) { "开始执行全局资源清理..." }
 
-        // 先停止已经创建的后台生产者；退出时禁止从 DI 新建 ViewModel。
-        safeRun("AppRuntime") { closeRuntime() }
-
-        // 1. 停止跨进程事件监听
-        safeRun("HostFileWatcher") { HostFileWatcher.stop() }
-        safeRun("HostProcessWatcher") { HostProcessWatcher.stop() }
-
-        // 2. 停止本地代理服务
-        val koin = GlobalContext.getOrNull()
-        val proxyServer = koin?.getOrNull<LocalProxyServer>()
-        if (proxyServer != null) {
-            safeRun("LocalProxyServer", timeoutMs = 2000L) {
-                runBlocking(Dispatchers.IO) {
-                    withTimeoutOrNull(1800L) {
-                        proxyServer.stop()
-                    }
-                }
-            }
+        val sorted = synchronized(this) {
+            closeables.toList().sortedByDescending { it.priority }
         }
 
-        // 4. 刷盘并关闭活动日志数据库
-        safeRun("ActivityDatabaseManager.close", timeoutMs = 2000L) {
-            runBlocking(Dispatchers.IO) {
-                withTimeoutOrNull(1800L) {
-                    ActivityDatabaseManager.close()
-                }
-            }
-        }
-
-        // 5. 关闭 Google 认证服务
-        val authService = koin?.getOrNull<GoogleAuthService>()
-        if (authService != null) {
-            safeRun("GoogleAuthService") { authService.close() }
-        }
-
-        // 6. 关闭所有 HTTP 客户端连接池（共享与多账号专属代理池）
-        safeRun("StudioHttpClientFactory") { StudioHttpClientFactory.closeAll() }
-        safeRun("AccountHttpClientRegistry") { AccountHttpClientRegistry.closeAll() }
-
-        // 7. 关闭跨宿主会话同步广播作用域
-        safeRun("SessionHostSyncService") {
-            com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService.close()
+        for (closeable in sorted) {
+            safeClose(closeable)
         }
 
         AppLog.i(TAG) { "全局资源清理完成" }
     }
 
-    private fun safeRun(stepName: String, timeoutMs: Long = 0L, action: () -> Unit) {
+    private fun safeClose(closeable: AppCloseable) {
+        val stepName = closeable.name
+        val timeoutMs = closeable.timeoutMs
         try {
             if (timeoutMs > 0) {
                 val thread = Thread({
                     try {
-                        action()
+                        runBlocking(Dispatchers.IO) {
+                            withTimeoutOrNull(timeoutMs) {
+                                closeable.close()
+                            }
+                        }
                     } catch (_: InterruptedException) {
                         AppLog.d(TAG) { "[$stepName] 清理线程被中断" }
                     } catch (t: Throwable) {
@@ -116,8 +95,13 @@ object AppLifecycle {
                     AppLog.w(TAG) { "[$stepName] 清理超时 (${timeoutMs}ms)，已尝试中断并强制跳过" }
                 }
             } else {
-                action()
+                runBlocking(Dispatchers.IO) {
+                    closeable.close()
+                }
             }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            AppLog.w(TAG, e) { "[$stepName] 清理等待被中断" }
         } catch (t: Throwable) {
             AppLog.w(TAG, t) { "[$stepName] 清理失败" }
         }

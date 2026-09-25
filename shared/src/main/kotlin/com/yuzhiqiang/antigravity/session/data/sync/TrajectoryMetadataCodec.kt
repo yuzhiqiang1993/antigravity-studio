@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.session.data.sync
 
-import com.yuzhiqiang.antigravity.data.usage.ProtobufLite
+import com.yuzhiqiang.antigravity.core.util.ProtobufLite
 import com.yuzhiqiang.antigravity.logging.AppLog
 import java.io.File
 import java.util.Base64

@@ -3,7 +3,7 @@ package com.yuzhiqiang.antigravity.host.app
 import com.yuzhiqiang.antigravity.host.model.HostType
 import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore
 import com.yuzhiqiang.antigravity.host.process.HostProcessManager
-import com.yuzhiqiang.antigravity.session.data.sync.LanguageServerRpcNotifier
+import com.yuzhiqiang.antigravity.host.ipc.LanguageServerRpcNotifier
 import kotlinx.coroutines.delay
 import java.io.File
 
