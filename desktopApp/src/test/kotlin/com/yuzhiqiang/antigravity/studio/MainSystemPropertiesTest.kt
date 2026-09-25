@@ -13,7 +13,8 @@ class MainSystemPropertiesTest {
         "skiko.vsync",
         "skiko.metal.gpu.priority",
         "skiko.renderApi",
-        "apple.awt.application.appearance"
+        "apple.awt.application.appearance",
+        "apple.awt.enableTemplateImages"
     )
 
     private val originalProperties = mutableMapOf<String, String?>()
@@ -88,6 +89,7 @@ class MainSystemPropertiesTest {
         if (osName.contains("mac")) {
             assertEquals("METAL", System.getProperty("skiko.renderApi"))
             assertEquals("system", System.getProperty("apple.awt.application.appearance"))
+            assertEquals("true", System.getProperty("apple.awt.enableTemplateImages"))
         } else if (osName.contains("win")) {
             assertEquals("DIRECT3D", System.getProperty("skiko.renderApi"))
         }

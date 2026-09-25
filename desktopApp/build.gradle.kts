@@ -60,6 +60,7 @@ val studioJvmArgs = listOf(
     "-Dskiko.gpu.resourceCacheLimit=16M",
     "-Dskiko.metal.gpu.priority=integrated",
     "-Dapple.awt.application.appearance=system",
+    "-Dapple.awt.enableTemplateImages=true",
     "-Dskiko.vsync=true"
 )
 

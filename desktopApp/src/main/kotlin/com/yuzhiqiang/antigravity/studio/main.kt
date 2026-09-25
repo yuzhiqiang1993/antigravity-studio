@@ -108,6 +108,8 @@ internal fun configureDesktopSystemProperties() {
         // macOS 原生 Skiko Metal 硬件加速与系统外观同步
         System.setProperty("skiko.renderApi", "METAL")
         System.setProperty("apple.awt.application.appearance", "system")
+        // 启用 macOS 原生模板图标模式，使托盘图标在深色/浅色菜单栏及壁纸下自适应反色（黑/白切换与高亮状态）
+        System.setProperty("apple.awt.enableTemplateImages", "true")
     } else if (osName.contains("win")) {
         // Windows 原生 Direct3D 加速
         System.setProperty("skiko.renderApi", "DIRECT3D")
