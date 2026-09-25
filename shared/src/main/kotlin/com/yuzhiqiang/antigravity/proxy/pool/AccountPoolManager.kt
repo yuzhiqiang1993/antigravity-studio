@@ -478,16 +478,22 @@ class AccountPoolManager(
     ): AccountInfo? {
         val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
         val targetFamily = family ?: "default"
-        cooldownTracker.record429(
-            failedAccountId = failedAccountId,
-            targetFamily = targetFamily,
-            effectiveCooldownMs = effectiveCooldownMs,
-            fetchedAt = quotasProvider()[failedAccountId]?.fetchedAt ?: 0L
-        )
-
         val isForbidden = reason.contains("403") ||
                 reason.contains("Forbidden", ignoreCase = true) ||
                 reason == s.accountsRelayReasonForbidden
+
+        val cooldownMs = if (isForbidden) {
+            cooldownTracker.testCooldownMsOverride ?: maxOf(effectiveCooldownMs, 30 * 60 * 1000L)
+        } else {
+            effectiveCooldownMs
+        }
+
+        cooldownTracker.record429(
+            failedAccountId = failedAccountId,
+            targetFamily = targetFamily,
+            effectiveCooldownMs = cooldownMs,
+            fetchedAt = quotasProvider()[failedAccountId]?.fetchedAt ?: 0L
+        )
 
         if (family == "claude" && isForbidden) {
             scope.launch {

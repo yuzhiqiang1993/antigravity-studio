@@ -176,24 +176,7 @@ class AppRuntime(
         )
         scope.launch {
             accountPoolManager.relayEvents.collect { event ->
-                if (configStore.currentConfig.accountPoolRelayConfig.notifyOnRelay) {
-                    val fromEmail = if (activityDelegate.isPrivacyMode.value) AppLog.maskEmail(event.fromAccount.email) else event.fromAccount.email
-                    val toEmail = if (activityDelegate.isPrivacyMode.value) AppLog.maskEmail(event.toAccount.email) else event.toAccount.email
-                    val currentStrategy = event.strategy ?: configStore.currentConfig.accountPoolRelayConfig.strategy
-                    val noticeMsg = when (currentStrategy) {
-                        com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN ->
-                            s.accountsRoundRobinNotice(fromEmail, toEmail, event.reason)
-                        com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION ->
-                            s.accountsStickyNotice(fromEmail, toEmail, event.reason)
-                        com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY ->
-                            s.accountsRelayNotice(fromEmail, toEmail, event.reason)
-                    }
-                    UiEventBus.showNotice(
-                        noticeMsg,
-                        NoticeKind.WARNING
-                    )
-                }
-                // 正在使用的备用号发生切换时，立即对新备用号与活跃账号刷新一次配额！
+                // 静默透明容灾：发生切号或接力时，前台不弹出侵入式警告横幅打扰用户，仅立即对新备用号与活跃账号刷新一次配额
                 quotaPoller.refreshActiveAccountsNow()
             }
         }
