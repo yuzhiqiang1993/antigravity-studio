@@ -59,6 +59,7 @@ import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
@@ -168,7 +169,12 @@ fun StudioAccountCard(
     val cardInteractionSource = remember { MutableInteractionSource() }
     val isCardHovered by cardInteractionSource.collectIsHoveredAsState()
 
-    val isSelected = isAnyActive || isActivelyServing || isRealFailoverServing || isRoundRobinPoolMember || isStickyBound || relayStandbyLabel != null
+    var showAnomalyDialog by remember { mutableStateOf(false) }
+    val anomaly = resolveAccountAnomaly(account = account, snapshot = quotaSnapshot, s = s)
+    val isRestricted = quotaSnapshot?.isForbidden == true
+    val isAnomaly = anomaly != null
+
+    val isSelected = isAnyActive || isActivelyServing || isRealFailoverServing || isRoundRobinPoolMember || isStickyBound || relayStandbyLabel != null || isAnomaly
 
     val targetBorderWidth = if (isSelected) {
         StudioGlassTokens.activeBorderWidth
@@ -183,6 +189,14 @@ fun StudioAccountCard(
 
     val status = MaterialTheme.statusColors
     val targetBorderColor = when {
+        isRestricted -> {
+            // 受限账号: 强警示异常色边框 (深绯红 / 优先于激活态)
+            if (isCardHovered) status.error else status.error.copy(alpha = if (isDark) 0.90f else 0.80f)
+        }
+        isAnomaly -> {
+            // 其他异常账号 (失效/错误): 异常色边框
+            if (isCardHovered) status.error else status.error.copy(alpha = if (isDark) 0.80f else 0.65f)
+        }
         isDualActive -> {
             if (effectiveHostSuspended) {
                 status.warning.copy(alpha = if (isCardHovered) 0.60f else 0.35f)
@@ -252,7 +266,7 @@ fun StudioAccountCard(
 
     // 活跃状态切换时平滑淡入/淡出呼吸 (350ms 优雅过渡)
     val activeBreathingAlpha by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (isActivelyServing) breathingCycle else 0f,
+        targetValue = if (isActivelyServing && !isRestricted) breathingCycle else 0f,
         animationSpec = androidx.compose.animation.core.tween(durationMillis = 350),
         label = "activeBreathingAlpha"
     )
@@ -454,6 +468,16 @@ fun StudioAccountCard(
                         )
                     }
 
+                    // 6.5 异常状态徽章 (受限 / 失效 / 异常)
+                    if (anomaly != null) {
+                        AccountAnomalyBadge(
+                            anomaly = anomaly,
+                            isDark = isDark,
+                            s = s,
+                            onClick = { showAnomalyDialog = true }
+                        )
+                    }
+
                     // 7. 账号订阅级别 (Ultra, Pro, Enterprise, Free)
                     val tierBadgeStyle = StudioBadgeColors.tierBadge(tier, isDark)
                     val badgeLabel = when (tier) {
@@ -489,7 +513,9 @@ fun StudioAccountCard(
                 groups = displayGroups,
                 isDark = isDark,
                 isRefreshing = isRefreshing,
-                claudeStatus = account.claudeStatus
+                claudeStatus = account.claudeStatus,
+                isForbidden = quotaSnapshot?.isForbidden == true,
+                isError = quotaSnapshot?.isError == true
             )
 
             // 3. 底部元数据与极简操作栏
@@ -631,6 +657,15 @@ fun StudioAccountCard(
                 }
             }
         }
+    }
+
+    if (showAnomalyDialog && anomaly != null) {
+        AccountAnomalyDialog(
+            anomaly = anomaly,
+            accountEmail = account.email,
+            onDismiss = { showAnomalyDialog = false },
+            onRefresh = actions.onRefresh
+        )
     }
 }
 

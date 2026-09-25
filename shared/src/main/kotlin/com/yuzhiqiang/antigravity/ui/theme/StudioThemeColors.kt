@@ -150,6 +150,19 @@ object StudioBadgeColors {
             border = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.50f)
         )
     }
+
+    /**
+     * 账号异常/受限徽章 (403 受限、凭据失效、探测异常等 - 沉稳绯红)
+     */
+    @Composable
+    fun errorBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
+        val status = MaterialTheme.statusColors
+        return BadgeStyle(
+            bg = status.errorContainer.copy(alpha = if (isDark) 0.55f else 0.75f),
+            text = status.onErrorContainer,
+            border = status.error.copy(alpha = if (isDark) 0.50f else 0.35f)
+        )
+    }
 }
 
 /**

@@ -47,6 +47,8 @@ internal fun RingQuotaMatrixBlock(
     isDark: Boolean,
     isRefreshing: Boolean = false,
     claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED,
+    isForbidden: Boolean = false,
+    isError: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -63,7 +65,12 @@ internal fun RingQuotaMatrixBlock(
                 QuotaDashboardSkeleton(
                     borderClr = if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f) else MaterialTheme.colorScheme.primary.copy(
                         alpha = 0.15f
-                    ), isDark = isDark, isRefreshing = isRefreshing, claudeStatus = claudeStatus
+                    ),
+                    isDark = isDark,
+                    isRefreshing = isRefreshing,
+                    claudeStatus = claudeStatus,
+                    isForbidden = isForbidden,
+                    isError = isError
                 )
             } else {
                 val s = strings()
@@ -78,7 +85,9 @@ internal fun RingQuotaMatrixBlock(
                         SkeletonFamilyBlock(
                             title = s.accountsModelFamily("Gemini"),
                             isDark = isDark,
-                            isRefreshing = isRefreshing
+                            isRefreshing = isRefreshing,
+                            isForbidden = isForbidden,
+                            isError = isError
                         )
                     }
 
@@ -97,7 +106,9 @@ internal fun RingQuotaMatrixBlock(
                             title = s.accountsModelFamily("Claude"),
                             isDark = isDark,
                             isRefreshing = isRefreshing,
-                            claudeStatus = claudeStatus
+                            claudeStatus = claudeStatus,
+                            isForbidden = isForbidden,
+                            isError = isError
                         )
                     }
                 }
@@ -115,7 +126,9 @@ private fun QuotaDashboardSkeleton(
     borderClr: Color,
     isDark: Boolean,
     isRefreshing: Boolean = false,
-    claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED
+    claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED,
+    isForbidden: Boolean = false,
+    isError: Boolean = false
 ) {
     val s = strings()
     Column(
@@ -123,7 +136,13 @@ private fun QuotaDashboardSkeleton(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // 1. Gemini 模型骨架
-        SkeletonFamilyBlock(title = s.accountsModelFamily("Gemini"), isDark = isDark, isRefreshing = isRefreshing)
+        SkeletonFamilyBlock(
+            title = s.accountsModelFamily("Gemini"),
+            isDark = isDark,
+            isRefreshing = isRefreshing,
+            isForbidden = isForbidden,
+            isError = isError
+        )
 
         HorizontalDivider(color = borderClr.copy(alpha = 0.7f), thickness = 0.5.dp)
 
@@ -132,7 +151,9 @@ private fun QuotaDashboardSkeleton(
             title = s.accountsModelFamily("Claude"),
             isDark = isDark,
             isRefreshing = isRefreshing,
-            claudeStatus = claudeStatus
+            claudeStatus = claudeStatus,
+            isForbidden = isForbidden,
+            isError = isError
         )
     }
 }
@@ -142,7 +163,9 @@ private fun SkeletonFamilyBlock(
     title: String,
     isDark: Boolean,
     isRefreshing: Boolean = false,
-    claudeStatus: ClaudeStatus? = null
+    claudeStatus: ClaudeStatus? = null,
+    isForbidden: Boolean = false,
+    isError: Boolean = false
 ) {
     val s = strings()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -171,13 +194,31 @@ private fun SkeletonFamilyBlock(
             }
         }
 
-        SkeletonQuotaRow(title = s.accountsQuotaFiveHour, isDark = isDark, isRefreshing = isRefreshing)
-        SkeletonQuotaRow(title = s.accountsQuotaWeekly, isDark = isDark, isRefreshing = isRefreshing)
+        SkeletonQuotaRow(
+            title = s.accountsQuotaFiveHour,
+            isDark = isDark,
+            isRefreshing = isRefreshing,
+            isForbidden = isForbidden,
+            isError = isError
+        )
+        SkeletonQuotaRow(
+            title = s.accountsQuotaWeekly,
+            isDark = isDark,
+            isRefreshing = isRefreshing,
+            isForbidden = isForbidden,
+            isError = isError
+        )
     }
 }
 
 @Composable
-private fun SkeletonQuotaRow(title: String, isDark: Boolean, isRefreshing: Boolean = false) {
+private fun SkeletonQuotaRow(
+    title: String,
+    isDark: Boolean,
+    isRefreshing: Boolean = false,
+    isForbidden: Boolean = false,
+    isError: Boolean = false
+) {
     val s = strings()
     Row(
         modifier = Modifier
@@ -221,13 +262,22 @@ private fun SkeletonQuotaRow(title: String, isDark: Boolean, isRefreshing: Boole
                     )
                 }
             } else {
+                val statusText = when {
+                    isForbidden -> s.accountsQuotaRestricted
+                    isError -> s.accountsQuotaFetchFailed
+                    else -> s.accountsNoQuotaData
+                }
+                val textColor = when {
+                    isForbidden || isError -> MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                }
                 Text(
-                    text = s.accountsNoQuotaData,
+                    text = statusText,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = StudioDesignTokens.TextSize.resetCountdown,
                         fontWeight = FontWeight.Medium
                     ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    color = textColor,
                     maxLines = 1
                 )
             }

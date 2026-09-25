@@ -289,26 +289,27 @@ class QuotaPoller(
                         onAccountSnapshotUpdated?.invoke(snapshot)
                     },
                     onFailure = { error ->
-                        // 如果失败且当前本地尚未有此账号快照，生成一个保底的基础快照，避免 UI 永远卡在骨架屏
+                        // 如果失败，更新或生成快照记录错误，确保 UI 能够感知到异常
                         _quotaSnapshots.update { current ->
-                            if (!current.containsKey(account.id)) {
-                                val fallbackSnapshot = AccountQuotaSnapshot(
-                                    accountId = account.id,
-                                    email = account.email,
-                                    fetchedAt = System.currentTimeMillis(),
-                                    tierName = account.profile.tier.name,
-                                    tier = account.profile.tier,
-                                    isPro = account.profile.tier != com.yuzhiqiang.antigravity.domain.model.account.AccountTier.FREE,
-                                    models = emptyList(),
-                                    groups = emptyList(),
-                                    isError = true,
-                                    errorMessage = error.message
-                                )
-                                current + (account.id to fallbackSnapshot)
-                            } else {
-                                current
-                            }
+                            val existing = current[account.id]
+                            val updated = existing?.copy(
+                                isError = true,
+                                errorMessage = error.message ?: "刷新配额失败"
+                            ) ?: AccountQuotaSnapshot(
+                                accountId = account.id,
+                                email = account.email,
+                                fetchedAt = System.currentTimeMillis(),
+                                tierName = account.profile.tier.name,
+                                tier = account.profile.tier,
+                                isPro = account.profile.tier != com.yuzhiqiang.antigravity.domain.model.account.AccountTier.FREE,
+                                models = emptyList(),
+                                groups = emptyList(),
+                                isError = true,
+                                errorMessage = error.message ?: "刷新配额失败"
+                            )
+                            current + (account.id to updated)
                         }
+                        persistSnapshots()
                     }
                 )
 

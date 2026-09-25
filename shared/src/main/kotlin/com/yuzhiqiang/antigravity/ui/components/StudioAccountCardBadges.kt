@@ -14,6 +14,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,8 +22,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,19 +46,30 @@ import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProxyConfig
+import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
+import com.yuzhiqiang.antigravity.i18n.strings
+import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
+import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.animation.studioRotating
 import com.yuzhiqiang.antigravity.ui.theme.StudioBadgeColors
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
+import com.yuzhiqiang.antigravity.ui.theme.statusColors
 
 /**
  * 账号卡片高品质轻量操作按钮 (支持 Hover 点亮，高对比度默认态，拒绝假禁用态)
@@ -461,6 +475,246 @@ internal fun ProxyConfigBadge(
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = proxyBadgeStyle.text
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 账号异常诊断信息模型
+ */
+internal data class AccountAnomaly(
+    val badgeLabel: String,
+    val title: String,
+    val rawError: String,
+    val suggestion: String
+)
+
+/**
+ * 根据账号模型与实时配额快照，综合诊断账号异常状态
+ */
+internal fun resolveAccountAnomaly(
+    account: AccountInfo,
+    snapshot: AccountQuotaSnapshot?,
+    s: Strings
+): AccountAnomaly? {
+    // 1. 优先判定 Google 403 Forbidden（安全验证/风控拦截）
+    if (snapshot?.isForbidden == true) {
+        val specificError = snapshot.errorMessage?.takeIf { it.isNotBlank() }
+            ?: "HTTP 403 Forbidden: Verify your account to continue. (VALIDATION_REQUIRED)"
+        return AccountAnomaly(
+            badgeLabel = s.accountsBadgeRestricted,
+            title = s.accountsAnomalyRestrictedTitle,
+            rawError = specificError,
+            suggestion = s.accountsAnomalyRestrictedSuggestion
+        )
+    }
+
+    // 2. 账号凭据失效 (401 / EXPIRED)
+    val isExpiredToken = account.status == AccountStatus.EXPIRED ||
+            snapshot?.errorMessage?.contains("401", ignoreCase = true) == true ||
+            snapshot?.errorMessage?.contains("Token", ignoreCase = true) == true
+    if (isExpiredToken) {
+        val errorMsg = snapshot?.errorMessage ?: account.lastErrorMessage
+            ?: "HTTP 401 Unauthorized"
+        return AccountAnomaly(
+            badgeLabel = s.accountsBadgeExpired,
+            title = s.accountsAnomalyExpiredTitle,
+            rawError = errorMsg,
+            suggestion = s.accountsAnomalyExpiredSuggestion
+        )
+    }
+
+    // 3. 通用配额拉取错误 / 网络异常 (isError / ERROR)
+    if (snapshot?.isError == true || account.status == AccountStatus.ERROR) {
+        val errorMsg = snapshot?.errorMessage ?: account.lastErrorMessage
+            ?: s.commonFetchFailed
+        return AccountAnomaly(
+            badgeLabel = s.accountsBadgeError,
+            title = s.accountsAnomalyErrorTitle,
+            rawError = errorMsg,
+            suggestion = s.accountsAnomalyErrorSuggestion
+        )
+    }
+
+    return null
+}
+
+/**
+ * 账号异常状态微徽章 (异常色 Tag，鼠标悬浮展示原始报错，点击唤起操作建议弹窗)
+ */
+@Composable
+internal fun AccountAnomalyBadge(
+    anomaly: AccountAnomaly,
+    isDark: Boolean,
+    s: Strings,
+    onClick: () -> Unit
+) {
+    val badgeStyle = StudioBadgeColors.errorBadge(isDark)
+    val contentColor = MaterialTheme.colorScheme.inverseOnSurface
+    val hintColor = Color(0xFF60A5FA)
+
+    StudioTooltip(
+        tooltip = {
+            Column(
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = anomaly.rawError,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp
+                    ),
+                    color = contentColor
+                )
+                Text(
+                    text = s.accountsAnomalyViewMoreHint,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = hintColor
+                )
+            }
+        },
+        positioning = TooltipAnchorPosition.Below,
+        maxWidth = 360.dp
+    ) {
+        Surface(
+            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+            color = badgeStyle.bg,
+            border = BorderStroke(1.dp, badgeStyle.border),
+            modifier = Modifier
+                .pointerHoverIcon(PointerIcon.Hand)
+                .clickable(onClick = onClick)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ErrorOutline,
+                    contentDescription = null,
+                    tint = badgeStyle.text,
+                    modifier = Modifier.size(10.dp)
+                )
+                Text(
+                    text = anomaly.badgeLabel,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = badgeStyle.text
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 账号异常详情与操作建议弹窗 (点击异常 Tag 唤起)
+ */
+@Composable
+internal fun AccountAnomalyDialog(
+    anomaly: AccountAnomaly,
+    accountEmail: String,
+    onDismiss: () -> Unit,
+    onRefresh: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val s = strings()
+    StudioDialogScaffold(
+        title = anomaly.title,
+        onDismiss = onDismiss,
+        modifier = modifier.width(480.dp),
+        actions = {
+            StudioOutlinedButton(
+                text = s.accountsAnomalyCopyError,
+                onClick = {
+                    copyToClipboard(anomaly.rawError)
+                }
+            )
+            if (onRefresh != null) {
+                Spacer(Modifier.width(8.dp))
+                StudioOutlinedButton(
+                    text = s.accountsAnomalyRefreshAccount,
+                    onClick = {
+                        onRefresh()
+                        onDismiss()
+                    }
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            StudioButton(
+                text = s.accountsAnomalyAcknowledge,
+                onClick = onDismiss
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // 受影响账号
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = s.accountsAnomalyAffectedAccountLabel,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = accountEmail,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            // 原始报错框
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = s.accountsAnomalyRawErrorLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.error
+                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = anomaly.rawError,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
+            // 后续操作建议
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = s.accountsAnomalySuggestionLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = anomaly.suggestion,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 13.sp,
+                        lineHeight = 20.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

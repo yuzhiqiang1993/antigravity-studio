@@ -214,7 +214,7 @@ class QuotaFetchService(
         for (host in CLOUD_CODE_HOSTS) {
             try {
                 val url = "$host/v1internal:retrieveUserQuotaSummary"
-                val response: HttpResponse = httpClient.post(url) {
+                val response: HttpResponse = client.post(url) {
                     header(HttpHeaders.Authorization, "Bearer $token")
                     header(HttpHeaders.UserAgent, USER_AGENT)
                     contentType(ContentType.Application.Json)
@@ -226,19 +226,23 @@ class QuotaFetchService(
                 }
 
                 if (response.status == HttpStatusCode.Forbidden) {
-                    // 403 Forbidden 权限不足，返回受限标记
+                    val responseText = response.bodyAsText()
+                    val forbiddenErrorMsg = parseForbiddenErrorMessage(responseText)
+                    // 403 Forbidden 权限不足/需安全验证，返回受限标记与详细错误
                     return Result.success(
                         AccountQuotaSnapshot(
                             accountId = account.id,
                             email = account.email,
                             fetchedAt = System.currentTimeMillis(),
                             tierName = tierName,
+                            tier = detectedTier,
                             isPro = isPro,
                             aiCredits = aiCredits,
                             models = emptyList(),
                             groups = emptyList(),
                             isForbidden = true,
-                            isError = false
+                            isError = false,
+                            errorMessage = forbiddenErrorMsg
                         )
                     )
                 }
@@ -258,7 +262,7 @@ class QuotaFetchService(
         for (host in CLOUD_CODE_HOSTS) {
             try {
                 val url = "$host/v1internal:fetchAvailableModels"
-                val response: HttpResponse = httpClient.post(url) {
+                val response: HttpResponse = client.post(url) {
                     header(HttpHeaders.Authorization, "Bearer $token")
                     header(HttpHeaders.UserAgent, USER_AGENT)
                     contentType(ContentType.Application.Json)
@@ -464,6 +468,45 @@ class QuotaFetchService(
             Instant.parse(isoString.trim()).epochSecond
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun parseForbiddenErrorMessage(responseText: String): String {
+        return try {
+            val root = json.parseToJsonElement(responseText) as? JsonObject ?: return "Google API 接口返回 403 Forbidden"
+            val errorObj = root["error"] as? JsonObject ?: root
+            val message = errorObj["message"]?.jsonPrimitive?.contentOrNull
+            val details = errorObj["details"] as? JsonArray
+            var errorReason: String? = null
+            var validationMsg: String? = null
+
+            if (details != null) {
+                for (detail in details) {
+                    val detailObj = detail as? JsonObject ?: continue
+                    val reason = detailObj["reason"]?.jsonPrimitive?.contentOrNull
+                    if (!reason.isNullOrBlank()) {
+                        errorReason = reason
+                    }
+                    val metadata = detailObj["metadata"] as? JsonObject
+                    val valMsg = metadata?.get("validation_error_message")?.jsonPrimitive?.contentOrNull
+                    if (!valMsg.isNullOrBlank()) {
+                        validationMsg = valMsg
+                    }
+                }
+            }
+
+            when {
+                errorReason == "VALIDATION_REQUIRED" || message?.contains("Verify your account", ignoreCase = true) == true ->
+                    "Google 提示需安全验证 (VALIDATION_REQUIRED): ${validationMsg ?: message ?: "Verify your account to continue."}"
+                !errorReason.isNullOrBlank() && !message.isNullOrBlank() ->
+                    "HTTP 403 Forbidden ($errorReason): $message"
+                !message.isNullOrBlank() ->
+                    "HTTP 403 Forbidden: $message"
+                else ->
+                    "HTTP 403 Forbidden: Google API 访问受限"
+            }
+        } catch (_: Exception) {
+            "HTTP 403 Forbidden: Google API 访问受限"
         }
     }
 }

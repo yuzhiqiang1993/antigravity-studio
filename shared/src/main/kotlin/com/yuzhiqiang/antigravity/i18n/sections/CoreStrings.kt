@@ -35,6 +35,26 @@ interface CoreStrings {
     val accountsBadgeRoundRobinPoolTooltip: String
     fun accountsBadgeSessionBound(count: Int): String
     fun accountsBadgeSessionBoundTooltip(count: Int): String
+    val accountsBadgeRestricted: String
+    val accountsBadgeExpired: String
+    val accountsBadgeError: String
+    val accountsAnomalyReasonLabel: String
+    val accountsAnomalyGuideLabel: String
+    val accountsAnomalyRestrictedTitle: String
+    val accountsAnomalyExpiredTitle: String
+    val accountsAnomalyErrorTitle: String
+    val accountsAnomalyRestrictedSuggestion: String
+    val accountsAnomalyExpiredSuggestion: String
+    val accountsAnomalyErrorSuggestion: String
+    val accountsAnomalyViewMoreHint: String
+    val accountsAnomalyAffectedAccountLabel: String
+    val accountsAnomalyRawErrorLabel: String
+    val accountsAnomalySuggestionLabel: String
+    val accountsAnomalyCopyError: String
+    val accountsAnomalyRefreshAccount: String
+    val accountsAnomalyAcknowledge: String
+    val accountsQuotaRestricted: String
+    val accountsQuotaFetchFailed: String
     val accountsClickToViewSession: String
     val accountsRelaySwitchToHost: String
     val accountsRelayConfigSaved: String
