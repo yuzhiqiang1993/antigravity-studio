@@ -297,4 +297,52 @@ class AccountUtilityComparatorTest {
         val sorted = listOf(accHighFiveHour, accHighWeekly).sortedWith(comparator)
         assertEquals(listOf(accHighWeekly, accHighFiveHour), sorted)
     }
+
+    @Test
+    fun testRealWorldMultiAccountUrgencyRanking() {
+        val accXeon = createAccount("xeon", "long.account.demo@lab.test")
+        val accWork = createAccount("work", "demo039@lab.test")
+        val accFar = createAccount("far", "demo040@lab.test")
+        val accLowUrgent = createAccount("low_urgent", "demo041@lab.test")
+        val accUnactivated = createAccount("unactivated", "demo042@lab.test")
+
+        // 1. long.account.demo: 173 分钟 (10380s), 98% 满额
+        val snapXeon = createSnapshot(accXeon, fiveHourPct = 98, fiveHourResetSeconds = 173 * 60L)
+        // 2. yuzhiqiang.work: 179 分钟 (10740s), 98% 满额
+        val snapWork = createSnapshot(accWork, fiveHourPct = 98, fiveHourResetSeconds = 179 * 60L)
+        // 3. 临期低余量号 (173 分钟): 仅剩 10%
+        val snapLowUrgent = createSnapshot(accLowUrgent, fiveHourPct = 10, fiveHourResetSeconds = 173 * 60L)
+        // 4. 远期号 (299 分钟, 17940s > 180m): 100% 满额
+        val snapFar = createSnapshot(accFar, fiveHourPct = 100, fiveHourResetSeconds = 299 * 60L)
+        // 5. 全新未激活号: 100% 满额，无倒计时
+        val snapUnactivated = createSnapshot(accUnactivated, fiveHourPct = 100, fiveHourResetSeconds = null)
+
+        val comparator = AccountUtilityComparator(
+            quotas = mapOf(
+                accXeon.id to snapXeon,
+                accWork.id to snapWork,
+                accLowUrgent.id to snapLowUrgent,
+                accFar.id to snapFar,
+                accUnactivated.id to snapUnactivated
+            ),
+            family = "gemini",
+            nowEpochSecondsProvider = { fixedNow }
+        )
+
+        // 验证两两比较
+        assertTrue(comparator.compare(accXeon, accWork) < 0, "173m/98% 必须优先于 179m/98%")
+        assertTrue(comparator.compare(accWork, accLowUrgent) < 0, "179m/98% 紧迫得分远高于 173m/10%")
+        assertTrue(comparator.compare(accLowUrgent, accFar) < 0, "173m/10% 处于 3h 临期冲刺，优先于 299m 远期号")
+        assertTrue(comparator.compare(accFar, accUnactivated) < 0, "远期 100% 满额号优先于未激活号（开辟新时钟）")
+
+        // 验证整体排序
+        val inputList = listOf(accUnactivated, accFar, accLowUrgent, accWork, accXeon)
+        val sorted = inputList.sortedWith(comparator)
+        assertEquals(
+            listOf(accXeon, accWork, accLowUrgent, accFar, accUnactivated),
+            sorted,
+            "多账号真实场景下，排序必须严格符合配额最大化利用的最优解"
+        )
+    }
 }
+

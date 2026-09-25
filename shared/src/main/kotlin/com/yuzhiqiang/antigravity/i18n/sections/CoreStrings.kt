@@ -129,6 +129,8 @@ interface CoreStrings {
     val relayDialogStrategyFailoverDesc: String
     val relayDialogStrategyStickyDesc: String
     val relayDialogStrategyRoundRobinDesc: String
+    val relayDialogSelectionHelpTitle: String
+    val relayDialogSelectionHelpTooltip: String
     val relayDialogHostBadge: String
     val relayDialogNotifyLabel: String
     val relayDialogNotifyDesc: String
