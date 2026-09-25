@@ -315,13 +315,20 @@ object HostProcessManager {
         } else {
             val userHome = System.getProperty("user.home").orEmpty()
             val localAppData = System.getenv("LOCALAPPDATA") ?: "$userHome/AppData/Local"
-            resolveExecutable(
-                File(localAppData, "Programs/$defaultAppName"),
-                defaultExecutableName
-            ) ?: resolveExecutable(
-                File(localAppData, "Programs/${defaultAppName.lowercase()}"),
-                defaultExecutableName
-            ) ?: findExecutableOnPath(defaultExecutableName) ?: return false
+            val programFiles = System.getenv("ProgramFiles") ?: "C:\\Program Files"
+            val programFilesX86 = System.getenv("ProgramFiles(x86)")
+            val candidateDirs = buildList {
+                add(File(localAppData, "Programs/$defaultAppName"))
+                add(File(localAppData, "Programs/${defaultAppName.lowercase()}"))
+                add(File(programFiles, defaultAppName))
+                add(File(programFiles, defaultAppName.lowercase()))
+                if (programFilesX86 != null) {
+                    add(File(programFilesX86, defaultAppName))
+                    add(File(programFilesX86, defaultAppName.lowercase()))
+                }
+            }
+            candidateDirs.firstNotNullOfOrNull { resolveExecutable(it, defaultExecutableName) }
+                ?: findExecutableOnPath(defaultExecutableName) ?: return false
         }
         return runLaunchCommand(listOf(target.absolutePath), environment, waitForExit = false, workingDir = target.parentFile)
     }

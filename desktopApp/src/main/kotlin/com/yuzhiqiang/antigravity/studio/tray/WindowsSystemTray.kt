@@ -205,18 +205,33 @@ internal fun ApplicationScope.WindowsSystemTray(
 }
 
 private object ModernTrayMenu {
+    @Volatile
+    private var cachedIsDark: Boolean = false
+    @Volatile
+    private var lastCheckedMs: Long = 0L
+
     fun isWindowsSystemDark(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - lastCheckedMs < 5000L) {
+            return cachedIsDark
+        }
         return try {
             val process = ProcessBuilder(
                 "reg", "query",
                 "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
                 "/v", "AppsUseLightTheme"
             ).start()
-            val text = process.inputStream.bufferedReader().readText()
-            process.waitFor()
-            text.contains("0x0")
+            val text = process.inputStream.bufferedReader().use { it.readText() }
+            val finished = process.waitFor(300, java.util.concurrent.TimeUnit.MILLISECONDS)
+            if (!finished) {
+                process.destroyForcibly()
+            }
+            val dark = text.contains("0x0")
+            cachedIsDark = dark
+            lastCheckedMs = now
+            dark
         } catch (_: Exception) {
-            false
+            cachedIsDark
         }
     }
 

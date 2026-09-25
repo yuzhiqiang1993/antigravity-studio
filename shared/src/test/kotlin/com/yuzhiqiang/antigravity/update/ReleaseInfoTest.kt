@@ -82,6 +82,33 @@ class ReleaseInfoTest {
     }
 
     @Test
+    fun testResolvePlatformAssetWindowsArm64Native() {
+        val assets = listOf(
+            ReleaseAsset(name = "antigravity-studio-1.0.0-windows-x64.exe", downloadUrl = "https://github.com/win_x64"),
+            ReleaseAsset(name = "antigravity-studio-1.0.0-windows-arm64.exe", downloadUrl = "https://github.com/win_arm64")
+        )
+        val release = ReleaseInfo(tagName = "v1.0.0", htmlUrl = "https://github.com", assets = assets)
+
+        val asset = release.resolvePlatformAsset(osName = "Windows 11", osArch = "aarch64")
+        assertNotNull(asset)
+        assertEquals("antigravity-studio-1.0.0-windows-arm64.exe", asset.name)
+    }
+
+    @Test
+    fun testResolvePlatformAssetWindowsArm64FallbackToX64() {
+        val assets = listOf(
+            ReleaseAsset(name = "antigravity-studio-1.0.0-windows-x64.exe", downloadUrl = "https://github.com/win_x64")
+        )
+        val release = ReleaseInfo(tagName = "v1.0.0", htmlUrl = "https://github.com", assets = assets)
+
+        // 当没有原生 windows-arm64 时，应平滑回退匹配 windows-x64
+        val asset = release.resolvePlatformAsset(osName = "Windows 11", osArch = "arm64")
+        assertNotNull(asset)
+        assertEquals("antigravity-studio-1.0.0-windows-x64.exe", asset.name)
+        assertEquals("https://github.com/win_x64", asset.downloadUrl)
+    }
+
+    @Test
     fun testResolvePlatformAssetEmptyAssetsReturnsNull() {
         val release = ReleaseInfo(tagName = "v1.0.0", htmlUrl = "https://github.com/release/page", assets = emptyList())
         assertNull(release.resolvePlatformAsset(osName = "Mac OS X", osArch = "arm64"))

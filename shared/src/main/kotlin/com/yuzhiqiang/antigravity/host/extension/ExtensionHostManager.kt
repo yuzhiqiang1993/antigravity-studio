@@ -447,9 +447,17 @@ object ExtensionHostManager {
             isWindows -> {
                 val localAppData = System.getenv("LOCALAPPDATA") ?: "$userHome/AppData/Local"
                 val programFiles = System.getenv("ProgramFiles") ?: "C:\\Program Files"
-                listOf(
+                val programFilesX86 = System.getenv("ProgramFiles(x86)")
+                listOfNotNull(
                     File(localAppData, "Programs/Microsoft VS Code/Code.exe"),
-                    File(programFiles, "Microsoft VS Code/Code.exe")
+                    File(programFiles, "Microsoft VS Code/Code.exe"),
+                    programFilesX86?.let { File(it, "Microsoft VS Code/Code.exe") },
+                    File(localAppData, "Programs/Microsoft VS Code Insiders/Code - Insiders.exe"),
+                    File(programFiles, "Microsoft VS Code Insiders/Code - Insiders.exe"),
+                    programFilesX86?.let { File(it, "Microsoft VS Code Insiders/Code - Insiders.exe") },
+                    File(localAppData, "Programs/VSCodium/VSCodium.exe"),
+                    File(programFiles, "VSCodium/VSCodium.exe"),
+                    programFilesX86?.let { File(it, "VSCodium/VSCodium.exe") }
                 ).firstOrNull { it.isFile }
             }
             else -> {

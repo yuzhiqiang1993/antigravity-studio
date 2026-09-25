@@ -91,7 +91,15 @@ object AppHostManager {
             "Programs\\Antigravity\\resources\\bin\\language_server.original.exe",
             "Programs/Antigravity/resources/bin/language_server.original.exe",
             "Programs\\antigravity\\resources\\bin\\language_server.original.exe",
-            "Programs/antigravity/resources/bin/language_server.original.exe"
+            "Programs/antigravity/resources/bin/language_server.original.exe",
+            "Program Files\\Antigravity\\resources\\bin\\language_server.exe",
+            "Program Files/Antigravity/resources/bin/language_server.exe",
+            "Program Files (x86)\\Antigravity\\resources\\bin\\language_server.exe",
+            "Program Files (x86)/Antigravity/resources/bin/language_server.exe",
+            "Program Files\\Antigravity\\resources\\bin\\language_server.original.exe",
+            "Program Files/Antigravity/resources/bin/language_server.original.exe",
+            "Program Files (x86)\\Antigravity\\resources\\bin\\language_server.original.exe",
+            "Program Files (x86)/Antigravity/resources/bin/language_server.original.exe"
         )
         isMac -> listOf(
             "Antigravity.app/Contents/Resources/bin/language_server",

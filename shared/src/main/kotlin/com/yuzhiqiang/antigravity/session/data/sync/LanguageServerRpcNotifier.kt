@@ -171,37 +171,49 @@ object LanguageServerRpcNotifier {
                 }
             } catch (_: Throwable) {}
 
-            // 2. 如果 ProcessHandle 权限受限，回退到 wmic
+            // 2. 如果 ProcessHandle 权限受限，回退到 PowerShell Get-CimInstance（兼容 Win10/11，免除 wmic 依赖）
             if (results.isEmpty()) {
                 try {
+                    val script = "\$ProgressPreference = 'SilentlyContinue'; " +
+                            "Get-CimInstance Win32_Process | " +
+                            "Where-Object { \$_.Name -like '*language_server*' -or \$_.Name -like '*agy*' } | " +
+                            "ForEach-Object { \"\$(\$_.ProcessId)`t\$(\$_.CommandLine)\" }"
+                    val encodedScript = java.util.Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_16LE))
                     val lines = runProcessWithTimeout(
-                        listOf("cmd.exe", "/c", "wmic process where \"name like '%language_server%' or name like '%agy%'\" get ProcessId,CommandLine /format:csv"),
-                        timeoutMs = 3000L
+                        listOf(
+                            "powershell.exe",
+                            "-NoProfile",
+                            "-NonInteractive",
+                            "-ExecutionPolicy",
+                            "Bypass",
+                            "-EncodedCommand",
+                            encodedScript
+                        ),
+                        timeoutMs = 4000L
                     )
                     for (line in lines) {
-                        val isLs = (line.contains("language_server") && line.contains("--csrf_token")) ||
-                                (line.contains("agy") && (line.contains("--hub") || line.contains("--app_data_dir")))
-                        if (isLs && !line.contains("LanguageServerRpcNotifier")) {
-                            val parts = line.split(",")
-                            if (parts.size >= 3) {
-                                val cmdLine = parts[1]
-                                val pid = parts[2].trim()
-                                val csrf = CSRF_TOKEN_REGEX.find(cmdLine)?.groupValues?.get(1).orEmpty()
-                                val appData = APP_DATA_DIR_REGEX.find(cmdLine)?.groupValues?.get(1).orEmpty()
-                                val isGlobal = !cmdLine.contains("--workspace_id")
-                                val hostType = classifyProcessLine(cmdLine)
-                                if (pid.isNotBlank() && results.none { it.pid == pid }) {
-                                    results.add(
-                                        LsProcessCandidate(
-                                            pid = pid,
-                                            csrfToken = csrf,
-                                            appDataDir = appData,
-                                            isGlobal = isGlobal,
-                                            hostType = hostType
-                                        )
-                                    )
-                                }
-                            }
+                        val trimmed = line.trim()
+                        if (trimmed.isBlank() || trimmed.contains("LanguageServerRpcNotifier")) continue
+                        val tabIndex = trimmed.indexOf('\t')
+                        if (tabIndex <= 0) continue
+                        val pid = trimmed.substring(0, tabIndex).trim()
+                        val cmdLine = trimmed.substring(tabIndex + 1).trim()
+                        val isLs = (cmdLine.contains("language_server") && cmdLine.contains("--csrf_token")) ||
+                                (cmdLine.contains("agy") && (cmdLine.contains("--hub") || cmdLine.contains("--app_data_dir")))
+                        if (isLs && pid.isNotBlank() && results.none { it.pid == pid }) {
+                            val csrf = CSRF_TOKEN_REGEX.find(cmdLine)?.groupValues?.get(1).orEmpty()
+                            val appData = APP_DATA_DIR_REGEX.find(cmdLine)?.groupValues?.get(1).orEmpty()
+                            val isGlobal = !cmdLine.contains("--workspace_id")
+                            val hostType = classifyProcessLine(cmdLine)
+                            results.add(
+                                LsProcessCandidate(
+                                    pid = pid,
+                                    csrfToken = csrf,
+                                    appDataDir = appData,
+                                    isGlobal = isGlobal,
+                                    hostType = hostType
+                                )
+                            )
                         }
                     }
                 } catch (e: Throwable) {

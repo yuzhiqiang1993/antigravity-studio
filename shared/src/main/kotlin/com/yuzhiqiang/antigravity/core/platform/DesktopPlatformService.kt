@@ -38,7 +38,7 @@ internal object DesktopPlatformService {
         return runCatching {
             when {
                 isMac -> ProcessCommand.fireAndForget("open", file.absolutePath)
-                isWindows -> ProcessCommand.fireAndForget("cmd.exe", "/c", "start", "\"\"", file.absolutePath)
+                isWindows -> ProcessCommand.fireAndForget("cmd.exe", "/c", "start", "", file.absolutePath)
                 else -> ProcessCommand.fireAndForget("xdg-open", file.absolutePath)
             }
             true
@@ -47,16 +47,19 @@ internal object DesktopPlatformService {
 
     internal fun launchInstaller(file: File): Boolean {
         return runCatching {
+            if (tryDesktop(Desktop.Action.OPEN) { desktop -> desktop.open(file) }) {
+                return true
+            }
             when {
                 isMac -> {
                     ProcessCommand.runCommand("open", file.absolutePath, timeoutSeconds = 3)
                 }
 
                 isWindows -> {
-                    ProcessCommand.fireAndForget("cmd.exe", "/c", "start", "\"\"", file.absolutePath)
+                    ProcessCommand.fireAndForget("cmd.exe", "/c", "start", "", file.absolutePath)
                 }
 
-                !tryDesktop(Desktop.Action.OPEN) { desktop -> desktop.open(file) } -> {
+                else -> {
                     ProcessCommand.fireAndForget("xdg-open", file.absolutePath)
                 }
             }
@@ -77,8 +80,12 @@ internal object DesktopPlatformService {
                 }
 
                 isWindows -> {
-                    ProcessCommand.fireAndForget("explorer.exe", "/select,${file.absolutePath}")
-                    true
+                    if (tryDesktop(Desktop.Action.BROWSE_FILE_DIR) { it.browseFileDirectory(file) }) {
+                        true
+                    } else {
+                        ProcessCommand.fireAndForget("explorer.exe", "/select,", file.absolutePath)
+                        true
+                    }
                 }
 
                 else -> {
@@ -103,6 +110,7 @@ internal object DesktopPlatformService {
         return runCatching {
             val fileDialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
             if (!filterExtension.isNullOrBlank()) {
+                fileDialog.file = "*.$filterExtension"
                 fileDialog.setFilenameFilter { _, name -> name.endsWith(".$filterExtension", ignoreCase = true) }
             }
             fileDialog.isVisible = true
@@ -117,6 +125,8 @@ internal object DesktopPlatformService {
             val fileDialog = FileDialog(null as Frame?, title, FileDialog.SAVE)
             if (!defaultName.isNullOrBlank()) {
                 fileDialog.file = defaultName
+            } else if (!filterExtension.isNullOrBlank()) {
+                fileDialog.file = "*.$filterExtension"
             }
             if (!filterExtension.isNullOrBlank()) {
                 fileDialog.setFilenameFilter { _, name -> name.endsWith(".$filterExtension", ignoreCase = true) }

@@ -495,7 +495,8 @@ private fun openSystemHostPicker(
     dialogTitle: String,
     onSelected: (String) -> Unit
 ) {
-    val file = DesktopPlatformService.pickPath(dialogTitle, forDirectory = hostKey != "cli")
+    val forDirectory = if (DesktopPlatformService.isWindows) false else hostKey != "cli"
+    val file = DesktopPlatformService.pickPath(dialogTitle, forDirectory = forDirectory)
     if (file != null) {
         onSelected(file.absolutePath)
     }

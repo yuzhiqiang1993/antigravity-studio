@@ -63,12 +63,25 @@ data class ReleaseInfo(
             "windows" -> listOf(".exe", ".msi")
             else -> listOf(".deb", ".rpm", ".appimage", ".tar.gz")
         }
-        return assets.firstOrNull { asset ->
+        val directMatch = assets.firstOrNull { asset ->
             val assetName = asset.name.lowercase()
             asset.downloadUrl.isNotBlank() &&
                     assetName.contains("-$platform-$architecture") &&
                     suffixes.any(assetName::endsWith)
         }
+        if (directMatch != null) return directMatch
+
+        // Windows on ARM64 具备原生 x64 仿真能力，若未提供原生 windows-arm64 包，降级回退到 windows-x64
+        if (platform == "windows" && architecture == "arm64") {
+            return assets.firstOrNull { asset ->
+                val assetName = asset.name.lowercase()
+                asset.downloadUrl.isNotBlank() &&
+                        assetName.contains("-windows-x64") &&
+                        suffixes.any(assetName::endsWith)
+            }
+        }
+
+        return null
     }
 
     fun resolvePlatformDownloadUrl(
