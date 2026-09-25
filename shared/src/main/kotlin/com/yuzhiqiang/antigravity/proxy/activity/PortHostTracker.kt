@@ -1,6 +1,12 @@
 package com.yuzhiqiang.antigravity.proxy.activity
 
 import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -53,6 +59,8 @@ object PortHostTracker {
     /** 允许单元测试注入模拟命令执行器 */
     @Volatile
     internal var commandRunner: ((List<String>) -> List<String>)? = null
+
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
 
     /**
      * 极速内存快查（0ms），只读有效缓存，不触发任何形式的阻塞或系统进程调用。
@@ -123,7 +131,7 @@ object PortHostTracker {
     fun scheduleAsyncPortScan(proxyPort: Int = currentProxyPort) {
         scanPending.set(true)
         if (isScanning.compareAndSet(false, true)) {
-            Thread({
+            scope.launch {
                 try {
                     while (scanPending.compareAndSet(true, false)) {
                         scanAndRefreshPorts(proxyPort)
@@ -136,9 +144,6 @@ object PortHostTracker {
                         scheduleAsyncPortScan(proxyPort)
                     }
                 }
-            }, "port-host-tracker-scan").apply {
-                isDaemon = true
-                start()
             }
         }
     }
@@ -461,23 +466,25 @@ object PortHostTracker {
                 .redirectErrorStream(true)
                 .start()
             val lines = java.util.Collections.synchronizedList(mutableListOf<String>())
-            val readerThread = Thread({
+            val readerJob = scope.launch {
                 try {
                     process.inputStream.bufferedReader(Charsets.UTF_8).useLines { seq ->
                         seq.forEach { lines.add(it) }
                     }
                 } catch (_: Exception) {}
-            }, "port-host-tracker-cmd").apply {
-                isDaemon = true
-                start()
             }
 
             val completed = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
             if (completed) {
-                readerThread.join(300)
+                runBlocking<Unit> {
+                    withTimeoutOrNull<Unit>(300) {
+                        readerJob.join()
+                    }
+                }
                 lines.toList()
             } else {
                 process.destroyForcibly()
+                readerJob.cancel()
                 emptyList()
             }
         } catch (e: Throwable) {

@@ -52,19 +52,13 @@ class AccountPoolManager(
     private val accountStore: AccountStore,
     private val configStore: ConfigStore,
     private val googleAuthService: GoogleAuthService = GoogleAuthService(),
-    initialQuotasProvider: () -> Map<String, AccountQuotaSnapshot> = { emptyMap() }
+    var quotasProvider: () -> Map<String, AccountQuotaSnapshot> = { emptyMap() },
+    var activeHostAccountsProvider: (() -> List<AccountInfo>)? = null,
+    var ideActiveEmailProvider: (() -> String?)? = null,
+    var appCliActiveEmailProvider: (() -> String?)? = null
 ) {
     private val logTag = "Proxy/AccountPool"
     private val s get() = com.yuzhiqiang.antigravity.i18n.currentStrings()
-
-    var quotasProvider: () -> Map<String, AccountQuotaSnapshot> = initialQuotasProvider
-
-    /**
-     * 宿主（IDE 与 App&CLI）当前登录主账号提供者
-     */
-    var activeHostAccountsProvider: (() -> List<AccountInfo>)? = null
-    var ideActiveEmailProvider: (() -> String?)? = null
-    var appCliActiveEmailProvider: (() -> String?)? = null
 
     // 接力事件广播流
     private val _relayEvents = MutableSharedFlow<AccountRelayEvent>(extraBufferCapacity = 64)
