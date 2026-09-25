@@ -221,17 +221,19 @@ object SessionTitleGenerator {
         text = text.replace(METADATA_TAG_REGEX, " ")
         text = text.replace(Regex("""<[^>]+>"""), " ")
 
-        // 3. 剥离斜杠命令如 /boost, /teamwork-preview 与 Markdown 标头及任务前缀
+        // 3. 剥离行首与行尾的斜杠命令（如 /boost, /hur, /teamwork-preview 等悬挂指令）
         text = text.trim()
         text = text.replace(SLASH_COMMAND_REGEX, "")
         text = text.replace(Regex("""^/[a-zA-Z0-9_\-]+\s*"""), "")
+        text = text.replace(Regex("""(?:\s+/[a-zA-Z0-9_\-]+)+$"""), "") // 清理句末如 " /hur" 等悬挂命令
         text = text.replace(Regex("""^[#*\-`\s]+"""), "")
         text = text.replace(Regex("""^\*{0,2}(?:Task|任务)\*{0,2}[:：]\s*""", RegexOption.IGNORE_CASE), "")
         text = text.replace(Regex("""^[【\[].*?[】\]][:：]?\s*"""), "")
 
         // 4. 提取首个有效行
         for (line in text.lines()) {
-            val trimmed = line.trim().replace(Regex("""^[【\[].*?[】\]][:：]?\s*"""), "").trim()
+            var trimmed = line.trim().replace(Regex("""^[【\[].*?[】\]][:：]?\s*"""), "").trim()
+            trimmed = trimmed.replace(Regex("""(?:\s+/[a-zA-Z0-9_\-]+)+$"""), "")
             if (trimmed.isNotBlank() && !trimmed.startsWith("<") && !trimmed.startsWith(">") && !trimmed.startsWith("#") && !trimmed.startsWith("---")) {
                 return trimmed
             }
@@ -240,14 +242,17 @@ object SessionTitleGenerator {
     }
 
     fun formatCleanTitle(text: String, language: AppLanguage = I18nManager.currentLanguage): String {
-        var clean = text.trim().trimEnd('。', '！', '!', '？', '?', '\n', ' ', '，', ',')
+        var clean = text.trim()
+            .replace(Regex("""(?:\s+/[a-zA-Z0-9_\-]+)+$"""), "") // 去除尾部 /hur 等残余命令
+            .trimEnd('。', '！', '!', '？', '?', '\n', ' ', '，', ',', ':', '：', ';', '；')
+
         val sentences = clean.split(Regex("""[。！？!\n]""")).map { it.trim() }.filter { it.isNotBlank() }
 
-        // 寻找首个长度 >= 6 的完整句子；若无，若整段 clean 长度 >= 4 则使用整段，避免“你好！重构网络”被截断为“你好”
+        // 寻找首个长度 >= 6 的完整句子；若无，若整段 clean 长度 >= 4 则使用整段
         val sentence = sentences.firstOrNull { it.length >= 6 }
             ?: if (clean.length >= 4) clean else sentences.firstOrNull() ?: clean
 
-        val maxLen = if (language == AppLanguage.EN_US) 60 else 48
+        val maxLen = if (language == AppLanguage.EN_US) 60 else 45
         return if (sentence.length > maxLen) {
             "${sentence.take(maxLen)}..."
         } else {

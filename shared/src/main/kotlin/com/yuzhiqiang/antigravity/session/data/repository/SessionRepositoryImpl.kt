@@ -273,6 +273,7 @@ class SessionRepositoryImpl(
                 walkthroughFile = if (sessionBrainDir.exists()) File(sessionBrainDir, "walkthrough.md") else null,
                 dbFile = if (dbFile.exists()) dbFile else null,
                 cliHistoryFile = if (summary.sourceType == SessionSourceType.CLI) File(source.rootDir, "history.jsonl") else null,
+                workspaceName = summary.workspaceName.takeIf { it.isNotBlank() },
                 language = language
             )
 
