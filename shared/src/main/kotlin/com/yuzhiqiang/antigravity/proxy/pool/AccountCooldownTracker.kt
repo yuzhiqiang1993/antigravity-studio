@@ -24,6 +24,41 @@ class AccountCooldownTracker {
         return testCooldownMsOverride ?: (configuredSeconds * 1000L)
     }
 
+    fun calculateSmartCooldownMs(
+        snapshot: AccountQuotaSnapshot?,
+        family: String,
+        configuredCooldownMs: Long
+    ): Long {
+        if (testCooldownMsOverride != null) {
+            return testCooldownMsOverride!!
+        }
+        if (snapshot == null) {
+            return configuredCooldownMs
+        }
+        val relevantBuckets = if (family != "default") {
+            snapshot.relevantQuotasForFamily(family, null)
+        } else {
+            snapshot.relayCheckQuotas()
+        }
+        val exhaustedResetSec = relevantBuckets
+            .filter { it.isExhausted || it.percentage <= 0 }
+            .mapNotNull { it.secondsUntilReset() }
+            .filter { it > 0 }
+            .minOrNull()
+
+        if (exhaustedResetSec != null && exhaustedResetSec > 0) {
+            val smartMs = (exhaustedResetSec + 5L) * 1000L
+            return maxOf(smartMs, 10_000L)
+        }
+
+        val hasHealthyQuota = relevantBuckets.isNotEmpty() && relevantBuckets.all { !it.isExhausted && it.percentage > 5 }
+        if (hasHealthyQuota) {
+            return minOf(configuredCooldownMs, 15_000L)
+        }
+
+        return configuredCooldownMs
+    }
+
     fun isAccountRateLimited(accountId: String, family: String?, effectiveCooldownMs: Long): Boolean {
         if (effectiveCooldownMs > 0L) {
             val now = System.currentTimeMillis()
@@ -69,19 +104,24 @@ class AccountCooldownTracker {
         exhaustedQuotaVersions.forEach { (exhaustedKey, failedVersion) ->
             val accountId = exhaustedKey.substringBefore(":")
             val targetFamily = exhaustedKey.substringAfter(":", "default")
+            val expiration = rateLimitExpirations[exhaustedKey] ?: 0L
+            val cooldownExpired = effectiveCooldownMs <= 0L || now >= expiration
 
-            // 若仍在 429 冷却期内，严禁过早清除
-            if (effectiveCooldownMs > 0L) {
-                val expiration = rateLimitExpirations[exhaustedKey] ?: 0L
-                if (now < expiration) {
-                    return@forEach
-                }
+            // 若仍在 429 冷却期内，坚决不清除
+            if (!cooldownExpired) {
+                return@forEach
             }
 
             val snapshot = quotas[accountId] ?: return@forEach
-            if (failedVersion <= 0 || snapshot.fetchedAt <= failedVersion || snapshot.isError || snapshot.isForbidden) {
+            if (snapshot.isError || snapshot.isForbidden) {
                 return@forEach
             }
+
+            // 若记录了有效失败版本，必须等待拉取到更新的快照（fetchedAt > failedVersion）
+            if (failedVersion > 0L && snapshot.fetchedAt <= failedVersion) {
+                return@forEach
+            }
+
             val checkQuotas = if (targetFamily != "default") {
                 snapshot.relevantQuotasForFamily(targetFamily, null)
             } else {

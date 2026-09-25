@@ -92,6 +92,9 @@ class AccountPoolManager(
     // 记录各宿主主账号独立的接力服务映射 (hostAccountId -> servingAccountId)
     val hostServingAccounts: StateFlow<Map<String, String>> get() = failoverRelaySelector.hostServingAccounts
 
+    // 记录所有当前正在承载接力服务的账号 ID 集合（支持多模型族分别接力的全息展示）
+    val allServingAccountIds: StateFlow<Set<String>> get() = failoverRelaySelector.allServingAccountIds
+
     // 记录会话隔离模式下各会话绑定的账号 ("sessionKey:family" -> servingAccountId)
     val sessionServingAccounts: StateFlow<Map<String, String>> get() = stickySessionSelector.sessionServingAccounts
 
@@ -483,17 +486,22 @@ class AccountPoolManager(
                 reason.contains("Forbidden", ignoreCase = true) ||
                 reason == s.accountsRelayReasonForbidden
 
+        val snapshot = quotasProvider()[failedAccountId]
         val cooldownMs = if (isForbidden) {
             cooldownTracker.testCooldownMsOverride ?: maxOf(effectiveCooldownMs, 30 * 60 * 1000L)
         } else {
-            effectiveCooldownMs
+            cooldownTracker.calculateSmartCooldownMs(
+                snapshot = snapshot,
+                family = targetFamily,
+                configuredCooldownMs = effectiveCooldownMs
+            )
         }
 
         cooldownTracker.record429(
             failedAccountId = failedAccountId,
             targetFamily = targetFamily,
             effectiveCooldownMs = cooldownMs,
-            fetchedAt = quotasProvider()[failedAccountId]?.fetchedAt ?: 0L
+            fetchedAt = snapshot?.fetchedAt ?: 0L
         )
 
         if (family == "claude" && isForbidden) {

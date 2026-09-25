@@ -158,18 +158,17 @@ class AccountPoolManagerTest {
     }
 
     @Test
-    fun testMissingOrInvalidFailedSnapshotRequiresManualReset() {
+    fun testMissingFailedSnapshotAutoRecoversWhenValidSnapshotArrives() {
         for (version in listOf(null, 0L, -1L)) {
             poolManager.resetToHostActive()
             val quotas = mutableMapOf<String, AccountQuotaSnapshot>()
             if (version != null) quotas[accountA.id] = quota(accountA, version)
             poolManager.quotasProvider = { quotas }
             assertEquals(accountB.id, poolManager.handle429AndSelectNext(accountA.id, accountA.id)?.id)
-            quotas[accountA.id] = quota(accountA, 101)
-            assertEquals(accountB.id, poolManager.getOrSelectServingAccount(accountA)?.id)
 
-            poolManager.resetToHostActive()
-            assertEquals(accountA.id, poolManager.getOrSelectServingAccount(accountA)?.id)
+            // 拉取到健康有效的新快照，主号应自动自愈恢复服务
+            quotas[accountA.id] = quota(accountA, 101)
+            assertEquals(accountA.id, poolManager.getOrSelectServingAccount(accountA)?.id, "拉取到有效健康快照后应自动自愈恢复主号服务")
             assertNull(poolManager.servingAccountId.value)
         }
     }
@@ -1236,14 +1235,10 @@ class AccountPoolManagerTest {
     }
 
     @Test
-    fun testClaudeAvailableSchedulingPriority() = runBlocking {
-        // 主账号 A: 未检测 (UNTESTED)
-        // 备用账号 B: 未检测 (UNTESTED)
-        // 备用账号 C: 标记为 AVAILABLE
+    fun testClaudeSessionDirectlyUsesHealthyHost() = runBlocking {
         val claudeAccountC = accountC.copy(claudeStatus = ClaudeStatus.AVAILABLE)
         accountStore.upsertAccount(claudeAccountC)
 
-        // 三个账号均有充裕的 Claude 配额
         val fullClaudeQuota = { acc: AccountInfo ->
             AccountQuotaSnapshot(
                 accountId = acc.id,
@@ -1269,21 +1264,19 @@ class AccountPoolManagerTest {
             )
         }
 
-        // 1. 发起 Claude 会话请求：由于主账号 A 未标记为可用，应优先调度已标记为可用的账号 C！
+        // 1. 发起 Claude 会话请求：主账号 A 配额健康，必须由主账号 A 原生承载，绝不假想让渡！
         val serving = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
         assertNotNull(serving)
-        assertEquals(claudeAccountC.id, serving.id, "Claude 会话必须优先调度标记为可用 (AVAILABLE) 的账号 C")
+        assertEquals(accountA.id, serving.id, "主账号配额充足时，Claude 会话必须原生走主账号 A")
 
-        // 2. 检查备用候选排序：标记为可用的账号 C 必须排在首位
+        // 2. 检查备用候选排序：备用号根据配额公平参与候选
         val ranked = poolManager.getRankedBackupCandidates(hostAccountId = accountA.id, modelId = "claude-3-7-sonnet")
-        assertEquals(claudeAccountC.id, ranked.first().id, "Claude 可用账号在 Claude 请求的备用候选排序中必须置顶")
+        assertEquals(2, ranked.size)
+        assertTrue(ranked.none { it.id == accountA.id }, "宿主主号 A 不参与备用号排序")
     }
 
     @Test
     fun testGeminiSessionUninfluencedByClaudeStatus() = runBlocking {
-        // 主账号 A: Claude 状态为 UNTESTED (甚至可以是 RESTRICTED)
-        // 备用账号 B: Claude 状态为 UNTESTED，但 Gemini 周额度 90%
-        // 备用账号 C: Claude 状态为 AVAILABLE (绿点)，但 Gemini 周额度 50%
         val claudeAccountC = accountC.copy(claudeStatus = ClaudeStatus.AVAILABLE)
         accountStore.upsertAccount(claudeAccountC)
 
@@ -1312,27 +1305,25 @@ class AccountPoolManagerTest {
             )
         )
 
+        // 主号 A 的 Claude 配额耗尽 (0%)，但 Gemini 额度健康 (100%)
         poolManager.quotasProvider = {
             mapOf(
-                accountA.id to createQuota(accountA, geminiPct = 100, claudePct = 100),
+                accountA.id to createQuota(accountA, geminiPct = 100, claudePct = 0),
                 accountB.id to createQuota(accountB, geminiPct = 90, claudePct = 100),
                 claudeAccountC.id to createQuota(claudeAccountC, geminiPct = 50, claudePct = 100)
             )
         }
 
-        // 1. 发起 Gemini 会话请求：宿主主账号 A 的 Gemini 额度健康，必须直接由宿主主账号 A 服务，绝不受账号 C 是 Claude 可用的影响！
+        // 1. 发起 Gemini 会话请求：宿主主账号 A 的 Gemini 额度健康，必须直接由宿主主账号 A 服务！
         val geminiServing = poolManager.getOrSelectServingAccount(accountA, modelId = "gemini-2.5-pro")
         assertNotNull(geminiServing)
-        assertEquals(accountA.id, geminiServing.id, "Gemini 会话绝不受 Claude 可用性状态影响，主账号健康时必须原生走主账号 A")
+        assertEquals(accountA.id, geminiServing.id, "Gemini 会话不受 Claude 耗尽影响，主账号健康时必须原生走主账号 A")
 
-        // 2. 检查 Gemini 会话的备用候选排序：完全按照 Gemini 配额排序 (B 的 90% > C 的 50%)，ClaudeStatus 不得影响排序！
-        val geminiRanked = poolManager.getRankedBackupCandidates(hostAccountId = accountA.id, modelId = "gemini-2.5-pro")
-        assertEquals(accountB.id, geminiRanked.first().id, "Gemini 备用候选排序绝不受 Claude 可用性影响，必须按额度最多的 B 排首位")
-
-        // 3. 验证交替请求与隔离：发起 Claude 请求会精准接力到 C，而 Gemini 请求继续稳定走 A
+        // 2. 发起 Claude 会话请求：主账号 A 的 Claude 耗尽，自动接力到备用号 B (Gemini 90% + Claude 100%)
         val claudeServing = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
-        assertEquals(claudeAccountC.id, claudeServing?.id, "Claude 会话必须自动优先调度到 Claude 可用账号 C")
+        assertEquals(accountB.id, claudeServing?.id, "Claude 会话在主号 Claude 耗尽时自动接力到备用账号 B")
 
+        // 3. 再次发起 Gemini 请求：依然稳定由主账号 A 服务，与 Claude 会话接力完全隔离
         val geminiServingAgain = poolManager.getOrSelectServingAccount(accountA, modelId = "gemini-2.5-flash")
         assertEquals(accountA.id, geminiServingAgain?.id, "Gemini 会话依然稳定由主账号 A 服务，与 Claude 会话接力完全隔离")
     }
@@ -1394,12 +1385,11 @@ class AccountPoolManagerTest {
     }
 
     @Test
-    fun testLastGaspFallbackPrioritizesClaudeAvailableBackup() = runBlocking {
-        // 更新已有 C 的检测结果，不以另一个邮箱复用同一账号 ID。
+    fun testLastGaspFallbackPrioritizesHostWithRemainingQuota() = runBlocking {
         val claudeAccountC = accountC.copy(claudeStatus = ClaudeStatus.AVAILABLE)
         accountStore.upsertAccount(claudeAccountC).getOrThrow()
 
-        // accountA (宿主) 未标记为可用 (UNTESTED)，但仍有 3% 的 5小时额度（低于 5% 健康阈值，处于榨干边缘）
+        // accountA (宿主) 仍有 3% 的 5小时额度（低于 5% 健康阈值，处于榨干边缘）
         val quotaA = AccountQuotaSnapshot(
             accountId = accountA.id,
             email = accountA.email,
@@ -1407,7 +1397,7 @@ class AccountPoolManagerTest {
                 QuotaGroup(family = "claude", label = "Claude", displayName = "Claude", buckets = listOf(ModelQuotaInfo("claude-5h", "五小时", family = "claude", remainingFraction = 0.03, percentage = 3)))
             )
         )
-        // claudeAccountC (备用号) 标记为 AVAILABLE，同样有 3% 的 5小时额度
+        // claudeAccountC (备用号) 同样有 3% 的 5小时额度
         val quotaC = AccountQuotaSnapshot(
             accountId = claudeAccountC.id,
             email = claudeAccountC.email,
@@ -1417,15 +1407,14 @@ class AccountPoolManagerTest {
         )
         poolManager.quotasProvider = { mapOf(accountA.id to quotaA, claudeAccountC.id to quotaC) }
 
-        // 在榨干模式下，针对 Claude 请求，应优先选用标记为 AVAILABLE 的备用账号 C 保底，而非未标记为可用的宿主主号 A
+        // 在榨干模式下，针对 Claude 请求，宿主主号 A 仍有可用配额，优先使用主号 A 保底
         val fallback = poolManager.selectLastGaspFallbackAccount(accountA, "claude", "claude-3-7-sonnet")
         assertNotNull(fallback)
-        assertEquals(claudeAccountC.id, fallback.id, "榨干模式下针对 Claude 会话必须优先选择 AVAILABLE 备用账号保底")
+        assertEquals(accountA.id, fallback.id, "榨干模式下主号仍有余量时优先使用主号 A 保底")
     }
 
     @Test
-    fun testClaudeRequestPrioritizesClaudeAvailableAccountOverUntestedHost() = runBlocking {
-        // 配置开启主备接力
+    fun testClaudeRequestPrefersHostWhenQuotaHealthy() = runBlocking {
         configStore.saveConfig(configStore.currentConfig.copy(
             accountPoolRelayConfig = AccountPoolRelayConfig(
                 enabled = true,
@@ -1435,11 +1424,8 @@ class AccountPoolManagerTest {
             )
         ))
 
-        // accountA (宿主) claudeStatus 为 UNTESTED
         accountStore.updateClaudeStatus(accountA.id, ClaudeStatus.UNTESTED)
-        // accountB (备用) claudeStatus 为 AVAILABLE
         accountStore.updateClaudeStatus(accountB.id, ClaudeStatus.AVAILABLE)
-        // accountC (备用) claudeStatus 为 UNTESTED
         accountStore.updateClaudeStatus(accountC.id, ClaudeStatus.UNTESTED)
 
         val dualQuota = { acc: AccountInfo ->
@@ -1476,18 +1462,13 @@ class AccountPoolManagerTest {
         )
         poolManager.quotasProvider = { quotas }
 
-        // 针对 Claude 请求，由于宿主 accountA 未标记为 AVAILABLE，而备用账号 accountB 标记为 AVAILABLE，应优先调度 accountB
+        // 针对 Claude 请求，宿主 accountA 健康，必须直接走宿主 accountA 原生承载
         val claudeServing = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
-        assertEquals(accountB.id, claudeServing?.id, "Claude 会话应优先调度标记为可用 (AVAILABLE) 的备用账号")
+        assertEquals(accountA.id, claudeServing?.id, "Claude 会话在主号健康时直接由主账号承载")
 
-        // 针对 Gemini 请求，宿主 accountA 健康，应继续由宿主 accountA 原生承载
+        // 针对 Gemini 请求，宿主 accountA 健康，继续直连宿主 accountA
         val geminiServing = poolManager.getOrSelectServingAccount(accountA, modelId = "gemini-2.5-pro")
-        assertEquals(accountA.id, geminiServing?.id, "Gemini 会话不受影响，依然直连健康宿主主号")
-
-        // 若将宿主 accountA 也标记为 AVAILABLE，则 Claude 请求恢复由宿主承载
-        accountStore.updateClaudeStatus(accountA.id, ClaudeStatus.AVAILABLE)
-        val claudeServingHost = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
-        assertEquals(accountA.id, claudeServingHost?.id, "宿主主号标记为 AVAILABLE 且健康时，Claude 会话恢复由宿主承载")
+        assertEquals(accountA.id, geminiServing?.id, "Gemini 会话直连健康宿主主号")
     }
 
     @Test
@@ -1532,8 +1513,7 @@ class AccountPoolManagerTest {
     }
 
     @Test
-    fun testClaudeBackupRankingPrefersAvailableThenUntestedThenRestricted() = runBlocking {
-        // 配置开启主备接力
+    fun testClaudeBackupRankingPrefersHighestRemainingQuota() = runBlocking {
         configStore.saveConfig(configStore.currentConfig.copy(
             accountPoolRelayConfig = AccountPoolRelayConfig(
                 enabled = true,
@@ -1543,12 +1523,8 @@ class AccountPoolManagerTest {
             )
         ))
 
-        // accountA (宿主)
-        // accountB (备用 1): RESTRICTED，额度 100%
         accountStore.updateClaudeStatus(accountB.id, ClaudeStatus.RESTRICTED)
-        // accountC (备用 2): UNTESTED，额度 60%
         accountStore.updateClaudeStatus(accountC.id, ClaudeStatus.UNTESTED)
-        // accountD (备用 3): AVAILABLE，额度 40%
         val accountD = AccountInfo(
             id = "acc_d",
             profile = AccountProfile(name = "User D", email = "d@example.com"),
@@ -1584,14 +1560,14 @@ class AccountPoolManagerTest {
 
         val candidates = poolManager.getRankedBackupCandidates(accountA.id, modelId = "claude-3-7-sonnet")
         assertEquals(3, candidates.size)
-        // 验证三级优先级：AVAILABLE (acc_d: 40%) > UNTESTED (acc_c: 60%) > RESTRICTED (acc_b: 100%)
-        assertEquals(accountD.id, candidates[0].id, "首选必须是 AVAILABLE 账号，即使其额度相对较低")
-        assertEquals(accountC.id, candidates[1].id, "次选必须是 UNTESTED 账号，优于已知受限的账号")
-        assertEquals(accountB.id, candidates[2].id, "末选才是 RESTRICTED 账号")
+        // 验证排序：按额度多寡排序 acc_b (100%) > acc_c (60%) > acc_d (40%)
+        assertEquals(accountB.id, candidates[0].id, "首选为额度最多的账号 B")
+        assertEquals(accountC.id, candidates[1].id, "次选为额度第二多的账号 C")
+        assertEquals(accountD.id, candidates[2].id, "末选为额度第三多的账号 D")
     }
 
     @Test
-    fun testClaudeFailoverPrefersUntestedBackupOverRestrictedHost() = runBlocking {
+    fun testClaudeFailoverUsesHostWhenHealthyAndRelaysWhenExhausted() = runBlocking {
         configStore.saveConfig(configStore.currentConfig.copy(
             accountPoolRelayConfig = AccountPoolRelayConfig(
                 enabled = true,
@@ -1601,9 +1577,7 @@ class AccountPoolManagerTest {
             )
         ))
 
-        // 宿主 A 已明确受限 RESTRICTED，但自身额度 100%
         accountStore.updateClaudeStatus(accountA.id, ClaudeStatus.RESTRICTED)
-        // 备用 B 未检测 UNTESTED，额度 90%
         accountStore.updateClaudeStatus(accountB.id, ClaudeStatus.UNTESTED)
 
         fun makeQuota(acc: AccountInfo, pct: Int) = AccountQuotaSnapshot(
@@ -1622,21 +1596,24 @@ class AccountPoolManagerTest {
             )
         )
 
-        poolManager.quotasProvider = {
-            mapOf(
-                accountA.id to makeQuota(accountA, 100),
-                accountB.id to makeQuota(accountB, 90)
-            )
-        }
+        val quotas = mutableMapOf(
+            accountA.id to makeQuota(accountA, 100),
+            accountB.id to makeQuota(accountB, 90)
+        )
+        poolManager.quotasProvider = { quotas }
 
-        // 针对 Claude 请求，宿主主号已知受限，必须避障调度未受限的备用账号 B
+        // 宿主 A 额度 100%，即使标记为 RESTRICTED 依然直走宿主 A
         val serving = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
-        assertEquals(accountB.id, serving?.id, "宿主主号 Claude 受限时，必须优先调度未受限的备用账号")
+        assertEquals(accountA.id, serving?.id, "宿主主号配额健康时直接使用宿主 A")
+
+        // 当宿主 A 额度耗尽 (0%) 时，触发接力到备用账号 B
+        quotas[accountA.id] = makeQuota(accountA, 0)
+        val relayServing = poolManager.getOrSelectServingAccount(accountA, modelId = "claude-3-7-sonnet")
+        assertEquals(accountB.id, relayServing?.id, "宿主主号耗尽时接力到备用账号 B")
     }
 
     @Test
-    fun testClaudeHealthyRoutingPoolExcludesRestrictedWhenUntestedPresent() = runBlocking {
-        // accountA: UNTESTED, accountB: RESTRICTED
+    fun testClaudeHealthyRoutingPoolIncludesAllAccountsWithQuota() = runBlocking {
         accountStore.updateClaudeStatus(accountA.id, ClaudeStatus.UNTESTED)
         accountStore.updateClaudeStatus(accountB.id, ClaudeStatus.RESTRICTED)
 
@@ -1665,7 +1642,7 @@ class AccountPoolManagerTest {
 
         val pool = poolManager.getHealthyRoutingPool(null, modelId = "claude-3-7-sonnet")
         assertTrue(pool.any { it.id == accountA.id }, "健康池应包含 UNTESTED 账号")
-        assertFalse(pool.any { it.id == accountB.id }, "健康池在有未受限账号时不应包含 RESTRICTED 账号")
+        assertTrue(pool.any { it.id == accountB.id }, "健康池应包含配额充足的 RESTRICTED 账号，不因探针状态先验排除")
     }
 
     @Test

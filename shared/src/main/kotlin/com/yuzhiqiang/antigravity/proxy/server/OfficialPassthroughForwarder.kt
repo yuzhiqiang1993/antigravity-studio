@@ -219,7 +219,10 @@ internal class OfficialPassthroughForwarder(
             return
         }
         val officialUrl = officialUrlResult.getOrThrow()
-        val maxRetries = 3
+        val maxRetries = 6
+        val maxInPlace429Retries = 2
+        val account429Counts = mutableMapOf<String, Int>()
+        var lastInPlaceBackoffMs = 0L
         val baseDelayMs = 500L
         var attempt = 0
         var responseStarted = false
@@ -258,47 +261,73 @@ internal class OfficialPassthroughForwarder(
                         lastStatus = response.status.value
                         val respondingAccountEmail = currentAccount?.email ?: hostEmail ?: s.commonUnknown
 
-                        // 1. 首包前遭遇 429 ResourceExhausted：自动接力到账号池下一个健康备用号
-                        if (lastStatus == 429 && accountPoolManager?.isRelayEnabled == true) {
+                        // 1. 首包前遭遇 429 ResourceExhausted / Rate Limit
+                        if (lastStatus == 429) {
                             val failedId = currentAccount?.id ?: hostAccount?.id
-                            val nextAccount = if (failedId != null) {
-                                accountPoolManager.handle429AndSelectNext(
-                                    failedAccountId = failedId,
-                                    hostAccountId = hostAccount?.id,
-                                    modelId = resolvedModelId,
-                                    sessionId = sessionId
-                                )
-                            } else null
-                            if (nextAccount != null) {
-                                currentAccount = nextAccount
-                                isRelayed = true
-                                if (logId != null) {
-                                    ActivityRecorder.updateRoutedAccount(
-                                        logId,
-                                        nextAccount.id,
-                                        nextAccount.email,
-                                        isRelayed = (activeStrategy == null || activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY),
-                                        routingStrategy = activeStrategy
-                                    )
+                            val attemptCount = (account429Counts[failedId] ?: 0) + 1
+                            account429Counts[failedId ?: ""] = attemptCount
+
+                            // 1.1 前 2 次 429：判定为偶发瞬时速率/并发抖动，原地退避并使用同账号重试（总共尝试 3 次）
+                            if (attemptCount <= maxInPlace429Retries) {
+                                val jitter = (100L..400L).random()
+                                val inPlaceBackoff = (attemptCount * 700L) + jitter
+                                lastInPlaceBackoffMs = inPlaceBackoff
+                                AppLog.w("Proxy/Forwarder") {
+                                    "⚠️ 账号 $respondingAccountEmail 遭遇 429 速率限制（同账号第 $attemptCount/3 次），属于偶发瞬时并发抖动，原地退避 ${inPlaceBackoff}ms 后使用同一账号重试..."
                                 }
                                 return@execute OfficialResponseHandlingResult(
                                     status = 429,
                                     retryNeeded = true,
-                                    errorMessage = s.accountsRelayNotice(respondingAccountEmail, nextAccount.email, s.accountsRelayReasonRateLimit),
+                                    errorMessage = "账号 $respondingAccountEmail 遇到瞬时速率限制，正在退避重试 ($attemptCount/3)...",
                                     errorSource = StreamErrorSource.UPSTREAM_RESPONSE
                                 )
-                            } else {
-                                val familyName = (family ?: "Gemini/Claude").replaceFirstChar { it.uppercase() }
-                                val exhaustedMsg = s.accountsAllExhaustedError(familyName)
+                            }
+
+                            // 1.2 连续 3 次 429 依然受限：确认为持续限流/额度见底，触发智能切号接力
+                            if (accountPoolManager?.isRelayEnabled == true) {
                                 AppLog.w("Proxy/Forwarder") {
-                                    "⚠️ 账号 $respondingAccountEmail 遭遇 429，且账号池针对 [$familyName] 无可用备用账号（5 小时额度均已见底），果断停止重试并报错给下游"
+                                    "⚠️ 账号 $respondingAccountEmail 连续 3 次遭遇 429 仍未自愈，确认为持续限流/额度见底，触发智能切号接力..."
                                 }
-                                return@execute OfficialResponseHandlingResult(
-                                    status = 429,
-                                    retryNeeded = false,
-                                    errorMessage = exhaustedMsg,
-                                    errorSource = StreamErrorSource.UPSTREAM_RESPONSE
-                                )
+                                val nextAccount = if (failedId != null) {
+                                    accountPoolManager.handle429AndSelectNext(
+                                        failedAccountId = failedId,
+                                        hostAccountId = hostAccount?.id,
+                                        modelId = resolvedModelId,
+                                        sessionId = sessionId
+                                    )
+                                } else null
+                                if (nextAccount != null) {
+                                    currentAccount = nextAccount
+                                    isRelayed = true
+                                    lastInPlaceBackoffMs = 0L // 换号后清空原地延迟，秒级发起请求
+                                    if (logId != null) {
+                                        ActivityRecorder.updateRoutedAccount(
+                                            logId,
+                                            nextAccount.id,
+                                            nextAccount.email,
+                                            isRelayed = (activeStrategy == null || activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY),
+                                            routingStrategy = activeStrategy
+                                        )
+                                    }
+                                    return@execute OfficialResponseHandlingResult(
+                                        status = 429,
+                                        retryNeeded = true,
+                                        errorMessage = s.accountsRelayNotice(respondingAccountEmail, nextAccount.email, s.accountsRelayReasonRateLimit),
+                                        errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                                    )
+                                } else {
+                                    val familyName = (family ?: "Gemini/Claude").replaceFirstChar { it.uppercase() }
+                                    val exhaustedMsg = s.accountsAllExhaustedError(familyName)
+                                    AppLog.w("Proxy/Forwarder") {
+                                        "⚠️ 账号 $respondingAccountEmail 持续遭遇 429，且账号池针对 [$familyName] 无可用备用账号，停止重试并报错给下游"
+                                    }
+                                    return@execute OfficialResponseHandlingResult(
+                                        status = 429,
+                                        retryNeeded = false,
+                                        errorMessage = exhaustedMsg,
+                                        errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                                    )
+                                }
                             }
                         }
 
@@ -439,8 +468,15 @@ internal class OfficialPassthroughForwarder(
                 }
 
                 if (retryNeeded && attempt <= maxRetries) {
-                    // 若发生账号接力换号，仅做 50ms 极短平滑延迟，立即重新发请求
-                    val backoffMs = if (isRelayed) 50L else com.yuzhiqiang.antigravity.core.concurrency.calculateExponentialBackoff(attempt, baseDelayMs)
+                    val backoffMs = when {
+                        lastInPlaceBackoffMs > 0L -> {
+                            val d = lastInPlaceBackoffMs
+                            lastInPlaceBackoffMs = 0L
+                            d
+                        }
+                        isRelayed -> 50L // 若发生账号接力换号，仅做 50ms 极短平滑延迟，立即重新发请求
+                        else -> com.yuzhiqiang.antigravity.core.concurrency.calculateExponentialBackoff(attempt, baseDelayMs)
+                    }
                     delay(backoffMs)
                     continue
                 }
