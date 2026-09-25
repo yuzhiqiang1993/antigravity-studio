@@ -185,7 +185,7 @@ object CoreStringsEn : CoreStrings {
 
     // Relay dispatch details popover
     override val accountsPoolRelayDetails = "Relay Dispatch Details"
-    override val accountsPoolRelayServingSection = "Currently Serving"
+    override val accountsPoolRelayServingSection = "Active Relay Account"
     override val accountsPoolRelayStandbySection = "Standby Queue"
     override val accountsPoolRelayServingHostDesc = "Primary account serving all active traffic"
     override val accountsPoolRelayServingRelayDesc = "Primary depleted, standby account currently relaying"

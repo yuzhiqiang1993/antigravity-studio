@@ -95,108 +95,104 @@ internal fun RelayDispatchPopoverContent(
             }
         }
 
-        // 区域 1：当前服务账号
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(
-                text = s.accountsPoolRelayServingSection,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 11.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-            )
+        // 区域 1：当前接力账号（仅在实际接力中展示，待命期间无需展示主账号）
+        if (isRelaying && servingAccount != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(
+                    text = s.accountsPoolRelayServingSection,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 11.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                )
 
-            val currentServing = servingAccount
-            val servingEmail = currentServing?.email?.let {
-                if (isPrivacyMode) AppLog.maskEmail(it) else it
-            } ?: s.commonUnknown
+                val servingEmail = if (isPrivacyMode) AppLog.maskEmail(servingAccount.email) else servingAccount.email
+                val servingSummary = summaries.firstOrNull { it.accountId == servingAccount.id }
+                val servingRatio = servingSummary.effectiveFiveHourRatio()
 
-            val servingSummary = summaries.firstOrNull { it.accountId == currentServing?.id }
-            val servingRatio = servingSummary.effectiveFiveHourRatio()
-
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = if (isRelaying) status.successContainer.copy(alpha = if (isDark) 0.25f else 0.35f)
-                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.45f),
-                border = BorderStroke(
-                    1.dp,
-                    if (isRelaying) status.success.copy(alpha = 0.3f)
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.3f else 0.4f)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = status.successContainer.copy(alpha = if (isDark) 0.25f else 0.35f),
+                    border = BorderStroke(
+                        1.dp,
+                        status.success.copy(alpha = 0.3f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.weight(1f, fill = false)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isRelaying) status.success else MaterialTheme.colorScheme.primary)
-                            )
-                            Text(
-                                text = servingEmail,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f, fill = false)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(status.success)
+                                )
+                                Text(
+                                    text = servingEmail,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (servingRatio != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (servingRatio != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                                    ) {
+                                        Text(
+                                            text = s.accountsPoolQuotaRemaining(servingRatio),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Medium
+                                            ),
+                                            color = if (servingRatio <= threshold) status.warning else MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
                                 Surface(
                                     shape = RoundedCornerShape(4.dp),
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                                    color = status.success.copy(alpha = 0.15f)
                                 ) {
                                     Text(
-                                        text = s.accountsPoolQuotaRemaining(servingRatio),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.Medium
-                                        ),
-                                        color = if (servingRatio <= threshold) status.warning else MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        text = s.accountsPoolRelayingBadge,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                                        color = status.success,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
                                     )
                                 }
                             }
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = if (isRelaying) status.success.copy(alpha = 0.15f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                            ) {
-                                Text(
-                                    text = if (isRelaying) s.accountsPoolRelayingBadge else s.accountsPoolPrimaryBadge,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                                    color = if (isRelaying) status.success else MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                                )
-                            }
                         }
-                    }
 
-                    Text(
-                        text = if (isRelaying) s.accountsPoolRelayServingRelayDesc else s.accountsPoolRelayServingHostDesc,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                    )
+                        Text(
+                            text = s.accountsPoolRelayServingRelayDesc,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                        )
+                    }
                 }
             }
         }

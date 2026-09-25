@@ -184,7 +184,7 @@ object CoreStringsZh : CoreStrings {
 
     // Relay dispatch details popover
     override val accountsPoolRelayDetails = "接力调度详情"
-    override val accountsPoolRelayServingSection = "当前服务账号"
+    override val accountsPoolRelayServingSection = "当前接力账号"
     override val accountsPoolRelayStandbySection = "待命备用队列"
     override val accountsPoolRelayServingHostDesc = "主账号健康承载日常请求"
     override val accountsPoolRelayServingRelayDesc = "主账号额度告急，已自动切换为此账号接力服务"
