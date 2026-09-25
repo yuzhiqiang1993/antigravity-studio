@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.session.domain.model.MessageRole
 import com.yuzhiqiang.antigravity.session.domain.model.SessionMessage
 import com.yuzhiqiang.antigravity.session.domain.model.StepType
+import kotlinx.coroutines.CancellationException
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.sql.DriverManager
@@ -43,6 +44,8 @@ internal object IdeSessionStorageHelper {
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {}
         return result
     }
@@ -75,6 +78,8 @@ internal object IdeSessionStorageHelper {
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             ""
         }
@@ -91,6 +96,8 @@ internal object IdeSessionStorageHelper {
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             0
         }
@@ -122,6 +129,8 @@ internal object IdeSessionStorageHelper {
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             AppLog.d("Session/DataSource") { "更新 IDE DB 工作区失败: ${e.message}" }
         }
@@ -177,6 +186,8 @@ internal object IdeSessionStorageHelper {
                 out.write(uriBytes)
             }
             out.toByteArray()
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             null
         }
@@ -221,6 +232,8 @@ internal object IdeSessionStorageHelper {
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {}
         return summaries
     }
@@ -301,6 +314,8 @@ internal object IdeSessionStorageHelper {
             cachedVsCodeDbPath = currentPath
             cachedVsCodeDbModified = currentModified
             cachedVsCodeSessionIds = result
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {}
         return result
     }
@@ -339,6 +354,8 @@ internal object IdeSessionStorageHelper {
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {}
         }
         cachedVsCodeMtimes = currentMtimes

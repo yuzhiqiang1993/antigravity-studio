@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.session.data.source
 
 import com.yuzhiqiang.antigravity.core.util.ProtobufLite
+import kotlinx.coroutines.CancellationException
 import java.util.Base64
 
 data class TrajectorySummaryItem(
@@ -24,9 +25,13 @@ object TrajectorySummariesDecoder {
             val cleaned = rawBase64.trim().removeSurrounding("\"").replace("\r", "").replace("\n", "")
             val decodedBytes = try {
                 Base64.getDecoder().decode(cleaned)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {
                 try {
                     Base64.getMimeDecoder().decode(cleaned)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Throwable) {
                     Base64.getUrlDecoder().decode(cleaned)
                 }
@@ -82,10 +87,14 @@ object TrajectorySummariesDecoder {
                         stepCount = stepCount,
                         workspacePath = workspacePath
                     )
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Throwable) {
                     // 忽略单条异常条目
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             // 顶层解码异常
         }
@@ -102,10 +111,14 @@ object TrajectorySummariesDecoder {
                 val cleaned = wrappedStr.trim().removeSurrounding("\"").replace("\r", "").replace("\n", "")
                 return try {
                     Base64.getDecoder().decode(cleaned)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Throwable) {
                     Base64.getMimeDecoder().decode(cleaned)
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {}
 
         // 2. 尝试直接将 rowBlob 作为 base64 字符串解码
@@ -114,10 +127,14 @@ object TrajectorySummariesDecoder {
             if (directStr.length >= 8) {
                 return try {
                     Base64.getDecoder().decode(directStr)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Throwable) {
                     Base64.getMimeDecoder().decode(directStr)
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {}
 
         return null

@@ -6,6 +6,7 @@ import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService
 import com.yuzhiqiang.antigravity.session.domain.model.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import java.io.File
@@ -49,6 +50,8 @@ class SessionDataSource(
             existing["updatedAt"] = JsonPrimitive(System.currentTimeMillis())
 
             AtomicFileWriter.writeText(customMetaFile, JsonObject(existing).toString()).isSuccess
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             false
         }
@@ -206,6 +209,8 @@ class SessionDataSource(
                 isPinned = json["isPinned"]?.jsonPrimitive?.booleanOrNull ?: false
                 customHostClient = json["hostClient"]?.jsonPrimitive?.contentOrNull
                 customHostDetail = json["hostDetail"]?.jsonPrimitive?.contentOrNull
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {}
         }
 
@@ -459,6 +464,8 @@ class SessionDataSource(
                         if (count >= 5) break
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {}
         }
 
@@ -469,6 +476,8 @@ class SessionDataSource(
                 val cleaned = customMetaFile.readText().removePrefix("\uFEFF").trim()
                 val json = (Json.parseToJsonElement(cleaned) as? JsonObject) ?: JsonObject(emptyMap())
                 if (json["isSubagent"]?.jsonPrimitive?.booleanOrNull == true) return true
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {}
         }
 
@@ -558,6 +567,8 @@ class SessionDataSource(
                             val timestamp = json["created_at"]?.jsonPrimitive?.contentOrNull?.let {
                                 try {
                                     java.time.Instant.parse(it).toEpochMilli()
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (_: Throwable) {
                                     0L
                                 }
@@ -574,12 +585,16 @@ class SessionDataSource(
                                     timestampEpochMillis = timestamp
                                 )
                             )
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (_: Throwable) {}
                     }
                     currentIdx++
                     if (result.size >= limit) break
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {}
         return result
     }
@@ -587,7 +602,7 @@ class SessionDataSource(
 
     private fun persistHostToCustomMetaAsync(sessionId: String, hostClient: String, hostDetail: String) {
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            runCatching {
+            com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable {
                 updateCustomMeta(sessionId) { existing ->
                     if (!existing.containsKey("hostClient")) {
                         existing["hostClient"] = JsonPrimitive(hostClient)
@@ -605,7 +620,7 @@ class SessionDataSource(
         }
 
         // 同步物理持久化至目标宿主环境（App pb / IDE state.vscdb / CLI history）
-        val hostOk = runCatching {
+        val hostOk = com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable {
             val home = rootDir.parentFile?.parentFile ?: File(System.getProperty("user.home") ?: "")
             com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService.syncRename(
                 sourceType = targetSourceType,
@@ -633,7 +648,7 @@ class SessionDataSource(
 
 
         // 全宿主物理同步（App pb / IDE state.vscdb / CLI history）
-        val hostOk = runCatching {
+        val hostOk = com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable {
             val home = rootDir.parentFile?.parentFile ?: File(System.getProperty("user.home") ?: "")
             SessionHostSyncService.syncWorkspace(
                 sourceType = sourceType,
@@ -692,7 +707,7 @@ class SessionDataSource(
             }
 
             // 全生态清理：解析 userHome 并向所有已知宿主（App pb / IDE state.vscdb / CLI history / annotations）实施深度索引擦除
-            val userHome = runCatching {
+            val userHome = com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable {
                 val candidate = rootDir.parentFile?.parentFile
                 if (candidate != null && candidate.exists()) candidate else File(System.getProperty("user.home") ?: "")
             }.getOrDefault(File(System.getProperty("user.home") ?: ""))
@@ -721,6 +736,8 @@ class SessionDataSource(
             // 只有在物理删除真正成功后，才写入墓碑标记
             markSessionAsDeleted(sessionId, allGeminiRoots)
             return true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             AppLog.e("SessionDataSource", e) { "删除会话 $sessionId 发生异常: ${e.message}" }
             return false
@@ -744,6 +761,8 @@ class SessionDataSource(
                 } else mutableSetOf()
                 current.addAll(sessionIds)
                 AtomicFileWriter.writeText(marker, current.joinToString("\n", postfix = "\n"))
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {}
         }
     }
@@ -753,6 +772,8 @@ class SessionDataSource(
         if (!marker.exists() || !marker.isFile) return emptySet()
         return try {
             marker.readLines().map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             emptySet()
         }

@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.session.data.source
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
 import java.io.File
 
@@ -48,6 +49,8 @@ object TranscriptMetadataReader {
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {
                 return null
             }
@@ -73,6 +76,8 @@ object TranscriptMetadataReader {
                         headIdx++
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {}
 
             // 2.2 尾部逆向探测：使用 RandomAccessFile 读取最后 64KB，精准提取最新交互时间戳
@@ -101,6 +106,8 @@ object TranscriptMetadataReader {
                         }
                     }
                     if (localSteps > 0) stepCount = localSteps
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Throwable) {}
             } else {
                 val tailSteps = tailLines.count { it.contains("\"USER_INPUT\"") }
@@ -125,6 +132,8 @@ object TranscriptMetadataReader {
             val output = usage["output_tokens"]?.jsonPrimitive?.longOrNull
                 ?: usage["completion_tokens"]?.jsonPrimitive?.longOrNull ?: 0L
             input + output
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             0L
         }
@@ -142,6 +151,8 @@ object TranscriptMetadataReader {
                 raf.seek(startOffset)
                 raf.readFully(buffer)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             return emptyList()
         }
@@ -170,6 +181,8 @@ object TranscriptMetadataReader {
             } else {
                 firstLine
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             ""
         }
@@ -184,12 +197,16 @@ object TranscriptMetadataReader {
             if (created != null) {
                 try {
                     java.time.Instant.parse(created).toEpochMilli()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Throwable) {
                     created.toLongOrNull() ?: 0L
                 }
             } else {
                 0L
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             0L
         }

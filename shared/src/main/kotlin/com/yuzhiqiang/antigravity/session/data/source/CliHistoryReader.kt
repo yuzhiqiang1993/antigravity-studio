@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.session.data.source
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
 import java.io.File
 
@@ -66,9 +67,13 @@ object CliHistoryReader {
                                 timestampMillis = newTs
                             )
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (_: Throwable) {}
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {}
 
         return result

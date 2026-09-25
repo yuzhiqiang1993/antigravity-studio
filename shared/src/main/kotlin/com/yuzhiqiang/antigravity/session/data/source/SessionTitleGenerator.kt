@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.session.data.source
 
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -62,6 +63,8 @@ object SessionTitleGenerator {
                 }
                 null
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             null
         }
@@ -144,10 +147,14 @@ object SessionTitleGenerator {
                                 userPrompts.add(cleaned)
                                 if (userPrompts.size >= 15) break
                             }
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (_: Throwable) {}
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {}
 
         // 寻找第一个非无意义词且具备充分语义长度的实质性指令
@@ -179,6 +186,8 @@ object SessionTitleGenerator {
                     ?.takeIf { it.isNotBlank() && !isTrivialPrompt(it) }
                     ?.let { formatCleanTitle(it) }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             null
         }
@@ -198,10 +207,14 @@ object SessionTitleGenerator {
                             if (cleaned.isNotBlank() && !isTrivialPrompt(cleaned)) {
                                 candidates.add(cleaned)
                             }
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (_: Throwable) {}
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {}
 
         return candidates.firstOrNull()?.let { formatCleanTitle(it) }

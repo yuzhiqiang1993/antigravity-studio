@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.session.data.sync
 
 import com.yuzhiqiang.antigravity.core.util.ProtobufLite
 import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.util.Base64
 
@@ -38,9 +39,13 @@ object TrajectoryMetadataCodec {
         val cleaned = rawBase64.trim().removeSurrounding("\"").replace("\r", "").replace("\n", "")
         return try {
             Base64.getDecoder().decode(cleaned)
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             try {
                 Base64.getMimeDecoder().decode(cleaned)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {
                 Base64.getUrlDecoder().decode(cleaned)
             }
@@ -83,6 +88,8 @@ object TrajectoryMetadataCodec {
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {}
 
             newTopBytes.addAll(field.rawBytes.asIterable())
@@ -186,7 +193,7 @@ object TrajectoryMetadataCodec {
         if (!gitDir.exists()) return null
 
         val actualGitDir = if (gitDir.isFile) {
-            val text = runCatching { gitDir.readText().trim() }.getOrNull() ?: ""
+            val text = com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable { gitDir.readText().trim() }.getOrNull() ?: ""
             if (text.startsWith("gitdir:", ignoreCase = true)) {
                 val path = text.substring(7).trim()
                 val target = File(path)
@@ -199,7 +206,7 @@ object TrajectoryMetadataCodec {
         var branch = ""
         val headFile = File(actualGitDir, "HEAD")
         if (headFile.exists()) {
-            val headText = runCatching { headFile.readText().trim() }.getOrNull().orEmpty()
+            val headText = com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable { headFile.readText().trim() }.getOrNull().orEmpty()
             branch = if (headText.startsWith("ref: refs/heads/")) {
                 headText.removePrefix("ref: refs/heads/")
             } else {
@@ -210,7 +217,7 @@ object TrajectoryMetadataCodec {
         var remoteUrl = ""
         val configFile = File(actualGitDir, "config")
         if (configFile.exists()) {
-            val lines = runCatching { configFile.readLines() }.getOrNull().orEmpty()
+            val lines = com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable { configFile.readLines() }.getOrNull().orEmpty()
             var inOrigin = false
             for (line in lines) {
                 val trimmed = line.trim()
@@ -311,6 +318,8 @@ object TrajectoryMetadataCodec {
                 }
             } ?: return null
             Base64.getEncoder().encodeToString(rewritten)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             AppLog.w(TAG, e) { "从 Base64 更新会话标题失败: ${e.message}" }
             null
@@ -324,6 +333,8 @@ object TrajectoryMetadataCodec {
             val rewritten = rewriteTopEntries(decodedBytes, sessionId) { EntryRewriteAction.Delete }
                 ?: return null
             Base64.getEncoder().encodeToString(rewritten)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             AppLog.w(TAG, e) { "从 Base64 剔除会话条目失败: ${e.message}" }
             null
@@ -345,6 +356,8 @@ object TrajectoryMetadataCodec {
                 }
             } ?: return null
             Base64.getEncoder().encodeToString(rewritten)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             AppLog.w(TAG, e) { "从 Base64 更新会话工作区失败: ${e.message}" }
             null

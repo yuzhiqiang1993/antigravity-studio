@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.session.data.source
 
 import com.yuzhiqiang.antigravity.core.util.ProtobufLite
+import kotlinx.coroutines.CancellationException
 import java.io.File
 
 data class AgyHubSummaryItem(
@@ -23,6 +24,8 @@ object AgyHubSummariesDecoder {
         if (file.length() > 30 * 1024 * 1024L) return emptyMap() // 超大文件安全防护
         return try {
             decodeBytes(file.readBytes(), fallbackMtime = file.lastModified())
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             emptyMap()
         }
@@ -87,6 +90,8 @@ object AgyHubSummariesDecoder {
                     timestampMillis = timestamp,
                     isSubagent = isSubagent
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {}
         }
         return result
