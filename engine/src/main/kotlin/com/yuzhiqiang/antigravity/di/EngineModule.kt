@@ -34,6 +34,8 @@ import com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
 import com.yuzhiqiang.antigravity.services.session.DefaultSessionService
+import com.yuzhiqiang.antigravity.contracts.app.update.UpdateService
+import com.yuzhiqiang.antigravity.services.update.DefaultUpdateService
 import com.yuzhiqiang.antigravity.contracts.app.settings.SettingsService
 import com.yuzhiqiang.antigravity.services.settings.DefaultSettingsService
 import com.yuzhiqiang.antigravity.network.ConnectionTester
@@ -197,6 +199,7 @@ val engineModule = module {
             configStore = get()
         )
     }
+    single<UpdateService> { DefaultUpdateService(get()) }
     single<SettingsService> {
         val server = get<LocalProxyServer>()
         val pricing = get<UsageRepository>().pricingService

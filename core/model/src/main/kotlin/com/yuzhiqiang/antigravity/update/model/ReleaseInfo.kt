@@ -40,10 +40,10 @@ data class ReleaseInfo(
     val cleanVersion: String
         get() = tagName.trim().removePrefix("v").removePrefix("V")
 
-    /** 精确选择当前平台和架构的安装包；不匹配时返回 null，绝不回退到 Release 网页。 */
+    /** 精确选择指定平台和架构的安装包；不匹配时返回 null，绝不回退到 Release 网页。 */
     fun resolvePlatformAsset(
-        osName: String = System.getProperty("os.name", ""),
-        osArch: String = System.getProperty("os.arch", "")
+        osName: String,
+        osArch: String
     ): ReleaseAsset? {
         val os = osName.lowercase()
         val arch = osArch.lowercase()
@@ -85,7 +85,7 @@ data class ReleaseInfo(
     }
 
     fun resolvePlatformDownloadUrl(
-        osName: String = System.getProperty("os.name", ""),
-        osArch: String = System.getProperty("os.arch", "")
+        osName: String,
+        osArch: String
     ): String? = resolvePlatformAsset(osName, osArch)?.downloadUrl
 }

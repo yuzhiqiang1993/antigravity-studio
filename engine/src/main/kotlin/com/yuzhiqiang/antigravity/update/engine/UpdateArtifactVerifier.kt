@@ -50,7 +50,8 @@ object UpdateArtifactVerifier {
         artifact: DownloadedUpdateArtifact,
         publicKeyPem: () -> String = ::loadPublicKeyPem
     ) {
-        require(artifact.file.isFile && artifact.file.length() > 0L) { "Update artifact is missing or empty" }
+        val file = File(artifact.filePath)
+        require(file.isFile && file.length() > 0L) { "Update artifact is missing or empty" }
         val manifest = artifact.manifest
         val manifestBytes = artifact.manifestBytes
         val signatureBytes = artifact.signatureBytes
@@ -61,9 +62,9 @@ object UpdateArtifactVerifier {
             }
             val reparsed = json.decodeFromString<UpdateManifest>(manifestBytes.toString(Charsets.UTF_8))
             require(reparsed.copy(sha256 = reparsed.sha256.lowercase()) == artifact.manifest) { "Stored manifest changed" }
-            verifyArtifact(artifact.file, manifest)
+            verifyArtifact(file, manifest)
         }
-        require(sha256(artifact.file).equals(artifact.downloadSha256, ignoreCase = true)) {
+        require(sha256(file).equals(artifact.downloadSha256, ignoreCase = true)) {
             "Downloaded update content changed"
         }
     }

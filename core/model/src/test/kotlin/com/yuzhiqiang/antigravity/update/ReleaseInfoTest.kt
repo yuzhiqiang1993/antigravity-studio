@@ -112,6 +112,6 @@ class ReleaseInfoTest {
     fun testResolvePlatformAssetEmptyAssetsReturnsNull() {
         val release = ReleaseInfo(tagName = "v1.0.0", htmlUrl = "https://github.com/release/page", assets = emptyList())
         assertNull(release.resolvePlatformAsset(osName = "Mac OS X", osArch = "arm64"))
-        assertNull(release.resolvePlatformDownloadUrl())
+        assertNull(release.resolvePlatformDownloadUrl(osName = "Mac OS X", osArch = "aarch64"))
     }
 }

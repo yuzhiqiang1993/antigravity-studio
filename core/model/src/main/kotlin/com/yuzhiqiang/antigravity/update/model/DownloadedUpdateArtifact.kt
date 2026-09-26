@@ -1,7 +1,6 @@
 package com.yuzhiqiang.antigravity.update.model
 
 import kotlinx.serialization.Serializable
-import java.io.File
 
 @Serializable
 data class UpdateManifest(
@@ -12,7 +11,7 @@ data class UpdateManifest(
 )
 
 data class DownloadedUpdateArtifact(
-    val file: File,
+    val filePath: String,
     // 仅保证本次下载完成后的内容一致性，不代表发行者身份认证。
     val downloadSha256: String,
     val manifest: UpdateManifest? = null,

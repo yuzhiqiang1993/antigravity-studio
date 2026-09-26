@@ -1,7 +1,5 @@
 package com.yuzhiqiang.antigravity.update.model
 
-import java.io.File
-
 /**
  * 客户端下载更新的状态模型
  */
@@ -18,7 +16,7 @@ sealed class AppUpdateDownloadState {
     data class Completed(
         val artifact: DownloadedUpdateArtifact
     ) : AppUpdateDownloadState() {
-        val targetFile: File get() = artifact.file
+        val targetPath: String get() = artifact.filePath
     }
 
     data class Failed(

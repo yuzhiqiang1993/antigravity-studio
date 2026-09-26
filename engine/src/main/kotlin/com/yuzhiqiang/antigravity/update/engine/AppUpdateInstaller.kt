@@ -19,7 +19,7 @@ object AppUpdateInstaller {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             UpdateArtifactVerifier.verifyDownloadedArtifact(artifact)
-            val file = artifact.file
+            val file = File(artifact.filePath)
             val launched = launch(file)
             if (!launched) {
                 throw IllegalStateException("Failed to launch installer for file: ${file.absolutePath}")

@@ -64,6 +64,7 @@ class AppShellViewModelTest {
             activityService = com.yuzhiqiang.antigravity.services.activity.DefaultActivityService(
                 activityRepo, config, kotlinx.coroutines.flow.MutableStateFlow(emptyList())
             ),
+            updateService = FakeUpdateService(),
             scope = scope
         )
         runtime.close() // Close runtime background jobs for unit testing

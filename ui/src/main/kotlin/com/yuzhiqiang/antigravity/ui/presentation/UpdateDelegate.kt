@@ -1,34 +1,27 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
-import com.yuzhiqiang.antigravity.update.engine.AppUpdateDownloader
-import com.yuzhiqiang.antigravity.update.engine.AppUpdateInstaller
-import com.yuzhiqiang.antigravity.update.engine.DownloadProgress
-import com.yuzhiqiang.antigravity.update.engine.UpdateChecker
+import com.yuzhiqiang.antigravity.contracts.app.update.UpdateService
+import com.yuzhiqiang.antigravity.update.model.DownloadProgress
 import com.yuzhiqiang.antigravity.update.model.AppUpdateDownloadState
 import com.yuzhiqiang.antigravity.update.model.AppVersion
+import com.yuzhiqiang.antigravity.ui.utils.currentPlatformAsset
 import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
 import com.yuzhiqiang.antigravity.update.model.UpdateState
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
-import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
-import java.io.File
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-
-/**
- * 负责版本检查、下载、安装以及更新弹窗状态。
- *
- * 下载任务仍使用传入的 ViewModel scope，生命周期和原实现保持一致。
- */
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** 更新展示状态由共享 scope 持有；文件与更新服务操作经应用契约执行。 */
 class UpdateDelegate(
     private val scope: CoroutineScope,
-    private val configStore: ConfigStore
+    private val service: UpdateService,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
@@ -51,6 +44,9 @@ class UpdateDelegate(
     private fun showNotice(message: String, kind: NoticeKind) = UiEventBus.showNotice(message, kind)
 
     private val s get() = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
+    private val settingCommands = SettingCommandRunner(scope) { error ->
+        showNotice(s.commonError + ": " + (error.message ?: s.commonUnknown), NoticeKind.ERROR)
+    }
     private var downloadJob: Job? = null
     private var preloadJob: Job? = null
 
@@ -58,11 +54,17 @@ class UpdateDelegate(
     val hasNewVersionBadge: kotlinx.coroutines.flow.StateFlow<Boolean> = _hasNewVersionBadge
 
     fun checkForUpdates(isManual: Boolean = true) {
-        scope.launch(Dispatchers.IO) {
+        scope.launch(ioDispatcher) {
             _updateState.value = UpdateState.Checking(isManual)
-            val result = UpdateChecker.checkUpdate(currentVersion = AppVersion.CURRENT)
-            val now = System.currentTimeMillis()
-            configStore.updateConfig { it.copy(lastCheckUpdateTimestamp = now) }
+            val result = try {
+                service.checkUpdate(currentVersion = AppVersion.CURRENT)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                _updateState.value = UpdateState.Idle
+                throw cancelled
+            } catch (error: Exception) {
+                Result.failure(error)
+            }
+            val now = service.config.value.lastCheckUpdateTimestamp
 
             result.fold(
                 onSuccess = { release ->
@@ -74,7 +76,7 @@ class UpdateDelegate(
                         )
                         _activeRelease.value = release
                         val isIgnored =
-                            configStore.currentConfig.ignoredVersion.equals(release.cleanVersion, ignoreCase = true)
+                            service.config.value.ignoredVersion.equals(release.cleanVersion, ignoreCase = true)
                         
                         if (!isIgnored) {
                             _hasNewVersionBadge.value = true
@@ -135,14 +137,13 @@ class UpdateDelegate(
 
     private fun checkAndPreloadLocalArtifact(release: ReleaseInfo) {
         if (_downloadState.value is AppUpdateDownloadState.Downloading) return
-        val asset = release.resolvePlatformAsset() ?: return
+        val asset = release.currentPlatformAsset() ?: return
         val completed = _downloadState.value as? AppUpdateDownloadState.Completed
-        if (completed?.targetFile?.name == asset.name) return
+        if (completed?.artifact?.filePath?.substringAfterLast('/')?.substringAfterLast('\\') == asset.name) return
         preloadJob?.cancel()
-        preloadJob = scope.launch(Dispatchers.IO) {
+        preloadJob = scope.launch(ioDispatcher) {
             try {
-                val targetFile = AppUpdateDownloader.resolveTargetFile(asset.name)
-                val artifact = AppUpdateDownloader.tryValidateExistingArtifact(asset, release.cleanVersion, targetFile)
+                val artifact = service.findCachedArtifact(asset, release.cleanVersion)
                 if (_downloadState.value !is AppUpdateDownloadState.Downloading) {
                     _downloadState.value = artifact?.let(AppUpdateDownloadState::Completed) ?: AppUpdateDownloadState.Idle
                 }
@@ -165,7 +166,7 @@ class UpdateDelegate(
     }
 
     fun startDownloadUpdate(release: ReleaseInfo) {
-        val asset = release.resolvePlatformAsset()
+        val asset = release.currentPlatformAsset()
         if (asset == null) {
             val message = "No update asset matches the current platform"
             _downloadState.value = AppUpdateDownloadState.Failed(message)
@@ -174,7 +175,7 @@ class UpdateDelegate(
         }
         preloadJob?.cancel()
         downloadJob?.cancel()
-        downloadJob = scope.launch(Dispatchers.IO) {
+        downloadJob = scope.launch(ioDispatcher) {
             _downloadState.value = AppUpdateDownloadState.Downloading(
                 bytesDownloaded = 0L,
                 totalBytes = -1L,
@@ -182,17 +183,7 @@ class UpdateDelegate(
                 speedBytesPerSec = 0L
             )
             try {
-                val targetFile = AppUpdateDownloader.resolveTargetFile(asset.name)
-                if (targetFile.exists()) {
-                    val existingArtifact = AppUpdateDownloader.tryValidateExistingArtifact(asset, release.cleanVersion, targetFile)
-                    if (existingArtifact != null) {
-                        _downloadState.value = AppUpdateDownloadState.Completed(existingArtifact)
-                        showNotice(s.updatePackageReady, NoticeKind.SUCCESS)
-                        return@launch
-                    }
-                    require(targetFile.isFile && targetFile.delete()) { "无法清理已有更新文件：${targetFile.absolutePath}" }
-                }
-                AppUpdateDownloader.download(asset, release.cleanVersion, targetFile)
+                service.download(asset, release.cleanVersion)
                     .collect { progress ->
                         when (progress) {
                             is DownloadProgress.Progress -> {
@@ -206,7 +197,7 @@ class UpdateDelegate(
 
                             is DownloadProgress.Completed -> {
                                 _downloadState.value = AppUpdateDownloadState.Completed(progress.artifact)
-                                showNotice(s.updateDownloadCompleted, NoticeKind.SUCCESS)
+                                showNotice(if (progress.fromCache) s.updatePackageReady else s.updateDownloadCompleted, NoticeKind.SUCCESS)
                             }
                         }
                     }
@@ -228,17 +219,17 @@ class UpdateDelegate(
     }
 
     fun installUpdate(artifact: com.yuzhiqiang.antigravity.update.model.DownloadedUpdateArtifact) {
-        scope.launch(Dispatchers.IO) {
-            val result = AppUpdateInstaller.launchInstaller(artifact)
+        scope.launch(ioDispatcher) {
+            val result = service.install(artifact)
             result.onFailure { error ->
                 showNotice(s.updateDownloadFailed(error.message ?: s.commonUnknown), NoticeKind.ERROR)
             }
         }
     }
 
-    fun showDownloadedFileInFolder(file: File) {
-        scope.launch(Dispatchers.IO) {
-            AppUpdateInstaller.showInFolder(file)
+    fun showDownloadedFileInFolder(filePath: String) {
+        scope.launch(ioDispatcher) {
+            service.showInFolder(filePath)
         }
     }
 
@@ -249,17 +240,17 @@ class UpdateDelegate(
         _downloadState.value = AppUpdateDownloadState.Idle
     }
 
-    fun ignoreUpdateVersion(version: String) {
-        configStore.updateConfig { it.copy(ignoredVersion = version) }
+    fun ignoreUpdateVersion(version: String): Job = settingCommands.submit {
+        service.ignoreVersion(version)
         _showUpdateDialog.value = false
         showNotice(s.updateIgnoredNotice, NoticeKind.INFO)
     }
 
-    fun updateAutoCheckUpdate(enabled: Boolean) {
-        configStore.updateConfig { it.copy(autoCheckUpdate = enabled) }
+    fun updateAutoCheckUpdate(enabled: Boolean): Job = settingCommands.submit {
+        service.updateAutoCheck(enabled)
     }
 
-    fun updateIncludePrerelease(enabled: Boolean) {
-        configStore.updateConfig { it.copy(includePrerelease = enabled) }
+    fun updateIncludePrerelease(enabled: Boolean): Job = settingCommands.submit {
+        service.updateIncludePrerelease(enabled)
     }
 }

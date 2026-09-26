@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.update
 
 import com.yuzhiqiang.antigravity.update.engine.AppUpdateDownloader
-import com.yuzhiqiang.antigravity.update.engine.DownloadProgress
+import com.yuzhiqiang.antigravity.update.model.DownloadProgress
 import com.yuzhiqiang.antigravity.update.engine.UpdateArtifactVerifier
 import com.yuzhiqiang.antigravity.update.model.UpdateManifest
 import com.yuzhiqiang.antigravity.update.model.ReleaseAsset
@@ -196,8 +196,8 @@ class AppUpdateDownloaderTest {
     fun testUnsignedDownloadRecordsDigest() = runBlocking {
         val artifact = (download().last() as DownloadProgress.Completed).artifact
         assertNull(artifact.manifest)
-        assertEquals(payload.toList(), artifact.file.readBytes().toList())
-        assertEquals(UpdateArtifactVerifier.sha256(artifact.file), artifact.downloadSha256)
+        assertEquals(payload.toList(), File(artifact.filePath).readBytes().toList())
+        assertEquals(UpdateArtifactVerifier.sha256(File(artifact.filePath)), artifact.downloadSha256)
         UpdateArtifactVerifier.verifyDownloadedArtifact(artifact)
     }
 
@@ -218,7 +218,7 @@ class AppUpdateDownloaderTest {
         val artifact = (download(read).last() as DownloadProgress.Completed).artifact
         assertNotNull(artifact.manifest)
         UpdateArtifactVerifier.verifyDownloadedArtifact(artifact) { publicKeyPem }
-        val cached = AppUpdateDownloader.tryValidateExistingArtifact(asset, "1.0.0", artifact.file, read) { publicKeyPem }
+        val cached = AppUpdateDownloader.tryValidateExistingArtifact(asset, "1.0.0", File(artifact.filePath), read) { publicKeyPem }
         assertNotNull(cached)
         assertEquals(artifact.downloadSha256, cached.downloadSha256)
     }
@@ -275,7 +275,7 @@ class AppUpdateDownloaderTest {
         assertFailsWith<IllegalArgumentException> { download(content = "short".toByteArray()) }
         assertFailsWith<IllegalArgumentException> { download(remoteLength = payload.size + 1L) }
         val artifact = (download(remoteLength = -1L, releaseAsset = asset.copy(sizeBytes = 0L)).last() as DownloadProgress.Completed).artifact
-        assertTrue(artifact.file.isFile)
+        assertTrue(File(artifact.filePath).isFile)
     }
 
     @Test

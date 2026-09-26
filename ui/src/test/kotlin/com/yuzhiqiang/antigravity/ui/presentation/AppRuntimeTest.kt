@@ -63,6 +63,7 @@ class AppRuntimeTest {
             activityService = com.yuzhiqiang.antigravity.services.activity.DefaultActivityService(
                 activityRepo, config, kotlinx.coroutines.flow.MutableStateFlow(emptyList())
             ),
+            updateService = FakeUpdateService(),
             scope = scope
         )
         try {

@@ -28,13 +28,13 @@ class AppUpdateInstallerTest {
     @Test
     fun testLaunchInstallerFailsOnMissingOrEmptyArtifact() = runBlocking {
         val missingFile = File(tempDir, "missing.dmg")
-        val artifactMissing = DownloadedUpdateArtifact(file = missingFile, downloadSha256 = "")
+        val artifactMissing = DownloadedUpdateArtifact(filePath = missingFile.absolutePath, downloadSha256 = "")
         val resultMissing = AppUpdateInstaller.launchInstaller(artifactMissing) { error("不应启动安装器") }
         assertTrue(resultMissing.isFailure, "launchInstaller must fail when file does not exist")
 
         val emptyFile = File(tempDir, "empty.dmg")
         emptyFile.writeBytes(ByteArray(0))
-        val artifactEmpty = DownloadedUpdateArtifact(file = emptyFile, downloadSha256 = "")
+        val artifactEmpty = DownloadedUpdateArtifact(filePath = emptyFile.absolutePath, downloadSha256 = "")
         val resultEmpty = AppUpdateInstaller.launchInstaller(artifactEmpty) { error("不应启动安装器") }
         assertTrue(resultEmpty.isFailure, "launchInstaller must fail when file is empty")
     }
@@ -45,9 +45,9 @@ class AppUpdateInstallerTest {
         file.writeBytes("dummy valid app bundle".toByteArray())
 
         // 无任何签名/manifest 信息的轻量产物
-        val artifact = DownloadedUpdateArtifact(file = file, downloadSha256 = UpdateArtifactVerifier.sha256(file))
-        assertNotNull(artifact.file)
-        assertTrue(artifact.file.length() > 0)
+        val artifact = DownloadedUpdateArtifact(filePath = file.absolutePath, downloadSha256 = UpdateArtifactVerifier.sha256(file))
+        assertNotNull(File(artifact.filePath))
+        assertTrue(File(artifact.filePath).length() > 0)
     }
 
     @Test
@@ -60,7 +60,7 @@ class AppUpdateInstallerTest {
     @Test
     fun testOrdinaryArtifactIsRecheckedBeforeInjectedLaunch() = runBlocking {
         val file = File(tempDir, "app.dmg").apply { writeText("original") }
-        val artifact = DownloadedUpdateArtifact(file, UpdateArtifactVerifier.sha256(file))
+        val artifact = DownloadedUpdateArtifact(file.absolutePath, UpdateArtifactVerifier.sha256(file))
         var calls = 0
         assertTrue(AppUpdateInstaller.launchInstaller(artifact) { calls++; true }.isSuccess)
         assertEquals(1, calls)
@@ -73,7 +73,7 @@ class AppUpdateInstallerTest {
     fun testIncompleteSignatureAndInvalidSignatureBlockLaunch() = runBlocking {
         val file = File(tempDir, "app.dmg").apply { writeText("payload") }
         val manifest = UpdateManifest("1.0.0", file.name, UpdateArtifactVerifier.sha256(file), file.length())
-        val partial = DownloadedUpdateArtifact(file, manifest.sha256, manifest = manifest)
+        val partial = DownloadedUpdateArtifact(file.absolutePath, manifest.sha256, manifest = manifest)
         assertTrue(AppUpdateInstaller.launchInstaller(partial) { error("不应启动安装器") }.isFailure)
         val invalid = partial.copy(manifestBytes = "{}".toByteArray(), signatureBytes = ByteArray(64))
         assertTrue(AppUpdateInstaller.launchInstaller(invalid) { error("不应启动安装器") }.isFailure)
@@ -83,7 +83,7 @@ class AppUpdateInstallerTest {
     fun testLaunchFailureAndCancellation() {
         runBlocking {
             val file = File(tempDir, "app.dmg").apply { writeText("payload") }
-            val artifact = DownloadedUpdateArtifact(file, UpdateArtifactVerifier.sha256(file))
+            val artifact = DownloadedUpdateArtifact(file.absolutePath, UpdateArtifactVerifier.sha256(file))
             assertTrue(AppUpdateInstaller.launchInstaller(artifact) { false }.isFailure)
             assertFailsWith<CancellationException> {
                 AppUpdateInstaller.launchInstaller(artifact) { throw CancellationException("取消") }

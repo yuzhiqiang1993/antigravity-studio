@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
+import com.yuzhiqiang.antigravity.contracts.app.update.UpdateService
 import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
@@ -41,6 +42,7 @@ class AppRuntime(
     val sessionRepository: SessionRepository,
     val activityRepository: com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository,
     val activityService: com.yuzhiqiang.antigravity.contracts.app.activity.ActivityService,
+    val updateService: UpdateService,
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 ) : AutoCloseable {
 
@@ -59,7 +61,7 @@ class AppRuntime(
     val tokenRenewalManager = TokenRenewalManager(accountStore, googleAuthService, scope)
 
     val activityDelegate = ActivityDelegate(scope, activityService)
-    val updateDelegate = UpdateDelegate(scope, configStore)
+    val updateDelegate = UpdateDelegate(scope, updateService)
 
     val appCliActiveEmail: StateFlow<String?> get() = hostActiveState.appCliActiveEmail
 

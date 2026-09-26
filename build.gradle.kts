@@ -271,7 +271,7 @@ subprojects {
                 "$applicationPackage.core.lifecycle", "$applicationPackage.core.concurrency"
             )
             ":core:model" -> noUi + listOf(
-                "java.awt", "javax.swing", "java.nio", "io.ktor", "androidx.room", "org.koin", "co.touchlab",
+                "java.awt", "javax.swing", "java.io", "java.nio", "io.ktor", "androidx.room", "org.koin", "co.touchlab",
                 "$applicationPackage.logging", "$applicationPackage.i18n", "$applicationPackage.core.platform",
                 "$applicationPackage.core.file", "$applicationPackage.core.lifecycle", "$applicationPackage.core.concurrency"
             )
@@ -281,6 +281,8 @@ subprojects {
                 "$applicationPackage.services.activity",
                 "$applicationPackage.services.session",
                 "$applicationPackage.services.settings",
+                "$applicationPackage.services.update",
+                "$applicationPackage.update.engine",
                 "$applicationPackage.session.domain.repository",
                 "com.yuzhiqiang.antigravity.proxy.activity.db", "androidx.room",
                 "$applicationPackage.data.activity.DefaultActivityRepository",
@@ -344,6 +346,21 @@ subprojects {
             ))
         }
         moduleCheck.configure { dependsOn(settingsCheck) }
+        val updateCheck = tasks.register<CheckModuleArchitecture>("checkUpdatePresentationArchitecture") {
+            group = "verification"
+            sources.from(fileTree("src/main/kotlin") {
+                include("**/UpdateDelegate.kt", "**/UpdateViewModel.kt")
+            })
+            allowedPackages.set(listOf("$applicationPackage.ui.presentation"))
+            allowedProjects.set(emptyList())
+            actualProjects.set(emptyList())
+            forbiddenImports.set(listOf(
+                "java.io", "java.nio",
+                "$applicationPackage.data", "$applicationPackage.services", "$applicationPackage.update.engine",
+                "$applicationPackage.contracts.port", "$applicationPackage.ui.presentation.AppRuntime"
+            ))
+        }
+        moduleCheck.configure { dependsOn(updateCheck) }
     }
 }
 

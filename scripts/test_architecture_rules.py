@@ -137,6 +137,23 @@ class ArchitectureRulesTest(unittest.TestCase):
                                        task="checkSettingsPresentationArchitecture")
                 self.assert_rejected(result, imported)
 
+    def test_update_presentation_cannot_import_io_or_engine(self):
+        for imported in ("java.io.File",
+                         "com.yuzhiqiang.antigravity.data.storage.ConfigStore",
+                         "com.yuzhiqiang.antigravity.update.engine.AppUpdateDownloader",
+                         "com.yuzhiqiang.antigravity.update.engine.AppUpdateInstaller",
+                         "com.yuzhiqiang.antigravity.ui.presentation.AppRuntime"):
+            with self.subTest(imported=imported):
+                result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.presentation\n"
+                                       f"import {imported}\n", package="ui.presentation", module=":ui",
+                                       task="checkUpdatePresentationArchitecture")
+                self.assert_rejected(result, imported)
+
+    def test_model_cannot_leak_file_handles(self):
+        result = self.run_gate("", "package com.yuzhiqiang.antigravity.update.model\n"
+                               "import java.io.File\n", package="update.model", module=":core:model")
+        self.assert_rejected(result, "java.io.File")
+
 
 class ResolvedClasspathTest(unittest.TestCase):
     @classmethod

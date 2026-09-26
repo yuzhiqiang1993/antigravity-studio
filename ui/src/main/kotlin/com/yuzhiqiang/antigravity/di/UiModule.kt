@@ -29,7 +29,8 @@ val uiModule = module {
             usageRepository = get(),
             sessionRepository = get(),
             activityRepository = get(),
-            activityService = get()
+            activityService = get(),
+            updateService = get()
         ).also { runtime ->
             AppLifecycle.register(
                 AppCloseable.of("AppRuntime", priority = 100) {

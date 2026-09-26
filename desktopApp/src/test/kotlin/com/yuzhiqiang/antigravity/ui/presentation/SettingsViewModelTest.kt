@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.domain.model.OutboundProxyProtocol
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.services.settings.DefaultSettingsService
+import com.yuzhiqiang.antigravity.services.update.DefaultUpdateService
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyInspection
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
@@ -54,7 +55,7 @@ class SettingsViewModelTest {
         activityRepository = DefaultActivityRepository(scope = testScope)
         viewModel = SettingsViewModel(
             notificationCenter = notificationCenter,
-            updateDelegate = UpdateDelegate(testScope, configStore),
+            updateDelegate = UpdateDelegate(testScope, DefaultUpdateService(configStore)),
             settingsService = DefaultSettingsService(
                 configStore = configStore,
                 activityRepository = object : ActivityRepository by activityRepository {

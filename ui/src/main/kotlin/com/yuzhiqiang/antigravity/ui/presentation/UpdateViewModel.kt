@@ -1,23 +1,11 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import androidx.lifecycle.ViewModel
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 
 class UpdateViewModel(
     val delegate: UpdateDelegate
 ) : ViewModel() {
-
-    constructor(runtime: AppRuntime) : this(runtime.updateDelegate)
-
-    constructor(configStore: ConfigStore) : this(
-        UpdateDelegate(
-            scope = CoroutineScope(Dispatchers.Main),
-            configStore = configStore
-        )
-    )
 
     val updateState get() = delegate.updateState
     val showUpdateDialog get() = delegate.showUpdateDialog
@@ -36,7 +24,7 @@ class UpdateViewModel(
     fun installUpdate(artifact: com.yuzhiqiang.antigravity.update.model.DownloadedUpdateArtifact) =
         delegate.installUpdate(artifact)
     fun quitAppForInstallation() = delegate.quitAppForInstallation()
-    fun showDownloadedFileInFolder(file: java.io.File) = delegate.showDownloadedFileInFolder(file)
+    fun showDownloadedFileInFolder(filePath: String) = delegate.showDownloadedFileInFolder(filePath)
     fun resetDownloadState() = delegate.resetDownloadState()
     fun ignoreUpdateVersion(version: String) = delegate.ignoreUpdateVersion(version)
     fun updateAutoCheckUpdate(enabled: Boolean) = delegate.updateAutoCheckUpdate(enabled)

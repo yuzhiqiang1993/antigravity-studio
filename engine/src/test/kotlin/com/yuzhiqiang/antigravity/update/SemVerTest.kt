@@ -66,7 +66,7 @@ class SemVerTest {
         )
 
         assertEquals("2.0.1", release.cleanVersion)
-        val downloadUrl = release.resolvePlatformDownloadUrl()
+        val downloadUrl = release.resolvePlatformDownloadUrl(osName = "Mac OS X", osArch = "aarch64")
         assertTrue(!downloadUrl.isNullOrEmpty())
         assertEquals(
             "https://github.com/yuzhiqiang1993/antigravity-studio/releases/download/v2.0.1/Antigravity-Studio-2.0.1-macos-arm64.dmg",

@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.io.File
 
 /**
  * 顶层应用外壳 ViewModel (AppShellViewModel)：
@@ -151,7 +150,7 @@ class AppShellViewModel(
     fun startDownloadUpdate(release: ReleaseInfo) = updateDelegate.startDownloadUpdate(release)
     fun cancelDownloadUpdate() = updateDelegate.cancelDownloadUpdate()
     fun installUpdate(artifact: DownloadedUpdateArtifact) = updateDelegate.installUpdate(artifact)
-    fun showDownloadedFileInFolder(file: File) = updateDelegate.showDownloadedFileInFolder(file)
+    fun showDownloadedFileInFolder(filePath: String) = updateDelegate.showDownloadedFileInFolder(filePath)
     fun dismissUpdateDialog() = updateDelegate.dismissUpdateDialog()
     fun ignoreUpdateVersion(version: String) = updateDelegate.ignoreUpdateVersion(version)
     fun quitAppForInstallation() = updateDelegate.quitAppForInstallation()

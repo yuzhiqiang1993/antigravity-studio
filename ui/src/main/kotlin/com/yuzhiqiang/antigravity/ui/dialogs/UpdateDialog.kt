@@ -32,6 +32,7 @@ import antigravity_studio.shared.generated.resources.ic_logo_transparent
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.update.model.AppUpdateDownloadState
+import com.yuzhiqiang.antigravity.ui.utils.currentPlatformAsset
 import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
 import com.yuzhiqiang.antigravity.update.model.DownloadedUpdateArtifact
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
@@ -40,7 +41,6 @@ import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import org.jetbrains.compose.resources.painterResource
-import java.io.File
 
 @Composable
 fun UpdateDialog(
@@ -50,7 +50,7 @@ fun UpdateDialog(
     onStartDownload: () -> Unit = {},
     onCancelDownload: () -> Unit = {},
     onInstall: (DownloadedUpdateArtifact) -> Unit = {},
-    onShowInFolder: (File) -> Unit = {},
+    onShowInFolder: (String) -> Unit = {},
     onDismiss: () -> Unit,
     onIgnoreVersion: (String) -> Unit,
     onQuitApp: () -> Unit = {}
@@ -516,13 +516,13 @@ fun UpdateDialog(
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
                                     .clickable {
-                                        release.resolvePlatformDownloadUrl()?.let(::openBrowserUrl)
+                                        release.currentPlatformAsset()?.downloadUrl?.let(::openBrowserUrl)
                                     }
                                     .padding(vertical = 4.dp)
                             )
                         }
                         isCompleted -> {
-                            val completedFile = (downloadState as AppUpdateDownloadState.Completed).targetFile
+                            val completedFile = (downloadState as AppUpdateDownloadState.Completed).targetPath
                             TextButton(
                                 onClick = { onShowInFolder(completedFile) },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -586,7 +586,7 @@ fun UpdateDialog(
                             }
 
                             isCompleted -> {
-                                val completedFile = (downloadState as AppUpdateDownloadState.Completed).targetFile
+                                val completedFile = (downloadState as AppUpdateDownloadState.Completed).targetPath
                                 OutlinedButton(
                                     onClick = onDismiss,
                                     shape = RoundedCornerShape(8.dp),
@@ -653,7 +653,7 @@ fun UpdateDialog(
                             isFailed -> {
                                 OutlinedButton(
                                     onClick = {
-                                        release.resolvePlatformDownloadUrl()?.let(::openBrowserUrl)
+                                        release.currentPlatformAsset()?.downloadUrl?.let(::openBrowserUrl)
                                         onDismiss()
                                     },
                                     shape = RoundedCornerShape(8.dp),

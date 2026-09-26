@@ -17,6 +17,7 @@ import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
 import com.yuzhiqiang.antigravity.contracts.app.settings.SettingsService
+import com.yuzhiqiang.antigravity.contracts.app.update.UpdateService
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.*
 import kotlinx.coroutines.cancel
@@ -79,6 +80,8 @@ class DependencyGraphTest {
             assertSame(activity.officialModels, sessions.officialModels)
             assertSame(com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe.officialModelsFlow, activity.officialModels)
             assertSame(runtime.updateDelegate, settings.updateDelegate)
+            assertSame(app.koin.get<UpdateService>(), runtime.updateService)
+            assertSame(runtime.config, runtime.updateService.config)
             assertSame(ActivityDatabaseManager, app.koin.get<ActivityDatabaseManager>())
             assertFalse(runtime.proxyServer.isRunning.value)
             assertEquals(9, pages.size)

@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.update.engine
 
+import com.yuzhiqiang.antigravity.update.model.DownloadProgress
 import com.yuzhiqiang.antigravity.update.model.DownloadedUpdateArtifact
 import com.yuzhiqiang.antigravity.update.model.ReleaseAsset
 import com.yuzhiqiang.antigravity.update.model.UpdateManifest
@@ -23,17 +24,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.ensureActive
-
-sealed interface DownloadProgress {
-    data class Progress(
-        val bytesDownloaded: Long,
-        val totalBytes: Long,
-        val progressRatio: Float,
-        val speedBytesPerSec: Long
-    ) : DownloadProgress
-
-    data class Completed(val artifact: DownloadedUpdateArtifact) : DownloadProgress
-}
 
 /** 仅从受信任的 GitHub HTTPS 资产链下载并校验更新。 */
 object AppUpdateDownloader {
@@ -70,7 +60,7 @@ object AppUpdateDownloader {
             AppLog.w("Update/Downloader") { "本地更新缓存校验失败，将重新下载：${error.message}" }
             return@withContext null
         }
-        DownloadedUpdateArtifact(targetFile, UpdateArtifactVerifier.sha256(targetFile), signed.manifest, signed.bytes, signed.signature)
+        DownloadedUpdateArtifact(targetFile.absolutePath, UpdateArtifactVerifier.sha256(targetFile), signed.manifest, signed.bytes, signed.signature)
     }
 
     fun download(
@@ -111,7 +101,7 @@ object AppUpdateDownloader {
             if (manifest != null) UpdateArtifactVerifier.verifyArtifact(partFile, manifest, expectedName = asset.name)
             val digest = UpdateArtifactVerifier.sha256(partFile)
             moveAtomically(partFile, targetFile)
-            emit(DownloadProgress.Completed(DownloadedUpdateArtifact(targetFile, digest, manifest, signed?.bytes, signed?.signature)))
+            emit(DownloadProgress.Completed(DownloadedUpdateArtifact(targetFile.absolutePath, digest, manifest, signed?.bytes, signed?.signature)))
         } finally {
             if (partFile.exists() && !partFile.delete()) AppLog.w("Update/Downloader") { "无法清理更新临时文件：${partFile.absolutePath}" }
         }

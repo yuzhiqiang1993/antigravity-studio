@@ -396,7 +396,7 @@ class UpdateArtifactVerifierTest {
 
         val fakeSig = ByteArray(64) { 1 }
         val artifact = DownloadedUpdateArtifact(
-            file = file,
+            filePath = file.absolutePath,
             downloadSha256 = UpdateArtifactVerifier.sha256(file),
             manifest = manifest,
             manifestBytes = manifestBytes,
