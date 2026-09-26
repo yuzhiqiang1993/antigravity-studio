@@ -1,4 +1,5 @@
 plugins {
+    `java-test-fixtures`
     `java-library`
     alias(libs.plugins.kotlinJvm)
 }

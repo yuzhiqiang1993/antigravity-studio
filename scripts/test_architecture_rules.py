@@ -305,7 +305,7 @@ gradle.projectsEvaluated {
         ":core:network": ["runtimeClasspath"],
         ":data": ["runtimeClasspath"],
         ":engine": ["runtimeClasspath", "testRuntimeClasspath"],
-        ":ui": ["compileClasspath"],
+        ":ui": ["compileClasspath", "testCompileClasspath"],
         ":desktopApp": ["runtimeClasspath"]
     ]
     targets.each { path, names ->
@@ -359,6 +359,11 @@ gradle.projectsEvaluated {
         self.assertEqual([], [item for item in components if item.startswith(
             ("project :data", "androidx.room:", "androidx.sqlite:"))])
 
+    def test_ui_tests_cannot_compile_against_data_implementation(self):
+        components = self.classpaths[":ui:testCompileClasspath"]
+        self.assertNotIn("project :data", components)
+        self.assertFalse(any(item.startswith(("androidx.room:", "androidx.sqlite:")) for item in components))
+
     def test_contracts_only_expose_model_and_coroutine_libraries(self):
         components = self.classpaths[":core:contracts:runtimeClasspath"]
         self.assertIn("project :core:model", components)
@@ -381,7 +386,7 @@ gradle.projectsEvaluated {
     def test_data_only_depends_on_foundations(self):
         components = self.classpaths[":data:runtimeClasspath"]
         projects = [item for item in components if item.startswith("project ")]
-        self.assertEqual(["project :core:model", "project :core:runtime", "project :data"], projects)
+        self.assertEqual(["project :core:contracts", "project :core:model", "project :core:runtime", "project :data"], projects)
         self.assertFalse(any(item.startswith(("io.ktor:ktor-server-", "androidx.compose."))
                              for item in components))
 

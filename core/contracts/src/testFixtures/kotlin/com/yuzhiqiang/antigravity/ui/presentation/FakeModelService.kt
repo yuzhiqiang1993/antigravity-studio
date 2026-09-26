@@ -5,7 +5,7 @@ import com.yuzhiqiang.antigravity.domain.model.*
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 
-internal class FakeModelService : ModelService {
+class FakeModelService : ModelService {
     override val config = MutableStateFlow(AppConfig())
     override val accounts = MutableStateFlow<List<AccountInfo>>(emptyList())
     override val catalogUpdates = MutableStateFlow<List<OfficialCatalogModel>>(emptyList())

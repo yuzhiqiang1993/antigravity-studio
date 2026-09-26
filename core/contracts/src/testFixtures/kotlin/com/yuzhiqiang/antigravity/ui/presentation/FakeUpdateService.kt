@@ -9,7 +9,7 @@ import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
-internal class FakeUpdateService : UpdateService {
+class FakeUpdateService : UpdateService {
     override val config = MutableStateFlow(AppConfig())
     var check: suspend () -> Result<ReleaseInfo?> = { error("Unexpected update check") }
     var cached: suspend () -> DownloadedUpdateArtifact? = { null }

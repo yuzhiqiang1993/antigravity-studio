@@ -11,6 +11,7 @@ kotlin {
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":core:contracts"))
     implementation(project(":core:runtime"))
 
     implementation(libs.kotlinx.coroutines.core)

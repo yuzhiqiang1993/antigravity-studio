@@ -43,5 +43,6 @@ dependencies {
     implementation(libs.koin.compose.viewmodel)
 
     testImplementation(libs.bundles.jvm.test)
+    testImplementation(testFixtures(project(":core:contracts")))
     testRuntimeOnly(compose.desktop.currentOs)
 }

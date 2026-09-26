@@ -31,6 +31,7 @@ dependencies {
     runtimeOnly(libs.slf4j.nop)
 
     testImplementation(libs.bundles.jvm.test)
+    testImplementation(testFixtures(project(":core:contracts")))
     testImplementation(libs.androidx.lifecycle.viewmodelCompose)
 }
 

@@ -4,7 +4,7 @@ import com.yuzhiqiang.antigravity.contracts.app.account.AccountAuthenticationSer
 import com.yuzhiqiang.antigravity.domain.model.account.AccountImportSummary
 import kotlinx.coroutines.flow.MutableStateFlow
 
-internal class FakeAccountAuthenticationService : AccountAuthenticationService {
+class FakeAccountAuthenticationService : AccountAuthenticationService {
     override val isAuthorizing = MutableStateFlow(false)
     override val authUrl = MutableStateFlow<String?>(null)
     var importedToken: String? = null

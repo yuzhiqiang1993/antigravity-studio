@@ -6,7 +6,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.*
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 
-internal class FakeClaudeScreening : ClaudeScreening {
+class FakeClaudeScreening : ClaudeScreening {
     var request: Triple<List<AccountInfo>, List<ClaudeModelOption>, Int>? = null
     var completion: ((Int, Int) -> Unit)? = null
     var stopCount = 0

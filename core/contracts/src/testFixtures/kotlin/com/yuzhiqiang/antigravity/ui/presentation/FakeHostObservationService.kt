@@ -4,7 +4,7 @@ import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 
-internal class FakeHostObservationService : HostObservationService {
+class FakeHostObservationService : HostObservationService {
     override val statusRefreshRevision = MutableStateFlow(0L)
     var focusCount = 0
     override fun startWatching() = error("UI wiring tests must not start watchers")

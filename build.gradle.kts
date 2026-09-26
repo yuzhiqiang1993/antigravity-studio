@@ -237,7 +237,7 @@ val architectureDependencies = mapOf(
     ":core:runtime" to listOf(":core:model"),
     ":core:network" to listOf(":core:model", ":core:runtime"),
     ":core:i18n" to listOf(":core:model"),
-    ":data" to listOf(":core:model", ":core:runtime"),
+    ":data" to listOf(":core:model", ":core:runtime", ":core:contracts"),
     ":engine" to listOf(":core:network", ":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":data"),
     ":ui" to listOf(":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":engine"),
     ":desktopApp" to listOf(":core:network", ":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":data", ":engine", ":ui")
@@ -327,6 +327,7 @@ subprojects {
         moduleCheck.configure {
             actualProjects.set(configurations.flatMap {
                 it.dependencies.withType<ProjectDependency>().map { dependency -> dependency.path }
+                    .filterNot { dependencyPath -> dependencyPath == project.path }
             }.distinct())
         }
     }

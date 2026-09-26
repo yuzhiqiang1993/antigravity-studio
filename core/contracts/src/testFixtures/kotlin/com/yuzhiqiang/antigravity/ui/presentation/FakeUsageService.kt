@@ -6,7 +6,7 @@ import com.yuzhiqiang.antigravity.domain.model.usage.DeepUsageStats
 import com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange
 import kotlinx.coroutines.flow.MutableStateFlow
 
-internal class FakeUsageService : UsageService {
+class FakeUsageService : UsageService {
     override val usageStats = MutableStateFlow(DeepUsageStats())
     override val isRefreshing = MutableStateFlow(false)
     override val isInitialLoading = MutableStateFlow(true)

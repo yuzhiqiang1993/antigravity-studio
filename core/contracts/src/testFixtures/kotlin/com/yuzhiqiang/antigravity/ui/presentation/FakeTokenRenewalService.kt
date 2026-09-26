@@ -3,7 +3,7 @@ package com.yuzhiqiang.antigravity.ui.presentation
 import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
 import kotlinx.coroutines.CompletableDeferred
 
-internal class FakeTokenRenewalService : TokenRenewalService {
+class FakeTokenRenewalService : TokenRenewalService {
     val requestedEmail = CompletableDeferred<String>()
     override fun start() = Unit
     override suspend fun refreshAccount(email: String): Result<Unit> {
