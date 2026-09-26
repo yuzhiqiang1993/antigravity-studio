@@ -104,7 +104,7 @@ val desktopRuntimeModule = module {
 
     viewModel {
         val runtime: AppRuntime = get()
-        runtime.createAccountViewModel()
+        runtime.createAccountViewModel(get<com.yuzhiqiang.antigravity.contracts.app.settings.SettingsService>()::testOutboundProxy)
     }
 
     viewModel {

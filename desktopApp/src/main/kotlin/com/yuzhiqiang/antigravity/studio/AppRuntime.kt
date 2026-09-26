@@ -163,7 +163,7 @@ class AppRuntime(
         onStart = ::start
     )
 
-    fun createAccountViewModel(settingsService: com.yuzhiqiang.antigravity.contracts.app.settings.SettingsService? = null): AccountViewModel = AccountViewModel(
+    fun createAccountViewModel(testProxy: suspend (com.yuzhiqiang.antigravity.domain.model.OutboundProxyConfig) -> com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult): AccountViewModel = AccountViewModel(
         configStore = configStore,
         accountStore = accountStore,
         authenticationService = authenticationService,
@@ -174,7 +174,8 @@ class AppRuntime(
         accountDelegate = accountDelegate,
         sessionRepository = sessionService,
         claudeScreeningService = claudeScreeningService,
-        settingsService = settingsService
+        testProxy = testProxy,
+        saveRelayConfig = ::saveRelayConfig
     )
 
     @Synchronized
@@ -264,8 +265,3 @@ class AppRuntime(
         scope.cancel()
     }
 }
-
-fun AccountViewModel(runtime: AppRuntime): com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel =
-    runtime.createAccountViewModel()
-
-

@@ -37,7 +37,8 @@ class AccountViewModel(
     val accountDelegate: AccountDelegate,
     val sessionRepository: SessionRepository,
     val claudeScreeningService: ClaudeScreening,
-    val settingsService: com.yuzhiqiang.antigravity.contracts.app.settings.SettingsService? = null
+    private val testProxy: suspend (com.yuzhiqiang.antigravity.domain.model.OutboundProxyConfig) -> com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult,
+    private val saveRelayConfig: ((AccountPoolRelayConfig) -> AccountPoolRelayConfig) -> Job
 ) : ViewModel() {
 
     val accountPoolManager: AccountPoolService get() = accountPoolService
@@ -48,11 +49,7 @@ class AccountViewModel(
         accountPoolService.resolveParentSessionId(sessionId)
 
     suspend fun testOutboundProxy(config: com.yuzhiqiang.antigravity.domain.model.OutboundProxyConfig): com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult =
-        settingsService?.testOutboundProxy(config) ?: com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult(
-            success = false,
-            latencyMs = 0L,
-            error = "Settings service not available"
-        )
+        testProxy(config)
 
     val config = configStore.configState
     val appCliActiveEmail: StateFlow<String?> = accountDelegate.appCliActiveEmailFlow
@@ -129,45 +126,15 @@ class AccountViewModel(
 
     // --- 接力方法 ---
     fun saveAccountPoolRelayConfig(relayConfig: AccountPoolRelayConfig): Job {
-        return viewModelScope.launch(Dispatchers.IO) {
-            configStore.updateConfig { it.copy(accountPoolRelayConfig = relayConfig) }
-            UiEventBus.showNotice(com.yuzhiqiang.antigravity.i18n.I18nManager.strings.accountsRelayConfigSaved, NoticeKind.SUCCESS)
-        }
+        return saveRelayConfig { relayConfig }
     }
 
     fun toggleAccountPoolRelay(enabled: Boolean): Job {
-        return viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val wasEnabled = configStore.currentConfig.accountPoolRelayConfig.enabled
-                configStore.updateConfig { current ->
-                    current.copy(accountPoolRelayConfig = current.accountPoolRelayConfig.copy(enabled = enabled))
-                }
-                val s = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
-                val notice = if (!wasEnabled && enabled) s.accountsRelayEnabledNotice else s.accountsRelayDisabledNotice
-                UiEventBus.showNotice(notice, NoticeKind.SUCCESS)
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                com.yuzhiqiang.antigravity.logging.AppLog.w("Settings/Save", error) { "保存接力配置失败" }
-                UiEventBus.showNotice(error.message ?: com.yuzhiqiang.antigravity.i18n.I18nManager.strings.commonUnknown, NoticeKind.ERROR)
-            }
-        }
+        return saveRelayConfig { it.copy(enabled = enabled) }
     }
 
     fun updateRelayStrategy(strategy: AccountPoolRelayStrategy): Job {
-        return viewModelScope.launch(Dispatchers.IO) {
-            try {
-                configStore.updateConfig { current ->
-                    current.copy(accountPoolRelayConfig = current.accountPoolRelayConfig.copy(strategy = strategy))
-                }
-                UiEventBus.showNotice(com.yuzhiqiang.antigravity.i18n.I18nManager.strings.accountsRelayConfigSaved, NoticeKind.SUCCESS)
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                com.yuzhiqiang.antigravity.logging.AppLog.w("Settings/Save", error) { "保存接力策略失败" }
-                UiEventBus.showNotice(error.message ?: com.yuzhiqiang.antigravity.i18n.I18nManager.strings.commonUnknown, NoticeKind.ERROR)
-            }
-        }
+        return saveRelayConfig { it.copy(strategy = strategy) }
     }
 
     fun resetRelayToHostActive() {

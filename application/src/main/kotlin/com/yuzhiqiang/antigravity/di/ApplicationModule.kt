@@ -88,7 +88,16 @@ val applicationModule = module {
     single { AccountStore(readExternalAccount = get<com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore>()::importAccount) }
     single { com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore() }
     single<com.yuzhiqiang.antigravity.contracts.app.account.AccountRepository> { get<AccountStore>() }
-    single { UsageRepository() }
+    single<com.yuzhiqiang.antigravity.contracts.port.UsageScannerPort> {
+        com.yuzhiqiang.antigravity.host.usage.UsageLogScanner()
+    }
+    single {
+        UsageRepository(
+            scanner = get(),
+            identityRegistryProvider = com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistryHolder::snapshot,
+            identityRegistryRevisionProvider = { com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistryHolder.revision }
+        )
+    }
     single {
         val repository = get<UsageRepository>()
         val config = get<ConfigStore>()

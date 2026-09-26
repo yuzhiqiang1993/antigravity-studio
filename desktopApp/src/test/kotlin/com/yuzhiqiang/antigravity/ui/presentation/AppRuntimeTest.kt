@@ -15,11 +15,27 @@ import kotlinx.coroutines.*
 import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import com.yuzhiqiang.antigravity.studio.AppRuntime
-import com.yuzhiqiang.antigravity.studio.AccountViewModel
 import java.nio.file.Files
 import kotlin.test.*
 
 class AppRuntimeTest {
+    private fun AccountViewModel(runtime: AppRuntime) = runtime.createAccountViewModel {
+        fail("This test must not probe the network")
+    }
+
+    @Test
+    fun accountProxyTestUsesInjectedCapability() = runBlocking {
+        withRuntime { runtime ->
+            val config = com.yuzhiqiang.antigravity.domain.model.OutboundProxyConfig()
+            val expected = com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult(true, 12L)
+            val page = runtime.createAccountViewModel {
+                assertSame(config, it)
+                expected
+            }
+            assertSame(expected, page.testOutboundProxy(config))
+        }
+    }
+
     private suspend fun withRuntime(test: suspend (AppRuntime) -> Unit) {
         val root = Files.createTempDirectory("app-runtime-test-").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -290,6 +306,34 @@ class AppRuntimeTest {
             configFile.mkdir()
             AccountViewModel(runtime).toggleAccountPoolRelay(false).join()
             assertTrue(runtime.configStore.currentConfig.accountPoolRelayConfig.enabled)
+            assertEquals(NoticeKind.ERROR, UiEventBus.notice.value?.kind)
+        }
+    }
+
+    @Test
+    fun relayStrategyChangeAndDisableClearBindingsImmediately() = runBlocking {
+        withRuntime { runtime ->
+            val page = AccountViewModel(runtime)
+            page.toggleAccountPoolRelay(true).join()
+            runtime.accountPoolManager.setHostServingAccount("host", "relay", "gemini")
+            assertTrue(runtime.accountPoolManager.hostServingAccounts.value.isNotEmpty())
+            page.updateRelayStrategy(AccountPoolRelayStrategy.STICKY_SESSION).join()
+            assertTrue(runtime.accountPoolManager.hostServingAccounts.value.isEmpty())
+            runtime.accountPoolManager.setHostServingAccount("host", "relay", "gemini")
+            page.toggleAccountPoolRelay(false).join()
+            assertTrue(runtime.accountPoolManager.hostServingAccounts.value.isEmpty())
+        }
+    }
+
+    @Test
+    fun fullRelaySaveReportsPersistenceFailure() = runBlocking {
+        withRuntime { runtime ->
+            val previous = runtime.configStore.currentConfig.accountPoolRelayConfig
+            val file = (runtime.configStore as ConfigStore).configFile
+            file.delete()
+            file.mkdir()
+            AccountViewModel(runtime).saveAccountPoolRelayConfig(previous.copy(enabled = !previous.enabled)).join()
+            assertEquals(previous, runtime.configStore.currentConfig.accountPoolRelayConfig)
             assertEquals(NoticeKind.ERROR, UiEventBus.notice.value?.kind)
         }
     }

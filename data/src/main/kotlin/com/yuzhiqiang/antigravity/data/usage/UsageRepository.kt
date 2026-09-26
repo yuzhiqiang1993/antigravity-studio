@@ -2,7 +2,6 @@ package com.yuzhiqiang.antigravity.data.usage
 
 import com.yuzhiqiang.antigravity.contracts.app.usage.UsageRepository as UsageRepositoryContract
 import com.yuzhiqiang.antigravity.contracts.port.ScannedUsageTarget
-import com.yuzhiqiang.antigravity.contracts.port.UsageParseBatchResult
 import com.yuzhiqiang.antigravity.contracts.port.UsageScanSnapshot
 import com.yuzhiqiang.antigravity.contracts.port.UsageScannerPort
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
@@ -48,7 +47,7 @@ data class UsageDiskCache(
 class UsageRepository(
     val pricingService: PricingCatalogService = PricingCatalogService(),
     exchangeRateService: ExchangeRateService? = null,
-    private val scanner: UsageScannerPort? = null,
+    private val scanner: UsageScannerPort,
     private val customRootDir: File? = null,
     private val refreshPricingCatalog: Boolean = true,
     private val clock: Clock = Clock.systemUTC(),
@@ -207,7 +206,7 @@ class UsageRepository(
                 }
 
                 val snapshotStartMs = System.currentTimeMillis()
-                val snapshot = scanner?.discoverSnapshot() ?: UsageScanSnapshot(emptyList(), true)
+                val snapshot = scanner.discoverSnapshot()
                 val targets = snapshot.targets
                 val currentKeys = targets.mapTo(mutableSetOf()) { sourceKey(it.appSource, it.conversationId) }
                 val cachedConversationKeys = _conversations.value.mapTo(mutableSetOf()) {
@@ -225,8 +224,7 @@ class UsageRepository(
                     _conversations.value.associateBy { sourceKey(it.appSource, it.conversationId) }
                 }
                 val parseStartMs = System.currentTimeMillis()
-                val parsed = scanner?.parseConversationResults(changedTargets, cachedByKey)
-                    ?: UsageParseBatchResult(emptyList(), emptySet(), emptySet())
+                val parsed = scanner.parseConversationResults(changedTargets, cachedByKey)
                 val freshByKey = parsed.conversations.associateBy { sourceKey(it.appSource, it.conversationId) }
                 val incompleteSources = snapshot.incompleteSources
                 AppLog.d("Usage/Repository") { "目标解析完成: 成功解析=${parsed.successfulKeys.size}, 失败=${parsed.failedKeys.size}, 解析耗时=${System.currentTimeMillis() - parseStartMs}ms" }

@@ -38,7 +38,7 @@ class DependencyGraphTest {
             modules(coreDatabaseModule, applicationModule, desktopRuntimeModule, uiModule, module {
                 single { ConfigStore(root) }
                 single { AccountStore(root) }
-                single { UsageRepository(customRootDir = root, refreshPricingCatalog = false) }
+                single { UsageRepository(scanner = com.yuzhiqiang.antigravity.host.usage.UsageLogScanner(root), customRootDir = root, refreshPricingCatalog = false) }
                 single<SessionRepository> { SessionRepositoryImpl(DefaultAppDispatchers(), customUserHome = root) }
             })
         }
