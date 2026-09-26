@@ -89,8 +89,28 @@ interface AdvancedStrings {
     val quotaWindowGeneral: String
     val accountsSearchPlaceholder: String
     val accountsSortByDefault: String
-    val accountsSortByQuotaDescActive: String
-    val accountsSortChipLabel: String
+    val accountsDirectionSection: String
+    val accountsResetEarliest: String
+    val accountsResetLatest: String
+    val accountsQuotaMost: String
+    val accountsQuotaLeast: String
+    val accountsEmailAscending: String
+    val accountsEmailDescending: String
+    val accountsClaudeAvailableFirst: String
+    val accountsClaudeUnavailableFirst: String
+    fun accountsGeminiWindowOrder(weekly: Boolean, order: String): String
+    val accountsSortSection: String
+    val accountsScopeSection: String
+    val accountsScopeAll: String
+    val accountsScopeUnrestricted: String
+    val accountsScopeRestricted: String
+    val accountsPinActive: String
+    val accountsPinActiveHint: String
+    val accountsDisplayOnlyHint: String
+    val accountsDefaultSortHint: String
+    val accountsFilterNoMatch: String
+    val accountsSortBasisHint: String
+    val accountsGeminiStandbyHint: String
     val accountsSortByClaudeAvailability: String
     val accountsSortByClaudeAvailabilityTooltip: String
     val accountsSortByEmailAsc: String
@@ -274,12 +294,32 @@ object AdvancedStringsZh : AdvancedStrings {
     override val quotaWindowGeneral = "周期额度"
     override val accountsSearchPlaceholder = "按邮箱快速检索..."
     override val accountsSortByDefault = "默认排序"
-    override val accountsSortByQuotaDescActive = "当前按剩余配额从高到低排序"
-    override val accountsSortChipLabel = "按配额排序"
+    override val accountsDirectionSection = "排序方向"
+    override val accountsResetEarliest = "最早重置"
+    override val accountsResetLatest = "最晚重置"
+    override val accountsQuotaMost = "余量最多"
+    override val accountsQuotaLeast = "余量最少"
+    override val accountsEmailAscending = "A → Z"
+    override val accountsEmailDescending = "Z → A"
+    override val accountsClaudeAvailableFirst = "可用优先"
+    override val accountsClaudeUnavailableFirst = "不可用优先"
+    override fun accountsGeminiWindowOrder(weekly: Boolean, order: String) = "Gemini ${if (weekly) "周" else "5小时"}$order"
+    override val accountsSortSection = "排序依据"
+    override val accountsScopeSection = "显示范围"
+    override val accountsScopeAll = "全部账号"
+    override val accountsScopeUnrestricted = "只看未受限账号"
+    override val accountsScopeRestricted = "只看受限账号"
+    override val accountsPinActive = "使用中账号置顶"
+    override val accountsPinActiveHint = "已登录、正在处理请求或会话中的账号优先显示。受限账号仍排在最后。"
+    override val accountsDisplayOnlyHint = "只调整显示顺序，不影响实际选号。"
+    override val accountsDefaultSortHint = "比较 Gemini 还有余量的重置时间，没有有效时间的排在后面。"
+    override val accountsFilterNoMatch = "没有符合当前搜索和筛选条件的账号"
+    override val accountsSortBasisHint = "只看 Gemini。每个账号取最早重置时间或最低余量作为比较值；升降序只改变账号之间的顺序。"
+    override val accountsGeminiStandbyHint = "这是 Gemini 的备用推荐。实际使用哪个账号，由当前调度策略决定。"
     override val accountsSortByClaudeAvailability = "按 Claude 可用性排序"
-    override val accountsSortByClaudeAvailabilityTooltip = "Claude 可用账号优先排在前面（在已登录账号之后）"
+    override val accountsSortByClaudeAvailabilityTooltip = "按 Claude 检测结果排列：可用、偶发限流、未检测、暂时不可用。不影响实际选号。"
     override val accountsSortByEmailAsc = "按邮箱排序"
-    override val accountsSortByEmailAscTooltip = "按账号邮箱字典序排序"
+    override val accountsSortByEmailAscTooltip = "按邮箱字母顺序排列"
     override fun accountsClaudeScreeningRunningTooltip(finished: Int, total: Int) =
         "Claude 可用性检测后台运行中 ($finished/$total)，点击查看进度"
     override val accountsAddAccountTooltip = "添加单个 Refresh Token 或批量导入多个凭据"
@@ -479,10 +519,30 @@ object AdvancedStringsEn : AdvancedStrings {
     override val quotaWindowGeneral = "Period Quota"
     override val accountsSearchPlaceholder = "Search by email..."
     override val accountsSortByDefault = "Default Order"
-    override val accountsSortByQuotaDescActive = "Currently sorted by quota"
-    override val accountsSortChipLabel = "Sort by Quota"
+    override val accountsDirectionSection = "Order"
+    override val accountsResetEarliest = "Earliest reset"
+    override val accountsResetLatest = "Latest reset"
+    override val accountsQuotaMost = "Most remaining"
+    override val accountsQuotaLeast = "Least remaining"
+    override val accountsEmailAscending = "A → Z"
+    override val accountsEmailDescending = "Z → A"
+    override val accountsClaudeAvailableFirst = "Available first"
+    override val accountsClaudeUnavailableFirst = "Unavailable first"
+    override fun accountsGeminiWindowOrder(weekly: Boolean, order: String) = "Gemini ${if (weekly) "weekly" else "5-hour"} · $order"
+    override val accountsSortSection = "Sort by"
+    override val accountsScopeSection = "Show"
+    override val accountsScopeAll = "All accounts"
+    override val accountsScopeUnrestricted = "Unrestricted only"
+    override val accountsScopeRestricted = "Restricted only"
+    override val accountsPinActive = "Pin active accounts"
+    override val accountsPinActiveHint = "Prioritize hosts, live requests/relay, then active session bindings; restricted accounts always last"
+    override val accountsDisplayOnlyHint = "Display only; does not affect routing."
+    override val accountsDefaultSortHint = "Compares future Gemini resets with quota remaining; unknown data last"
+    override val accountsFilterNoMatch = "No accounts match the current search and scope"
+    override val accountsSortBasisHint = "Uses real Gemini windows; always takes the earliest reset or lowest remaining across slots. Order only changes account positions."
+    override val accountsGeminiStandbyHint = "Recommended Gemini backup candidates, not a promise for the next request"
     override val accountsSortByClaudeAvailability = "Sort by Claude Availability"
-    override val accountsSortByClaudeAvailabilityTooltip = "Claude-available accounts sorted first (after active accounts)"
+    override val accountsSortByClaudeAvailabilityTooltip = "Claude probe status: available, rate limited, untested, restricted; does not affect routing"
     override val accountsSortByEmailAsc = "Sort by Email"
     override val accountsSortByEmailAscTooltip = "Sort alphabetically by account email"
     override fun accountsClaudeScreeningRunningTooltip(finished: Int, total: Int) =

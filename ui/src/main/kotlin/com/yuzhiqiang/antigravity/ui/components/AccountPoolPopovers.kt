@@ -222,6 +222,11 @@ internal fun RelayDispatchPopoverContent(
                 )
             }
 
+            Text(
+                text = s.accountsGeminiStandbyHint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             if (standbyAccounts.isNotEmpty()) {
                 Column(
                     modifier = Modifier
@@ -233,7 +238,11 @@ internal fun RelayDispatchPopoverContent(
                     standbyAccounts.forEachIndexed { index, standby ->
                         val standbyEmail = if (isPrivacyMode) AppLog.maskEmail(standby.email) else standby.email
                         val standbySummary = summaries.firstOrNull { it.accountId == standby.id }
-                        val standbyRatio = standbySummary.effectiveFiveHourRatio()
+                        val standbyRatio = com.yuzhiqiang.antigravity.ui.presentation.AccountDisplaySorter.sortingQuota(
+                            standbySummary,
+                            com.yuzhiqiang.antigravity.ui.screens.AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC,
+                            System.currentTimeMillis() / 1000L
+                        )?.percentage
 
                         Surface(
                             shape = RoundedCornerShape(6.dp),

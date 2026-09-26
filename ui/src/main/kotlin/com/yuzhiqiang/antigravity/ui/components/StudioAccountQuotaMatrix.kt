@@ -28,7 +28,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
-import com.yuzhiqiang.antigravity.ui.presentation.formattedCountdown
+import com.yuzhiqiang.antigravity.ui.presentation.resetDisplayText
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.ui.animation.*
 import com.yuzhiqiang.antigravity.ui.theme.StudioBadgeColors
@@ -432,11 +432,7 @@ private fun RingQuotaRow(
     val targetPct = item.percentage.coerceIn(0, 100)
     val barColor = StudioThemeColors.quotaColor(targetPct, isDark)
     val isFull = targetPct >= 100
-    val countdown = item.formattedCountdown(s)
-    val formattedDate = item.resetTimeEpochSeconds?.let { epochSec ->
-        val date = java.util.Date(epochSec * 1000L)
-        java.text.SimpleDateFormat("MM/dd HH:mm", java.util.Locale.getDefault()).format(date)
-    }
+    val (resetDescription, formattedDate) = item.resetDisplayText(s)
 
     // 复用全局统一的智能记忆滚动数字计数动画 (首次挂载 snap 稳定呈现，数据真实变更才平滑动画)
     val animatedPctFloat by rememberAnimatedQuotaPercentage(targetPercentage = targetPct)
@@ -446,42 +442,26 @@ private fun RingQuotaRow(
     val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
     val textTertiary = if (isDark) StudioThemeColors.TextPlaceholder else StudioThemeColors.TextMuted // 方案 A：Slate-600 (7.1:1 AAA 高对比度)
 
-    val descAnnotated = remember(targetPct, countdown, formattedDate, isFull, isDark, fullColor, textSecondary, textTertiary, s) {
+    val descAnnotated = remember(resetDescription, formattedDate, isFull, fullColor, textSecondary, textTertiary) {
         buildAnnotatedString {
-            if (isFull) {
+            withStyle(
+                SpanStyle(
+                    color = if (isFull) fullColor else textSecondary,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = if (formattedDate != null || !isFull) FontFamily.Monospace else null
+                )
+            ) {
+                append(resetDescription)
+            }
+            if (formattedDate != null) {
                 withStyle(
                     SpanStyle(
-                        color = fullColor,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                ) {
-                    append(s.accountsQuotaFull)
-                }
-            } else {
-                withStyle(
-                    SpanStyle(
-                        color = textSecondary,
-                        fontWeight = FontWeight.SemiBold,
+                        color = if (isFull) fullColor else textTertiary,
+                        fontWeight = FontWeight.Normal,
                         fontFamily = FontFamily.Monospace
                     )
                 ) {
-                    if (countdown != null) {
-                        append(countdown)
-                        append(s.accountsQuotaResetInSuffix)
-                    } else {
-                        append(s.accountsQuotaResetSoon)
-                    }
-                }
-                if (formattedDate != null) {
-                    withStyle(
-                        SpanStyle(
-                            color = textTertiary,
-                            fontWeight = FontWeight.Normal,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    ) {
-                        append(" ($formattedDate)")
-                    }
+                    append(" ($formattedDate)")
                 }
             }
         }

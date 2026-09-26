@@ -47,12 +47,12 @@ import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
  *     - 当周倒计时进入最后 24 小时且余量 > 5% 时，周临期抢救拥有最高优先级。
  *
  * (4) 周倒计时胜负手（Tie-breaker）：
- *     在 5h 紧迫度相近或常规比较时，优先调度周重置倒计时更短的账号。
+ *     在 5h 紧迫度相同或常规比较时，优先调度周重置倒计时更短的账号。
  *     例：同样剩 85% 周额度，离周重置还剩 1.5 天的账号必须优先于还剩 6 天的账号。
  *
  * (5) 周配额过度透支保护：
- *     若双方周配额相差 >= 20%（相当于 5h 额度的 2 个完整周期以上），优先调度周配额
- *     更高的账号，维持全池周预算的长期健康度。
+ *     按单账号周余量划分固定的 20 个百分点档位，高档优先，同档再比较 5h 紧迫度。
+ *     不按两账号差值临时切换规则，避免 A 优于 B、B 优于 C、C 又优于 A 的循环。
  *
  * --------------------------------------------------------------------------
  * 3. Gemini 与 Claude 模型族严格动态隔离
@@ -68,20 +68,20 @@ import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
  * 4. 四级仲裁漏斗
  * --------------------------------------------------------------------------
  * 级别 0（安全红线）：
- *   - Claude 权限排他（AVAILABLE > UNTESTED > RATE_LIMITED > RESTRICTED）；
+ *   - Claude 探针状态不参与路由排他，按请求模型族的真实额度判断；
  *   - 濒死账号（当前模型族 5h 余量 <= 5% 或周余量 <= 5%）一票否决排最后。
  *
  * 级别 1（周临期高价值冲刺）：
  *   - 触发条件：当前族周倒计时 <= 24 小时 且 周余量 > 5%；
- *   - 规则：按 Score_weekly 降序；得分相近按周倒计时短者胜出（EDF）。
+ *   - 规则：按 Score_weekly 降序；得分相同按周倒计时短者胜出（EDF）。
  *
  * 级别 2（5 小时周期紧迫度冲刺）：
  *   - 触发条件：当前族 5h 倒计时有效且处于 5h 滚动窗口内 (<= 5小时 / 18000s)，且排除尾声满额号（<=30m 且 >=90%）；
  *   - 规则：
- *     1. 双方周配额相差 >= 20% 时，周配额高者优先（防周配额过度透支）；
+ *     1. 周余量的固定 20 个百分点档位高者优先（防周配额过度透支）；
  *     2. 紧迫度得分 Score_5h 高者胜出（平滑公式自适应，全周期无断崖）；
- *     3. 得分相近时，周倒计时更短者优先（周重置胜负手）；
- *     4. 周倒计时也相近时，5h 倒计时更短者胜出（5h EDF）。
+ *     3. 得分相同时，周倒计时更短者优先（周重置胜负手）；
+ *     4. 周倒计时也相同时，5h 倒计时更短者胜出（5h EDF）。
  *
  * 级别 3（常规保底与新号开荒）：
  *   - 规则：周余量高 -> 周倒计时短 -> 5h 余量高 -> 账号 ID 确定性排序。
@@ -91,10 +91,12 @@ class AccountUtilityComparator(
     family: String? = null,
     private val modelId: String? = null,
     private val quotaEvaluator: AccountQuotaEvaluator = AccountQuotaEvaluator(),
-    private val nowEpochSecondsProvider: () -> Long = { System.currentTimeMillis() / 1000L }
+    nowEpochSecondsProvider: () -> Long = { System.currentTimeMillis() / 1000L }
 ) : Comparator<AccountInfo> {
 
     private val family: String? = (family ?: AccountQuotaSnapshot.resolveModelFamily(modelId))?.lowercase()
+    // 同一轮比较必须使用同一个时刻，避免跨重置边界时排序键发生变化。
+    private val nowEpochSeconds = nowEpochSecondsProvider()
 
     override fun compare(a: AccountInfo, b: AccountInfo): Int {
         // 1. 安全红线：当前模型族濒死账号 (<=5% 或已耗尽) 严格后置，一票否决 (B2)
@@ -118,7 +120,7 @@ class AccountUtilityComparator(
         if (aWeeklyUrgent && bWeeklyUrgent) {
             val aScore = getWeeklyUrgencyScore(a)
             val bScore = getWeeklyUrgencyScore(b)
-            if (kotlin.math.abs(aScore - bScore) > 1e-7) {
+            if (aScore != bScore) {
                 return bScore.compareTo(aScore)
             }
             val aSec = secondsUntilWeeklyReset(a) ?: Long.MAX_VALUE
@@ -127,34 +129,31 @@ class AccountUtilityComparator(
             if (timeDiff != 0) return timeDiff
         }
 
-        // 3. 第二梯队 (A 级)：当前模型族 5 小时紧迫度冲刺 (5h 倒计时 <= 3h 且有效，且非尾声满额)
+        // 3. 第二梯队 (A 级)：当前模型族 5 小时紧迫度冲刺 (5h 倒计时 <= 5h 且有效，且非尾声满额)
         val aFiveHourUrgent = isFiveHourUrgent(a)
         val bFiveHourUrgent = isFiveHourUrgent(b)
         if (aFiveHourUrgent != bFiveHourUrgent) {
             return if (aFiveHourUrgent) -1 else 1
         }
         if (aFiveHourUrgent && bFiveHourUrgent) {
-            // 周配额透支保护：若双方周配额相差 >= 20%（相当于 2 个 5h 周期以上），周配额高者优先，防止过度透支
-            val aWeeklyFrac = getWeeklyFraction(a)
-            val bWeeklyFrac = getWeeklyFraction(b)
-            if (kotlin.math.abs(aWeeklyFrac - bWeeklyFrac) >= 0.20) {
-                return bWeeklyFrac.compareTo(aWeeklyFrac)
-            }
+            // 周预算按单账号固定档位比较，不能根据两个账号的差值切换排序规则。
+            val weeklyBandDiff = weeklyBudgetBand(b).compareTo(weeklyBudgetBand(a))
+            if (weeklyBandDiff != 0) return weeklyBandDiff
 
             // 5h 真实紧迫度得分
             val aScore = getFiveHourUrgencyScore(a)
             val bScore = getFiveHourUrgencyScore(b)
-            if (kotlin.math.abs(aScore - bScore) > 1e-7) {
+            if (aScore != bScore) {
                 return bScore.compareTo(aScore)
             }
 
-            // 得分相近时：优先看周重置时间（周重置更早到来，周资产贬值更快）
+            // 得分相同时：优先看周重置时间（周重置更早到来，周资产贬值更快）
             val aWeeklySec = secondsUntilWeeklyReset(a) ?: Long.MAX_VALUE
             val bWeeklySec = secondsUntilWeeklyReset(b) ?: Long.MAX_VALUE
             val weeklyDiff = aWeeklySec.compareTo(bWeeklySec)
             if (weeklyDiff != 0) return weeklyDiff
 
-            // 周重置时间也相近时：按 5h 最早截止时间 (EDF) 升序
+            // 周重置时间也相同时：按 5h 最早截止时间 (EDF) 升序
             val aSec = secondsUntilFiveHourReset(a) ?: Long.MAX_VALUE
             val bSec = secondsUntilFiveHourReset(b) ?: Long.MAX_VALUE
             val timeDiff = aSec.compareTo(bSec)
@@ -226,6 +225,18 @@ class AccountUtilityComparator(
         return fiveHourFraction / maxOf(sec, 60L).toDouble()
     }
 
+    // 0–<20%、20–<40%、40–<60%、60–<80%、80–100%，满额不单独跨出第五档。
+    private fun weeklyBudgetBand(account: AccountInfo): Int {
+        val fraction = getWeeklyFraction(account)
+        return when {
+            fraction >= 0.8 -> 4
+            fraction >= 0.6 -> 3
+            fraction >= 0.4 -> 2
+            fraction >= 0.2 -> 1
+            else -> 0
+        }
+    }
+
     private fun getWeeklyFraction(account: AccountInfo): Double {
         val snapshot = quotas[account.id] ?: return 0.0
         val weekly = getWeeklyQuota(snapshot, family) ?: return 1.0
@@ -247,12 +258,10 @@ class AccountUtilityComparator(
     private fun getSecondsUntilReset(quota: ModelQuotaInfo): Long? {
         val resetSec = quota.resetTimeEpochSeconds
         if (resetSec != null) {
-            val nowSec = nowEpochSecondsProvider()
-            val diff = resetSec - nowSec
+            val diff = resetSec - nowEpochSeconds
             return if (diff > 0L) diff else 0L
         }
-        val sec = quota.secondsUntilReset() ?: return null
-        return if (sec > 0L) sec else 0L
+        return null
     }
 
     private fun getWeeklyQuota(snapshot: AccountQuotaSnapshot, family: String?): ModelQuotaInfo? {
@@ -278,7 +287,7 @@ class AccountUtilityComparator(
     private fun compareNormalQuotas(a: AccountInfo, b: AccountInfo): Int {
         val aWeekly = quotaEvaluator.getWeeklyFraction(quotas, a.id, family)
         val bWeekly = quotaEvaluator.getWeeklyFraction(quotas, b.id, family)
-        if (kotlin.math.abs(aWeekly - bWeekly) > 0.001) {
+        if (aWeekly != bWeekly) {
             return bWeekly.compareTo(aWeekly)
         }
         // 周余量打平时：优先考虑周重置时间（越早重置越优先开荒消耗）
@@ -289,7 +298,7 @@ class AccountUtilityComparator(
 
         val a5h = quotaEvaluator.getFiveHourFraction(quotas, a.id, family, modelId)
         val b5h = quotaEvaluator.getFiveHourFraction(quotas, b.id, family, modelId)
-        if (kotlin.math.abs(a5h - b5h) > 0.001) {
+        if (a5h != b5h) {
             return b5h.compareTo(a5h)
         }
         return a.id.compareTo(b.id)

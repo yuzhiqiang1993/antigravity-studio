@@ -162,4 +162,62 @@ class ModelQuotaUiExtTest {
         assertTrue(zhDesc.contains("将在") && zhDesc.contains("后完全重置。"))
         assertTrue(enDesc.contains("Partially consumed 5-hour quota, resets in"))
     }
+    @Test
+    fun resetDisplayKeepsFullFutureTimesForBothFamiliesWindowsAndLanguages() {
+        val now = 1_800_000_000L
+        val reset = now + 8100
+        val date = java.time.Instant.ofEpochSecond(reset).atZone(java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofPattern("MM/dd HH:mm"))
+        for (strings in listOf(StringsZh, StringsEn)) {
+            for (family in listOf("gemini", "claude")) {
+                for (window in listOf(QuotaWindow.FIVE_HOUR, QuotaWindow.WEEKLY)) {
+                    for (fraction in listOf(1.0, 0.5, 0.0)) {
+                        val quota = ModelQuotaInfo(id = family, displayName = family, family = family,
+                            window = window, remainingFraction = fraction, resetTimeEpochSeconds = reset)
+                        val countdown = if (strings === StringsZh) "2小时 15分钟" else "2h 15m"
+                        assertEquals(countdown, quota.formattedCountdown(strings, now))
+                        assertEquals(countdown + strings.accountsQuotaResetInSuffix to date,
+                            quota.resetDisplayText(strings, now), "$family / $window / $fraction")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun resetDisplayHandlesMissingPastCurrentAndInvalidEpochWithoutInventingRecovery() {
+        val now = 1_800_000_000L
+        for (strings in listOf(StringsZh, StringsEn)) {
+            for (fraction in listOf(1.0, 0.5, 0.0)) {
+                val quota = ModelQuotaInfo("gemini", "Gemini", remainingFraction = fraction)
+                val main = if (fraction == 1.0) strings.accountsQuotaFull else strings.accountsQuotaResetSoon
+                assertEquals(main to null, quota.resetDisplayText(strings, now))
+                for (reset in listOf(now - 60, now)) {
+                    val date = if (fraction == 1.0) null else java.time.Instant.ofEpochSecond(reset)
+                        .atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("MM/dd HH:mm"))
+                    assertEquals(main to date, quota.copy(resetTimeEpochSeconds = reset).resetDisplayText(strings, now))
+                    assertNull(quota.copy(resetTimeEpochSeconds = reset).formattedCountdown(strings, now))
+                }
+                for (reset in listOf(Long.MIN_VALUE, Long.MAX_VALUE)) {
+                    assertNull(quota.copy(resetTimeEpochSeconds = reset).resetDisplayText(strings, now).second)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun fixedClockCountdownCoversExactMinuteHourAndDayBoundaries() {
+        val now = 1_800_000_000L
+        val cases = listOf(
+            Triple(1L, "< 1分钟", "< 1m"), Triple(60L, "1分钟", "1m"),
+            Triple(3600L, "1小时", "1h"), Triple(86400L, "1天", "1d"),
+            Triple(90000L, "1天 1小时", "1d 1h")
+        )
+        for ((seconds, zh, en) in cases) {
+            val quota = ModelQuotaInfo("gemini", "Gemini", resetTimeEpochSeconds = now + seconds)
+            assertEquals(zh, quota.formattedCountdown(StringsZh, now))
+            assertEquals(en, quota.formattedCountdown(StringsEn, now))
+        }
+    }
+
 }

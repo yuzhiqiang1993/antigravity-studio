@@ -4,14 +4,13 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
+import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import com.yuzhiqiang.antigravity.ui.screens.AccountsSortMode
+import com.yuzhiqiang.antigravity.ui.screens.AccountsScope
+import com.yuzhiqiang.antigravity.ui.screens.AccountsSortDirection
 
-/**
- * 账号列表展示排序器（纯函数模型）。
- *
- * 负责根据当前调度模式中真正正在消耗额度的账号（接力代跑中、会话绑定中、负载均衡成员）、
- * 宿主活跃登录态以及用户选择的排序模式，计算最终在 UI 呈现的账号卡片列表。
- */
+/** 仅控制卡片展示，不参与请求选举；配额取值同时供卡片解释排序依据。 */
 object AccountDisplaySorter {
 
     fun calculateDisplayAccounts(
@@ -31,158 +30,117 @@ object AccountDisplaySorter {
         poolAccountIds: Set<String> = emptySet(),
         currentlyActiveAccountIds: Set<String> = emptySet(),
         accountLastActiveTime: Map<String, Long> = emptyMap(),
-        activeAccountStartTimes: Map<String, Long> = emptyMap()
+        activeAccountStartTimes: Map<String, Long> = emptyMap(),
+        scope: AccountsScope = AccountsScope.ALL,
+        pinActive: Boolean = true,
+        direction: AccountsSortDirection = sortMode.defaultDirection,
+        nowEpochSeconds: Long = System.currentTimeMillis() / 1000L
     ): List<AccountInfo> {
-        val query = searchQuery.trim().lowercase()
-        val list = if (query.isEmpty()) {
-            accounts
-        } else {
-            accounts.filter { acc ->
-                acc.email.lowercase().contains(query) ||
-                        acc.displayName.lowercase().contains(query)
+        val query = searchQuery.trim()
+        val list = accounts.filter { account ->
+            val restricted = quotas[account.id]?.isForbidden == true
+            val matchesScope = when (scope) {
+                AccountsScope.ALL -> true
+                AccountsScope.UNRESTRICTED -> !restricted
+                AccountsScope.RESTRICTED -> restricted
             }
+            matchesScope && (query.isEmpty() || account.email.contains(query, ignoreCase = true) ||
+                account.displayName.contains(query, ignoreCase = true))
         }
-
         val hasExplicitHostLogin = !ideActiveEmail.isNullOrBlank() || !appCliActiveEmail.isNullOrBlank()
-        val standbyAccountIds = if (isRelayEnabled) topRelayAccounts.map { it.id }.toSet() else emptySet()
-        val activeServingAccountIds = if (isRelayEnabled) servingAccountIds else emptySet()
-        val effectivePoolAccountIds = if (isRelayEnabled) {
-            if (poolAccountIds.isNotEmpty()) poolAccountIds else standbyAccountIds
-        } else emptySet()
-
-        fun isHost(acc: AccountInfo): Boolean {
-            val isIde = !ideActiveEmail.isNullOrBlank() && acc.email.equals(ideActiveEmail, ignoreCase = true)
-            val isAppCli = !appCliActiveEmail.isNullOrBlank() && acc.email.equals(appCliActiveEmail, ignoreCase = true)
-            if (isIde || isAppCli) return true
-            return !hasExplicitHostLogin && ((effectiveHostAccount != null && acc.id == effectiveHostAccount.id) || acc.isActive)
-        }
-
-        fun hostRank(acc: AccountInfo): Int {
-            val isIde = !ideActiveEmail.isNullOrBlank() && acc.email.equals(ideActiveEmail, ignoreCase = true)
-            val isAppCli = !appCliActiveEmail.isNullOrBlank() && acc.email.equals(appCliActiveEmail, ignoreCase = true)
+        fun boundCount(account: AccountInfo) = boundAccountCounts[account.id] ?: if (account.id in boundAccountIds) 1 else 0
+        fun activityRank(account: AccountInfo): Int {
+            if (!pinActive || quotas[account.id]?.isForbidden == true) return 50
+            val isIde = !ideActiveEmail.isNullOrBlank() && account.email.equals(ideActiveEmail, ignoreCase = true)
+            val isAppCli = !appCliActiveEmail.isNullOrBlank() && account.email.equals(appCliActiveEmail, ignoreCase = true)
             if (isIde && isAppCli) return 0
             if (isIde) return 1
             if (isAppCli) return 2
-            return 3
+            if (!hasExplicitHostLogin && (account.id == effectiveHostAccount?.id || account.isActive)) return 3
+            if (account.id in currentlyActiveAccountIds ||
+                (isRelayEnabled && strategy == AccountPoolRelayStrategy.FAILOVER_RELAY && account.id in servingAccountIds)
+            ) return 10
+            if (isRelayEnabled && strategy == AccountPoolRelayStrategy.STICKY_SESSION && boundCount(account) > 0) return 18
+            return 50
         }
-
-        fun servingConsumptionRank(acc: AccountInfo): Int {
-            if (isHost(acc)) {
-                return hostRank(acc)
-            }
-            if (acc.id in currentlyActiveAccountIds || (isRelayEnabled && strategy == AccountPoolRelayStrategy.FAILOVER_RELAY && acc.id in activeServingAccountIds)) {
-                return 10
-            }
-            val lastActive = accountLastActiveTime[acc.id] ?: 0L
-            if (lastActive > 0L) {
-                return 15
-            }
-            if (!isRelayEnabled) {
-                return 50
-            }
-            return when (strategy) {
-                AccountPoolRelayStrategy.FAILOVER_RELAY -> {
-                    when {
-                        acc.id in standbyAccountIds -> 20
-                        acc.id in effectivePoolAccountIds -> 30
-                        else -> 50
-                    }
-                }
-                AccountPoolRelayStrategy.STICKY_SESSION -> {
-                    val count = boundAccountCounts[acc.id] ?: if (acc.id in boundAccountIds) 1 else 0
-                    when {
-                        count > 0 -> 18
-                        acc.id in effectivePoolAccountIds -> 20
-                        else -> 50
-                    }
-                }
-                AccountPoolRelayStrategy.ROUND_ROBIN -> {
-                    when {
-                        acc.id in effectivePoolAccountIds -> 20
-                        else -> 50
-                    }
+        val values = list.associate { it.id to sortingQuota(quotas[it.id], sortMode, nowEpochSeconds) }
+        val ascendingFieldOrder = when (sortMode) {
+            AccountsSortMode.DEFAULT,
+            AccountsSortMode.GEMINI_FIVE_HOUR_RESET_ASC,
+            AccountsSortMode.GEMINI_WEEKLY_RESET_ASC ->
+                compareBy<AccountInfo> { values[it.id]?.resetTimeEpochSeconds }
+            AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC,
+            AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC ->
+                compareBy<AccountInfo> { values[it.id]?.remainingFraction }
+            AccountsSortMode.CLAUDE_AVAILABILITY -> compareBy<AccountInfo> {
+                when (it.claudeStatus) {
+                    ClaudeStatus.AVAILABLE -> 0
+                    ClaudeStatus.RATE_LIMITED -> 1
+                    ClaudeStatus.UNTESTED -> 2
+                    ClaudeStatus.RESTRICTED -> 3
                 }
             }
+            AccountsSortMode.EMAIL_ASC -> compareBy<AccountInfo> { it.email.lowercase() }
         }
+        val usesQuota = sortMode != AccountsSortMode.CLAUDE_AVAILABILITY && sortMode != AccountsSortMode.EMAIL_ASC
+        // 仅反转已知字段；未知、活动分层与稳定兜底均不受方向影响。
+        val fieldOrder = compareBy<AccountInfo> { usesQuota && values[it.id] == null }
+            .then(if (direction == AccountsSortDirection.ASC) ascendingFieldOrder else ascendingFieldOrder.reversed())
+        return list.sortedWith(
+            compareBy<AccountInfo> { quotas[it.id]?.isForbidden == true }
+                .thenBy { activityRank(it) }
+                .then(Comparator { a, b ->
+                    when (activityRank(a)) {
+                        0, 1, 2, 3 -> 0
+                        10 -> compareValues(
+                            activeAccountStartTimes[a.id] ?: accountLastActiveTime[a.id] ?: Long.MAX_VALUE,
+                            activeAccountStartTimes[b.id] ?: accountLastActiveTime[b.id] ?: Long.MAX_VALUE
+                        )
+                        18 -> boundCount(b).compareTo(boundCount(a))
+                        else -> fieldOrder.compare(a, b)
+                    }
+                })
+                .thenBy { it.addedAt }
+                .thenBy { it.id }
+        )
+    }
 
-        fun getBoundCount(acc: AccountInfo): Int {
-            return boundAccountCounts[acc.id] ?: if (acc.id in boundAccountIds) 1 else 0
+    /** 真实分组按窗口优先；缺桶才回退原始模型，不借用卡片补齐的虚拟周额度。 */
+    fun sortingQuota(
+        snapshot: AccountQuotaSnapshot?,
+        sortMode: AccountsSortMode,
+        nowEpochSeconds: Long
+    ): ModelQuotaInfo? {
+        if (snapshot == null) return null
+        val windows = when (sortMode) {
+            AccountsSortMode.DEFAULT -> listOf(QuotaWindow.FIVE_HOUR, QuotaWindow.WEEKLY)
+            AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC,
+            AccountsSortMode.GEMINI_FIVE_HOUR_RESET_ASC -> listOf(QuotaWindow.FIVE_HOUR)
+            AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC,
+            AccountsSortMode.GEMINI_WEEKLY_RESET_ASC -> listOf(QuotaWindow.WEEKLY)
+            else -> return null
         }
-
+        val slots = windows.flatMap { window ->
+            val groups = snapshot.groups.filter { it.family.equals("gemini", ignoreCase = true) }
+                .flatMap { it.buckets }.filter { it.window == window }
+            groups.ifEmpty {
+                snapshot.models.filter {
+                    it.window == window && (it.family.equals("gemini", ignoreCase = true) ||
+                        (it.family.isNullOrBlank() && it.id.contains("gemini", ignoreCase = true)))
+                }
+            }
+        }
         return when (sortMode) {
-            AccountsSortMode.DEFAULT -> {
-                list.sortedWith { a, b ->
-                    val rankA = servingConsumptionRank(a)
-                    val rankB = servingConsumptionRank(b)
-                    if (rankA != rankB) {
-                        return@sortedWith rankA.compareTo(rankB)
-                    }
-
-                    when (rankA) {
-                        0, 1, 2, 3 -> {
-                            // 宿主内部: 按 hostRank (IDE&CLI > IDE > CLI > Default)
-                            val rankCmp = hostRank(a).compareTo(hostRank(b))
-                            if (rankCmp != 0) rankCmp else a.id.compareTo(b.id)
-                        }
-                        10 -> {
-                            // 当前活跃账号内部: 先命中的在前面，后命中的在后面 (升序 ASC)
-                            val startA = activeAccountStartTimes[a.id] ?: (accountLastActiveTime[a.id] ?: Long.MAX_VALUE)
-                            val startB = activeAccountStartTimes[b.id] ?: (accountLastActiveTime[b.id] ?: Long.MAX_VALUE)
-                            val startCmp = startA.compareTo(startB)
-                            if (startCmp != 0) startCmp else a.id.compareTo(b.id)
-                        }
-                        15 -> {
-                            // 曾活跃等待账号内部: 越晚结束/越新使用的在越前面 (降序 DESC)
-                            val lastA = accountLastActiveTime[a.id] ?: 0L
-                            val lastB = accountLastActiveTime[b.id] ?: 0L
-                            val lastCmp = lastB.compareTo(lastA)
-                            if (lastCmp != 0) lastCmp else a.id.compareTo(b.id)
-                        }
-                        18 -> {
-                            // 会话隔离绑定账号: 绑定会话数多的排更前
-                            val boundCmp = getBoundCount(b).compareTo(getBoundCount(a))
-                            if (boundCmp != 0) boundCmp else a.addedAt.compareTo(b.addedAt)
-                        }
-                        else -> {
-                            // 待命/在池/普通账号内部: 绝对稳定！按添加时间升序与 ID 排序，彻底杜绝跳动
-                            val addedCmp = a.addedAt.compareTo(b.addedAt)
-                            if (addedCmp != 0) addedCmp else a.id.compareTo(b.id)
-                        }
-                    }
-                }
-            }
-
-            AccountsSortMode.QUOTA_DESC -> {
-                list.sortedWith(
-                    compareBy<AccountInfo> { servingConsumptionRank(it) }
-                        .thenByDescending { getBoundCount(it) }
-                        .thenByDescending { quotas[it.id]?.lowestQuotaPct() ?: 0 }
-                )
-            }
-
-            AccountsSortMode.CLAUDE_AVAILABILITY -> {
-                list.sortedWith(
-                    compareBy<AccountInfo> { servingConsumptionRank(it) }
-                        .thenByDescending {
-                            when (it.claudeStatus) {
-                                ClaudeStatus.AVAILABLE -> 3
-                                ClaudeStatus.RATE_LIMITED -> 2
-                                ClaudeStatus.UNTESTED -> 1
-                                ClaudeStatus.RESTRICTED -> 0
-                            }
-                        }
-                        .thenByDescending { getBoundCount(it) }
-                        .thenByDescending { quotas[it.id]?.lowestQuotaPct() ?: 0 }
-                        .thenBy { it.addedAt }
-                )
-            }
-
-            AccountsSortMode.EMAIL_ASC -> {
-                list.sortedWith(
-                    compareBy<AccountInfo> { servingConsumptionRank(it) }
-                        .thenBy { it.email.lowercase() }
-                )
-            }
+            AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC,
+            AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC -> slots
+                .filter { it.remainingFraction.isFinite() && it.remainingFraction in 0.0..1.0 }
+                .map { if (it.isExhausted) it.copy(remainingFraction = 0.0, percentage = 0) else it }
+                .minWithOrNull(compareBy<ModelQuotaInfo> { it.remainingFraction }.thenBy { it.id })
+            else -> slots.filter {
+                (it.resetTimeEpochSeconds ?: Long.MIN_VALUE) > nowEpochSeconds &&
+                    (sortMode != AccountsSortMode.DEFAULT ||
+                        (!it.isExhausted && it.remainingFraction.isFinite() && it.remainingFraction > 0.0 && it.remainingFraction <= 1.0))
+            }.minWithOrNull(compareBy<ModelQuotaInfo> { it.resetTimeEpochSeconds }.thenBy { it.id })
         }
     }
 }

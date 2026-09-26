@@ -1,0 +1,181 @@
+package com.yuzhiqiang.antigravity.ui.presentation
+
+import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
+import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
+import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
+import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
+import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
+import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
+import com.yuzhiqiang.antigravity.ui.screens.AccountsSortDirection
+import com.yuzhiqiang.antigravity.ui.screens.AccountsSortMode
+import com.yuzhiqiang.antigravity.i18n.StringsZh
+import com.yuzhiqiang.antigravity.i18n.StringsEn
+import com.yuzhiqiang.antigravity.ui.screens.label
+import com.yuzhiqiang.antigravity.ui.screens.directionLabel
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class AccountDisplayDirectionTest {
+    private val now = 1_000_000L
+    private val quotaModes = setOf(AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC, AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC)
+    private val windowModes = AccountsSortMode.entries.filter { it != AccountsSortMode.EMAIL_ASC && it != AccountsSortMode.CLAUDE_AVAILABILITY }
+
+    private fun account(id: String, addedAt: Long = 0) = AccountInfo(
+        id = id, profile = AccountProfile(email = "$id@test.com", name = id),
+        tokens = OAuthTokens("access", "refresh", 0), addedAt = addedAt
+    )
+
+    private fun slot(seconds: Long, fraction: Double, window: QuotaWindow = QuotaWindow.FIVE_HOUR) = ModelQuotaInfo(
+        id = "gemini-$seconds-$fraction", displayName = "Gemini", family = "gemini", window = window,
+        remainingFraction = fraction, resetTimeEpochSeconds = now + seconds
+    )
+
+    private fun snapshot(id: String, vararg slots: ModelQuotaInfo, restricted: Boolean = false) = AccountQuotaSnapshot(
+        accountId = id, email = "$id@test.com", models = slots.toList(), isForbidden = restricted
+    )
+
+    private fun sort(
+        accounts: List<AccountInfo>, quotas: Map<String, AccountQuotaSnapshot>, mode: AccountsSortMode,
+        direction: AccountsSortDirection = mode.defaultDirection, pinActive: Boolean = false,
+        host: AccountInfo? = null, active: Set<String> = emptySet(), bound: Map<String, Int> = emptyMap()
+    ) = AccountDisplaySorter.calculateDisplayAccounts(
+        accounts = accounts, searchQuery = "", sortMode = mode, quotas = quotas,
+        effectiveHostAccount = host, ideActiveEmail = host?.email, appCliActiveEmail = null,
+        isRelayEnabled = true, topRelayAccounts = emptyList(), strategy = AccountPoolRelayStrategy.STICKY_SESSION,
+        currentlyActiveAccountIds = active,
+        activeAccountStartTimes = mapOf("activeEarly" to 10, "activeLate" to 20),
+        boundAccountIds = bound.keys, boundAccountCounts = bound,
+        pinActive = pinActive, direction = direction, nowEpochSeconds = now
+    ).map { it.id }
+
+    @Test
+    fun everyModeDeclaresItsExpectedDefaultDirection() {
+        for (mode in AccountsSortMode.entries) {
+            assertEquals(if (mode in quotaModes) AccountsSortDirection.DESC else AccountsSortDirection.ASC,
+                mode.defaultDirection, mode.name)
+        }
+    }
+
+    @Test
+    fun everyModeSortsKnownValuesExactlyInBothDirections() {
+        val accounts = listOf(
+            account("a").copy(claudeStatus = ClaudeStatus.UNTESTED),
+            account("b").copy(claudeStatus = ClaudeStatus.AVAILABLE),
+            account("c").copy(claudeStatus = ClaudeStatus.RESTRICTED),
+            account("d").copy(claudeStatus = ClaudeStatus.RATE_LIMITED)
+        )
+        val quotas = mapOf(
+            "a" to snapshot("a", slot(40, 0.8), slot(10, 0.2, QuotaWindow.WEEKLY)),
+            "b" to snapshot("b", slot(30, 0.2), slot(60, 0.9, QuotaWindow.WEEKLY)),
+            "c" to snapshot("c", slot(20, 0.6), slot(70, 0.4, QuotaWindow.WEEKLY)),
+            "d" to snapshot("d", slot(50, 0.4), slot(15, 0.6, QuotaWindow.WEEKLY))
+        )
+        val ascending = mapOf(
+            AccountsSortMode.DEFAULT to listOf("a", "d", "c", "b"),
+            AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC to listOf("b", "d", "c", "a"),
+            AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC to listOf("a", "c", "d", "b"),
+            AccountsSortMode.GEMINI_FIVE_HOUR_RESET_ASC to listOf("c", "b", "a", "d"),
+            AccountsSortMode.GEMINI_WEEKLY_RESET_ASC to listOf("a", "d", "b", "c"),
+            AccountsSortMode.CLAUDE_AVAILABILITY to listOf("b", "d", "a", "c"),
+            AccountsSortMode.EMAIL_ASC to listOf("a", "b", "c", "d")
+        )
+        assertEquals(AccountsSortMode.entries.toSet(), ascending.keys)
+        for ((mode, ids) in ascending) {
+            assertEquals(ids, sort(accounts.reversed(), quotas, mode, AccountsSortDirection.ASC), "$mode / ASC")
+            assertEquals(ids.reversed(), sort(accounts, quotas, mode, AccountsSortDirection.DESC), "$mode / DESC")
+            assertEquals(if (mode in quotaModes) ids.reversed() else ids, sort(accounts, quotas, mode), "$mode / default")
+        }
+    }
+
+    @Test
+    fun unknownValuesAndRestrictionsRemainLastInEitherDirection() {
+        val accounts = listOf("unknown", "a", "b", "restricted").map { account(it) }
+        val quotas = mapOf(
+            "a" to snapshot("a", slot(10, 0.2), slot(10, 0.2, QuotaWindow.WEEKLY)),
+            "b" to snapshot("b", slot(20, 0.8), slot(20, 0.8, QuotaWindow.WEEKLY)),
+            "restricted" to snapshot("restricted", slot(1, 1.0), slot(1, 1.0, QuotaWindow.WEEKLY), restricted = true)
+        )
+        for (mode in windowModes) {
+            assertEquals(listOf("a", "b", "unknown", "restricted"), sort(accounts, quotas, mode, AccountsSortDirection.ASC), mode.name)
+            assertEquals(listOf("b", "a", "unknown", "restricted"), sort(accounts, quotas, mode, AccountsSortDirection.DESC), mode.name)
+        }
+    }
+
+    @Test
+    fun descendingStillUsesEachAccountsEarliestResetAndLowestRemaining() {
+        val accounts = listOf(account("a"), account("b"))
+        val quotas = accounts.associate { acc ->
+            val slots = listOf(QuotaWindow.FIVE_HOUR, QuotaWindow.WEEKLY).flatMap { window ->
+                if (acc.id == "a") listOf(slot(100, 0.9, window), slot(10, 0.1, window))
+                else listOf(slot(30, 0.3, window), slot(20, 0.2, window))
+            }
+            acc.id to snapshot(acc.id, *slots.toTypedArray())
+        }
+        for (mode in windowModes) {
+            assertEquals(listOf("a", "b"), sort(accounts, quotas, mode, AccountsSortDirection.ASC), mode.name)
+            assertEquals(listOf("b", "a"), sort(accounts, quotas, mode, AccountsSortDirection.DESC), mode.name)
+            val selected = AccountDisplaySorter.sortingQuota(quotas["a"], mode, now)
+            assertEquals(now + 10, selected?.resetTimeEpochSeconds)
+            assertEquals(0.1, selected?.remainingFraction)
+        }
+    }
+
+    @Test
+    fun directionNeverReversesPinnedHostActivityBindingsOrRestrictions() {
+        val accounts = listOf("host", "activeEarly", "activeLate", "boundMany", "boundFew", "idle", "restricted").map { account(it) }
+        val quotas = accounts.associate { acc ->
+            acc.id to snapshot(acc.id, slot(10, 0.5), slot(10, 0.5, QuotaWindow.WEEKLY), restricted = acc.id == "restricted")
+        }
+        for (mode in AccountsSortMode.entries) {
+            for (direction in AccountsSortDirection.entries) {
+                fun withActivity(pin: Boolean) = sort(accounts.reversed(), quotas, mode, direction, pin,
+                    host = accounts.first(), active = setOf("activeLate", "activeEarly", "restricted"),
+                    bound = mapOf("boundFew" to 1, "boundMany" to 3, "restricted" to 99))
+                assertEquals(listOf("host", "activeEarly", "activeLate", "boundMany", "boundFew", "idle", "restricted"),
+                    withActivity(true), "$mode / $direction / pinned")
+                assertEquals(sort(accounts, quotas, mode, direction), withActivity(false), "$mode / $direction / unpinned")
+                assertEquals("restricted", withActivity(false).last())
+            }
+        }
+    }
+
+    @Test
+    fun tieBreakersKeepAscendingAddedAtAndIdForBothDirections() {
+        val accounts = listOf(account("c", 20), account("b", 10), account("a", 10)).map {
+            it.copy(profile = AccountProfile(email = "same@test.com"))
+        }
+        val quotas = accounts.associate { it.id to snapshot(it.id, slot(10, 0.5), slot(10, 0.5, QuotaWindow.WEEKLY)) }
+        for (mode in AccountsSortMode.entries) {
+            for (direction in AccountsSortDirection.entries) {
+                assertEquals(listOf("a", "b", "c"), sort(accounts, quotas, mode, direction), "$mode / $direction")
+                assertEquals(listOf("a", "b", "c"), sort(accounts.reversed(), emptyMap(), mode, direction), "$mode / $direction / unknown")
+            }
+        }
+    }
+    @Test
+    fun everyModeHasExactChineseAndEnglishLabelsInBothDirections() {
+        val zhAsc = listOf("默认排序 · 最早重置", "Gemini 5小时余量最少", "Gemini 周余量最少", "Gemini 5小时最早重置", "Gemini 周最早重置", "Claude · 可用优先", "按邮箱排序 · A → Z")
+        val zhDesc = listOf("默认排序 · 最晚重置", "Gemini 5小时余量最多", "Gemini 周余量最多", "Gemini 5小时最晚重置", "Gemini 周最晚重置", "Claude · 不可用优先", "按邮箱排序 · Z → A")
+        val enAsc = listOf("Default Order · Earliest reset", "Gemini 5-hour · Least remaining", "Gemini weekly · Least remaining", "Gemini 5-hour · Earliest reset", "Gemini weekly · Earliest reset", "Claude · Available first", "Sort by Email · A → Z")
+        val enDesc = listOf("Default Order · Latest reset", "Gemini 5-hour · Most remaining", "Gemini weekly · Most remaining", "Gemini 5-hour · Latest reset", "Gemini weekly · Latest reset", "Claude · Unavailable first", "Sort by Email · Z → A")
+        val zhAscOrder = listOf("最早重置", "余量最少", "余量最少", "最早重置", "最早重置", "可用优先", "A → Z")
+        val zhDescOrder = listOf("最晚重置", "余量最多", "余量最多", "最晚重置", "最晚重置", "不可用优先", "Z → A")
+        val enAscOrder = listOf("Earliest reset", "Least remaining", "Least remaining", "Earliest reset", "Earliest reset", "Available first", "A → Z")
+        val enDescOrder = listOf("Latest reset", "Most remaining", "Most remaining", "Latest reset", "Latest reset", "Unavailable first", "Z → A")
+        AccountsSortMode.entries.forEachIndexed { index, mode ->
+            assertEquals(zhAsc[index], mode.label(StringsZh, AccountsSortDirection.ASC))
+            assertEquals(zhDesc[index], mode.label(StringsZh, AccountsSortDirection.DESC))
+            assertEquals(enAsc[index], mode.label(StringsEn, AccountsSortDirection.ASC))
+            assertEquals(enDesc[index], mode.label(StringsEn, AccountsSortDirection.DESC))
+            assertEquals(zhAscOrder[index], mode.directionLabel(AccountsSortDirection.ASC, StringsZh))
+            assertEquals(zhDescOrder[index], mode.directionLabel(AccountsSortDirection.DESC, StringsZh))
+            assertEquals(enAscOrder[index], mode.directionLabel(AccountsSortDirection.ASC, StringsEn))
+            assertEquals(enDescOrder[index], mode.directionLabel(AccountsSortDirection.DESC, StringsEn))
+            assertEquals(if (mode in quotaModes) zhDesc[index] else zhAsc[index], mode.label(StringsZh))
+            assertEquals(if (mode in quotaModes) enDesc[index] else enAsc[index], mode.label(StringsEn))
+        }
+    }
+
+}

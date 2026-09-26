@@ -121,8 +121,8 @@ class AccountViewModel(
     fun onWindowFocusGained() = accountDelegate.onWindowFocusGained()
     fun currentHostActiveAccounts(): List<AccountInfo> = accountDelegate.currentHostActiveAccounts()
 
-    fun getTopRelayBackupAccounts(hostAccountId: String? = null): List<AccountInfo> =
-        accountPoolManager.getTopRelayBackupAccounts(hostAccountId)
+    fun getTopRelayBackupAccounts(hostAccountId: String? = null, modelId: String = "gemini"): List<AccountInfo> =
+        accountPoolManager.getTopRelayBackupAccounts(hostAccountId, modelId)
 
     // --- 配额方法 ---
     fun refreshAllQuotas(isManual: Boolean = true) = accountDelegate.refreshAllQuotas(isManual = isManual)

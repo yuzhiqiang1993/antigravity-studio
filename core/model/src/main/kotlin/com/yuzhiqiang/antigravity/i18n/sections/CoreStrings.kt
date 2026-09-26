@@ -16,6 +16,7 @@ interface CoreStrings {
 
     val accountsStorageWarning: String
     val accountsSubtitle: String
+    val accountsCountNormal: String
     val accountsAddAccount: String
     val accountsCopyToken: String
     val accountsEmptyState: String

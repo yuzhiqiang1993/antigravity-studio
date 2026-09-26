@@ -413,18 +413,20 @@ internal fun RelayStandbyBadge(
     isDark: Boolean
 ) {
     val standbyBadgeStyle = StudioBadgeColors.relayStandbyBadge(isDark)
-    Surface(
-        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-        color = standbyBadgeStyle.bg,
-        border = BorderStroke(1.dp, standbyBadgeStyle.border)
-    ) {
-        Text(
-            text = label,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.Bold,
-            color = standbyBadgeStyle.text,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-        )
+    StudioTooltip(text = strings().accountsGeminiStandbyHint) {
+        Surface(
+            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+            color = standbyBadgeStyle.bg,
+            border = BorderStroke(1.dp, standbyBadgeStyle.border)
+        ) {
+            Text(
+                text = label,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = standbyBadgeStyle.text,
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+            )
+        }
     }
 }
 

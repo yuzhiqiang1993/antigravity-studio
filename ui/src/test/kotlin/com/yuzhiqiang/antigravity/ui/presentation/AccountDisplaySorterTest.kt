@@ -29,27 +29,31 @@ class AccountDisplaySorterTest {
     }
 
     @Test
-    fun testHostActiveRankPrioritizesIdeAndAppCliLogins() {
-        val accIde = createDummyAccount("1", "ide@test.com")
-        val accCli = createDummyAccount("2", "cli@test.com")
-        val accBoth = createDummyAccount("3", "both@test.com")
-        val accNormal = createDummyAccount("4", "normal@test.com")
-
-        val accounts = listOf(accNormal, accCli, accIde, accBoth)
-        val sorted = AccountDisplaySorter.calculateDisplayAccounts(
-            accounts = accounts,
-            searchQuery = "",
-            sortMode = AccountsSortMode.DEFAULT,
-            quotas = emptyMap(),
-            effectiveHostAccount = accNormal,
-            ideActiveEmail = "both@test.com",
-            appCliActiveEmail = "both@test.com",
-            isRelayEnabled = false,
-            topRelayAccounts = emptyList()
-        )
-
-        // both@test.com 同时为两个宿主登录，优先级为 0，排在第一位
-        assertEquals("both@test.com", sorted.first().email)
+    fun testHostActiveRankPrioritizesIdeAndAppCliLoginsInEveryMode() {
+        val ide = createDummyAccount("z-ide", "IDE@test.com")
+        val cli = createDummyAccount("y-cli", "cli@test.com")
+        val fallback = createDummyAccount("x-fallback", "fallback@test.com", isActive = true)
+        val idle = createDummyAccount("a-idle", "idle@test.com")
+        val accounts = listOf(idle, fallback, cli, ide)
+        for (mode in AccountsSortMode.entries) {
+            fun sorted(ideEmail: String?, cliEmail: String?) = AccountDisplaySorter.calculateDisplayAccounts(
+                accounts = accounts,
+                searchQuery = "",
+                sortMode = mode,
+                quotas = emptyMap(),
+                effectiveHostAccount = fallback,
+                ideActiveEmail = ideEmail,
+                appCliActiveEmail = cliEmail,
+                isRelayEnabled = false,
+                topRelayAccounts = emptyList()
+            ).map { it.id }
+            val idleOrder = if (mode == AccountsSortMode.EMAIL_ASC) listOf("x-fallback", "a-idle") else listOf("a-idle", "x-fallback")
+            assertEquals(listOf("z-ide", "y-cli") + idleOrder, sorted("ide@test.com", cli.email), mode.name)
+            val afterBoth = if (mode == AccountsSortMode.EMAIL_ASC) listOf("x-fallback", "z-ide", "a-idle") else listOf("a-idle", "x-fallback", "z-ide")
+            assertEquals(listOf("y-cli") + afterBoth, sorted(cli.email, cli.email), "$mode / 双宿主")
+            val afterFallback = if (mode == AccountsSortMode.EMAIL_ASC) listOf("y-cli", "z-ide", "a-idle") else listOf("a-idle", "y-cli", "z-ide")
+            assertEquals(listOf("x-fallback") + afterFallback, sorted(null, null), "$mode / 无显式宿主")
+        }
     }
 
     @Test
@@ -76,7 +80,7 @@ class AccountDisplaySorterTest {
 
 
     @Test
-    fun testRelayModePrioritizesServingAndStandbyAccounts() {
+    fun testRelayModePrioritizesServingThenTreatsStandbyAsIdle() {
         val accApp = createDummyAccount("app", "app@example.com")
         val accServing = createDummyAccount("serving", "serving@example.com")
         val accStandby = createDummyAccount("standby", "standby@example.com")
@@ -100,61 +104,40 @@ class AccountDisplaySorterTest {
 
         assertEquals("app@example.com", sorted[0].email, "第 1 位应为当前已登录的宿主账号")
         assertEquals("serving@example.com", sorted[1].email, "第 2 位应为正在执行接力消耗额度的账号")
-        assertEquals("standby@example.com", sorted[2].email, "第 3 位应为待命账号")
-        assertEquals("normal1@example.com", sorted[3].email, "第 4 位应为普通账号")
-        assertEquals("normal2@example.com", sorted[4].email, "第 5 位应为普通账号")
+        assertEquals(listOf("normal1", "normal2", "standby"), sorted.drop(2).map { it.id }, "无重置时间的空闲账号按稳定兜底排序，待命不抢先")
     }
 
     @Test
-    fun testRelayModeWithQuotaDescSortingKeepsServingAndStandbyAtFront() {
-        val accHost = createDummyAccount("host", "host@example.com")
-        val accServing = createDummyAccount("serving", "demo038@lab.test")
-        val accStandby = createDummyAccount("standby", "standby@example.com")
-        val accHighQuotaNormal = createDummyAccount("normal_100", "highquota@example.com")
-
-        // 模拟配额：普通账号 100%，接力账号 89%，待命账号 96%
-        fun mockSnapshot(id: String, email: String, pct: Int): com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot {
-            return com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
-                accountId = id,
-                email = email,
-                models = listOf(
-                    com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
-                        id = "gemini-2.5-pro",
-                        displayName = "Gemini 2.5 Pro",
-                        remainingFraction = pct / 100.0,
-                        percentage = pct
-                    )
-                )
+    fun testRelayQuotaSortingPinsServingButNotStandby() {
+        val host = createDummyAccount("host", "host@example.com")
+        val serving = createDummyAccount("serving", "serving@example.com")
+        val standby = createDummyAccount("standby", "standby@example.com")
+        val normal = createDummyAccount("normal", "normal@example.com")
+        val accounts = listOf(normal, standby, serving, host)
+        val quotas = accounts.zip(listOf(1.0, 0.96, 0.89, 0.0)).associate { (account, fraction) ->
+            account.id to com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+                accountId = account.id,
+                email = account.email,
+                models = listOf(com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
+                    id = "gemini-pro", displayName = "Gemini Pro", remainingFraction = fraction,
+                    window = com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow.FIVE_HOUR
+                ))
             )
         }
-
-        val quotas = mapOf(
-            accHost.id to mockSnapshot(accHost.id, accHost.email, 0),
-            accServing.id to mockSnapshot(accServing.id, accServing.email, 89),
-            accStandby.id to mockSnapshot(accStandby.id, accStandby.email, 96),
-            accHighQuotaNormal.id to mockSnapshot(accHighQuotaNormal.id, accHighQuotaNormal.email, 100)
-        )
-
-        val accounts = listOf(accHighQuotaNormal, accStandby, accServing, accHost)
-
         val sorted = AccountDisplaySorter.calculateDisplayAccounts(
             accounts = accounts,
             searchQuery = "",
-            sortMode = AccountsSortMode.QUOTA_DESC,
+            sortMode = AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC,
             quotas = quotas,
-            effectiveHostAccount = accHost,
+            effectiveHostAccount = host,
             ideActiveEmail = null,
-            appCliActiveEmail = "host@example.com",
+            appCliActiveEmail = host.email,
             isRelayEnabled = true,
-            topRelayAccounts = listOf(accStandby),
-            servingAccountIds = setOf(accServing.id)
+            topRelayAccounts = listOf(standby),
+            servingAccountIds = setOf(serving.id)
         )
 
-        // 宿主排第 1，接力账号 (89%) 和待命账号 (96%) 排第 2、第 3，普通账号排第 4（即使额度最高）
-        assertEquals("host@example.com", sorted[0].email, "第 1 位应为当前已登录的宿主账号")
-        assertEquals("demo038@lab.test", sorted[1].email, "第 2 位应为正在执行接力消耗额度的账号")
-        assertEquals("standby@example.com", sorted[2].email, "第 3 位应为待命账号")
-        assertEquals("highquota@example.com", sorted[4 - 1].email, "第 4 位应为普通账号（即使额度最高）")
+        assertEquals(listOf("host", "serving", "normal", "standby"), sorted.map { it.id })
     }
 
     @Test
@@ -243,11 +226,8 @@ class AccountDisplaySorterTest {
 
         // 宿主排第 1
         assertEquals("host@example.com", sorted[0].email)
-        // 池内账号排第 2 和第 3
-        val poolEmails = setOf(sorted[1].email, sorted[2].email)
-        assertEquals(setOf("pool1@example.com", "pool2@example.com"), poolEmails)
-        // 普通排第 4
-        assertEquals("normal@example.com", sorted[3].email)
+        // 在池身份和非接力策略的旧 serving 映射不等于当前活动。
+        assertEquals(listOf("normal", "pool1", "pool2"), sorted.drop(1).map { it.id })
     }
 
     @Test
@@ -281,7 +261,7 @@ class AccountDisplaySorterTest {
     }
 
     @Test
-    fun testRoundRobinWithExplicitPoolAccountIdsTreatsAllMembersAsRank3() {
+    fun testRoundRobinWithExplicitPoolAccountIdsTreatsAllIdleAccountsEqually() {
         val hostAccount = createDummyAccount("host", "host@example.com")
         val pool1 = createDummyAccount("pool1", "p1@example.com", addedAt = 10)
         val pool2 = createDummyAccount("pool2", "p2@example.com", addedAt = 20)
@@ -305,12 +285,8 @@ class AccountDisplaySorterTest {
         )
 
         assertEquals("host@example.com", sorted[0].email, "宿主排第 1")
-        // pool1, pool2, pool3 均在 poolAccountIds 中，地位平等（排第 2, 3, 4）
-        assertEquals("p1@example.com", sorted[1].email)
-        assertEquals("p2@example.com", sorted[2].email)
-        assertEquals("p3@example.com", sorted[3].email)
-        // 被排除账号排最后
-        assertEquals("ex@example.com", sorted[4].email)
+        // 默认展示不再按在池资格分层；没有重置时间时按添加时间兜底。
+        assertEquals(listOf("excluded", "pool1", "pool2", "pool3"), sorted.drop(1).map { it.id })
     }
 
     @Test
@@ -340,8 +316,8 @@ class AccountDisplaySorterTest {
 
         assertEquals("host@example.com", sorted[0].email, "宿主账号永远排第 1")
         assertEquals("bound@example.com", sorted[1].email, "已绑定会话、正在消耗额度的账号紧随宿主之后排第 2")
-        assertEquals("idle@example.com", sorted[2].email, "在池待分配候选账号排第 3")
-        assertEquals("ex@example.com", sorted[3].email, "被排除账号排最后")
+        assertEquals("ex@example.com", sorted[2].email, "空闲账号不按调度资格分组，无时间时按添加时间兜底")
+        assertEquals("idle@example.com", sorted[3].email)
     }
 
     @Test
@@ -371,7 +347,7 @@ class AccountDisplaySorterTest {
     fun testI18nAccountSortAndScreeningStrings() {
         val zh = com.yuzhiqiang.antigravity.i18n.sections.AdvancedStringsZh
         assertEquals("按邮箱排序", zh.accountsSortByEmailAsc)
-        assertEquals("按账号邮箱字典序排序", zh.accountsSortByEmailAscTooltip)
+        assertEquals("按邮箱字母顺序排列", zh.accountsSortByEmailAscTooltip)
         assertEquals("Claude 可用性检测后台运行中 (3/10)，点击查看进度", zh.accountsClaudeScreeningRunningTooltip(3, 10))
 
         val en = com.yuzhiqiang.antigravity.i18n.sections.AdvancedStringsEn
@@ -441,7 +417,7 @@ class AccountDisplaySorterTest {
     }
 
     @Test
-    fun testUserScenarioActiveAndWaitingOrderRetention() {
+    fun testUserScenarioActiveOrderRetentionAndReturnToIdle() {
         val acc1 = createDummyAccount("1", "acc1@test.com", addedAt = 100)
         val acc2 = createDummyAccount("2", "acc2@test.com", addedAt = 200)
         val acc3 = createDummyAccount("3", "acc3@test.com", addedAt = 300)
@@ -487,13 +463,13 @@ class AccountDisplaySorterTest {
         assertEquals("acc2@test.com", step1[1].email)
         assertEquals("acc6@test.com", step1[2].email, "账号 6 命中活跃时必须排在第 3 位")
 
-        // 场景 2: 账号 6 会话结束后 -> 依然在第 3 位，不回到第 6 位
+        // 场景 2: 账号 6 会话结束后回归空闲组；无重置时间时按添加时间兜底
         val step2 = sort(
             activeIds = emptySet(),
             lastTimes = mapOf("6" to 1000L),
             startTimes = emptyMap()
         )
-        assertEquals("acc6@test.com", step2[2].email, "账号 6 结束后必须依然保持在第 3 位")
+        assertEquals(accounts.map { it.id }, step2.map { it.id }, "结束后历史使用时间不再置顶")
 
         // 场景 3: 账号 6 正在活跃 (第 3 位)，账号 8 又被命中 -> 账号 6 在第 3，账号 8 在第 4
         val step3 = sort(
@@ -504,23 +480,22 @@ class AccountDisplaySorterTest {
         assertEquals("acc6@test.com", step3[2].email, "先命中的账号 6 依然在第 3 位")
         assertEquals("acc8@test.com", step3[3].email, "后命中的账号 8 排在第 4 位")
 
-        // 场景 4: 第 3 位的账号 6 结束了，第 4 位的账号 8 还在执行 -> 3 和 4 互换
+        // 场景 4: 账号 6 结束后回归空闲组，仍执行的账号 8 升到第 3 位
         val step4 = sort(
             activeIds = setOf("8"),
             lastTimes = mapOf("6" to 1000L, "8" to 2000L),
             startTimes = mapOf("8" to 2000L)
         )
         assertEquals("acc8@test.com", step4[2].email, "仍在执行的账号 8 升至第 3 位")
-        assertEquals("acc6@test.com", step4[3].email, "已结束的账号 6 退至第 4 位")
+        assertEquals("acc3@test.com", step4[3].email, "空闲账号恢复添加顺序，不保留历史活动位置")
 
-        // 场景 5: 账号 8 也结束了 -> 8 和 6 留在第 3 和第 4 位等待
+        // 场景 5: 全部请求结束后恢复空闲顺序
         val step5 = sort(
             activeIds = emptySet(),
             lastTimes = mapOf("6" to 1000L, "8" to 2000L),
             startTimes = emptyMap()
         )
-        assertEquals("acc8@test.com", step5[2].email, "账号 8 留在第 3 位等待")
-        assertEquals("acc6@test.com", step5[3].email, "账号 6 留在第 4 位等待")
+        assertEquals(accounts.map { it.id }, step5.map { it.id })
     }
 }
 

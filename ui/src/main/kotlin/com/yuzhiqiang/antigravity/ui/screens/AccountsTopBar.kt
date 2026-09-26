@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
@@ -83,6 +84,12 @@ internal fun AccountsTopBar(
     onSearchQueryChange: (String) -> Unit,
     sortMode: AccountsSortMode,
     onSortModeChange: (AccountsSortMode) -> Unit,
+    direction: AccountsSortDirection,
+    onDirectionChange: (AccountsSortDirection) -> Unit,
+    scope: AccountsScope,
+    onScopeChange: (AccountsScope) -> Unit,
+    pinActive: Boolean,
+    onPinActiveChange: (Boolean) -> Unit,
     onAddAccountClick: () -> Unit,
     isRefreshingQuotas: Boolean,
     onRefreshAllQuotas: () -> Unit,
@@ -131,31 +138,32 @@ internal fun AccountsTopBar(
                                 .height(StudioDesignTokens.Sizes.searchFieldHeight)
                         )
 
-                        // 智能排序选择器 (支持默认、按配额、按 Claude 可用性)
+                        // 排序与筛选复用一个入口，避免让展示偏好混入请求调度。
                         var sortMenuExpanded by remember { mutableStateOf(false) }
-                        val sortLabel = when (sortMode) {
-                            AccountsSortMode.DEFAULT -> s.accountsSortByDefault
-                            AccountsSortMode.QUOTA_DESC -> s.accountsSortChipLabel
-                            AccountsSortMode.CLAUDE_AVAILABILITY -> s.accountsSortByClaudeAvailability
-                            AccountsSortMode.EMAIL_ASC -> s.accountsSortByEmailAsc
-                        }
-                        val sortTooltip = when (sortMode) {
-                            AccountsSortMode.DEFAULT -> s.accountsSortByDefault
-                            AccountsSortMode.QUOTA_DESC -> s.accountsSortByQuotaDescActive
+                        val sortLabel = sortMode.label(s, direction) + if (scope != AccountsScope.ALL) " · ${scope.label(s)}" else ""
+                        val sortHint = when (sortMode) {
+                            AccountsSortMode.DEFAULT -> "${s.accountsDefaultSortHint}\n${s.accountsSortBasisHint}"
                             AccountsSortMode.CLAUDE_AVAILABILITY -> s.accountsSortByClaudeAvailabilityTooltip
                             AccountsSortMode.EMAIL_ASC -> s.accountsSortByEmailAscTooltip
+                            else -> s.accountsSortBasisHint
                         }
+                        val sortTooltip = listOfNotNull(
+                            sortLabel, sortHint, s.accountsPinActiveHint.takeIf { pinActive }, s.accountsDisplayOnlyHint
+                        ).joinToString("\n")
+                        val hasDisplayPreference = sortMode != AccountsSortMode.DEFAULT || scope != AccountsScope.ALL || !pinActive || direction != sortMode.defaultDirection
 
                         Box {
                             StudioTooltip(text = sortTooltip) {
                                 FilterChip(
-                                    selected = sortMode != AccountsSortMode.DEFAULT,
+                                    selected = hasDisplayPreference,
                                     onClick = { sortMenuExpanded = true },
                                     label = {
                                         Text(
                                             text = sortLabel,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                             fontSize = StudioDesignTokens.TextSize.label,
-                                            fontWeight = if (sortMode != AccountsSortMode.DEFAULT) FontWeight.Bold else FontWeight.Medium
+                                            fontWeight = if (hasDisplayPreference) FontWeight.Bold else FontWeight.Medium
                                         )
                                     },
                                     leadingIcon = {
@@ -188,10 +196,10 @@ internal fun AccountsTopBar(
                                         )
                                     },
                                     shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
-                                    modifier = Modifier.height(StudioDesignTokens.Sizes.chipHeight),
+                                    modifier = Modifier.widthIn(max = 280.dp).height(StudioDesignTokens.Sizes.chipHeight),
                                     border = FilterChipDefaults.filterChipBorder(
                                         enabled = true,
-                                        selected = sortMode != AccountsSortMode.DEFAULT,
+                                        selected = hasDisplayPreference,
                                         borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                                         selectedBorderColor = MaterialTheme.colorScheme.primary
                                     ),
@@ -208,56 +216,19 @@ internal fun AccountsTopBar(
 
                             StudioDropdownMenu(
                                 expanded = sortMenuExpanded,
-                                onDismissRequest = { sortMenuExpanded = false }
+                                onDismissRequest = { sortMenuExpanded = false },
+                                modifier = Modifier.widthIn(max = 360.dp).heightIn(max = 600.dp)
                             ) {
-                                StudioDropdownMenuItem(
-                                    text = s.accountsSortByDefault,
-                                    isSelected = sortMode == AccountsSortMode.DEFAULT,
-                                    onClick = {
-                                        onSortModeChange(AccountsSortMode.DEFAULT)
-                                        sortMenuExpanded = false
-                                    },
-                                    leadingIcon = {
-                                        Icon(Icons.AutoMirrored.Outlined.Sort, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    }
-                                )
-                                StudioDropdownMenuItem(
-                                    text = s.accountsSortChipLabel,
-                                    isSelected = sortMode == AccountsSortMode.QUOTA_DESC,
-                                    onClick = {
-                                        onSortModeChange(AccountsSortMode.QUOTA_DESC)
-                                        sortMenuExpanded = false
-                                    },
-                                    leadingIcon = {
-                                        Icon(Icons.AutoMirrored.Outlined.TrendingDown, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    }
-                                )
-                                StudioDropdownMenuItem(
-                                    text = s.accountsSortByClaudeAvailability,
-                                    isSelected = sortMode == AccountsSortMode.CLAUDE_AVAILABILITY,
-                                    onClick = {
-                                        onSortModeChange(AccountsSortMode.CLAUDE_AVAILABILITY)
-                                        sortMenuExpanded = false
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            painter = painterResource(Res.drawable.ic_claude),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(15.dp),
-                                            tint = Color.Unspecified
-                                        )
-                                    }
-                                )
-                                StudioDropdownMenuItem(
-                                    text = s.accountsSortByEmailAsc,
-                                    isSelected = sortMode == AccountsSortMode.EMAIL_ASC,
-                                    onClick = {
-                                        onSortModeChange(AccountsSortMode.EMAIL_ASC)
-                                        sortMenuExpanded = false
-                                    },
-                                    leadingIcon = {
-                                        Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    }
+                                AccountsSortMenuContent(
+                                    sortMode = sortMode,
+                                    onSortModeChange = { onSortModeChange(it); sortMenuExpanded = false },
+                                    direction = direction,
+                                    onDirectionChange = onDirectionChange,
+                                    scope = scope,
+                                    onScopeChange = { onScopeChange(it); sortMenuExpanded = false },
+                                    pinActive = pinActive,
+                                    onPinActiveChange = onPinActiveChange,
+                                    s = s
                                 )
                             }
                         }

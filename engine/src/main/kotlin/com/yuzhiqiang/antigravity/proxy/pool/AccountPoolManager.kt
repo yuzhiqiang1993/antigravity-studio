@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
@@ -73,6 +74,7 @@ class AccountPoolManager(
     )
     val stickySessionSelector = StickySessionAccountSelector()
     val roundRobinSelector = RoundRobinAccountSelector(stickySessionSelector)
+    private var bindingStrategy = configStore.currentConfig.accountPoolRelayConfig.strategy
 
     private val strategyEngine = AccountSelectionStrategyEngine(
         cooldownTracker = cooldownTracker,
@@ -174,16 +176,22 @@ class AccountPoolManager(
         )
     }
 
+    @Synchronized
+    private fun syncBindingStrategy(config: AccountPoolRelayConfig) {
+        if (!config.enabled || bindingStrategy != config.strategy) {
+            failoverRelaySelector.clear()
+            stickySessionSelector.clear()
+            bindingStrategy = config.strategy
+        }
+    }
+
     /**
      * 检查并自动恢复已恢复健康的账号。
      */
     fun checkAndRestoreHostRelay() {
         val config = configStore.currentConfig.accountPoolRelayConfig
-        if (!config.enabled) {
-            failoverRelaySelector.clear()
-            stickySessionSelector.clear()
-            return
-        }
+        syncBindingStrategy(config)
+        if (!config.enabled) return
 
         val quotas = quotasProvider()
         val thresholdFraction = if (config.enablePreemptiveRelay && config.preemptiveThresholdPercent > 0) {
@@ -201,11 +209,10 @@ class AccountPoolManager(
             thresholdPercent = thresholdPercent
         )
 
-        // 2. 清理非当前策略的残留映射
+        // 2. 轮询借用会话映射供子请求跟随，切换策略时已在入口清理旧绑定。
         if (config.strategy != AccountPoolRelayStrategy.FAILOVER_RELAY) {
             failoverRelaySelector.clear()
-        }
-        if (config.strategy != AccountPoolRelayStrategy.STICKY_SESSION) {
+        } else {
             stickySessionSelector.clear()
         }
 
@@ -477,6 +484,7 @@ class AccountPoolManager(
         modelId: String? = null,
         sessionId: String? = null
     ): AccountInfo? {
+        syncBindingStrategy(configStore.currentConfig.accountPoolRelayConfig)
         val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
         val targetFamily = family ?: "default"
         val isForbidden = reason == RelayReason.Forbidden
@@ -579,6 +587,10 @@ class AccountPoolManager(
         )
     }
 
+    /**
+     * 返回指定模型的备用候选预览，不承诺负载均衡的下一次轮询结果。
+     * 页面与后台待命刷新显式传入 Gemini，实际请求仍按各自模型隔离。
+     */
     fun getTopRelayBackupAccounts(
         hostAccountId: String? = null,
         modelId: String? = null
@@ -586,20 +598,13 @@ class AccountPoolManager(
         val config = configStore.currentConfig.accountPoolRelayConfig
         if (!config.enabled) return emptyList()
 
-        checkAndRestoreHostRelay()
+        val effectiveHostId = hostAccountId ?: getEffectiveHostAccount()?.id
+        val candidates = getRankedBackupCandidates(effectiveHostId, modelId)
+        val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
+        val servingId = effectiveHostId?.let { getHostServingAccount(it, family) }
+        val standby = candidates.firstOrNull { it.id != servingId }
 
-        val candidates = getRankedBackupCandidates(hostAccountId, modelId)
-        val servingId = if (hostAccountId != null) hostServingAccounts.value[hostAccountId] else hostServingAccounts.value.values.firstOrNull()
-
-        val isCurrentlyRelaying = servingId != null && servingId != hostAccountId
-
-        val standby = if (isCurrentlyRelaying) {
-            candidates.firstOrNull { it.id != servingId }
-        } else {
-            candidates.firstOrNull()
-        }
-
-        return if (standby != null) listOf(standby) else emptyList()
+        return listOfNotNull(standby)
     }
 
     private fun selectCandidate(

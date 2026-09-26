@@ -43,7 +43,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
@@ -90,9 +93,43 @@ private enum class AccountsViewMode {
 
 enum class AccountsSortMode {
     DEFAULT,
-    QUOTA_DESC,
+    GEMINI_FIVE_HOUR_QUOTA_DESC,
+    GEMINI_WEEKLY_QUOTA_DESC,
+    GEMINI_FIVE_HOUR_RESET_ASC,
+    GEMINI_WEEKLY_RESET_ASC,
     CLAUDE_AVAILABILITY,
-    EMAIL_ASC
+    EMAIL_ASC;
+
+    val defaultDirection: AccountsSortDirection
+        get() = if (this == GEMINI_FIVE_HOUR_QUOTA_DESC || this == GEMINI_WEEKLY_QUOTA_DESC) {
+            AccountsSortDirection.DESC
+        } else AccountsSortDirection.ASC
+}
+
+enum class AccountsSortDirection { ASC, DESC }
+
+enum class AccountsScope { ALL, UNRESTRICTED, RESTRICTED }
+
+internal data class AccountsHeaderCounts(
+    val badge: String,
+    val normalCount: Int,
+    val restrictedCount: Int
+)
+
+internal fun calculateAccountsHeaderCounts(
+    accounts: List<AccountInfo>,
+    quotas: Map<String, AccountQuotaSnapshot>,
+    searchQuery: String,
+    displayCount: Int,
+    scope: AccountsScope = AccountsScope.ALL
+): AccountsHeaderCounts {
+    val restrictedCount = accounts.count { quotas[it.id]?.isForbidden == true }
+    return AccountsHeaderCounts(
+        badge = if (searchQuery.isNotBlank() || scope != AccountsScope.ALL) "$displayCount/${accounts.size}" else "${accounts.size}",
+        // 正常仅表示未标记整账号风控受限，不代表凭据、网络或模型额度可用。
+        normalCount = accounts.size - restrictedCount,
+        restrictedCount = restrictedCount
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -142,6 +179,9 @@ fun AccountsScreen(
     var viewMode by remember { mutableStateOf(AccountsViewMode.GRID) }
 
     var sortMode by remember { mutableStateOf(AccountsSortMode.DEFAULT) }
+    var sortDirection by remember { mutableStateOf(AccountsSortMode.DEFAULT.defaultDirection) }
+    var scope by remember { mutableStateOf(AccountsScope.ALL) }
+    var pinActive by remember { mutableStateOf(true) }
 
     var showAddDialog by remember { mutableStateOf(false) }
     var showQuotaRefreshConfigDialog by remember { mutableStateOf(false) }
@@ -246,6 +286,9 @@ fun AccountsScreen(
         accounts,
         searchQuery,
         sortMode,
+        sortDirection,
+        scope,
+        pinActive,
         quotas,
         effectiveHostAccount,
         appCliActiveEmail,
@@ -260,10 +303,12 @@ fun AccountsScreen(
         accountLastActiveTime,
         activeAccountStartTimes
     ) {
+        val now = System.currentTimeMillis() / 1000L
         AccountDisplaySorter.calculateDisplayAccounts(
             accounts = accounts,
             searchQuery = searchQuery,
             sortMode = sortMode,
+            direction = sortDirection,
             quotas = quotas,
             effectiveHostAccount = effectiveHostAccount,
             ideActiveEmail = ideActiveEmail,
@@ -277,7 +322,10 @@ fun AccountsScreen(
             poolAccountIds = poolAccountIds,
             currentlyActiveAccountIds = activeServingAccountIds,
             accountLastActiveTime = accountLastActiveTime,
-            activeAccountStartTimes = activeAccountStartTimes
+            activeAccountStartTimes = activeAccountStartTimes,
+            scope = scope,
+            pinActive = pinActive,
+            nowEpochSeconds = now
         )
     }
 
@@ -290,14 +338,33 @@ fun AccountsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. 顶部主标题
-            val accountsBadge = if (searchQuery.isNotBlank() && displayAccounts.size != accounts.size) {
-                "${displayAccounts.size}/${accounts.size}"
-            } else {
-                "${accounts.size}"
+            val counts = remember(accounts, quotas, searchQuery, displayAccounts.size, scope) {
+                calculateAccountsHeaderCounts(accounts, quotas, searchQuery, displayAccounts.size, scope)
             }
             PageHeader(
                 title = s.navAccounts,
-                badge = accountsBadge
+                badge = counts.badge,
+                badgeContent = if (counts.restrictedCount > 0) {
+                    {
+                        Surface(
+                            shape = RoundedCornerShape(AppTokens.Radius.pill),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
+                        ) {
+                            Text(
+                                text = buildAnnotatedString {
+                                    append("${counts.badge} · ${s.accountsCountNormal} ${counts.normalCount} · ")
+                                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.error)) {
+                                        append("${s.accountsBadgeRestricted} ${counts.restrictedCount}")
+                                    }
+                                },
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                } else null
             )
 
             accountLoadError?.let { error ->
@@ -321,7 +388,18 @@ fun AccountsScreen(
                 searchQuery = searchQuery,
                 onSearchQueryChange = { searchQuery = it },
                 sortMode = sortMode,
-                onSortModeChange = { sortMode = it },
+                onSortModeChange = {
+                    if (sortMode != it) {
+                        sortMode = it
+                        sortDirection = it.defaultDirection
+                    }
+                },
+                direction = sortDirection,
+                onDirectionChange = { sortDirection = it },
+                scope = scope,
+                onScopeChange = { scope = it },
+                pinActive = pinActive,
+                onPinActiveChange = { pinActive = it },
                 onAddAccountClick = { showAddDialog = true },
                 isRefreshingQuotas = isRefreshingQuotas,
                 onRefreshAllQuotas = { accountViewModel.refreshAllQuotas() },
@@ -396,7 +474,7 @@ fun AccountsScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = s.accountsSearchNoMatch(searchQuery),
+                                    text = if (scope != AccountsScope.ALL) s.accountsFilterNoMatch else s.accountsSearchNoMatch(searchQuery.trim()),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

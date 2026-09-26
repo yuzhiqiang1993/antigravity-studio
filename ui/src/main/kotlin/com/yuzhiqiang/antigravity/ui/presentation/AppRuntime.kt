@@ -147,7 +147,7 @@ class AppRuntime(
             val activeServing = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.activeServingAccountIds.value
             hostServing + sessionServing + activeServing
         },
-        backupAccountsProvider = { accountPoolManager.getTopRelayBackupAccounts() }
+        backupAccountsProvider = { accountPoolManager.getTopRelayBackupAccounts(modelId = "gemini") }
     )
 
     val sessionDelegate = SessionDelegate(
