@@ -4,7 +4,9 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'shared/**'
+      - 'core/**'
+      - 'engine/**'
+      - 'ui/**'
       - 'desktopApp/**'
       - 'scripts/**'
       - 'gradle/**'
@@ -16,7 +18,9 @@ on:
   pull_request:
     branches: [ main ]
     paths:
-      - 'shared/**'
+      - 'core/**'
+      - 'engine/**'
+      - 'ui/**'
       - 'desktopApp/**'
       - 'scripts/**'
       - 'gradle/**'
@@ -50,4 +54,4 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run Quality Gate & Tests
-        run: ./gradlew checkUnused :shared:test :desktopApp:test :desktopApp:compileKotlin -PbuildType=release --stacktrace --warning-mode all
+        run: ./gradlew checkUnused checkArchitecture test :desktopApp:compileKotlin -PbuildType=release --stacktrace --warning-mode all

@@ -69,7 +69,7 @@ jobs:
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
       - name: Run Quality Gate Tests
-        run: ./gradlew checkUnused :shared:test :desktopApp:test :desktopApp:compileKotlin -PbuildType=release
+        run: ./gradlew checkUnused checkArchitecture test :desktopApp:compileKotlin -PbuildType=release
 
       - name: Extract Release Notes from CHANGELOG
         run: |

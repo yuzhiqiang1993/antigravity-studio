@@ -28,6 +28,7 @@ dependencies {
 
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit)
+    testImplementation(libs.androidx.lifecycle.viewmodelCompose)
 }
 
 val studioJvmArgs = listOf(

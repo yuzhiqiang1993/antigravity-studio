@@ -177,3 +177,71 @@ tasks.register<CheckUnusedTask>("checkUnused") {
     description = "检测项目中冗余无用的代码、Compose 资源及临时文件"
     rootDirProp.set(layout.projectDirectory)
 }
+
+abstract class CheckModuleArchitecture : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:Input
+    abstract val forbiddenImports: ListProperty<String>
+
+    @get:Input
+    abstract val allowedProjects: ListProperty<String>
+
+    @get:Input
+    abstract val actualProjects: ListProperty<String>
+
+    @TaskAction
+    fun check() {
+        val violations = mutableListOf<String>()
+        actualProjects.get().filterNot { it in allowedProjects.get() }.forEach {
+            violations += "Forbidden project dependency: $it"
+        }
+        val importPattern = Regex("^\\s*import\\s+([^\\s;]+)")
+        sources.files.forEach { file ->
+            file.useLines { lines ->
+                lines.forEachIndexed { index, line ->
+                    val imported = importPattern.find(line)?.groupValues?.get(1) ?: return@forEachIndexed
+                    if (forbiddenImports.get().any { imported == it || imported.startsWith("$it.") }) {
+                        violations += "${file.name}:${index + 1}: $imported"
+                    }
+                }
+            }
+        }
+        check(violations.isEmpty()) { violations.joinToString("\n") }
+    }
+}
+
+val architectureDependencies = mapOf(
+    ":core:model" to emptyList(),
+    ":core:database" to listOf(":core:model"),
+    ":engine" to listOf(":core:model", ":core:database"),
+    ":ui" to listOf(":core:model", ":engine"),
+    ":desktopApp" to listOf(":core:model", ":core:database", ":engine", ":ui")
+)
+val checkArchitecture = tasks.register("checkArchitecture") { group = "verification" }
+subprojects {
+    val allowed = architectureDependencies[path] ?: return@subprojects
+    val moduleCheck = tasks.register<CheckModuleArchitecture>("checkModuleArchitecture") {
+        group = "verification"
+        sources.from(fileTree("src/main/kotlin") { include("**/*.kt") })
+        allowedProjects.set(allowed)
+        forbiddenImports.set(when (project.path) {
+            ":core:model", ":core:database", ":engine" -> listOf(
+                "androidx.compose", "org.jetbrains.compose", "com.yuzhiqiang.antigravity.ui",
+                "com.yuzhiqiang.antigravity.session.ui"
+            )
+            ":ui" -> listOf("com.yuzhiqiang.antigravity.proxy.activity.db", "androidx.room")
+            else -> emptyList()
+        })
+    }
+    afterEvaluate {
+        moduleCheck.configure {
+            actualProjects.set(configurations.filter {
+                it.name in setOf("api", "implementation", "compileOnly", "runtimeOnly")
+            }.flatMap { it.dependencies.withType<ProjectDependency>().map { dependency -> dependency.path } }.distinct())
+        }
+    }
+    checkArchitecture.configure { dependsOn(moduleCheck) }
+}
