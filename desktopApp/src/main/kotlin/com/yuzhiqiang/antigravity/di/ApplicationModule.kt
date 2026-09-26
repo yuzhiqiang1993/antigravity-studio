@@ -184,12 +184,22 @@ val applicationModule = module {
     single<com.yuzhiqiang.antigravity.contracts.port.AccountSwitchHostOperations> {
         com.yuzhiqiang.antigravity.host.lifecycle.DefaultAccountSwitchHostOperations
     }
+    single<com.yuzhiqiang.antigravity.contracts.port.AccountSwitchCredentialOperations> {
+        com.yuzhiqiang.antigravity.host.credentials.DefaultAccountSwitchCredentialOperations(
+            officialCredentialsStore = get()
+        )
+    }
+    single<com.yuzhiqiang.antigravity.contracts.port.HostAccountProbePort> {
+        com.yuzhiqiang.antigravity.host.credentials.DefaultHostAccountProbePort(
+            officialCredentialsStore = get()
+        )
+    }
     single<com.yuzhiqiang.antigravity.contracts.app.account.AccountSwitchService> {
         val config = get<ConfigStore>()
         val proxy = get<LocalProxyServer>()
         com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator(
             accountStore = get(),
-            officialCredentialsStore = get(),
+            credentialOperations = get(),
             customHostPathsProvider = { config.currentConfig.customHostPaths },
             proxyPortProvider = { proxy.actualPort.value },
             googleAuthService = get(),
@@ -250,11 +260,7 @@ val applicationModule = module {
             configStore = get(),
             accountStore = get(),
             hostActiveState = get(),
-            credentialsFile = get<com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore>()::primaryFile,
-            detectAppCli = { file, path -> HostAccountDetector.detectAppCliAccountProbes(file, path) },
-            detectIde = { path -> HostAccountDetector.detectIdeAccountProbes(path) },
-            findRefreshToken = HostAccountDetector::findAvailableRefreshToken,
-            clearPortCache = HostAccountDetector::clearPortCache,
+            probePort = get(),
             refreshAccount = { account, active -> poller.refreshSingle(account, active); Unit },
             refreshActiveAccounts = poller::refreshActiveAccountsNow,
             activeAccountsProvider = quotaRuntime::currentActiveAccounts,

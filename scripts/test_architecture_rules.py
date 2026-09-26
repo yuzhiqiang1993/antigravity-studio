@@ -40,7 +40,8 @@ class ArchitectureRulesTest(unittest.TestCase):
     def test_account_switch_package_cannot_import_or_reference_concrete_host_managers(self):
         for pkg, name in (("com.yuzhiqiang.antigravity.host.ide", "IdeHostManager"),
                           ("com.yuzhiqiang.antigravity.host.app", "AppHostManager"),
-                          ("com.yuzhiqiang.antigravity.host.extension", "ExtensionHostManager")):
+                          ("com.yuzhiqiang.antigravity.host.extension", "ExtensionHostManager"),
+                          ("com.yuzhiqiang.antigravity.host.credentials", "OfficialCredentialsStore")):
             ref = f"{pkg}.{name}"
             with self.subTest(imported=ref):
                 result = self.run_gate("", f"package com.yuzhiqiang.antigravity.services.auth\nimport {ref}\n",

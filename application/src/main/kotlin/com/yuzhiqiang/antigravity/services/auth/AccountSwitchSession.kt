@@ -1,13 +1,12 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
+import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchCredentialOperations
 import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchHostOperations
 import com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher
-import com.yuzhiqiang.antigravity.contracts.port.SystemCredentialOperations
+import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchOverallStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchReport
-import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
-import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
-import com.yuzhiqiang.antigravity.host.credentials.SystemCredentialInjector
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -17,20 +16,18 @@ import kotlinx.coroutines.delay
  */
 internal class AccountSwitchSession(
     private val accountStore: AccountPersistence,
-    private val officialCredentialsStore: com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore,
+    private val credentialOperations: AccountSwitchCredentialOperations,
     private val googleAuthService: AccountTokenRefresher,
-    private val systemCredentialStore: SystemCredentialOperations = SystemCredentialInjector,
     private val hostOperations: AccountSwitchHostOperations
 ) {
     private val credentialApplier = AccountSwitchCredentialApplier(
         accountStore,
-        officialCredentialsStore,
+        credentialOperations,
         googleAuthService::refreshAccessToken,
-        systemCredentialStore,
         hostOperations
     )
-    private val verifier = AccountSwitchVerifier(officialCredentialsStore, hostOperations)
-    private val rollbackHandler = AccountSwitchRollbackHandler(officialCredentialsStore, systemCredentialStore, hostOperations)
+    private val verifier = AccountSwitchVerifier(credentialOperations, hostOperations)
+    private val rollbackHandler = AccountSwitchRollbackHandler(credentialOperations, hostOperations)
 
     private fun log(stage: String, message: String) {
         AppLog.i("Auth/Switch") { "[$stage] $message" }
@@ -79,7 +76,7 @@ internal class AccountSwitchSession(
                 ideWasRunning = ideWasRunning,
                 appWasRunning = appWasRunning,
                 changes = changes,
-                sharedCredentialsSnapshot = originalState.sharedCredentialsSnapshot
+                originalSnapshot = originalState.snapshot
             )
             val activeRequest = if (updatedTargetAccount != preparedRequest.targetAccount) {
                 preparedRequest.copy(targetAccount = updatedTargetAccount)

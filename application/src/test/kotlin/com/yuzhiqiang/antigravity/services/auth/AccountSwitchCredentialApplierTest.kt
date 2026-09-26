@@ -1,8 +1,7 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.contracts.port.FakeAccountSwitchCredentialOperations
 import com.yuzhiqiang.antigravity.contracts.port.NoOpAccountSwitchHostOperations
-import com.yuzhiqiang.antigravity.contracts.port.NoOpSystemCredentialOperations
-import com.yuzhiqiang.antigravity.contracts.port.SystemCredentialOperations
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
@@ -13,6 +12,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class AccountSwitchCredentialApplierTest {
 
@@ -46,7 +46,7 @@ class AccountSwitchCredentialApplierTest {
         accountStore.upsertAccount(target).getOrThrow()
         val applier = AccountSwitchCredentialApplier(
             accountStore = accountStore,
-            officialCredentialsStore = com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore(tempDir),
+            credentialOperations = FakeAccountSwitchCredentialOperations(),
             tokenRefresher = {
                 Result.success(
                     OAuthTokens(
@@ -57,7 +57,6 @@ class AccountSwitchCredentialApplierTest {
                     )
                 )
             },
-            systemCredentialStore = NoOpSystemCredentialOperations,
             hostOperations = NoOpAccountSwitchHostOperations
         )
 
@@ -74,52 +73,35 @@ class AccountSwitchCredentialApplierTest {
 
     @Test
     fun keychainStoreIsInvokedDuringCaptureAndApply() = runBlocking {
-        var captureCalled = false
-        var injectedAccount: AccountInfo? = null
-        val expectedSnapshot = AutoCloseable {}
-        val mockSystemStore = object : SystemCredentialOperations {
-            override fun capture(): Result<AutoCloseable> {
-                captureCalled = true
-                return Result.success(expectedSnapshot)
-            }
-
-            override fun inject(account: AccountInfo): Result<Unit> {
-                injectedAccount = account
-                return Result.success(Unit)
-            }
-
-            override fun restore(snapshot: AutoCloseable): Result<Unit> = Result.success(Unit)
-        }
+        val fakeOps = FakeAccountSwitchCredentialOperations()
 
         val target = account("target", "target@example.com", "refresh")
         accountStore.upsertAccount(target).getOrThrow()
 
         val applier = AccountSwitchCredentialApplier(
             accountStore = accountStore,
-            officialCredentialsStore = com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore(tempDir),
+            credentialOperations = fakeOps,
             tokenRefresher = { Result.success(target.tokens) },
-            systemCredentialStore = mockSystemStore,
             hostOperations = NoOpAccountSwitchHostOperations
         )
 
         val req = request(target)
         val originalState = applier.captureOriginalState(req)
-        assertEquals(expectedSnapshot, originalState.systemCredentialSnapshot)
-        kotlin.test.assertTrue(captureCalled, "SystemCredentialStore.capture must be called")
+        assertTrue(fakeOps.capturedState != null, "credentialOperations.captureOriginalState must be called")
 
         val changes = AppliedChanges()
-        val snapshot = originalState.sharedCredentialsSnapshot
         applier.applyCredentials(
             request = req,
             ideWasRunning = false,
             appWasRunning = false,
             changes = changes,
-            sharedCredentialsSnapshot = snapshot
+            originalSnapshot = originalState.snapshot
         )
 
-        assertEquals(target, injectedAccount, "SystemCredentialStore.inject must be called with target account")
-        kotlin.test.assertTrue(changes.systemCredentialWriteAttempted, "systemCredentialWriteAttempted must be true")
-        kotlin.test.assertTrue(changes.sharedCredentialsWritten, "Shared credentials should be written")
+        assertEquals(target, fakeOps.lastInjectedSystemAccount, "credentialOperations.injectSystemCredentials must be called with target account")
+        assertEquals(target, fakeOps.lastSyncedSharedAccount, "credentialOperations.syncSharedCredentials must be called with target account")
+        assertTrue(changes.systemCredentialWriteAttempted, "systemCredentialWriteAttempted must be true")
+        assertTrue(changes.sharedCredentialsWritten, "Shared credentials should be written")
     }
 
     private fun request(target: AccountInfo): AccountSwitchSession.Request {

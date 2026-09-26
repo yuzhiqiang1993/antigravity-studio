@@ -1,13 +1,13 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.contracts.port.FakeAccountSwitchCredentialOperations
 import com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher
 import com.yuzhiqiang.antigravity.contracts.port.FakeAccountSwitchHostOperations
-import com.yuzhiqiang.antigravity.contracts.port.NoOpSystemCredentialOperations
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.account.HostAccountObservation
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
-import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import java.io.File
@@ -22,7 +22,7 @@ class AccountSwitchHostLifecycleTest {
 
     private lateinit var tempDir: File
     private lateinit var accountStore: AccountStore
-    private lateinit var credentialsStore: OfficialCredentialsStore
+    private lateinit var credentialOps: FakeAccountSwitchCredentialOperations
 
     @BeforeTest
     fun setUp() {
@@ -31,7 +31,10 @@ class AccountSwitchHostLifecycleTest {
             mkdirs()
         }
         accountStore = AccountStore(customRootDir = tempDir)
-        credentialsStore = OfficialCredentialsStore(customRootDir = tempDir)
+        credentialOps = FakeAccountSwitchCredentialOperations(
+            ideObservations = HostAccountObservation(runtimeEmail = "target@example.com", configuredEmail = "target@example.com"),
+            appCliObservations = HostAccountObservation(runtimeEmail = "target@example.com", configuredEmail = "target@example.com")
+        )
     }
 
     @AfterTest
@@ -40,12 +43,7 @@ class AccountSwitchHostLifecycleTest {
     }
 
     private fun createTargetAccount(id: String = "acc_target"): AccountInfo {
-        val detected = runBlocking {
-            com.yuzhiqiang.antigravity.host.credentials.HostAccountDetector.detectAppCliAccountProbes()
-                .firstOrNull { it.source == com.yuzhiqiang.antigravity.host.credentials.HostAccountDetector.AccountProbeSource.RUNTIME_API }
-                ?.profile?.email
-        }
-        val email = detected ?: "target@example.com"
+        val email = "target@example.com"
         return AccountInfo(
             id = id,
             profile = AccountProfile(email),
@@ -90,9 +88,8 @@ class AccountSwitchHostLifecycleTest {
     ): AccountSwitchSession {
         return AccountSwitchSession(
             accountStore = accountStore,
-            officialCredentialsStore = credentialsStore,
+            credentialOperations = credentialOps,
             googleAuthService = tokenRefresher,
-            systemCredentialStore = NoOpSystemCredentialOperations,
             hostOperations = hostOperations
         )
     }
@@ -220,11 +217,6 @@ class AccountSwitchHostLifecycleTest {
 
     @Test
     fun testAppLaunchFailureAbortsAndRollsBack() = runBlocking {
-        val initialEmail = "initial@example.com"
-        credentialsStore.primaryFile().writeText("""{"email":"$initialEmail"}""")
-        val originalSnapshot = credentialsStore.captureSnapshot().getOrThrow()
-        originalSnapshot.close()
-
         val target = createTargetAccount()
         accountStore.upsertAccount(target).getOrThrow()
 
@@ -247,10 +239,6 @@ class AccountSwitchHostLifecycleTest {
 
     @Test
     fun testCancellationTriggersNonCancellableRollback() = runBlocking {
-        val initialEmail = "initial@example.com"
-        val credentialsFile = credentialsStore.primaryFile()
-        credentialsFile.writeText("""{"email":"$initialEmail"}""")
-
         val target = createTargetAccount()
         accountStore.upsertAccount(target).getOrThrow()
 

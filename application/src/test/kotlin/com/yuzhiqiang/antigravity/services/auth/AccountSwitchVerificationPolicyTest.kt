@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.contracts.port.FakeAccountSwitchCredentialOperations
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchTargetStatus
-import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
@@ -207,7 +207,7 @@ class AccountSwitchVerificationPolicyTest {
                 progressCallback = null
             )
             val report = AccountSwitchVerifier(
-                OfficialCredentialsStore(customRootDir = tempDir),
+                FakeAccountSwitchCredentialOperations(),
                 com.yuzhiqiang.antigravity.contracts.port.NoOpAccountSwitchHostOperations
             ).buildReport(
                 request = request,

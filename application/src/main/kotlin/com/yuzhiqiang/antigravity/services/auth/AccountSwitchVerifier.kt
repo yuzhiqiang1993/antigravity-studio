@@ -1,24 +1,19 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchCredentialOperations
 import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchHostOperations
-import com.yuzhiqiang.antigravity.host.credentials.HostAccountDetector
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchTargetStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchTargetResult
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchReport
-import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
-import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.account.HostAccountObservation
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.delay
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import java.io.File
 
 /**
  * 负责账号切换后的生效状态验证与多目标检测报告生成。
  */
 internal class AccountSwitchVerifier(
-    private val officialCredentialsStore: OfficialCredentialsStore,
+    private val credentialOperations: AccountSwitchCredentialOperations,
     private val hostOperations: AccountSwitchHostOperations
 ) {
     private fun log(stage: String, message: String) {
@@ -32,27 +27,18 @@ internal class AccountSwitchVerifier(
         changes: AppliedChanges
     ): AccountSwitchReport {
         log("开始验证", "正在分别探测运行态账号与静态凭据配置...")
-        var ideObservations = AccountObservations()
-        var appObservations = AccountObservations()
+        var ideObservations = HostAccountObservation()
+        var appObservations = HostAccountObservation()
         var report: AccountSwitchReport? = null
         val startTime = System.currentTimeMillis()
         val deadline = startTime + VERIFY_TIMEOUT_MS
 
         do {
             if (request.applyToIde) {
-                ideObservations = HostAccountDetector.detectIdeAccountProbes(
-                    request.ideInstallationPath
-                ).toObservations(
-                    configuredSource = HostAccountDetector.AccountProbeSource.STATE_DB
-                )
+                ideObservations = credentialOperations.detectIdeObservations(request.ideInstallationPath)
             }
             if (request.applyToAppCli) {
-                appObservations = HostAccountDetector.detectAppCliAccountProbes(
-                    credentialsFile = officialCredentialsStore.primaryFile(),
-                    installationPath = request.appInstallationPath
-                ).toObservations(
-                    configuredSource = HostAccountDetector.AccountProbeSource.SHARED_CREDENTIALS
-                )
+                appObservations = credentialOperations.detectAppCliObservations(request.appInstallationPath)
             }
 
             val ideIsRunning = hostOperations.isIdeRunning(request.ideInstallationPath)
@@ -65,10 +51,7 @@ internal class AccountSwitchVerifier(
                 appIsRunning = appIsRunning,
                 ideObservations = ideObservations,
                 appObservations = appObservations,
-                sharedCredentialTokenMatches = credentialRefreshTokenMatches(
-                    officialCredentialsStore.primaryFile(),
-                    request.targetAccount
-                ),
+                sharedCredentialTokenMatches = credentialOperations.verifyCredentialTokenMatches(request.targetAccount),
                 changes = changes
             )
 
@@ -113,8 +96,8 @@ internal class AccountSwitchVerifier(
         appWasRunning: Boolean,
         ideIsRunning: Boolean,
         appIsRunning: Boolean,
-        ideObservations: AccountObservations,
-        appObservations: AccountObservations,
+        ideObservations: HostAccountObservation,
+        appObservations: HostAccountObservation,
         sharedCredentialTokenMatches: Boolean,
         changes: AppliedChanges
     ): AccountSwitchReport {
@@ -157,35 +140,6 @@ internal class AccountSwitchVerifier(
             .joinToString("；")
     }
 
-    private fun List<HostAccountDetector.AccountProbeResult>.toObservations(
-        configuredSource: HostAccountDetector.AccountProbeSource
-    ): AccountObservations {
-        return AccountObservations(
-            runtimeEmail = firstOrNull { probe ->
-                probe.source == HostAccountDetector.AccountProbeSource.RUNTIME_API
-            }?.profile?.email,
-            configuredEmail = firstOrNull { probe ->
-                probe.source == configuredSource
-            }?.profile?.email
-        )
-    }
-
-    private fun credentialRefreshTokenMatches(file: File, targetAccount: AccountInfo): Boolean {
-        if (targetAccount.tokens.refreshToken.isBlank()) {
-            return false
-        }
-        return try {
-            val content = file.readText(Charsets.UTF_8)
-            val expectedToken = kotlinx.serialization.json.Json.parseToJsonElement(content)
-                .jsonObject["refresh_token"]
-                ?.jsonPrimitive
-                ?.contentOrNull
-            expectedToken == targetAccount.tokens.refreshToken
-        } catch (_: Exception) {
-            false
-        }
-    }
-
     companion object {
         private const val VERIFY_TIMEOUT_MS = 6_000L
         private const val CONFIGURED_GRACE_TIMEOUT_MS = 3_500L
@@ -194,12 +148,9 @@ internal class AccountSwitchVerifier(
 }
 
 /**
- * 同一宿主在运行态与静态配置面上的独立账号观测。
+ * 兼容旧类型别名
  */
-internal data class AccountObservations(
-    val runtimeEmail: String? = null,
-    val configuredEmail: String? = null
-)
+internal typealias AccountObservations = HostAccountObservation
 
 /**
  * 将账号观测归约为切号状态。该策略不执行 IO，便于覆盖完整状态矩阵。

@@ -1,11 +1,9 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.contracts.port.HostAccountProbePort
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.account.*
-import com.yuzhiqiang.antigravity.host.credentials.HostAccountDetector.AccountProbeResult
-import com.yuzhiqiang.antigravity.host.credentials.HostAccountDetector.AccountProbeSource
-import com.yuzhiqiang.antigravity.host.credentials.HostAccountDetector.IdeAccountProfile
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.*
@@ -16,34 +14,44 @@ class HostAccountServiceTest {
         val config = ConfigStore(root)
         val accounts = AccountStore(root)
         val state = HostActiveStateHolder()
-        val expectedCredentials = File(root, "external-oauth.json")
         var now = 100_000L
-        var appProbes = emptyList<AccountProbeResult>()
-        var ideProbes = emptyList<AccountProbeResult>()
+        var appProbes = emptyList<HostAccountProbe>()
+        var ideProbes = emptyList<HostAccountProbe>()
         var beforeApp: suspend () -> Unit = {}
         var beforeIde: suspend () -> Unit = {}
         var onRefresh: suspend () -> Unit = {}
         var probes = 0
         var cacheClears = 0
         var activeRefreshes = 0
-        var credentials: File? = null
         var appPath: String? = null
         var idePath: String? = null
         var token: String? = "test-discovered"
         val refreshed = mutableListOf<Pair<String, Boolean>>()
-        val service = DefaultHostAccountService(
-            config, accounts, state,
-            credentialsFile = { expectedCredentials },
-            detectAppCli = { file, path ->
+        val probePort = object : HostAccountProbePort {
+            override suspend fun detectAppCliProbes(customPath: String?): List<HostAccountProbe> {
                 probes++
-                credentials = file
-                appPath = path
+                appPath = customPath
                 beforeApp()
-                appProbes
-            },
-            detectIde = { path -> idePath = path; beforeIde(); ideProbes },
-            findRefreshToken = { token },
-            clearPortCache = { cacheClears++ },
+                return appProbes
+            }
+
+            override suspend fun detectIdeProbes(customPath: String?): List<HostAccountProbe> {
+                idePath = customPath
+                beforeIde()
+                return ideProbes
+            }
+
+            override fun findAvailableRefreshToken(email: String): String? = token
+
+            override fun clearPortCache() {
+                cacheClears++
+            }
+        }
+        val service = DefaultHostAccountService(
+            configStore = config,
+            accountStore = accounts,
+            hostActiveState = state,
+            probePort = probePort,
             refreshAccount = { account, active -> refreshed += account.email to active; onRefresh() },
             refreshActiveAccounts = { activeRefreshes++ },
             activeAccountsProvider = { state.resolveActiveHostAccounts(accounts) },
@@ -60,8 +68,8 @@ class HostAccountServiceTest {
         finally { fixture.service.closeAndJoin(); root.deleteRecursively() }
     }
 
-    private fun probe(email: String, source: AccountProbeSource, name: String? = null, tier: String? = null) =
-        AccountProbeResult(IdeAccountProfile(email, name = name, tierText = tier), source)
+    private fun probe(email: String, source: HostAccountProbeSource, name: String? = null, tier: String? = null) =
+        HostAccountProbe(HostAccountProfile(email, name = name, tierText = tier), source)
 
     @Test
     fun constructionIsIdleAndStateIsShared() = withFixture { f ->
@@ -73,12 +81,12 @@ class HostAccountServiceTest {
     @Test
     fun runtimeEvidenceWinsOverStaticCredentials() = withFixture { f ->
         f.appProbes = listOf(
-            probe("static@example.com", AccountProbeSource.SHARED_CREDENTIALS),
-            probe("app@example.com", AccountProbeSource.RUNTIME_API)
+            probe("static@example.com", HostAccountProbeSource.SHARED_CREDENTIALS),
+            probe("app@example.com", HostAccountProbeSource.RUNTIME_API)
         )
         f.ideProbes = listOf(
-            probe("db@example.com", AccountProbeSource.STATE_DB),
-            probe("ide@example.com", AccountProbeSource.RUNTIME_API, tier = "Ultra")
+            probe("db@example.com", HostAccountProbeSource.STATE_DB),
+            probe("ide@example.com", HostAccountProbeSource.RUNTIME_API, tier = "Ultra")
         )
         f.sync()
         assertEquals("app@example.com", f.service.appCliActiveEmail.value)
@@ -94,8 +102,8 @@ class HostAccountServiceTest {
 
     @Test
     fun staticEvidenceImportsAccountsWithoutRuntimeLabels() = withFixture { f ->
-        f.appProbes = listOf(probe("app@example.com", AccountProbeSource.SHARED_CREDENTIALS))
-        f.ideProbes = listOf(probe("ide@example.com", AccountProbeSource.STATE_DB))
+        f.appProbes = listOf(probe("app@example.com", HostAccountProbeSource.SHARED_CREDENTIALS))
+        f.ideProbes = listOf(probe("ide@example.com", HostAccountProbeSource.STATE_DB))
         f.sync()
         assertEquals(2, f.accounts.currentAccounts().size)
         assertNull(f.service.appCliActiveEmail.value)
@@ -106,8 +114,8 @@ class HostAccountServiceTest {
 
     @Test
     fun gracePeriodRetainsRuntimeLabelsUntilDeadline() = withFixture { f ->
-        f.appProbes = listOf(probe("app@example.com", AccountProbeSource.RUNTIME_API))
-        f.ideProbes = listOf(probe("ide@example.com", AccountProbeSource.RUNTIME_API))
+        f.appProbes = listOf(probe("app@example.com", HostAccountProbeSource.RUNTIME_API))
+        f.ideProbes = listOf(probe("ide@example.com", HostAccountProbeSource.RUNTIME_API))
         f.sync()
         f.appProbes = emptyList()
         f.ideProbes = emptyList()
@@ -124,8 +132,8 @@ class HostAccountServiceTest {
 
     @Test
     fun switchPreparationClearsOnlyRequestedHostGrace() = withFixture { f ->
-        f.appProbes = listOf(probe("app@example.com", AccountProbeSource.RUNTIME_API))
-        f.ideProbes = listOf(probe("ide@example.com", AccountProbeSource.RUNTIME_API))
+        f.appProbes = listOf(probe("app@example.com", HostAccountProbeSource.RUNTIME_API))
+        f.ideProbes = listOf(probe("ide@example.com", HostAccountProbeSource.RUNTIME_API))
         f.sync()
         f.appProbes = emptyList()
         f.ideProbes = emptyList()
@@ -143,7 +151,7 @@ class HostAccountServiceTest {
     @Test
     fun switchPreparationRejectsAnOlderProbeAlreadyInFlight() = withFixture { f ->
         val release = CompletableDeferred<Unit>()
-        f.appProbes = listOf(probe("old@example.com", AccountProbeSource.RUNTIME_API))
+        f.appProbes = listOf(probe("old@example.com", HostAccountProbeSource.RUNTIME_API))
         f.beforeIde = { release.await() }
         val pending = f.service.syncHostAccounts()
         f.service.prepareForSwitch(appCli = true, ide = true)
@@ -155,7 +163,7 @@ class HostAccountServiceTest {
         assertEquals(0, f.activeRefreshes)
         assertEquals(1, f.cacheClears)
 
-        f.appProbes = listOf(probe("new@example.com", AccountProbeSource.RUNTIME_API))
+        f.appProbes = listOf(probe("new@example.com", HostAccountProbeSource.RUNTIME_API))
         f.sync()
         assertEquals("new@example.com", f.service.appCliActiveEmail.value)
         assertEquals(listOf("new@example.com"), f.accounts.currentAccounts().map { it.email })
@@ -164,7 +172,7 @@ class HostAccountServiceTest {
     @Test
     fun emptySwitchTargetsDoNotInvalidateCurrentProbe() = withFixture { f ->
         val release = CompletableDeferred<Unit>()
-        f.appProbes = listOf(probe("app@example.com", AccountProbeSource.RUNTIME_API))
+        f.appProbes = listOf(probe("app@example.com", HostAccountProbeSource.RUNTIME_API))
         f.beforeIde = { release.await() }
         val pending = f.service.syncHostAccounts()
         f.service.prepareForSwitch(appCli = false, ide = false)
@@ -180,7 +188,6 @@ class HostAccountServiceTest {
         f.sync()
         assertEquals("/test/app", f.appPath)
         assertEquals("/test/ide", f.idePath)
-        assertEquals(f.expectedCredentials, f.credentials)
     }
 
     @Test
@@ -193,7 +200,7 @@ class HostAccountServiceTest {
         )
         f.accounts.upsertAccount(original).getOrThrow()
         f.token = "test-discovered"
-        f.ideProbes = listOf(probe("IDE@example.com", AccountProbeSource.RUNTIME_API, name = "New", tier = "Pro"))
+        f.ideProbes = listOf(probe("IDE@example.com", HostAccountProbeSource.RUNTIME_API, name = "New", tier = "Pro"))
         f.sync()
         val updated = f.accounts.currentAccounts().single()
         assertEquals(original.id, updated.id)
@@ -207,7 +214,7 @@ class HostAccountServiceTest {
     @Test
     fun missingTokenIsFilledAndRefreshedSilently() = withFixture { f ->
         f.token = "test-discovered"
-        f.appProbes = listOf(probe("app@example.com", AccountProbeSource.RUNTIME_API))
+        f.appProbes = listOf(probe("app@example.com", HostAccountProbeSource.RUNTIME_API))
         f.sync()
         val account = f.accounts.currentAccounts().single()
         assertEquals("test-discovered", account.tokens.refreshToken)
@@ -218,7 +225,7 @@ class HostAccountServiceTest {
 
     @Test
     fun probeFailureDoesNotPublishPartialStateAndNextSyncCanRetry() = withFixture { f ->
-        f.appProbes = listOf(probe("app@example.com", AccountProbeSource.RUNTIME_API))
+        f.appProbes = listOf(probe("app@example.com", HostAccountProbeSource.RUNTIME_API))
         f.beforeIde = { error("test failure") }
         f.sync()
         assertNull(f.service.appCliActiveEmail.value)
@@ -244,7 +251,7 @@ class HostAccountServiceTest {
     fun cancellationRejectsLateProbeResults() = withFixture { f ->
         val release = CompletableDeferred<Unit>()
         f.beforeIde = { withContext(NonCancellable) { release.await() } }
-        f.appProbes = listOf(probe("app@example.com", AccountProbeSource.RUNTIME_API))
+        f.appProbes = listOf(probe("app@example.com", HostAccountProbeSource.RUNTIME_API))
         val sync = f.service.syncHostAccounts()
         sync.cancel()
         release.complete(Unit)
@@ -259,7 +266,7 @@ class HostAccountServiceTest {
         val cancelled = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         f.token = "test-discovered"
-        f.appProbes = listOf(probe("app@example.com", AccountProbeSource.RUNTIME_API))
+        f.appProbes = listOf(probe("app@example.com", HostAccountProbeSource.RUNTIME_API))
         f.onRefresh = {
             try { awaitCancellation() }
             finally { cancelled.complete(Unit); withContext(NonCancellable) { release.await() } }

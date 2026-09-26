@@ -407,12 +407,14 @@ subprojects {
             forbiddenImports.set(listOf(
                 "$applicationPackage.host.ide",
                 "$applicationPackage.host.app",
-                "$applicationPackage.host.extension"
+                "$applicationPackage.host.extension",
+                "$applicationPackage.host.credentials"
             ))
             forbiddenPatterns.set(listOf(
                 "$applicationPackage.host.ide",
                 "$applicationPackage.host.app",
-                "$applicationPackage.host.extension"
+                "$applicationPackage.host.extension",
+                "$applicationPackage.host.credentials"
             ))
         }
         moduleCheck.configure { dependsOn(accountSwitchCheck) }

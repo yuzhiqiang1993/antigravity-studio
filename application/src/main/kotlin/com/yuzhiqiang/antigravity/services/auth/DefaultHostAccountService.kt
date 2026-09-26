@@ -1,11 +1,10 @@
 package com.yuzhiqiang.antigravity.services.auth
 
-import com.yuzhiqiang.antigravity.host.credentials.HostAccountDetector
 import com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService
 import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
 import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
+import com.yuzhiqiang.antigravity.contracts.port.HostAccountProbePort
 import com.yuzhiqiang.antigravity.domain.model.account.*
-import java.io.File
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -16,11 +15,7 @@ class DefaultHostAccountService(
     private val configStore: ConfigRepository,
     private val accountStore: AccountPersistence,
     private val hostActiveState: HostActiveStateHolder,
-    private val credentialsFile: () -> File,
-    private val detectAppCli: suspend (File, String?) -> List<HostAccountDetector.AccountProbeResult>,
-    private val detectIde: suspend (String?) -> List<HostAccountDetector.AccountProbeResult>,
-    private val findRefreshToken: (String) -> String?,
-    private val clearPortCache: () -> Unit,
+    private val probePort: HostAccountProbePort,
     private val refreshAccount: suspend (AccountInfo, Boolean) -> Unit,
     private val refreshActiveAccounts: () -> Unit,
     private val activeAccountsProvider: () -> List<AccountInfo>,
@@ -55,22 +50,20 @@ class DefaultHostAccountService(
                 try {
                     val generation = synchronized(stateLock) { probeGeneration }
                     val customHostPaths = configStore.currentConfig.customHostPaths
-                    val appCliProbes = detectAppCli(
-                        credentialsFile(), customHostPaths["app"]
-                    )
-                    val ideProbes = detectIde(customHostPaths["ide"])
+                    val appCliProbes = probePort.detectAppCliProbes(customHostPaths["app"])
+                    val ideProbes = probePort.detectIdeProbes(customHostPaths["ide"])
                     currentCoroutineContext().ensureActive()
                     val appCliRuntimeProfile = appCliProbes.firstOrNull { probe ->
-                        probe.source == HostAccountDetector.AccountProbeSource.RUNTIME_API
+                        probe.source == HostAccountProbeSource.RUNTIME_API
                     }?.profile
                     val ideRuntimeProfile = ideProbes.firstOrNull { probe ->
-                        probe.source == HostAccountDetector.AccountProbeSource.RUNTIME_API
+                        probe.source == HostAccountProbeSource.RUNTIME_API
                     }?.profile
                     val appCliProfile = appCliRuntimeProfile ?: appCliProbes.firstOrNull { probe ->
-                        probe.source == HostAccountDetector.AccountProbeSource.SHARED_CREDENTIALS
+                        probe.source == HostAccountProbeSource.SHARED_CREDENTIALS
                     }?.profile
                     val ideProfile = ideRuntimeProfile ?: ideProbes.firstOrNull { probe ->
-                        probe.source == HostAccountDetector.AccountProbeSource.STATE_DB
+                        probe.source == HostAccountProbeSource.STATE_DB
                     }?.profile
 
                     val activeChanged = synchronized(stateLock) {
@@ -129,7 +122,7 @@ class DefaultHostAccountService(
                             else -> existing?.profile?.tier ?: AccountTier.FREE
                         }
                         val rt = existing?.tokens?.refreshToken?.takeIf { it.isNotBlank() }
-                            ?: findRefreshToken(ideProfile.email)
+                            ?: probePort.findAvailableRefreshToken(ideProfile.email)
                             ?: ""
 
                         if (existing == null) {
@@ -183,7 +176,7 @@ class DefaultHostAccountService(
                             it.email.equals(appCliProfile.email, ignoreCase = true)
                         }
                         val rt = existing?.tokens?.refreshToken?.takeIf { it.isNotBlank() }
-                            ?: findRefreshToken(appCliProfile.email)
+                            ?: probePort.findAvailableRefreshToken(appCliProfile.email)
                             ?: ""
 
                         if (existing == null) {
@@ -250,7 +243,7 @@ class DefaultHostAccountService(
                 lastIdeActiveMs = 0L
                 lastIdeActiveEmail = null
             }
-            clearPortCache()
+            probePort.clearPortCache()
         }
     }
 

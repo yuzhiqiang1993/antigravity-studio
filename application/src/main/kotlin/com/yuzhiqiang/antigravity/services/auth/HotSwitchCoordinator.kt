@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchCredentialOperations
 import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchHostOperations
 import com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher
 import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
@@ -18,7 +19,7 @@ import kotlinx.coroutines.withContext
  */
 class HotSwitchCoordinator(
     private val accountStore: AccountPersistence,
-    private val officialCredentialsStore: com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore,
+    private val credentialOperations: AccountSwitchCredentialOperations,
     private val customHostPathsProvider: () -> Map<String, String?> = { emptyMap() },
     private val proxyPortProvider: () -> Int? = { null },
     private val googleAuthService: AccountTokenRefresher,
@@ -72,7 +73,7 @@ class HotSwitchCoordinator(
                 val result = withContext(Dispatchers.IO) {
                     AccountSwitchSession(
                         accountStore = accountStore,
-                        officialCredentialsStore = officialCredentialsStore,
+                        credentialOperations = credentialOperations,
                         googleAuthService = googleAuthService,
                         hostOperations = hostOperations
                     ).execute(request)

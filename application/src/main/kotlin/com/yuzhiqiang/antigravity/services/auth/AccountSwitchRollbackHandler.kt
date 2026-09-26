@@ -1,10 +1,7 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchCredentialOperations
 import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchHostOperations
-import com.yuzhiqiang.antigravity.contracts.port.SystemCredentialOperations
-import com.yuzhiqiang.antigravity.host.credentials.StateDbInjector
-import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
-import com.yuzhiqiang.antigravity.host.credentials.SystemCredentialInjector
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -13,8 +10,7 @@ import kotlinx.coroutines.withContext
  * 负责账号切换异常或取消时的回滚与宿主状态恢复。
  */
 internal class AccountSwitchRollbackHandler(
-    private val officialCredentialsStore: OfficialCredentialsStore,
-    private val systemCredentialStore: SystemCredentialOperations = SystemCredentialInjector,
+    private val credentialOperations: AccountSwitchCredentialOperations,
     private val hostOperations: AccountSwitchHostOperations
 ) {
     suspend fun rollbackNonCancellable(
@@ -40,14 +36,31 @@ internal class AccountSwitchRollbackHandler(
         val canRestoreIde = stopLaunchedIdeForRollback(request, changes, errors)
         val canRestoreApp = stopLaunchedAppForRollback(request, changes, errors)
 
-        if (canRestoreIde) {
-            restoreIde(originalState, changes, errors)
+        val snapshot = originalState.snapshot
+        if (canRestoreIde && changes.ideDbWritten && snapshot != null) {
+            credentialOperations.restoreIdeCredentials(snapshot).onFailure {
+                errors.add(it.message ?: "IDE 原账号恢复失败")
+            }
         }
-        if (canRestoreApp) {
-            restoreApp(originalState, changes, errors)
+        if (canRestoreApp && (changes.appDbWritten || changes.jetskiTokenWriteAttempted) && snapshot != null) {
+            credentialOperations.restoreAppCredentials(
+                snapshot = snapshot,
+                jetskiAttempted = changes.jetskiTokenWriteAttempted,
+                appDbAttempted = changes.appDbWritten
+            ).onFailure {
+                errors.add(it.message ?: "App 原账号恢复失败")
+            }
         }
-        restoreSystemCredential(originalState, changes, errors)
-        restoreSharedCredentials(originalState, changes, errors)
+        if (changes.systemCredentialWriteAttempted && snapshot != null) {
+            credentialOperations.restoreSystemCredentials(snapshot).onFailure {
+                errors.add("系统安全凭据恢复失败")
+            }
+        }
+        if (changes.sharedCredentialsWriteAttempted && snapshot != null) {
+            credentialOperations.restoreSharedCredentials(snapshot).onFailure {
+                errors.add("App & CLI 共享凭据恢复失败")
+            }
+        }
 
         ensureOriginalHostsRunning(request, ideWasRunning, appWasRunning, errors)
         if (changes.vsCodeTerminated && !hostOperations.isVsCodeRunning()) {
@@ -86,69 +99,6 @@ internal class AccountSwitchRollbackHandler(
         }
         errors.add("无法停止已重新启动的 App")
         return false
-    }
-
-    private fun restoreIde(
-        originalState: OriginalState,
-        changes: AppliedChanges,
-        errors: MutableList<String>
-    ) {
-        if (!changes.ideDbWritten) {
-            return
-        }
-        val snapshot = originalState.ideSnapshot
-        if (snapshot == null || !StateDbInjector.restore(snapshot)) {
-            errors.add("IDE 原账号恢复失败")
-        }
-    }
-
-    private fun restoreApp(
-        originalState: OriginalState,
-        changes: AppliedChanges,
-        errors: MutableList<String>
-    ) {
-        if (changes.appDbWritten) {
-            val snapshot = originalState.appDbSnapshot
-            if (snapshot == null || !StateDbInjector.restore(snapshot)) {
-                errors.add("App 原账号数据库恢复失败")
-            }
-        }
-
-        if (changes.jetskiTokenWriteAttempted) {
-            val snapshot = originalState.jetskiTokenSnapshot
-            if (snapshot == null || !AccountSwitchCredentialApplier.restoreFileSnapshot(snapshot)) {
-                errors.add("App 原 jetski 凭据文件恢复失败")
-            }
-        }
-
-    }
-
-    private fun restoreSystemCredential(
-        originalState: OriginalState,
-        changes: AppliedChanges,
-        errors: MutableList<String>
-    ) {
-        if (!changes.systemCredentialWriteAttempted) {
-            return
-        }
-        val snapshot = originalState.systemCredentialSnapshot
-        if (snapshot == null || systemCredentialStore.restore(snapshot).isFailure) {
-            errors.add("系统安全凭据恢复失败")
-        }
-    }
-
-    private fun restoreSharedCredentials(
-        originalState: OriginalState,
-        changes: AppliedChanges,
-        errors: MutableList<String>
-    ) {
-        if (changes.sharedCredentialsWriteAttempted) {
-            val snapshot = originalState.sharedCredentialsSnapshot
-            if (snapshot == null || !officialCredentialsStore.restoreSnapshot(snapshot)) {
-                errors.add("App & CLI 共享凭据恢复失败")
-            }
-        }
-
     }
 
     private suspend fun ensureOriginalHostsRunning(
