@@ -15,16 +15,18 @@ import kotlinx.coroutines.delay
  */
 internal class AccountSwitchSession(
     private val accountStore: AccountStore,
+    private val officialCredentialsStore: com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore,
     private val googleAuthService: GoogleAuthService = GoogleAuthService(),
     private val systemCredentialStore: SystemCredentialStore = SystemCredentialInjector
 ) {
     private val credentialApplier = AccountSwitchCredentialApplier(
         accountStore,
+        officialCredentialsStore,
         googleAuthService::refreshAccessToken,
         systemCredentialStore
     )
-    private val verifier = AccountSwitchVerifier(accountStore)
-    private val rollbackHandler = AccountSwitchRollbackHandler(accountStore, systemCredentialStore)
+    private val verifier = AccountSwitchVerifier(officialCredentialsStore)
+    private val rollbackHandler = AccountSwitchRollbackHandler(officialCredentialsStore, systemCredentialStore)
 
     private fun log(stage: String, message: String) {
         AppLog.i("Auth/Switch") { "[$stage] $message" }

@@ -86,6 +86,7 @@ val engineModule = module {
         )
     }
     single { AccountStore() }
+    single { com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore() }
     single<com.yuzhiqiang.antigravity.contracts.app.account.AccountRepository> { get<AccountStore>() }
     single { UsageRepository() }
     single {
@@ -150,7 +151,7 @@ val engineModule = module {
     }
     single<com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService> {
         val auth = get<GoogleAuthService>()
-        val credentials = com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore()
+        val credentials = get<com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore>()
         com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager(
             accountStore = get(),
             refreshTokens = auth::refreshAccessToken,
@@ -167,6 +168,7 @@ val engineModule = module {
         val proxy = get<LocalProxyServer>()
         com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator(
             accountStore = get(),
+            officialCredentialsStore = get(),
             customHostPathsProvider = { config.currentConfig.customHostPaths },
             proxyPortProvider = { proxy.actualPort.value },
             googleAuthService = get()

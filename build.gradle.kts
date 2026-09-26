@@ -297,6 +297,7 @@ subprojects {
                 "$applicationPackage.network.PlatformNetworkConfig",
                 "$applicationPackage.network.StudioHttpClientFactory",
                 "$applicationPackage.data.storage.AccountStore",
+                "$applicationPackage.data.storage.OfficialCredentialsStore",
                 "$applicationPackage.data.storage.ConfigStore",
                 "$applicationPackage.contracts.port",
                 "$applicationPackage.services.activity",

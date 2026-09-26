@@ -25,10 +25,10 @@ import java.util.regex.Pattern
  *
  * 该类只负责外部凭据文件，不持有 Studio 账号列表状态；账号状态仍由 [AccountStore] 管理。
  */
-internal class OfficialCredentialsStore(
+class OfficialCredentialsStore(
     private val customRootDir: File? = null
 ) {
-    internal data class Snapshot(
+    data class Snapshot(
         val files: List<FileSnapshot>
     ) : AutoCloseable {
         override fun close() {
@@ -36,7 +36,7 @@ internal class OfficialCredentialsStore(
         }
     }
 
-    internal data class FileSnapshot(
+    data class FileSnapshot(
         val file: File,
         val existed: Boolean,
         val originalBytes: ByteArray

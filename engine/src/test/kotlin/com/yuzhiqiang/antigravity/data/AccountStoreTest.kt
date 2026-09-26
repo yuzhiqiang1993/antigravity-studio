@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.data
 
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore
 import com.yuzhiqiang.antigravity.data.storage.AccountStoreData
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
@@ -16,6 +17,7 @@ class AccountStoreTest {
 
     private lateinit var tempDir: File
     private lateinit var accountStore: AccountStore
+    private lateinit var credentials: OfficialCredentialsStore
 
     @BeforeTest
     fun setUp() {
@@ -24,6 +26,7 @@ class AccountStoreTest {
             mkdirs()
         }
         accountStore = AccountStore(customRootDir = tempDir)
+        credentials = OfficialCredentialsStore(customRootDir = tempDir)
     }
 
     @AfterTest
@@ -270,16 +273,16 @@ class AccountStoreTest {
         val originalBytes = byteArrayOf(0x7B, 0x0A, 0x20, 0x7D)
         credentialFile.parentFile.mkdirs()
         credentialFile.writeBytes(originalBytes)
-        val snapshot = accountStore.captureOfficialCredentialsSnapshot().getOrThrow()
+        val snapshot = credentials.captureSnapshot().getOrThrow()
         val account = AccountInfo(
             id = "acc_credentials",
             profile = AccountProfile("credentials@example.com"),
             tokens = OAuthTokens("access", "refresh", 3_000L, idToken = "id-token")
         )
 
-        assertTrue(accountStore.syncToOfficialCredentials(account, snapshot))
+        assertTrue(credentials.sync(account, snapshot))
         assertTrue(credentialFile.readText().contains("credentials@example.com"))
-        assertTrue(accountStore.restoreOfficialCredentialsSnapshot(snapshot))
+        assertTrue(credentials.restoreSnapshot(snapshot))
         assertContentEquals(originalBytes, credentialFile.readBytes())
     }
 
@@ -294,7 +297,7 @@ class AccountStoreTest {
         officialFile.writeText("{\"marker\":\"official\"}")
         val officialBytes = officialFile.readBytes()
         val mirrorBytes = existingMirror.readBytes()
-        val snapshot = accountStore.captureOfficialCredentialsSnapshot(
+        val snapshot = credentials.captureSnapshot(
             listOf(officialFile, existingMirror, newMirror, File(existingMirror.absolutePath))
         ).getOrThrow()
         val account = AccountInfo(
@@ -304,11 +307,11 @@ class AccountStoreTest {
         )
 
         assertEquals(3, snapshot.files.size)
-        assertTrue(accountStore.syncToOfficialCredentials(account, snapshot))
+        assertTrue(credentials.sync(account, snapshot))
         snapshot.files.forEach { fileSnapshot ->
             assertTrue(fileSnapshot.file.readText().contains("credentials@example.com"))
         }
-        assertTrue(accountStore.restoreOfficialCredentialsSnapshot(snapshot))
+        assertTrue(credentials.restoreSnapshot(snapshot))
         assertContentEquals(officialBytes, officialFile.readBytes())
         assertContentEquals(mirrorBytes, existingMirror.readBytes())
         assertFalse(newMirror.exists())
@@ -319,16 +322,16 @@ class AccountStoreTest {
     fun testOfficialCredentialSnapshotDeletesNewFileOnRollback() {
         val credentialFile = accountStore.officialCredentialsFile()
         assertFalse(credentialFile.exists())
-        val snapshot = accountStore.captureOfficialCredentialsSnapshot().getOrThrow()
+        val snapshot = credentials.captureSnapshot().getOrThrow()
         val account = AccountInfo(
             id = "acc_credentials",
             profile = AccountProfile("credentials@example.com"),
             tokens = OAuthTokens("access", "refresh", 3_000L)
         )
 
-        assertTrue(accountStore.syncToOfficialCredentials(account, snapshot))
+        assertTrue(credentials.sync(account, snapshot))
         assertTrue(credentialFile.exists())
-        assertTrue(accountStore.restoreOfficialCredentialsSnapshot(snapshot))
+        assertTrue(credentials.restoreSnapshot(snapshot))
         assertFalse(credentialFile.exists())
     }
 

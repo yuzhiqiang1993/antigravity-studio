@@ -22,6 +22,7 @@ import java.util.TimeZone
  */
 internal class AccountSwitchCredentialApplier(
     private val accountStore: AccountStore,
+    private val officialCredentialsStore: OfficialCredentialsStore,
     private val tokenRefresher: suspend (String) -> Result<OAuthTokens>,
     private val systemCredentialStore: SystemCredentialStore = SystemCredentialInjector
 ) {
@@ -46,7 +47,7 @@ internal class AccountSwitchCredentialApplier(
         var systemCredentialSnapshot: SystemCredentialSnapshot? = null
         return try {
             if (request.applyToAppCli) {
-                sharedCredentialsSnapshot = accountStore.captureOfficialCredentialsSnapshot().getOrThrow()
+                sharedCredentialsSnapshot = officialCredentialsStore.captureSnapshot().getOrThrow()
                 jetskiTokenSnapshot = captureFileSnapshot(resolveJetskiStandaloneTokenFile())
                 systemCredentialSnapshot = systemCredentialStore.capture().getOrNull()
             }
@@ -137,7 +138,7 @@ internal class AccountSwitchCredentialApplier(
             ?: throw IllegalStateException("App & CLI 共享 OAuth 凭据快照缺失")
         changes.sharedCredentialsWriteAttempted = true
         requireStep(
-            accountStore.syncToOfficialCredentials(targetAccount, credentialSnapshot),
+            officialCredentialsStore.sync(targetAccount, credentialSnapshot),
             "App & CLI 共享 OAuth 凭据文件写入失败"
         )
         changes.sharedCredentialsWritten = true

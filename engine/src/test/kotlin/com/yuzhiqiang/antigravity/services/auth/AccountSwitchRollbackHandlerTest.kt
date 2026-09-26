@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.services.auth
 
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
 class AccountSwitchRollbackHandlerTest {
 
     private lateinit var tempDir: File
-    private lateinit var accountStore: AccountStore
+    private lateinit var credentials: OfficialCredentialsStore
 
     @BeforeTest
     fun setUp() {
@@ -24,7 +24,7 @@ class AccountSwitchRollbackHandlerTest {
             delete()
             mkdirs()
         }
-        accountStore = AccountStore(customRootDir = tempDir)
+        credentials = OfficialCredentialsStore(customRootDir = tempDir)
     }
 
     @AfterTest
@@ -33,10 +33,41 @@ class AccountSwitchRollbackHandlerTest {
     }
 
     @Test
+    fun restoresSharedCredentialsWithoutAnAccountRepository() = runBlocking {
+        val file = credentials.primaryFile()
+        val bytes = byteArrayOf(123, 10, 32, 125)
+        file.writeBytes(bytes)
+        val snapshot = credentials.captureSnapshot().getOrThrow()
+        try {
+            file.writeText("replacement")
+            val handler = AccountSwitchRollbackHandler(credentials, FakeSystemCredentialStore())
+            val errors = handler.rollbackNonCancellable(
+                request(), originalState(SystemCredentialSnapshot.NoOp).copy(sharedCredentialsSnapshot = snapshot),
+                false, false, AppliedChanges(sharedCredentialsWriteAttempted = true)
+            )
+            assertTrue(errors.isEmpty())
+            kotlin.test.assertContentEquals(bytes, file.readBytes())
+        } finally {
+            snapshot.close()
+        }
+        assertTrue(snapshot.files.all { it.originalBytes.all { byte -> byte == 0.toByte() } })
+    }
+
+    @Test
+    fun missingSharedSnapshotReportsIncompleteRollback() = runBlocking {
+        val handler = AccountSwitchRollbackHandler(credentials, FakeSystemCredentialStore())
+        val errors = handler.rollbackNonCancellable(
+            request(), originalState(SystemCredentialSnapshot.NoOp),
+            false, false, AppliedChanges(sharedCredentialsWriteAttempted = true)
+        )
+        assertEquals(listOf("App & CLI 共享凭据恢复失败"), errors)
+    }
+
+    @Test
     fun restoresSystemCredentialAfterMutationAttempt() = runBlocking {
         val snapshot = SystemCredentialSnapshot.Absent(SystemCredentialBackend.MACOS_KEYCHAIN)
         val store = FakeSystemCredentialStore()
-        val handler = AccountSwitchRollbackHandler(accountStore, store)
+        val handler = AccountSwitchRollbackHandler(credentials, store)
 
         val errors = handler.rollbackNonCancellable(
             request = request(),
@@ -54,7 +85,7 @@ class AccountSwitchRollbackHandlerTest {
     fun reportsSystemCredentialRestoreFailureWithoutStoppingOtherRollback() = runBlocking {
         val snapshot = SystemCredentialSnapshot.Absent(SystemCredentialBackend.MACOS_KEYCHAIN)
         val store = FakeSystemCredentialStore(restoreFailure = IllegalStateException("restore failed"))
-        val handler = AccountSwitchRollbackHandler(accountStore, store)
+        val handler = AccountSwitchRollbackHandler(credentials, store)
 
         val errors = handler.rollbackNonCancellable(
             request = request(),

@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.services.auth
 
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchTargetStatus
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
@@ -206,7 +206,7 @@ class AccountSwitchVerificationPolicyTest {
                 proxyPort = null,
                 progressCallback = null
             )
-            val report = AccountSwitchVerifier(AccountStore(customRootDir = tempDir)).buildReport(
+            val report = AccountSwitchVerifier(OfficialCredentialsStore(customRootDir = tempDir)).buildReport(
                 request = request,
                 ideWasRunning = true,
                 appWasRunning = true,

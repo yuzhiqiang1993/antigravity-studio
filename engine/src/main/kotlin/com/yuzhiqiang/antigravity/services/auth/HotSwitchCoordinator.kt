@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
  */
 class HotSwitchCoordinator(
     private val accountStore: AccountStore,
+    private val officialCredentialsStore: com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore,
     private val customHostPathsProvider: () -> Map<String, String?> = { emptyMap() },
     private val proxyPortProvider: () -> Int? = { null },
     private val googleAuthService: GoogleAuthService
@@ -68,6 +69,7 @@ class HotSwitchCoordinator(
                 val result = withContext(Dispatchers.IO) {
                     AccountSwitchSession(
                         accountStore = accountStore,
+                        officialCredentialsStore = officialCredentialsStore,
                         googleAuthService = googleAuthService
                     ).execute(request)
                 }

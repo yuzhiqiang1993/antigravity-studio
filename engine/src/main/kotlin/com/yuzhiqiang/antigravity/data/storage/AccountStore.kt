@@ -41,7 +41,7 @@ data class ActiveAccountSnapshot(
 
 /**
  * Studio 账号状态持久化存储器。
- * 官方 OAuth 凭据文件由 [OfficialCredentialsStore] 独立管理，本类只提供事务门面。
+ * 官方 OAuth 凭据文件由 [OfficialCredentialsStore] 独立管理，本类仅在加载时读取外部账号。
  */
 class AccountStore(
     private val customRootDir: File? = null
@@ -568,27 +568,6 @@ class AccountStore(
      * 尝试从官方 OAuth 凭据文件导入激活账号。
      */
     fun importOfficialCredentials(): AccountInfo? = officialCredentialsStore.importAccount()
-
-    /**
-     * 同步当前激活账号至 App 与 CLI 共用的官方 OAuth 凭据文件。
-     */
-    internal fun syncToOfficialCredentials(
-        account: AccountInfo,
-        snapshot: OfficialCredentialsStore.Snapshot
-    ): Boolean = officialCredentialsStore.sync(account, snapshot)
-
-    /**
-     * 捕获官方 OAuth 凭据文件的原始字节，供切换失败时回滚。
-     */
-    internal fun captureOfficialCredentialsSnapshot(
-        targetFiles: List<File>? = null
-    ): Result<OfficialCredentialsStore.Snapshot> = officialCredentialsStore.captureSnapshot(targetFiles)
-
-    /**
-     * 恢复官方 OAuth 凭据文件快照。
-     */
-    internal fun restoreOfficialCredentialsSnapshot(snapshot: OfficialCredentialsStore.Snapshot): Boolean =
-        officialCredentialsStore.restoreSnapshot(snapshot)
 
     fun officialCredentialsFile(): File = officialCredentialsStore.primaryFile()
 

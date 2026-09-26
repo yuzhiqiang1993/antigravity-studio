@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.services.auth
 
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore
 import com.yuzhiqiang.antigravity.host.app.AppHostManager
 import com.yuzhiqiang.antigravity.host.ide.IdeHostManager
 import kotlinx.coroutines.NonCancellable
@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
  * 负责账号切换异常或取消时的回滚与宿主状态恢复。
  */
 internal class AccountSwitchRollbackHandler(
-    private val accountStore: AccountStore,
+    private val officialCredentialsStore: OfficialCredentialsStore,
     private val systemCredentialStore: SystemCredentialStore = SystemCredentialInjector
 ) {
     suspend fun rollbackNonCancellable(
@@ -141,7 +141,7 @@ internal class AccountSwitchRollbackHandler(
     ) {
         if (changes.sharedCredentialsWriteAttempted) {
             val snapshot = originalState.sharedCredentialsSnapshot
-            if (snapshot == null || !accountStore.restoreOfficialCredentialsSnapshot(snapshot)) {
+            if (snapshot == null || !officialCredentialsStore.restoreSnapshot(snapshot)) {
                 errors.add("App & CLI 共享凭据恢复失败")
             }
         }

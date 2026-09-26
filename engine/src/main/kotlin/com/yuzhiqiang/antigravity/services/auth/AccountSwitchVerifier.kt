@@ -3,7 +3,7 @@ package com.yuzhiqiang.antigravity.services.auth
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchTargetStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchTargetResult
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchReport
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.host.app.AppHostManager
 import com.yuzhiqiang.antigravity.host.ide.IdeHostManager
@@ -18,7 +18,7 @@ import java.io.File
  * 负责账号切换后的生效状态验证与多目标检测报告生成。
  */
 internal class AccountSwitchVerifier(
-    private val accountStore: AccountStore
+    private val officialCredentialsStore: OfficialCredentialsStore
 ) {
     private fun log(stage: String, message: String) {
         AppLog.i("Auth/Switch") { "[$stage] $message" }
@@ -47,7 +47,7 @@ internal class AccountSwitchVerifier(
             }
             if (request.applyToAppCli) {
                 appObservations = HostAccountDetector.detectAppCliAccountProbes(
-                    credentialsFile = accountStore.officialCredentialsFile(),
+                    credentialsFile = officialCredentialsStore.primaryFile(),
                     installationPath = request.appInstallationPath
                 ).toObservations(
                     configuredSource = HostAccountDetector.AccountProbeSource.SHARED_CREDENTIALS
@@ -65,7 +65,7 @@ internal class AccountSwitchVerifier(
                 ideObservations = ideObservations,
                 appObservations = appObservations,
                 sharedCredentialTokenMatches = credentialRefreshTokenMatches(
-                    accountStore.officialCredentialsFile(),
+                    officialCredentialsStore.primaryFile(),
                     request.targetAccount
                 ),
                 changes = changes

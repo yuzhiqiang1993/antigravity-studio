@@ -49,8 +49,9 @@ class SensitiveStoragePermissionsTest {
         accountStore.upsertAccount(account).getOrThrow()
         assertOwnerOnly(tempDir.resolve("accounts.v1.json"))
 
-        accountStore.captureOfficialCredentialsSnapshot().getOrThrow().use { snapshot ->
-            assertTrue(accountStore.syncToOfficialCredentials(account, snapshot))
+        val credentials = OfficialCredentialsStore(root)
+        credentials.captureSnapshot().getOrThrow().use { snapshot ->
+            assertTrue(credentials.sync(account, snapshot))
         }
         assertOwnerOnly(accountStore.officialCredentialsFile().toPath())
     }
