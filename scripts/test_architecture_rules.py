@@ -379,6 +379,10 @@ gradle.projectsEvaluated {
         self.assertFalse(any(item.startswith(("io.ktor:ktor-server-", "androidx.compose."))
                              for item in components))
 
+    def test_data_has_a_runtime_http_engine(self):
+        self.assertTrue(any(item.startswith("io.ktor:ktor-client-okhttp-jvm:")
+                            for item in self.classpaths[":data:runtimeClasspath"]))
+
     def test_engine_production_does_not_pull_ui_or_test_only_clients(self):
         components = self.classpaths[":engine:runtimeClasspath"]
         forbidden = ("project :ui", "project :desktopApp", "org.jetbrains.compose.", "androidx.compose.",
