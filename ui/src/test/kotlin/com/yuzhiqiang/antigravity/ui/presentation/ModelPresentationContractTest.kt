@@ -94,6 +94,131 @@ class ModelPresentationContractTest {
     }
 
     @Test
+    fun olderProbeCannotOverwriteNewerProbeForTheSameBinding() = runBlocking<Unit> {
+        withPage { service, page, _ ->
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            service.probe = { p, _, _ ->
+                if (p.name == "Old") {
+                    entered.complete(Unit)
+                    release.await()
+                    ModelConnectionResult(false, error = "old failure")
+                } else ModelConnectionResult(true, 12)
+            }
+            val old = page.testSingleModel(binding, provider.copy(name = "Old"))
+            withTimeout(3000) { entered.await() }
+            val newer = page.testSingleModel(binding, provider.copy(name = "New"))
+            withTimeout(3000) { newer.join() }
+            assertEquals(ModelTestStatusKind.SUCCESS, page.modelTestStatuses.value["b"]?.status)
+            val notice = UiEventBus.notice.value
+            release.complete(Unit)
+            withTimeout(3000) { old.join() }
+            assertEquals(12L, page.modelTestStatuses.value["b"]?.latencyMs)
+            assertSame(notice, UiEventBus.notice.value)
+        }
+    }
+
+    @Test
+    fun thrownProbeFailureBecomesErrorAndBatchStillCompletes() = runBlocking<Unit> {
+        withPage { service, page, _ ->
+            service.probe = { _, _, _ -> error("probe failed") }
+            page.testSingleModel(binding, provider).join()
+            assertEquals(ModelTestStatusKind.ERROR, page.modelTestStatuses.value["b"]?.status)
+            assertEquals("probe failed", page.modelTestStatuses.value["b"]?.error)
+            service.config.value = service.config.value.copy(
+                providers = listOf(provider),
+                providerModelBindings = listOf(binding.copy(bindingId = "batch"))
+            )
+            val entered = CompletableDeferred<Unit>()
+            service.probe = { _, _, _ -> entered.complete(Unit); error("batch failed") }
+            page.testProviderModels(provider.id)
+            withTimeout(3000) { entered.await() }
+            withTimeout(3000) { page.providerTestingIds.first { it.isEmpty() } }
+            assertEquals(ModelTestStatusKind.ERROR, page.modelTestStatuses.value["batch"]?.status)
+            assertEquals("batch failed", page.modelTestStatuses.value["batch"]?.error)
+        }
+    }
+
+    @Test
+    fun batchLimitsConcurrencyAndRejectsDuplicateProviderRequests() = runBlocking<Unit> {
+        withPage { service, page, _ ->
+            val bindings = (1..5).map { binding.copy(bindingId = "b-$it", providerModelId = "upstream-$it") }
+            service.config.value = service.config.value.copy(providers = listOf(provider), providerModelBindings = bindings)
+            val entered = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+            val release = CompletableDeferred<Unit>()
+            val active = java.util.concurrent.atomic.AtomicInteger()
+            val maximum = java.util.concurrent.atomic.AtomicInteger()
+            val calls = java.util.concurrent.atomic.AtomicInteger()
+            service.probe = { _, _, _ ->
+                calls.incrementAndGet()
+                val count = active.incrementAndGet()
+                maximum.updateAndGet { maxOf(it, count) }
+                try {
+                    entered.send(Unit)
+                    release.await()
+                    ModelConnectionResult(true)
+                } finally {
+                    active.decrementAndGet()
+                }
+            }
+            val batch = page.testProviderModels(provider.id)!!
+            repeat(3) { withTimeout(3000) { entered.receive() } }
+            assertTrue(entered.tryReceive().isFailure)
+            page.testProviderModels(provider.id)!!.join()
+            assertEquals(3, calls.get())
+            release.complete(Unit)
+            withTimeout(3000) { batch.join() }
+            assertEquals(5, calls.get())
+            assertEquals(3, maximum.get())
+            assertTrue(page.providerTestingIds.value.isEmpty())
+            assertTrue(page.modelTestStatuses.value.values.all { it.status == ModelTestStatusKind.SUCCESS })
+        }
+    }
+
+    @Test
+    fun cancelledBatchChildPropagatesWithoutFailureNotice() = runBlocking<Unit> {
+        withPage { service, page, _ ->
+            service.config.value = service.config.value.copy(providers = listOf(provider), providerModelBindings = listOf(binding))
+            service.probe = { _, _, _ -> throw CancellationException() }
+            val batch = page.testProviderModels(provider.id)!!
+            withTimeout(3000) { batch.join() }
+            assertTrue(batch.isCancelled)
+            assertTrue(page.providerTestingIds.value.isEmpty())
+            assertTrue(page.modelTestStatuses.value.isEmpty())
+            assertNull(UiEventBus.notice.value)
+        }
+    }
+
+    @Test
+    fun cancelledProbeClearsPendingWithoutPublishingAnError() = runBlocking<Unit> {
+        withPage { service, page, scope ->
+            val entered = CompletableDeferred<Unit>()
+            service.probe = { _, _, _ -> entered.complete(Unit); awaitCancellation() }
+            page.testSingleModel(binding, provider)
+            withTimeout(3000) { entered.await() }
+            scope.coroutineContext[Job]!!.cancelAndJoin()
+            assertTrue(page.modelTestStatuses.value.isEmpty())
+            assertNull(UiEventBus.notice.value)
+        }
+    }
+
+    @Test
+    fun cancelledBatchClearsProviderBusyAndPendingModels() = runBlocking<Unit> {
+        withPage { service, page, scope ->
+            service.config.value = service.config.value.copy(providers = listOf(provider), providerModelBindings = listOf(binding))
+            val entered = CompletableDeferred<Unit>()
+            service.probe = { _, _, _ -> entered.complete(Unit); awaitCancellation() }
+            page.testProviderModels(provider.id)
+            withTimeout(3000) { entered.await() }
+            assertEquals(setOf(provider.id), page.providerTestingIds.value)
+            scope.coroutineContext[Job]!!.cancelAndJoin()
+            assertTrue(page.providerTestingIds.value.isEmpty())
+            assertTrue(page.modelTestStatuses.value.isEmpty())
+            assertNull(UiEventBus.notice.value)
+        }
+    }
+
+    @Test
     fun singleModelProbeUsesUpstreamIdAndImageCapability() = runBlocking<Unit> {
         withPage { service, page, _ ->
             val request = CompletableDeferred<Triple<Provider, String, Boolean>>()

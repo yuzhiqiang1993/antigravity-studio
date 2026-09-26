@@ -3,6 +3,10 @@ package com.yuzhiqiang.antigravity.ui.presentation
 import com.yuzhiqiang.antigravity.domain.model.*
 import com.yuzhiqiang.antigravity.contracts.app.models.ModelService
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -10,9 +14,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.sync.withLock
 
 enum class ModelTestStatusKind {
@@ -22,7 +30,8 @@ enum class ModelTestStatusKind {
 data class ModelTestStatus(
     val status: ModelTestStatusKind,
     val latencyMs: Long? = null,
-    val error: String? = null
+    val error: String? = null,
+    internal val requestId: Long = 0
 )
 
 /**
@@ -35,6 +44,7 @@ class ProviderModelDelegate(
     val service: ModelService
 ) {
     private val fetchMutex = Mutex()
+    private val probeSequence = AtomicLong()
     val config get() = service.config
     val accounts get() = service.accounts
 
@@ -151,97 +161,102 @@ class ProviderModelDelegate(
     }
 
     private suspend fun probe(provider: Provider, binding: ProviderModelBinding): ModelConnectionResult =
-        service.testModel(
-            provider, binding.providerModelId,
-            imageOnly = ModelRole.IMAGE_GENERATION in binding.capabilities.roles && ModelRole.AGENT !in binding.capabilities.roles
-        )
+        try {
+            service.testModel(
+                provider, binding.providerModelId,
+                imageOnly = ModelRole.IMAGE_GENERATION in binding.capabilities.roles && ModelRole.AGENT !in binding.capabilities.roles
+            ).also { currentCoroutineContext().ensureActive() }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            ModelConnectionResult(false, error = error.message ?: s.commonUnknown)
+        }
 
-    fun testSingleModel(binding: ProviderModelBinding, provider: Provider) {
-        scope.launch(Dispatchers.IO) {
-            modelTestStatusesFlow.update { current ->
-                current + (binding.bindingId to ModelTestStatus(ModelTestStatusKind.PENDING))
-            }
+    private fun ModelConnectionResult.toStatus() = if (success) {
+        ModelTestStatus(ModelTestStatusKind.SUCCESS, latencyMs = latencyMs)
+    } else {
+        ModelTestStatus(ModelTestStatusKind.ERROR, error = error ?: "HTTP $statusCode")
+    }
 
-            val result = probe(provider, binding)
-            val finalStatus = if (result.success) {
-                showNotice(
-                    s.modelsModelTestSuccess(binding.effectiveName, result.latencyMs),
-                    NoticeKind.SUCCESS
-                )
-                ModelTestStatus(
-                    status = ModelTestStatusKind.SUCCESS,
-                    latencyMs = result.latencyMs
-                )
-            } else {
-                showNotice(
-                    s.modelsModelTestFailed(
-                        binding.effectiveName,
-                        result.error ?: result.statusCode.toString()
-                    ),
-                    NoticeKind.ERROR
-                )
-                ModelTestStatus(
-                    status = ModelTestStatusKind.ERROR,
-                    error = result.error ?: "HTTP ${result.statusCode}"
-                )
-            }
-            modelTestStatusesFlow.update { current ->
-                current + (binding.bindingId to finalStatus)
-            }
+    // Distinct revisions prevent StateFlow equality from retaining an older pending object.
+    private fun pendingStatus() = ModelTestStatus(ModelTestStatusKind.PENDING, requestId = probeSequence.incrementAndGet())
+
+    // Each pending object belongs to one request, including overlapping single/batch tests.
+    private fun publishResult(id: String, pending: ModelTestStatus, result: ModelConnectionResult): Boolean {
+        val status = result.toStatus()
+        val updated = modelTestStatusesFlow.updateAndGet { current ->
+            if (current[id] === pending) current + (id to status) else current
+        }
+        return updated[id] === status
+    }
+
+    private fun clearPending(pending: Map<String, ModelTestStatus>) {
+        modelTestStatusesFlow.update { current ->
+            current.filterNot { (id, status) -> pending[id] === status }
         }
     }
 
-    fun testProviderModels(providerId: String) {
-        val current = service.config.value
-        val provider = current.providers.find { it.id == providerId } ?: return
-        val models = current.providerModelBindings.filter { it.providerConfigId == providerId }
-        if (models.isEmpty()) return
-
-        scope.launch(Dispatchers.IO) {
-            providerTestingIdsFlow.update { it + providerId }
-            modelTestStatusesFlow.update { current ->
-                current + models.associate { it.bindingId to ModelTestStatus(ModelTestStatusKind.PENDING) }
-            }
-
-            var successCount = 0
-            val countMutex = Mutex()
-            val semaphore = kotlinx.coroutines.sync.Semaphore(3)
-            val jobs = models.map { model ->
-                launch {
-                    semaphore.acquire()
-                    try {
-                        val result = probe(provider, model)
-                        val status = if (result.success) {
-                            countMutex.withLock { successCount++ }
-                            ModelTestStatus(
-                                status = ModelTestStatusKind.SUCCESS,
-                                latencyMs = result.latencyMs
-                            )
-                        } else {
-                            ModelTestStatus(
-                                status = ModelTestStatusKind.ERROR,
-                                error = result.error ?: "HTTP ${result.statusCode}"
-                            )
-                        }
-                        modelTestStatusesFlow.update { it + (model.bindingId to status) }
-                    } finally {
-                        semaphore.release()
-                    }
+    fun testSingleModel(binding: ProviderModelBinding, provider: Provider): Job = scope.launch(Dispatchers.IO) {
+        val pending = pendingStatus()
+        modelTestStatusesFlow.update { it + (binding.bindingId to pending) }
+        try {
+            val result = probe(provider, binding)
+            if (publishResult(binding.bindingId, pending, result)) {
+                if (result.success) {
+                    showNotice(s.modelsModelTestSuccess(binding.effectiveName, result.latencyMs), NoticeKind.SUCCESS)
+                } else {
+                    showNotice(
+                        s.modelsModelTestFailed(binding.effectiveName, result.error ?: result.statusCode.toString()),
+                        NoticeKind.ERROR
+                    )
                 }
             }
-            jobs.forEach { it.join() }
-            providerTestingIdsFlow.update { it - providerId }
-
-            val total = models.size
-            if (successCount == total) {
-                showNotice(s.modelsBatchTestSuccess(successCount, total), NoticeKind.SUCCESS)
-            } else {
-                showNotice(
-                    s.modelsBatchTestPartial(successCount, total, total - successCount),
-                    NoticeKind.ERROR
-                )
-            }
+        } finally {
+            clearPending(mapOf(binding.bindingId to pending))
         }
     }
 
+    private fun claimProviderTest(providerId: String): Boolean {
+        while (true) {
+            val current = providerTestingIdsFlow.value
+            if (providerId in current) return false
+            if (providerTestingIdsFlow.compareAndSet(current, current + providerId)) return true
+        }
+    }
+
+    fun testProviderModels(providerId: String): Job? {
+        val current = service.config.value
+        val provider = current.providers.find { it.id == providerId } ?: return null
+        val models = current.providerModelBindings.filter { it.providerConfigId == providerId }
+        if (models.isEmpty()) return null
+
+        return scope.launch(Dispatchers.IO) {
+            if (!claimProviderTest(providerId)) return@launch
+            val pending = models.associate { it.bindingId to pendingStatus() }
+            try {
+                modelTestStatusesFlow.update { it + pending }
+                val semaphore = Semaphore(3)
+                val results = models.map { model ->
+                    async {
+                        semaphore.withPermit {
+                            val result = probe(provider, model)
+                            publishResult(model.bindingId, pending.getValue(model.bindingId), result)
+                            result
+                        }
+                    }
+                }.awaitAll()
+                val successCount = results.count { it.success }
+                val total = models.size
+                if (successCount == total) {
+                    showNotice(s.modelsBatchTestSuccess(successCount, total), NoticeKind.SUCCESS)
+                } else {
+                    showNotice(s.modelsBatchTestPartial(successCount, total, total - successCount), NoticeKind.ERROR)
+                }
+            } finally {
+                clearPending(pending)
+                providerTestingIdsFlow.update { it - providerId }
+            }
+        }
+    }
 }

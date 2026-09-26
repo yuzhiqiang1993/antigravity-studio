@@ -25,4 +25,3 @@ data class DiscoveredModelInfo(
     val reasoningMappings: Map<ReasoningLevel, ReasoningMapping> = emptyMap(),
     val rawExtra: Map<String, String> = emptyMap()
 )
-
