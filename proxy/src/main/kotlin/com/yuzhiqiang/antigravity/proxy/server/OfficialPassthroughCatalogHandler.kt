@@ -24,7 +24,7 @@ import kotlinx.serialization.json.put
 internal class OfficialPassthroughCatalogHandler(
     private val configRepository: ConfigRepository,
     private val actualPortProvider: () -> Int,
-    private val modelRegistryPort: ModelRegistryPort = ModelRegistryPort.defaultInstance
+    private val modelRegistryPort: ModelRegistryPort
 ) {
     suspend fun forwardOfficialCatalog(
         call: ApplicationCall,

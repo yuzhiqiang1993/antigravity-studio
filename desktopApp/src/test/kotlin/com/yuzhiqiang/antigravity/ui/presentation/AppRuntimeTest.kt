@@ -80,7 +80,7 @@ class AppRuntimeTest {
             accountPoolManager = pool,
             hotSwitchCoordinator = FakeAccountSwitchService(),
             tokenRenewalManager = FakeTokenRenewalService(),
-            proxyServer = LocalProxyServer(config),
+            proxyServer = LocalProxyServer(config, modelRegistryPort = com.yuzhiqiang.antigravity.contracts.port.FakeModelRegistry()),
             quotaPoller = quotaPoller,
             accountQuotaRuntime = quotaRuntime,
             hostAccountService = FakeHostAccountService(),

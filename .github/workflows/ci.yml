@@ -6,7 +6,8 @@ on:
     paths:
       - 'core/**'
       - 'data/**'
-      - 'engine/**'
+      - 'application/**'
+      - 'proxy/**'
       - 'host/**'
       - 'ui/**'
       - 'desktopApp/**'
@@ -22,7 +23,8 @@ on:
     paths:
       - 'core/**'
       - 'data/**'
-      - 'engine/**'
+      - 'application/**'
+      - 'proxy/**'
       - 'host/**'
       - 'ui/**'
       - 'desktopApp/**'

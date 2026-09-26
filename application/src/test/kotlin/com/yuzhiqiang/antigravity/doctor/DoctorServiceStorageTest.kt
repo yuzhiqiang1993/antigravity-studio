@@ -15,7 +15,7 @@ class DoctorServiceStorageTest {
         val root = Files.createTempDirectory("doctor-storage-").toFile()
         val store = ConfigStore(root)
         // Only PruneInvalidModels is exercised. Never diagnose or start the proxy.
-        val service: DoctorService = DoctorEngine(store, LocalProxyServer(store))
+        val service: DoctorService = DoctorEngine(store, LocalProxyServer(store, modelRegistryPort = com.yuzhiqiang.antigravity.contracts.port.FakeModelRegistry()))
         try {
             test(store, service)
         } finally {

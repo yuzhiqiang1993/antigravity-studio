@@ -33,7 +33,7 @@ internal class OfficialPassthroughForwarder(
     private val accountPoolManager: AccountPoolManager? = null,
     private val messageFormatter: ProxyMessageFormatter = ProxyMessageFormatter.Default,
     private val externalFallbackEmailProvider: () -> String? = { null },
-    private val modelRegistryPort: ModelRegistryPort = ModelRegistryPort.defaultInstance,
+    private val modelRegistryPort: ModelRegistryPort,
     private val gatewayClientProvider: (com.yuzhiqiang.antigravity.domain.model.account.AccountInfo?) -> HttpClient = { StudioHttpClientFactory.gatewayClient }
 ) {
     private val responseHandler = OfficialPassthroughResponseHandler(actualPortProvider)

@@ -62,7 +62,7 @@ class LocalProxySecurityTest {
     @Test
     fun testLocalProxyBlocksUntrustedHostAndOrigin() {
         val store = FakeConfigRepository()
-        val server = LocalProxyServer(store)
+        val server = LocalProxyServer(store, modelRegistryPort = com.yuzhiqiang.antigravity.contracts.port.FakeModelRegistry())
         val port = runBlocking { server.start(24_899).getOrThrow() }
         try {
             // 1. 正常本地调用，无 Origin -> 200 OK，且绝不返回通配 '*' CORS

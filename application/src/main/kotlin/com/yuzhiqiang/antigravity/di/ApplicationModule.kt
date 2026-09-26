@@ -72,7 +72,13 @@ import org.koin.dsl.module
  */
 val applicationModule = module {
     single<AppDispatchers> { DefaultAppDispatchers() }
-    single { ConfigStore(onConfigChanged = com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistryHolder::updateConfig) }
+    single<com.yuzhiqiang.antigravity.contracts.port.ModelRegistryPort>(createdAtStart = true) {
+        com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistryHolder().also { registry ->
+            ActivityRecorder.modelRegistryProvider = registry::snapshot
+            OfficialCatalogProbe.onModelsChanged = registry::updateOfficialModels
+        }
+    }
+    single { ConfigStore(onConfigChanged = get<com.yuzhiqiang.antigravity.contracts.port.ModelRegistryPort>()::updateConfig) }
     single<com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository> { get<ConfigStore>() }
     single<HostOperations> { HostProcessOperations() }
     single<HostService> {
@@ -92,10 +98,11 @@ val applicationModule = module {
         com.yuzhiqiang.antigravity.host.usage.UsageLogScanner()
     }
     single {
+        val registry = get<com.yuzhiqiang.antigravity.contracts.port.ModelRegistryPort>()
         UsageRepository(
             scanner = get(),
-            identityRegistryProvider = com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistryHolder::snapshot,
-            identityRegistryRevisionProvider = { com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistryHolder.revision }
+            identityRegistryProvider = registry::snapshot,
+            identityRegistryRevisionProvider = { registry.revision }
         )
     }
     single {
@@ -355,6 +362,7 @@ val applicationModule = module {
     single {
         LocalProxyServer(
             configRepository = get<ConfigStore>(),
+            modelRegistryPort = get(),
             accountPoolManager = get(),
             messageFormatter = get(),
             externalFallbackEmailProvider = {

@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.catalog
 
-import com.yuzhiqiang.antigravity.contracts.port.ModelRegistryPort
+import com.yuzhiqiang.antigravity.contracts.port.FakeModelRegistry
 import com.yuzhiqiang.antigravity.domain.model.ModelIdentityStatus
 import com.yuzhiqiang.antigravity.domain.service.ModelObservation
 import kotlin.test.AfterTest
@@ -10,10 +10,17 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class OfficialCatalogProbeTest {
+    private val registry = FakeModelRegistry()
+
+    @kotlin.test.BeforeTest
+    fun connectRegistry() {
+        OfficialCatalogProbe.onModelsChanged = registry::updateOfficialModels
+    }
 
     @AfterTest
     fun clearCatalog() {
         OfficialCatalogProbe.clearRawOfficialCatalog()
+        OfficialCatalogProbe.onModelsChanged = {}
     }
 
     @Test
@@ -49,7 +56,7 @@ class OfficialCatalogProbeTest {
     fun publishingCatalogRefreshesIdentityRegistry() {
         OfficialCatalogProbe.setRawOfficialCatalog(catalogJson())
 
-        val resolved = ModelRegistryPort.defaultInstance.snapshot().resolve(
+        val resolved = registry.snapshot().resolve(
             ModelObservation(
                 catalogModelId = "catalog-opus",
                 runtimeModelId = "MODEL_PLACEHOLDER_M77",

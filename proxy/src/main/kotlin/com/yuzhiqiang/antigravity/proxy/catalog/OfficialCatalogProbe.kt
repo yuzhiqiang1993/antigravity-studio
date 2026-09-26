@@ -1,7 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.catalog
 
 import com.yuzhiqiang.antigravity.domain.model.*
-import com.yuzhiqiang.antigravity.contracts.port.ModelRegistryPort
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
@@ -74,14 +73,14 @@ object OfficialCatalogProbe {
         private set
 
     @Volatile
-    var modelRegistryPort: ModelRegistryPort = ModelRegistryPort.defaultInstance
+    var onModelsChanged: (List<OfficialCatalogModel>) -> Unit = {}
 
     @Synchronized
     fun clearRawOfficialCatalog() {
         rawOfficialCatalogBody = null
         lastParsedModels = emptyList()
         lastParsedSnapshot = OfficialCatalogSnapshot()
-        modelRegistryPort.updateOfficialModels(emptyList())
+        onModelsChanged(emptyList())
         _officialModelsFlow.value = emptyList()
     }
 
@@ -98,7 +97,7 @@ object OfficialCatalogProbe {
         }
         lastParsedSnapshot = snapshot.copy(models = models)
         lastParsedModels = models
-        modelRegistryPort.updateOfficialModels(models)
+        onModelsChanged(models)
         if (models.isNotEmpty()) {
             _officialModelsFlow.value = models
         }

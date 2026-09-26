@@ -19,6 +19,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class UsageRepositoryIntegrationTest {
+    private val registry = ModelIdentityRegistryHolder()
 
     @Test
     fun testRemovesDeletedConversationsAndRestoresDiskCache() = runBlocking {
@@ -353,8 +354,8 @@ class UsageRepositoryIntegrationTest {
         refreshPricingCatalog = false,
         clock = clock,
         zoneIdProvider = zoneIdProvider,
-        identityRegistryProvider = { ModelIdentityRegistryHolder.snapshot() },
-        identityRegistryRevisionProvider = { ModelIdentityRegistryHolder.revision }
+        identityRegistryProvider = { registry.snapshot() },
+        identityRegistryRevisionProvider = { registry.revision }
     )
 
     private fun repository(root: File, scanner: UsageLogScanner): UsageRepository = UsageRepository(
@@ -362,8 +363,8 @@ class UsageRepositoryIntegrationTest {
         scanner = scanner,
         customRootDir = root,
         refreshPricingCatalog = false,
-        identityRegistryProvider = { ModelIdentityRegistryHolder.snapshot() },
-        identityRegistryRevisionProvider = { ModelIdentityRegistryHolder.revision }
+        identityRegistryProvider = { registry.snapshot() },
+        identityRegistryRevisionProvider = { registry.revision }
     )
 
     private fun usageLine(timestamp: String, input: Long, responseId: String): String =

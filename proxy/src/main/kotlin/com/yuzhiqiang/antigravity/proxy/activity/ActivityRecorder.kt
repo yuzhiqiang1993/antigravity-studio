@@ -1,7 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.activity
 
 import com.yuzhiqiang.antigravity.contracts.port.LiveActivityBuffer
-import com.yuzhiqiang.antigravity.contracts.port.ModelRegistryPort
 import com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason
 import com.yuzhiqiang.antigravity.proxy.tokenizer.PerformanceTextBuffer
 
@@ -29,7 +28,8 @@ object ActivityRecorder : LiveActivityBuffer {
     @Volatile private var persistenceSink: ((ActivityLog) -> Unit)? = null
     @Volatile var parentSessionQuery: com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery =
         com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery { null }
-    @Volatile var modelRegistryPort: ModelRegistryPort = ModelRegistryPort.defaultInstance
+    @Volatile var modelRegistryProvider: () -> com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistry =
+        com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistry::empty
 
     override fun setPersistenceSink(sink: (ActivityLog) -> Unit) {
         persistenceSink = sink
@@ -396,7 +396,7 @@ object ActivityRecorder : LiveActivityBuffer {
                 statusCode = params.statusCode,
                 durationMs = params.durationMs,
                 modelIdentity = (params.modelIdentity ?: log.modelIdentity)
-                    ?.withResponseModelId(params.responseModelId, modelRegistryPort.snapshot()),
+                    ?.withResponseModelId(params.responseModelId, modelRegistryProvider()),
                 providerName = params.providerName ?: log.providerName,
                 errorMessage = params.errorMessage,
                 errorSource = params.errorSource,

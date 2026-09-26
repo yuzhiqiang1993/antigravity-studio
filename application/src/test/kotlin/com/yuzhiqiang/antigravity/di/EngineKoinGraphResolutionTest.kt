@@ -55,6 +55,11 @@ class EngineKoinGraphResolutionTest {
     @Test
     fun testEngineModuleResolvesKeySingletonsWithoutCycles() {
         val koin = app.koin
+        val registry = koin.get<com.yuzhiqiang.antigravity.contracts.port.ModelRegistryPort>()
+        assertSame(registry.snapshot(), ActivityRecorder.modelRegistryProvider())
+        val before = registry.revision
+        com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe.clearRawOfficialCatalog()
+        assertEquals(before + 1, registry.revision)
 
         val hostActiveState = koin.get<HostActiveStateHolder>()
         assertNotNull(hostActiveState)

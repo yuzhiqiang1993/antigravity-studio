@@ -27,7 +27,7 @@ class LocalProxyServer(
     accountPoolManager: AccountPoolManager? = null,
     messageFormatter: com.yuzhiqiang.antigravity.contracts.port.ProxyMessageFormatter = com.yuzhiqiang.antigravity.contracts.port.ProxyMessageFormatter.Default,
     externalFallbackEmailProvider: () -> String? = { null },
-    modelRegistryPort: com.yuzhiqiang.antigravity.contracts.port.ModelRegistryPort = com.yuzhiqiang.antigravity.contracts.port.ModelRegistryPort.defaultInstance,
+    modelRegistryPort: com.yuzhiqiang.antigravity.contracts.port.ModelRegistryPort,
     gatewayClientProvider: (com.yuzhiqiang.antigravity.domain.model.account.AccountInfo?) -> io.ktor.client.HttpClient = { StudioHttpClientFactory.gatewayClient }
 ) {
     private var serverEngine: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null

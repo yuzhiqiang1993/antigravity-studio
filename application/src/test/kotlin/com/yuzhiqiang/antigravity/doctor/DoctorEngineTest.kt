@@ -27,7 +27,7 @@ class DoctorEngineTest {
                     else environment.root.resolve("empty-$it").apply { mkdirs() }.absolutePath
                 })
             }
-            val proxyServer = LocalProxyServer(configStore)
+            val proxyServer = LocalProxyServer(configStore, modelRegistryPort = com.yuzhiqiang.antigravity.contracts.port.FakeModelRegistry())
             val doctorEngine = DoctorEngine(configStore, proxyServer)
 
             val report = doctorEngine.diagnose()
@@ -59,7 +59,7 @@ class DoctorEngineTest {
                     providerModelBindings = emptyList()
                 )
             }
-            val proxyServer = LocalProxyServer(configStore)
+            val proxyServer = LocalProxyServer(configStore, modelRegistryPort = com.yuzhiqiang.antigravity.contracts.port.FakeModelRegistry())
             val doctorEngine = DoctorEngine(configStore, proxyServer)
 
             val report = doctorEngine.diagnose()

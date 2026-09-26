@@ -36,7 +36,7 @@ class ProxyRouteRegistry(
     accountPoolManager: AccountPoolManager? = null,
     messageFormatter: com.yuzhiqiang.antigravity.contracts.port.ProxyMessageFormatter = com.yuzhiqiang.antigravity.contracts.port.ProxyMessageFormatter.Default,
     externalFallbackEmailProvider: () -> String? = { null },
-    private val modelRegistryPort: ModelRegistryPort = ModelRegistryPort.defaultInstance,
+    private val modelRegistryPort: ModelRegistryPort,
     private val gatewayClientProvider: (com.yuzhiqiang.antigravity.domain.model.account.AccountInfo?) -> io.ktor.client.HttpClient = { com.yuzhiqiang.antigravity.network.StudioHttpClientFactory.gatewayClient }
 ) {
     private val generationSemaphore = Semaphore(64)

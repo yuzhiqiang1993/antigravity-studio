@@ -183,6 +183,8 @@ tasks.register<CheckUnusedTask>("checkUnused") {
 }
 
 abstract class CheckModuleArchitecture : DefaultTask() {
+    @get:Input
+    val contractsOnly: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val sources: ConfigurableFileCollection
@@ -210,6 +212,12 @@ abstract class CheckModuleArchitecture : DefaultTask() {
         sources.files.forEach { file ->
             file.useLines { lines ->
                 lines.forEachIndexed { index, line ->
+                    if (contractsOnly.get() && (
+                        Regex("^\\s*(?:(?:public|internal)\\s+)?(?:class|object)\\s+").containsMatchIn(line) ||
+                        Regex("\\bvar\\s+\\w+\\s*[:=]").containsMatchIn(line)
+                    )) {
+                        violations += "${file.name}:${index + 1}: Contract cannot own mutable state or implementation"
+                    }
                     val declaredPackage = packagePattern.find(line)?.groupValues?.get(1)
                     val pathPackage = file.invariantSeparatorsPath.substringAfter("/src/main/kotlin/")
                         .substringBeforeLast('/').replace('/', '.')
@@ -260,6 +268,7 @@ val checkArchitecture = tasks.register("checkArchitecture") { group = "verificat
 subprojects {
     val allowed = architectureDependencies[path] ?: return@subprojects
     val moduleCheck = tasks.register<CheckModuleArchitecture>("checkModuleArchitecture") {
+        contractsOnly.set(project.path == ":core:contracts")
         group = "verification"
         sources.from(fileTree("src/main/kotlin") { include("**/*.kt") })
         allowedProjects.set(allowed)

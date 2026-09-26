@@ -40,7 +40,7 @@ class AppShellViewModelTest {
             quotaSnapshots = quotaPoller.quotaSnapshots,
             parentSessionQuery = { null }
         )
-        val proxy = LocalProxyServer(config)
+        val proxy = LocalProxyServer(config, modelRegistryPort = com.yuzhiqiang.antigravity.contracts.port.FakeModelRegistry())
         val activityRepo = com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository(scope, liveActivityBuffer = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder)
         val quotaRuntime = com.yuzhiqiang.antigravity.services.quota.AccountQuotaRuntime(
             relayEvents = pool.relayEvents,

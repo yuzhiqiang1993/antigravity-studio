@@ -48,7 +48,7 @@ class LocalProxyServerTest {
                 )
             )
         )
-        val server = LocalProxyServer(store)
+        val server = LocalProxyServer(store, modelRegistryPort = com.yuzhiqiang.antigravity.contracts.port.FakeModelRegistry())
         val port = runBlocking { server.start(24_321).getOrThrow() }
             try {
                 fun get(path: String, tokenHeader: String? = null): Pair<Int, String> {
@@ -108,7 +108,7 @@ class LocalProxyServerTest {
     @Test
     fun generationPathReturnsMethodNotAllowedOnGet() {
         val store = FakeConfigRepository()
-        val server = LocalProxyServer(store)
+        val server = LocalProxyServer(store, modelRegistryPort = com.yuzhiqiang.antigravity.contracts.port.FakeModelRegistry())
         val port = runBlocking { server.start(24_322).getOrThrow() }
         try {
             val connection = URI("http://127.0.0.1:$port/v1/chat/completions").toURL().openConnection() as HttpURLConnection

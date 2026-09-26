@@ -11,6 +11,18 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 class ArchitectureRulesTest(unittest.TestCase):
+    def test_contracts_reject_stateful_implementations(self):
+        for declaration in ("class MutableRegistry", "object Registry", "interface Registry { companion object { var current: Int = 0 } }"):
+            with self.subTest(declaration=declaration):
+                result = self.run_gate("", "package com.yuzhiqiang.antigravity.contracts.port\n" + declaration,
+                                       package="contracts.port", module=":core:contracts")
+                self.assert_rejected(result, "Contract cannot own mutable state or implementation")
+
+    def test_ci_covers_every_physical_module(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        for name in ("core", "application", "proxy", "host", "data", "ui", "desktopApp"):
+            self.assertEqual(2, workflow.count(f"- '{name}/**'"), name)
+
     def run_gate(self, configuration, source=None, package="domain.model", dependency_configuration=None, unknown_module=False,
                  module=":core:model", task="checkModuleArchitecture"):
         with tempfile.TemporaryDirectory(prefix="studio-architecture-") as directory:

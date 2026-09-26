@@ -4,25 +4,34 @@ import com.yuzhiqiang.antigravity.contracts.port.ModelRegistryPort
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
 
-object ModelIdentityRegistryHolder {
-    var port: ModelRegistryPort
-        get() = ModelRegistryPort.defaultInstance
-        set(value) { ModelRegistryPort.defaultInstance = value }
+class ModelIdentityRegistryHolder : ModelRegistryPort {
+    @Volatile private var registry = ModelIdentityRegistry.empty()
+    private val registryRevision = java.util.concurrent.atomic.AtomicLong()
+    private var config = AppConfig()
+    private var officialModels: List<OfficialCatalogModel> = emptyList()
 
-    fun snapshot(): ModelIdentityRegistry = port.snapshot()
+    override fun snapshot(): ModelIdentityRegistry = registry
+    override val revision: Long get() = registryRevision.get()
 
-    val revision: Long
-        get() = port.revision
-
-    fun updateConfig(value: AppConfig) {
-        port.updateConfig(value)
+    @Synchronized
+    override fun updateConfig(value: AppConfig) {
+        config = value
+        registry = ModelIdentityRegistry.from(config, officialModels)
+        registryRevision.incrementAndGet()
     }
 
-    fun updateOfficialModels(value: List<OfficialCatalogModel>) {
-        port.updateOfficialModels(value)
+    @Synchronized
+    override fun updateOfficialModels(value: List<OfficialCatalogModel>) {
+        officialModels = value
+        registry = ModelIdentityRegistry.from(config, officialModels)
+        registryRevision.incrementAndGet()
     }
 
-    fun reset() {
-        port.reset()
+    @Synchronized
+    override fun reset() {
+        config = AppConfig()
+        officialModels = emptyList()
+        registry = ModelIdentityRegistry.empty()
+        registryRevision.incrementAndGet()
     }
 }
