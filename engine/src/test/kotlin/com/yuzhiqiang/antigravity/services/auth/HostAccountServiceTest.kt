@@ -16,6 +16,7 @@ class HostAccountServiceTest {
         val config = ConfigStore(root)
         val accounts = AccountStore(root)
         val state = HostActiveStateHolder()
+        val expectedCredentials = File(root, "external-oauth.json")
         var now = 100_000L
         var appProbes = emptyList<AccountProbeResult>()
         var ideProbes = emptyList<AccountProbeResult>()
@@ -32,6 +33,7 @@ class HostAccountServiceTest {
         val refreshed = mutableListOf<Pair<String, Boolean>>()
         val service = DefaultHostAccountService(
             config, accounts, state,
+            credentialsFile = { expectedCredentials },
             detectAppCli = { file, path ->
                 probes++
                 credentials = file
@@ -178,7 +180,7 @@ class HostAccountServiceTest {
         f.sync()
         assertEquals("/test/app", f.appPath)
         assertEquals("/test/ide", f.idePath)
-        assertEquals(f.accounts.officialCredentialsFile(), f.credentials)
+        assertEquals(f.expectedCredentials, f.credentials)
     }
 
     @Test

@@ -8,6 +8,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
+import com.yuzhiqiang.antigravity.domain.model.account.isValidAccountEmail
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,12 +42,12 @@ data class ActiveAccountSnapshot(
 
 /**
  * Studio 账号状态持久化存储器。
- * 官方 OAuth 凭据文件由 [OfficialCredentialsStore] 独立管理，本类仅在加载时读取外部账号。
+ * 外部账号由装配处提供，本类不定位或读写宿主凭据文件。
  */
 class AccountStore(
-    private val customRootDir: File? = null
+    private val customRootDir: File? = null,
+    private val readExternalAccount: () -> AccountInfo? = { null }
 ) : AccountRepository {
-    private val officialCredentialsStore = OfficialCredentialsStore(customRootDir)
 
     private val json = Json {
         prettyPrint = true
@@ -90,7 +91,7 @@ class AccountStore(
     fun loadAccounts(): Result<List<AccountInfo>> {
         try {
             if (!accountsFile.exists()) {
-                val officialAccount = importOfficialCredentials()?.takeIf { isValidAccount(it) }
+                val officialAccount = readExternalAccount()?.takeIf { isValidAccount(it) }
                 if (officialAccount != null) {
                     val initialList = listOf(officialAccount)
                     saveAccountsInternal(initialList, officialAccount.id)
@@ -116,7 +117,7 @@ class AccountStore(
 
             val accounts = if (validAccounts.isEmpty() && hadDirtyData) {
                 // 原文件仅含无效/占位账号，尝试重新从外部官方凭据安全导入
-                val recovered = importOfficialCredentials()?.takeIf { isValidAccount(it) }
+                val recovered = readExternalAccount()?.takeIf { isValidAccount(it) }
                 if (recovered != null) {
                     listOf(recovered)
                 } else {
@@ -564,13 +565,6 @@ class AccountStore(
         }
     }
 
-    /**
-     * 尝试从官方 OAuth 凭据文件导入激活账号。
-     */
-    fun importOfficialCredentials(): AccountInfo? = officialCredentialsStore.importAccount()
-
-    fun officialCredentialsFile(): File = officialCredentialsStore.primaryFile()
-
     private fun writeTextAtomically(file: File, content: String) {
         AtomicFileWriter.writeText(
             target = file,
@@ -582,7 +576,7 @@ class AccountStore(
 
     private fun isValidAccount(account: AccountInfo): Boolean {
         val email = account.email.trim()
-        if (email.isBlank() || !OfficialCredentialsStore.isValidEmail(email)) {
+        if (email.isBlank() || !isValidAccountEmail(email)) {
             return false
         }
         if (account.tokens.accessToken.isBlank() && account.tokens.refreshToken.isBlank()) {

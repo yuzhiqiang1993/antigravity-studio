@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.data.storage
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.domain.model.account.newAccountId
+import com.yuzhiqiang.antigravity.domain.model.account.isValidAccountEmail
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
@@ -18,7 +19,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.io.File
 import java.util.Base64
-import java.util.regex.Pattern
 
 /**
  * 管理 App 与外部宿主共用的官方 OAuth 凭据文件。
@@ -72,7 +72,7 @@ class OfficialCredentialsStore(
                 ?: tokenObj?.get("id_token")?.jsonPrimitive?.contentOrNull)?.trim()
 
             val (email, jwtName) = resolveAccountIdentity(element, tokenObj, idToken, accessToken, refreshToken)
-            if (email.isNullOrBlank() || !isValidEmail(email)) {
+            if (email.isNullOrBlank() || !isValidAccountEmail(email)) {
                 AppLog.w("OfficialCredentialsStore") { "官方凭据文件中未包含有效用户邮箱或数据不完整，跳过自动加载" }
                 return null
             }
@@ -270,27 +270,27 @@ class OfficialCredentialsStore(
             ?: tokenObj?.get("email")?.jsonPrimitive?.contentOrNull
             ?: tokenObj?.get("user_email")?.jsonPrimitive?.contentOrNull)?.trim()
 
-        if (!directEmail.isNullOrBlank() && isValidEmail(directEmail)) {
+        if (!directEmail.isNullOrBlank() && isValidAccountEmail(directEmail)) {
             return Pair(directEmail.lowercase(), null)
         }
 
         if (!idToken.isNullOrBlank()) {
             val profile = parseProfileFromJwt(idToken)
-            if (profile?.first != null && isValidEmail(profile.first)) {
+            if (profile?.first != null && isValidAccountEmail(profile.first)) {
                 return profile
             }
         }
 
         if (!accessToken.isNullOrBlank()) {
             val profile = parseProfileFromJwt(accessToken)
-            if (profile?.first != null && isValidEmail(profile.first)) {
+            if (profile?.first != null && isValidAccountEmail(profile.first)) {
                 return profile
             }
         }
 
         if (refreshToken.isNotBlank()) {
             val parsedEmail = RefreshTokenParser.parse(refreshToken).firstOrNull()?.email
-            if (!parsedEmail.isNullOrBlank() && isValidEmail(parsedEmail)) {
+            if (!parsedEmail.isNullOrBlank() && isValidAccountEmail(parsedEmail)) {
                 return Pair(parsedEmail.lowercase(), null)
             }
         }
@@ -312,7 +312,7 @@ class OfficialCredentialsStore(
             val obj = json.parseToJsonElement(decoded) as? JsonObject ?: return null
             val email = obj["email"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
             val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim()
-            if (email != null && isValidEmail(email)) {
+            if (email != null && isValidAccountEmail(email)) {
                 Pair(email, name)
             } else {
                 null
@@ -326,14 +326,5 @@ class OfficialCredentialsStore(
         const val MILLIS_PER_SECOND = 1_000L
         const val EPOCH_MILLIS_THRESHOLD = 10_000_000_000L
         const val DEFAULT_TOKEN_LIFETIME_SECONDS = 3_600L
-
-        private val EMAIL_PATTERN = Pattern.compile("^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\\.[a-zA-Z0-9-.]+$")
-
-        fun isValidEmail(email: String?): Boolean {
-            if (email.isNullOrBlank()) return false
-            val trimmed = email.trim()
-            if (trimmed.equals("default-user@antigravity", ignoreCase = true)) return false
-            return EMAIL_PATTERN.matcher(trimmed).matches()
-        }
     }
 }

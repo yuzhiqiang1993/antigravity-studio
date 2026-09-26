@@ -15,6 +15,7 @@ class DefaultHostAccountService(
     private val configStore: ConfigStore,
     private val accountStore: AccountStore,
     private val hostActiveState: HostActiveStateHolder,
+    private val credentialsFile: () -> File,
     private val detectAppCli: suspend (File, String?) -> List<HostAccountDetector.AccountProbeResult>,
     private val detectIde: suspend (String?) -> List<HostAccountDetector.AccountProbeResult>,
     private val findRefreshToken: (String) -> String?,
@@ -54,7 +55,7 @@ class DefaultHostAccountService(
                     val generation = synchronized(stateLock) { probeGeneration }
                     val customHostPaths = configStore.currentConfig.customHostPaths
                     val appCliProbes = detectAppCli(
-                        accountStore.officialCredentialsFile(), customHostPaths["app"]
+                        credentialsFile(), customHostPaths["app"]
                     )
                     val ideProbes = detectIde(customHostPaths["ide"])
                     currentCoroutineContext().ensureActive()

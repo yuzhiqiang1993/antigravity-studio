@@ -85,7 +85,7 @@ val engineModule = module {
             fallbackInitialState = get<ConfigStore>().currentConfig.windowState
         )
     }
-    single { AccountStore() }
+    single { AccountStore(readExternalAccount = get<com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore>()::importAccount) }
     single { com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore() }
     single<com.yuzhiqiang.antigravity.contracts.app.account.AccountRepository> { get<AccountStore>() }
     single { UsageRepository() }
@@ -228,6 +228,7 @@ val engineModule = module {
             configStore = get(),
             accountStore = get(),
             hostActiveState = get(),
+            credentialsFile = get<com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore>()::primaryFile,
             detectAppCli = { file, path -> HostAccountDetector.detectAppCliAccountProbes(file, path) },
             detectIde = { path -> HostAccountDetector.detectIdeAccountProbes(path) },
             findRefreshToken = HostAccountDetector::findAvailableRefreshToken,
@@ -336,7 +337,8 @@ val engineModule = module {
             dispatchers = get(),
             accountStore = get(),
             googleAuthService = get(),
-            configStore = get()
+            configStore = get(),
+            readExternalAccount = get<com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore>()::importAccount
         )
     }
     single<UpdateService> { DefaultUpdateService(get()) }

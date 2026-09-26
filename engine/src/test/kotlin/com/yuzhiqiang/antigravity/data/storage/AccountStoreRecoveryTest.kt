@@ -196,11 +196,31 @@ class AccountStoreRecoveryTest {
     }
 
     @Test
+    fun externalAccountSourceIsOnlyReadWhenLocalAccountsNeedRecovery() {
+        var reads = 0
+        val source = { reads++; account().copy(isActive = true) }
+        val imported = AccountStore(root, readExternalAccount = source)
+        assertEquals(1, reads)
+        assertEquals("user@example.com", imported.currentAccounts().single().email)
+        val reloaded = AccountStore(root, readExternalAccount = source)
+        assertEquals(1, reads)
+        assertEquals(imported.currentAccounts(), reloaded.currentAccounts())
+    }
+
+    @Test
+    fun absentSourceDoesNotImplicitlyReadHostCredentials() {
+        File(root, "oauth_credentials.json").writeText(
+            """{"email":"user@example.com","access_token":"a","refresh_token":"r"}"""
+        )
+        assertTrue(AccountStore(root).currentAccounts().isEmpty())
+    }
+
+    @Test
     fun officialImportUsesSameNormalizedIdAsNewAuthentication() {
         File(root, "oauth_credentials.json").writeText(
             """{"email":" USER@EXAMPLE.COM ","access_token":"a","refresh_token":"r"}"""
         )
-        val store = AccountStore(root)
+        val store = AccountStore(root, readExternalAccount = OfficialCredentialsStore(root)::importAccount)
         assertEquals(newAccountId("user@example.com"), store.currentAccounts().single().id)
         assertEquals(newAccountId(" USER@EXAMPLE.COM "), newAccountId("user@example.com"))
         assertNotEquals(newAccountId("user@example.com"), newAccountId("other@example.com"))

@@ -29,10 +29,11 @@ class SessionRepositoryImpl(
     accountStore: AccountStore? = null,
     googleAuthService: GoogleAuthService? = null,
     private val configStore: ConfigStore? = null,
+    readExternalAccount: () -> com.yuzhiqiang.antigravity.domain.model.account.AccountInfo? = { null },
     private val scanSource: (SessionDataSource) -> List<SessionSummary> = SessionDataSource::scanSessions
 ) : SessionRepository {
 
-    private val aiTitleService = SessionAiTitleService(accountStore, googleAuthService, configStore)
+    private val aiTitleService = SessionAiTitleService(accountStore, googleAuthService, configStore, readExternalAccount = readExternalAccount)
 
     private val userHome = customUserHome ?: File(System.getProperty("user.home") ?: "")
     private val osName = System.getProperty("os.name", "").lowercase()

@@ -29,8 +29,9 @@ class SessionAiTitleService(
     private val contextExtractor: ConversationContextExtractor = ConversationContextExtractor(sessionDbStepReader),
     private val titleParser: LlmTitleResponseParser = LlmTitleResponseParser(),
     private val titleRefiner: LocalSemanticTitleRefiner = LocalSemanticTitleRefiner(),
+    readExternalAccount: () -> com.yuzhiqiang.antigravity.domain.model.account.AccountInfo? = { null },
     private val cloudClient: CloudCodeAiTitleClient = CloudCodeAiTitleClient(
-        accountStore, googleAuthService, configStore, httpClient, titleParser
+        accountStore, googleAuthService, configStore, httpClient, titleParser, readExternalAccount
     )
 ) {
     suspend fun suggestTitle(

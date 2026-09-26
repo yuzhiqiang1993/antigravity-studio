@@ -25,8 +25,8 @@ class AccountStoreTest {
             delete()
             mkdirs()
         }
-        accountStore = AccountStore(customRootDir = tempDir)
         credentials = OfficialCredentialsStore(customRootDir = tempDir)
+        accountStore = AccountStore(customRootDir = tempDir, readExternalAccount = credentials::importAccount)
     }
 
     @AfterTest
@@ -110,7 +110,7 @@ class AccountStoreTest {
         assertEquals("demo022@lab.test", accountStore.currentActiveAccount()?.email)
 
         // 重新从磁盘加载校验持久化
-        val reloadedStore = AccountStore(customRootDir = tempDir)
+        val reloadedStore = AccountStore(customRootDir = tempDir, readExternalAccount = credentials::importAccount)
         assertEquals(2, reloadedStore.currentAccounts().size)
         assertEquals("demo022@lab.test", reloadedStore.currentActiveAccount()?.email)
     }
@@ -262,14 +262,14 @@ class AccountStoreTest {
         assertEquals("保留备注", committed.customNote)
         assertEquals(1, accountStore.currentAccounts().count { it.isActive })
 
-        val reloaded = AccountStore(customRootDir = tempDir)
+        val reloaded = AccountStore(customRootDir = tempDir, readExternalAccount = credentials::importAccount)
         assertEquals("acc_target", reloaded.currentActiveAccount()?.id)
         assertEquals("new-access", reloaded.currentActiveAccount()?.tokens?.accessToken)
     }
 
     @Test
     fun testOfficialCredentialSnapshotRestoresExactBytes() {
-        val credentialFile = accountStore.officialCredentialsFile()
+        val credentialFile = credentials.primaryFile()
         val originalBytes = byteArrayOf(0x7B, 0x0A, 0x20, 0x7D)
         credentialFile.parentFile.mkdirs()
         credentialFile.writeBytes(originalBytes)
@@ -288,7 +288,7 @@ class AccountStoreTest {
 
     @Test
     fun testOfficialCredentialSnapshotRestoresCompleteWritePlan() {
-        val officialFile = accountStore.officialCredentialsFile()
+        val officialFile = credentials.primaryFile()
         val mirrorDirectory = File(tempDir, "mirrors").apply { mkdirs() }
         val existingMirror = File(mirrorDirectory, "existing.json").apply {
             writeBytes(byteArrayOf(1, 2, 3, 4))
@@ -320,7 +320,7 @@ class AccountStoreTest {
 
     @Test
     fun testOfficialCredentialSnapshotDeletesNewFileOnRollback() {
-        val credentialFile = accountStore.officialCredentialsFile()
+        val credentialFile = credentials.primaryFile()
         assertFalse(credentialFile.exists())
         val snapshot = credentials.captureSnapshot().getOrThrow()
         val account = AccountInfo(
@@ -401,7 +401,7 @@ class AccountStoreTest {
 
     @Test
     fun testImportOfficialCredentialsWithValidEmail() {
-        val credFile = accountStore.officialCredentialsFile()
+        val credFile = credentials.primaryFile()
         credFile.parentFile.mkdirs()
         credFile.writeText(
             """
@@ -414,7 +414,7 @@ class AccountStoreTest {
             """.trimIndent()
         )
 
-        val freshStore = AccountStore(customRootDir = tempDir)
+        val freshStore = AccountStore(customRootDir = tempDir, readExternalAccount = credentials::importAccount)
         assertEquals(1, freshStore.currentAccounts().size)
         val loaded = freshStore.currentAccounts().first()
         assertEquals("real_user@example.com", loaded.email)
@@ -424,7 +424,7 @@ class AccountStoreTest {
 
     @Test
     fun testImportOfficialCredentialsExtractsEmailFromIdTokenJwt() {
-        val credFile = accountStore.officialCredentialsFile()
+        val credFile = credentials.primaryFile()
         credFile.parentFile.mkdirs()
         val payload = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
             """{"email":"jwt_user@example.com","name":"JWT User"}""".toByteArray()
@@ -440,7 +440,7 @@ class AccountStoreTest {
             """.trimIndent()
         )
 
-        val freshStore = AccountStore(customRootDir = tempDir)
+        val freshStore = AccountStore(customRootDir = tempDir, readExternalAccount = credentials::importAccount)
         assertEquals(1, freshStore.currentAccounts().size)
         val loaded = freshStore.currentAccounts().first()
         assertEquals("jwt_user@example.com", loaded.email)
@@ -449,7 +449,7 @@ class AccountStoreTest {
 
     @Test
     fun testImportOfficialCredentialsMissingOrDummyEmailDoesNotLoad() {
-        val credFile = accountStore.officialCredentialsFile()
+        val credFile = credentials.primaryFile()
         credFile.parentFile.mkdirs()
 
         // 场景 1: 缺少 email 且无可用 id_token
@@ -461,7 +461,7 @@ class AccountStoreTest {
             }
             """.trimIndent()
         )
-        assertNull(accountStore.importOfficialCredentials())
+        assertNull(credentials.importAccount())
 
         // 场景 2: 包含旧版的 default-user@antigravity 兜底假邮箱
         credFile.writeText(
@@ -473,10 +473,10 @@ class AccountStoreTest {
             }
             """.trimIndent()
         )
-        assertNull(accountStore.importOfficialCredentials())
+        assertNull(credentials.importAccount())
 
         // 验证新建 Store 时宁可不加载，也绝不生成错误账号
-        val freshStore = AccountStore(customRootDir = tempDir)
+        val freshStore = AccountStore(customRootDir = tempDir, readExternalAccount = credentials::importAccount)
         assertTrue(freshStore.currentAccounts().isEmpty())
         assertNull(freshStore.currentActiveAccount())
     }
@@ -495,7 +495,7 @@ class AccountStoreTest {
         val testData = AccountStoreData(version = 1, accounts = listOf(dirtyAccount), activeAccountId = "acc_dirty")
         accountsFile.writeText(kotlinx.serialization.json.Json.encodeToString(AccountStoreData.serializer(), testData))
 
-        val store = AccountStore(customRootDir = tempDir)
+        val store = AccountStore(customRootDir = tempDir, readExternalAccount = credentials::importAccount)
         // 验证自动清洗后，不再加载该错误账号
         assertTrue(store.currentAccounts().isEmpty())
         assertNull(store.currentActiveAccount())
@@ -560,7 +560,7 @@ class AccountStoreTest {
         assertEquals(ClaudeStatus.RESTRICTED, accountStore.currentAccounts().first { it.id == "acc_2" }.claudeStatus)
 
         // 3. 持久化校验：重新加载
-        val reloadedStore = AccountStore(customRootDir = tempDir)
+        val reloadedStore = AccountStore(customRootDir = tempDir, readExternalAccount = credentials::importAccount)
         assertEquals(ClaudeStatus.AVAILABLE, reloadedStore.currentAccounts().first { it.id == "acc_1" }.claudeStatus)
         assertEquals(ClaudeStatus.RESTRICTED, reloadedStore.currentAccounts().first { it.id == "acc_2" }.claudeStatus)
     }

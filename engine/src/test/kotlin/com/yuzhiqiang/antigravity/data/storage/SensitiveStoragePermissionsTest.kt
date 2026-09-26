@@ -53,7 +53,7 @@ class SensitiveStoragePermissionsTest {
         credentials.captureSnapshot().getOrThrow().use { snapshot ->
             assertTrue(credentials.sync(account, snapshot))
         }
-        assertOwnerOnly(accountStore.officialCredentialsFile().toPath())
+        assertOwnerOnly(credentials.primaryFile().toPath())
     }
 
     private fun assertOwnerOnly(path: Path) {

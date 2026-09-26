@@ -32,6 +32,7 @@ class CloudCodeAiTitleClient(
     private val configStore: ConfigStore? = null,
     private val httpClient: HttpClient = StudioHttpClientFactory.apiClient,
     private val responseParser: LlmTitleResponseParser = LlmTitleResponseParser(),
+    private val readExternalAccount: () -> AccountInfo? = { null },
     private val json: Json = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -256,10 +257,10 @@ class CloudCodeAiTitleClient(
     /**
      * 多层级解析可用账号：当前激活账号 -> 账号列表首个可用账号 -> 官方 OAuth 文件导入账号
      */
-    private fun resolveAvailableAccount(): AccountInfo? = runCatching {
+    internal fun resolveAvailableAccount(): AccountInfo? = runCatching {
         accountStore?.currentActiveAccount()
             ?: accountStore?.currentAccounts()?.firstOrNull { it.tokens.accessToken.isNotBlank() || it.tokens.refreshToken.isNotBlank() }
-            ?: accountStore?.importOfficialCredentials()
+            ?: readExternalAccount()
     }.getOrNull()
 
     private fun buildPrompt(context: String, currentTitle: String?, language: AppLanguage): String {
