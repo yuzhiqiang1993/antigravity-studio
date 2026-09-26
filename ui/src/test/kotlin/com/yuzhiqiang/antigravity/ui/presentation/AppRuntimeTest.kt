@@ -161,7 +161,7 @@ class AppRuntimeTest {
             runtime.close() // 构造 Shell 时阻止真实启动链；测试只检查接线。
             val shell = AppShellViewModel(
                 runtime.configStore,
-                com.yuzhiqiang.antigravity.doctor.engine.DoctorEngine(runtime.configStore, runtime.proxyServer),
+                FakeDoctorService(),
                 runtime
             )
             assertSame(HostViewModel(runtime).hostPathDialogState, shell.hostPathDialogState)

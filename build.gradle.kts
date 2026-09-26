@@ -282,6 +282,7 @@ subprojects {
                 "$applicationPackage.services.session",
                 "$applicationPackage.services.settings",
                 "$applicationPackage.services.models",
+                "$applicationPackage.doctor.engine",
                 "$applicationPackage.services.update",
                 "$applicationPackage.services.usage.DefaultUsageService",
                 "$applicationPackage.update.engine",
@@ -363,6 +364,21 @@ subprojects {
             ))
         }
         moduleCheck.configure { dependsOn(updateCheck) }
+        val doctorCheck = tasks.register<CheckModuleArchitecture>("checkDoctorPresentationArchitecture") {
+            group = "verification"
+            sources.from(fileTree("src/main/kotlin") {
+                include("**/DoctorDelegate.kt", "**/DoctorDialog.kt", "**/ui/dialogs/doctor/**/*.kt")
+            })
+            allowedPackages.set(listOf("$applicationPackage.ui"))
+            allowedProjects.set(emptyList())
+            actualProjects.set(emptyList())
+            forbiddenImports.set(listOf(
+                "$applicationPackage.data", "$applicationPackage.proxy", "$applicationPackage.host",
+                "$applicationPackage.services", "$applicationPackage.network", "$applicationPackage.doctor.engine",
+                "$applicationPackage.di", "$applicationPackage.contracts.port", "$applicationPackage.ui.presentation.AppRuntime"
+            ))
+        }
+        moduleCheck.configure { dependsOn(doctorCheck) }
         val modelCheck = tasks.register<CheckModuleArchitecture>("checkModelPresentationArchitecture") {
             group = "verification"
             sources.from(fileTree("src/main/kotlin") {

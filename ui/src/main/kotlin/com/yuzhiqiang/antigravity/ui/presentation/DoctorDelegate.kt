@@ -1,16 +1,21 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
-import com.yuzhiqiang.antigravity.doctor.engine.DoctorEngine
+import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
 import com.yuzhiqiang.antigravity.doctor.model.DoctorReport
 import com.yuzhiqiang.antigravity.doctor.model.DoctorFixAction
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 class DoctorDelegate(
     private val scope: CoroutineScope,
-    private val doctorEngine: DoctorEngine,
+    private val doctorService: DoctorService,
     private val isDoctorRunningFlow: MutableStateFlow<Boolean>,
     private val doctorReportFlow: MutableStateFlow<DoctorReport?>,
     private val showDoctorDialogFlow: MutableStateFlow<Boolean>,
@@ -18,6 +23,8 @@ class DoctorDelegate(
     private val onOpenNetworkSettings: () -> Unit = {},
     private val onRefreshHostStatus: () -> Unit
 ) {
+
+    private val operationMutex = Mutex()
 
     private fun showNotice(message: String, kind: NoticeKind) = UiEventBus.showNotice(message, kind)
 
@@ -30,14 +37,26 @@ class DoctorDelegate(
         showDoctorDialogFlow.value = false
     }
 
-    fun runDoctor() {
-        scope.launch {
-            isDoctorRunningFlow.value = true
-            try {
-                doctorReportFlow.value = doctorEngine.diagnose()
-            } finally {
-                isDoctorRunningFlow.value = false
-            }
+    fun runDoctor() = scope.launch {
+        runOperation { updateReport() }
+    }
+
+    private suspend fun updateReport() {
+        val report = doctorService.diagnose()
+        currentCoroutineContext().ensureActive()
+        doctorReportFlow.value = report
+    }
+
+    private suspend fun runOperation(action: suspend () -> Unit) = operationMutex.withLock {
+        isDoctorRunningFlow.value = true
+        try {
+            action()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            showNotice(error.message ?: com.yuzhiqiang.antigravity.i18n.I18nManager.strings.commonError, NoticeKind.ERROR)
+        } finally {
+            isDoctorRunningFlow.value = false
         }
     }
 
@@ -52,13 +71,15 @@ class DoctorDelegate(
             closeDoctorDialog()
             return
         }
-        try {
-            isDoctorRunningFlow.value = true
+        runOperation {
             val success = try {
-                doctorEngine.autoFix(action)
-            } catch (_: Throwable) {
+                doctorService.autoFix(action)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
                 false
             }
+            currentCoroutineContext().ensureActive()
             onRefreshHostStatus()
             val s = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
             if (success) {
@@ -66,9 +87,7 @@ class DoctorDelegate(
             } else {
                 showNotice(s.doctorAutoFixFailed, NoticeKind.ERROR)
             }
-            doctorReportFlow.value = doctorEngine.diagnose()
-        } finally {
-            isDoctorRunningFlow.value = false
+            updateReport()
         }
     }
 }

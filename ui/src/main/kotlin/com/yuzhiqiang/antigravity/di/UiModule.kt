@@ -18,7 +18,7 @@ val uiModule = module {
         val runtime: AppRuntime = get()
         AppShellViewModel(
             configStore = get(),
-            doctorEngine = get(),
+            doctorService = get(),
             runtime = runtime,
             updateDelegate = runtime.updateDelegate
         )

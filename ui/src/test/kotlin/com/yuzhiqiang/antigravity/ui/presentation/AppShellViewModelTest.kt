@@ -3,7 +3,6 @@ package com.yuzhiqiang.antigravity.ui.presentation
 import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
-import com.yuzhiqiang.antigravity.doctor.engine.DoctorEngine
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
@@ -77,8 +76,8 @@ class AppShellViewModelTest {
         )
         runtime.close() // Close runtime background jobs for unit testing
 
-        val doctorEngine = DoctorEngine(config, proxy)
-        val viewModel = AppShellViewModel(config, doctorEngine, runtime)
+        val doctorService = FakeDoctorService()
+        val viewModel = AppShellViewModel(config, doctorService, runtime)
 
         try {
             test(viewModel, runtime)

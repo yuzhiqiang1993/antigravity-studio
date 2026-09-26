@@ -13,6 +13,7 @@ import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.data.storage.WindowStateStore
 import com.yuzhiqiang.antigravity.data.usage.UsageRepository
+import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
 import com.yuzhiqiang.antigravity.doctor.engine.DoctorEngine
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.network.AccountHttpClientRegistry
@@ -222,6 +223,7 @@ val engineModule = module {
         }
     }
     single { DoctorEngine(get(), get()) }
+    single<DoctorService> { get<DoctorEngine>() }
     single<SessionRepository> {
         SessionRepositoryImpl(
             dispatchers = get(),

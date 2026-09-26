@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
-import com.yuzhiqiang.antigravity.doctor.engine.DoctorEngine
+import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
 import com.yuzhiqiang.antigravity.doctor.model.DoctorFixAction
 import com.yuzhiqiang.antigravity.doctor.model.DoctorReport
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
  */
 class AppShellViewModel(
     val configStore: ConfigStore,
-    val doctorEngine: DoctorEngine,
+    val doctorService: DoctorService,
     val runtime: AppRuntime,
     updateDelegate: UpdateDelegate? = null
 ) : ViewModel() {
@@ -65,7 +65,7 @@ class AppShellViewModel(
     private val doctorDelegate by lazy {
         DoctorDelegate(
             scope = viewModelScope,
-            doctorEngine = doctorEngine,
+            doctorService = doctorService,
             isDoctorRunningFlow = _isDoctorRunning,
             doctorReportFlow = _doctorReport,
             showDoctorDialogFlow = _showDoctorDialog,

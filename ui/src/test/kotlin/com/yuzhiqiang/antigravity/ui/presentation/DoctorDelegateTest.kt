@@ -1,126 +1,143 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
-import com.yuzhiqiang.antigravity.doctor.engine.DoctorEngine
-import com.yuzhiqiang.antigravity.doctor.model.DoctorFixAction
-import com.yuzhiqiang.antigravity.doctor.model.DoctorReport
-import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
+import com.yuzhiqiang.antigravity.doctor.model.*
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.runBlocking
-import java.nio.file.Files
 import kotlin.test.*
 
 class DoctorDelegateTest {
-
-    @Test
-    fun testOpenAddProviderFixActionClosesDialogAndOpensPage() = runBlocking {
-        val root = Files.createTempDirectory("doctor-delegate-test-").toFile()
-        try {
-            val configStore = ConfigStore(customRootDir = root.resolve("config"))
-            val proxyServer = LocalProxyServer(configStore)
-            val doctorEngine = DoctorEngine(configStore, proxyServer)
-
-            val isRunningFlow = MutableStateFlow(false)
-            val reportFlow = MutableStateFlow<DoctorReport?>(null)
-            val dialogFlow = MutableStateFlow(true)
-            var openAddProviderCalled = false
-            var refreshHostStatusCalled = false
-
-            val delegate = DoctorDelegate(
-                scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
-                doctorEngine = doctorEngine,
-                isDoctorRunningFlow = isRunningFlow,
-                doctorReportFlow = reportFlow,
-                showDoctorDialogFlow = dialogFlow,
-                onOpenAddProvider = { openAddProviderCalled = true },
-                onOpenNetworkSettings = {},
-                onRefreshHostStatus = { refreshHostStatusCalled = true }
-            )
-
-            delegate.runDoctorAutoFix(DoctorFixAction.OpenAddProvider)
-
-            assertTrue(openAddProviderCalled, "Should invoke onOpenAddProvider callback")
-            assertFalse(dialogFlow.value, "Doctor dialog should be closed")
-            assertFalse(isRunningFlow.value, "isRunning should remain false")
-            assertFalse(refreshHostStatusCalled, "Should not refresh host status for navigation fix")
-        } finally {
-            root.deleteRecursively()
-        }
+    private class Fixture {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val service = FakeDoctorService()
+        val busy = MutableStateFlow(false)
+        val report = MutableStateFlow<DoctorReport?>(null)
+        val visible = MutableStateFlow(true)
+        val events = mutableListOf<String>()
+        val delegate = DoctorDelegate(scope, service, busy, report, visible,
+            onOpenAddProvider = { events += "provider" },
+            onOpenNetworkSettings = { events += "network" },
+            onRefreshHostStatus = { events += "refresh" })
     }
 
-    @Test
-    fun testOpenNetworkSettingsFixActionClosesDialogAndOpensPage() = runBlocking {
-        val root = Files.createTempDirectory("doctor-delegate-test-").toFile()
+    private suspend fun withFixture(test: suspend (Fixture) -> Unit) {
+        val fixture = Fixture()
+        UiEventBus.dismissNotice()
         try {
-            val configStore = ConfigStore(customRootDir = root.resolve("config"))
-            val proxyServer = LocalProxyServer(configStore)
-            val doctorEngine = DoctorEngine(configStore, proxyServer)
-
-            val isRunningFlow = MutableStateFlow(false)
-            val reportFlow = MutableStateFlow<DoctorReport?>(null)
-            val dialogFlow = MutableStateFlow(true)
-            var openNetworkSettingsCalled = false
-
-            val delegate = DoctorDelegate(
-                scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
-                doctorEngine = doctorEngine,
-                isDoctorRunningFlow = isRunningFlow,
-                doctorReportFlow = reportFlow,
-                showDoctorDialogFlow = dialogFlow,
-                onOpenAddProvider = {},
-                onOpenNetworkSettings = { openNetworkSettingsCalled = true },
-                onRefreshHostStatus = {}
-            )
-
-            delegate.runDoctorAutoFix(DoctorFixAction.OpenNetworkSettings)
-
-            assertTrue(openNetworkSettingsCalled, "Should invoke onOpenNetworkSettings callback")
-            assertFalse(dialogFlow.value, "Doctor dialog should be closed")
-            assertFalse(isRunningFlow.value, "isRunning should remain false")
+            test(fixture)
         } finally {
-            root.deleteRecursively()
-        }
-    }
-
-    @Test
-    fun testRunDoctorAutoFixResetsRunningStateEvenOnEngineFailure(): Unit = runBlocking {
-        val root = Files.createTempDirectory("doctor-delegate-test-").toFile()
-        try {
-            val configStore = ConfigStore(customRootDir = root.resolve("config"))
-            val proxyServer = LocalProxyServer(configStore)
-            val doctorEngine = DoctorEngine(configStore, proxyServer)
-
-            val isRunningFlow = MutableStateFlow(false)
-            val reportFlow = MutableStateFlow<DoctorReport?>(null)
-            val dialogFlow = MutableStateFlow(true)
-            var refreshHostStatusCalled = false
-
-            val delegate = DoctorDelegate(
-                scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
-                doctorEngine = doctorEngine,
-                isDoctorRunningFlow = isRunningFlow,
-                doctorReportFlow = reportFlow,
-                showDoctorDialogFlow = dialogFlow,
-                onOpenAddProvider = {},
-                onOpenNetworkSettings = {},
-                onRefreshHostStatus = { refreshHostStatusCalled = true }
-            )
-
-            // 执行网络重测修复动作
-            delegate.runDoctorAutoFix(DoctorFixAction.RetestNetwork)
-
-            // 无论执行成败，运行状态必须在 finally 中彻底复位，杜绝假死
-            assertFalse(isRunningFlow.value, "isDoctorRunningFlow must be reset to false after autoFix finishes")
-            assertTrue(refreshHostStatusCalled, "Should refresh host status")
-            assertNotNull(UiEventBus.notice.value, "Notice must be shown to the user")
-            assertNotNull(reportFlow.value, "Doctor report must be re-diagnosed and updated")
+            fixture.scope.coroutineContext[Job]!!.cancelAndJoin()
             UiEventBus.dismissNotice()
-        } finally {
-            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun navigationFixesNeverInvokeEngineAndCloseDialog() = runBlocking<Unit> {
+        withFixture { f ->
+            f.service.fix = { error("Navigation must not invoke a repair") }
+            f.service.diagnosis = { error("Navigation must not diagnose") }
+            f.delegate.runDoctorAutoFix(DoctorFixAction.OpenAddProvider)
+            assertEquals(listOf("provider"), f.events)
+            assertFalse(f.visible.value)
+            f.visible.value = true
+            f.delegate.runDoctorAutoFix(DoctorFixAction.OpenNetworkSettings)
+            assertEquals(listOf("provider", "network"), f.events)
+            assertFalse(f.visible.value)
+            assertFalse(f.busy.value)
+        }
+    }
+
+    @Test
+    fun repairFailureStillRefreshesHostAndReportAndReleasesBusy() = runBlocking<Unit> {
+        withFixture { f ->
+            val expected = DoctorReport(emptyList(), DoctorCheckStatus.WARNING)
+            f.service.fix = { f.events += "fix"; error("repair failed") }
+            f.service.diagnosis = { f.events += "diagnose"; expected }
+            f.delegate.runDoctorAutoFix(DoctorFixAction.RetestNetwork)
+            assertEquals(listOf("fix", "refresh", "diagnose"), f.events)
+            assertSame(expected, f.report.value)
+            assertFalse(f.busy.value)
+            assertEquals(NoticeKind.ERROR, UiEventBus.notice.value?.kind)
+        }
+    }
+
+    @Test
+    fun successfulRepairReportsSuccessBeforeRediagnosis() = runBlocking<Unit> {
+        withFixture { f ->
+            f.service.fix = { true }
+            f.service.diagnosis = {
+                assertEquals(NoticeKind.SUCCESS, UiEventBus.notice.value?.kind)
+                DoctorReport(emptyList(), DoctorCheckStatus.PASSED)
+            }
+            f.delegate.runDoctorAutoFix(DoctorFixAction.StartProxy)
+            assertEquals(listOf("refresh"), f.events)
+            assertTrue(f.report.value!!.overallPassed)
+            assertFalse(f.busy.value)
+        }
+    }
+
+    @Test
+    fun cancelledRepairDoesNotRefreshNotifyOrDiagnose() = runBlocking<Unit> {
+        withFixture { f ->
+            f.service.fix = { throw CancellationException() }
+            f.service.diagnosis = { error("Cancelled repairs must not diagnose") }
+            assertFailsWith<CancellationException> { f.delegate.runDoctorAutoFix(DoctorFixAction.StartProxy) }
+            assertTrue(f.events.isEmpty())
+            assertNull(f.report.value)
+            assertNull(UiEventBus.notice.value)
+            assertFalse(f.busy.value)
+        }
+    }
+
+    @Test
+    fun failedDiagnosisKeepsPreviousReportAndReleasesBusy() = runBlocking<Unit> {
+        withFixture { f ->
+            val previous = DoctorReport(emptyList(), DoctorCheckStatus.WARNING)
+            f.report.value = previous
+            f.service.diagnosis = { error("diagnosis failed") }
+            f.delegate.runDoctor().join()
+            assertSame(previous, f.report.value)
+            assertFalse(f.busy.value)
+            assertEquals(NoticeKind.ERROR, UiEventBus.notice.value?.kind)
+        }
+    }
+
+    @Test
+    fun cancelledDiagnosisCannotPublishLateReport() = runBlocking<Unit> {
+        withFixture { f ->
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            f.service.diagnosis = {
+                withContext(NonCancellable) { entered.complete(Unit); release.await() }
+                DoctorReport(emptyList(), DoctorCheckStatus.PASSED)
+            }
+            val task = f.delegate.runDoctor()
+            entered.await()
+            task.cancel()
+            release.complete(Unit)
+            task.join()
+            assertNull(f.report.value)
+            assertNull(UiEventBus.notice.value)
+            assertFalse(f.busy.value)
+        }
+    }
+
+    @Test
+    fun diagnosisAndRepairAreSerializedAndQueuedCancellationDoesNotResetBusy() = runBlocking<Unit> {
+        withFixture { f ->
+            val release = CompletableDeferred<Unit>()
+            f.service.diagnosis = { release.await(); DoctorReport(emptyList(), DoctorCheckStatus.PASSED) }
+            f.service.fix = { f.events += "fix"; true }
+            val diagnosis = f.delegate.runDoctor()
+            val queued = f.scope.launch { f.delegate.runDoctorAutoFix(DoctorFixAction.StartProxy) }
+            assertTrue(f.busy.value)
+            assertTrue(f.events.isEmpty())
+            queued.cancelAndJoin()
+            assertTrue(f.busy.value)
+            release.complete(Unit)
+            diagnosis.join()
+            assertFalse(f.busy.value)
+            assertTrue(f.events.isEmpty())
         }
     }
 }

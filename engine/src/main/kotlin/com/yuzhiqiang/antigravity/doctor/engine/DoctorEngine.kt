@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.doctor.engine
 
+import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
+import kotlinx.coroutines.CancellationException
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.doctor.model.*
 import com.yuzhiqiang.antigravity.domain.model.CompressionPolicyTargetType
@@ -22,8 +24,8 @@ import java.net.Socket
 class DoctorEngine(
     private val configStore: ConfigStore,
     private val proxyServer: LocalProxyServer
-) {
-    suspend fun diagnose(): DoctorReport = withContext(Dispatchers.IO) {
+) : DoctorService {
+    override suspend fun diagnose(): DoctorReport = withContext(Dispatchers.IO) {
         val s = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
         val config = configStore.currentConfig
         val actualPort = if (proxyServer.isRunning.value) proxyServer.actualPort.value else config.proxyPort
@@ -556,7 +558,7 @@ class DoctorEngine(
         return value.trim().removePrefix("models/")
     }
 
-    suspend fun autoFix(action: DoctorFixAction): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun autoFix(action: DoctorFixAction): Boolean = withContext(Dispatchers.IO) {
         val port = if (proxyServer.isRunning.value) {
             proxyServer.actualPort.value
         } else {
@@ -642,6 +644,8 @@ class DoctorEngine(
 
                 else -> false
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             false
         }

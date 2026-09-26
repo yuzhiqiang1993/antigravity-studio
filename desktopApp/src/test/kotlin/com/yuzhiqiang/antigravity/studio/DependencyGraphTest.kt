@@ -49,7 +49,10 @@ class DependencyGraphTest {
             runtime.closeAndJoin()
             val settings = app.koin.get<SettingsViewModel>()
             pages += settings
-            pages += app.koin.get<AppShellViewModel>()
+            val shell = app.koin.get<AppShellViewModel>()
+            pages += shell
+            assertSame(app.koin.get<com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService>(), shell.doctorService)
+            assertSame(app.koin.get<com.yuzhiqiang.antigravity.doctor.engine.DoctorEngine>(), shell.doctorService)
             val usage = app.koin.get<UsageViewModel>()
             pages += usage
             assertSame(runtime.usageDelegate, usage.delegate)

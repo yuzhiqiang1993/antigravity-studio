@@ -156,6 +156,17 @@ class ArchitectureRulesTest(unittest.TestCase):
                                "import java.io.File\n", package="update.model", module=":core:model")
         self.assert_rejected(result, "java.io.File")
 
+    def test_doctor_presentation_cannot_import_engine_or_host(self):
+        for imported in ("com.yuzhiqiang.antigravity.doctor.engine.DoctorEngine",
+                         "com.yuzhiqiang.antigravity.host.app.AppHostManager",
+                         "com.yuzhiqiang.antigravity.network.ConnectionTester",
+                         "com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer"):
+            with self.subTest(imported=imported):
+                result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.presentation\n"
+                                       f"import {imported}\n", package="ui.presentation", module=":ui",
+                                       task="checkDoctorPresentationArchitecture")
+                self.assert_rejected(result, imported)
+
     def test_model_presentation_cannot_own_storage_or_transport(self):
         for imported in ("com.yuzhiqiang.antigravity.data.storage.ConfigStore",
                          "com.yuzhiqiang.antigravity.services.models.DefaultModelService",
