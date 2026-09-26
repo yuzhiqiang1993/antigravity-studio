@@ -86,6 +86,7 @@ class AccountRelayPriorityAndRefreshTest {
             tokenRenewalManager = TokenRenewalManager(accountStore, GoogleAuthService(), CoroutineScope(Dispatchers.Unconfined)),
             quotaPoller = QuotaPoller(),
             hostAccountService = FakeHostAccountService(),
+            hostObservationService = FakeHostObservationService(),
             isAccountSwitchingFlow = MutableStateFlow(false),
             isOAuthAuthorizingFlow = MutableStateFlow(false),
             oauthAuthUrlFlow = MutableStateFlow(null),

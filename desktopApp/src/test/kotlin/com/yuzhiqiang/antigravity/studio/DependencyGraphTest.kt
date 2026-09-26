@@ -79,6 +79,7 @@ class DependencyGraphTest {
             pages += accounts
             val hostAccounts = app.koin.get<com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService>()
             assertSame(hostAccounts, runtime.hostAccountService)
+            assertSame(app.koin.get<com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService>(), runtime.hostObservationService)
             assertSame(hostAccounts, accounts.accountDelegate.hostAccountService)
             val hostState = app.koin.get<com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder>()
             assertSame(hostState.appCliActiveEmail, hostAccounts.appCliActiveEmail)

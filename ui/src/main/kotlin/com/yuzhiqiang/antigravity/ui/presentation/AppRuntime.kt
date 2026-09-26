@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.contracts.app.host.HostService
+import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
 import com.yuzhiqiang.antigravity.contracts.app.models.ModelService
 import com.yuzhiqiang.antigravity.contracts.app.update.UpdateService
 import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
@@ -18,10 +19,6 @@ import com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator
 import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import com.yuzhiqiang.antigravity.services.quota.AccountQuotaRuntime
-import com.yuzhiqiang.antigravity.services.events.HostEvent
-import com.yuzhiqiang.antigravity.services.events.HostEventHub
-import com.yuzhiqiang.antigravity.services.events.HostFileWatcher
-import com.yuzhiqiang.antigravity.services.events.HostProcessWatcher
 import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
@@ -40,6 +37,7 @@ class AppRuntime(
     val quotaPoller: QuotaPoller,
     val accountQuotaRuntime: AccountQuotaRuntime,
     val hostAccountService: HostAccountService,
+    val hostObservationService: HostObservationService,
     val usageService: UsageService,
     val usageRuntime: UsageRuntime,
     val sessionService: SessionService,
@@ -133,6 +131,7 @@ class AppRuntime(
         tokenRenewalManager = tokenRenewalManager,
         quotaPoller = quotaPoller,
         hostAccountService = hostAccountService,
+        hostObservationService = hostObservationService,
         isAccountSwitchingFlow = _isAccountSwitching,
         isOAuthAuthorizingFlow = _isOAuthAuthorizing,
         oauthAuthUrlFlow = _oauthAuthUrl,
@@ -160,7 +159,7 @@ class AppRuntime(
                 startWatchers = ::startSystemWatchers,
                 syncAccounts = {
                     accountDelegate.syncHostAccounts().join()
-                    accountDelegate.startHostAccountDetectionLoop()
+                    hostObservationService.startPolling()
                 },
                 startTokenRenewal = { tokenRenewalManager.start() },
                 startQuotaPolling = accountQuotaRuntime::start,
@@ -181,16 +180,12 @@ class AppRuntime(
     }
 
     private fun startSystemWatchers() {
-        HostFileWatcher.start()
-        HostProcessWatcher.start()
-        scope.launch(Dispatchers.IO) {
-            HostEventHub.events.collect { event ->
-                when (event) {
-                    is HostEvent.FileModified -> accountDelegate.syncHostAccounts()
-                    is HostEvent.ProcessExited -> hostDelegate.refreshHostStatus(actualProxyPort.value)
-                }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            hostObservationService.statusRefreshRevision.collect { revision ->
+                if (revision > 0) hostDelegate.refreshHostStatus(actualProxyPort.value)
             }
         }
+        hostObservationService.startWatching()
     }
 
     val hostPathDialogState get() = hostDelegate.hostPathDialogState

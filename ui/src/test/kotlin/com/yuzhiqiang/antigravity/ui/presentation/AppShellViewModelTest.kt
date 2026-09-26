@@ -60,6 +60,7 @@ class AppShellViewModelTest {
             quotaPoller = quotaPoller,
             accountQuotaRuntime = quotaRuntime,
             hostAccountService = FakeHostAccountService(),
+            hostObservationService = FakeHostObservationService(),
             usageService = FakeUsageService(),
             usageRuntime = usageRuntime,
             sessionService = com.yuzhiqiang.antigravity.session.SessionServiceStub(

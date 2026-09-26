@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator
 import com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService
+import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
 import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
@@ -15,10 +16,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -35,6 +34,7 @@ class AccountDelegate(
     private val tokenRenewalManager: TokenRenewalManager,
     val quotaPoller: QuotaPoller,
     val hostAccountService: HostAccountService,
+    private val hostObservationService: HostObservationService,
     val isAccountSwitchingFlow: MutableStateFlow<Boolean>,
     val isOAuthAuthorizingFlow: MutableStateFlow<Boolean>,
     val oauthAuthUrlFlow: MutableStateFlow<String?>,
@@ -52,36 +52,7 @@ class AccountDelegate(
 
     fun syncHostAccounts(): Job = hostAccountService.syncHostAccounts()
 
-    fun startHostAccountDetectionLoop() {
-        scope.launch(Dispatchers.IO) {
-            while (this.isActive) {
-               try {
-                   syncHostAccounts().join()
-                   onRefreshHostStatus()
-               } catch (_: Exception) {
-               }
-                // 启动事件无法跨平台可靠订阅，保留 30 秒兜底心跳补齐外部启动发现（文件改动已有 HostFileWatcher 实时响应）
-                delay(30000)
-           }
-       }
-   }
-
-    /**
-     * 窗口获得焦点时由 UI 层调用，立即刷新宿主账号与运行状态。
-     *
-     * 用户从其他应用切换回 Studio 时（例如在 App/IDE 中完成了切号操作），
-     * 此方法确保 Studio 能立即感知到最新的运行态账号，并立即发起活跃账号配额刷新。
-     */
-    fun onWindowFocusGained() {
-        scope.launch(Dispatchers.IO) {
-            try {
-                syncHostAccounts().join()
-                onRefreshHostStatus()
-                quotaPoller.refreshActiveAccountsNow()
-            } catch (_: Exception) {
-            }
-        }
-    }
+    fun onWindowFocusGained() { hostObservationService.onWindowFocusGained() }
 
     fun submitManualOAuthCallback(callbackUrl: String): Boolean {
         return googleAuthService.submitManualCallback(callbackUrl)

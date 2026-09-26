@@ -15,6 +15,9 @@ import com.yuzhiqiang.antigravity.data.storage.WindowStateStore
 import com.yuzhiqiang.antigravity.data.usage.UsageRepository
 import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
 import com.yuzhiqiang.antigravity.contracts.app.host.HostService
+import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
+import com.yuzhiqiang.antigravity.services.host.HostObservationRuntime
+import com.yuzhiqiang.antigravity.services.events.HostEventHub
 import com.yuzhiqiang.antigravity.contracts.port.HostOperations
 import com.yuzhiqiang.antigravity.host.HostProcessOperations
 import com.yuzhiqiang.antigravity.services.host.DefaultHostService
@@ -146,6 +149,22 @@ val engineModule = module {
                 }
             }
         )
+    }
+    single<HostObservationService> {
+        val accounts = get<HostAccountService>()
+        val poller = get<QuotaPoller>()
+        HostObservationRuntime(
+            events = HostEventHub.events,
+            startWatchers = { HostFileWatcher.start(); HostProcessWatcher.start() },
+            stopWatchers = { try { HostFileWatcher.stop() } finally { HostProcessWatcher.stop() } },
+            syncAccounts = { accounts.syncHostAccounts().join() },
+            refreshActiveAccounts = poller::refreshActiveAccountsNow,
+            dispatcher = get<AppDispatchers>().io
+        ).also { runtime ->
+            AppLifecycle.register(AppCloseable.of("HostObservationRuntime", priority = 90) {
+                runtime.closeAndJoin()
+            })
+        }
     }
     single { HostActiveStateHolder() }
     single<HostAccountService> {
@@ -327,16 +346,6 @@ val engineModule = module {
  * 独立于 Koin Module 初始化，显式调度，零副作用。
  */
 fun registerEngineCloseables() {
-    AppLifecycle.register(
-        AppCloseable.of("HostFileWatcher", priority = 90) {
-            HostFileWatcher.stop()
-        }
-    )
-    AppLifecycle.register(
-        AppCloseable.of("HostProcessWatcher", priority = 90) {
-            HostProcessWatcher.stop()
-        }
-    )
     AppLifecycle.register(
         AppCloseable.of("ActivityStatisticsWorker", priority = 75, timeoutMs = 1000L) {
             ActivityStatisticsWorker.flush()

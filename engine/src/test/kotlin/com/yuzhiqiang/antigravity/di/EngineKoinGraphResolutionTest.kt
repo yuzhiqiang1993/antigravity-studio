@@ -74,6 +74,8 @@ class EngineKoinGraphResolutionTest {
         val secondHostActiveState = koin.get<HostActiveStateHolder>()
         assertSame(hostActiveState, secondHostActiveState)
         assertSame(koin.get<AccountQuotaRuntime>(), koin.get<AccountQuotaRuntime>())
+        assertSame(koin.get<com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService>(),
+            koin.get<com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService>())
     }
 
     @Test

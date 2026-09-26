@@ -25,6 +25,7 @@ class AccountHostContractTest {
     private lateinit var tempDir: File
     private lateinit var testScope: CoroutineScope
     private val service = FakeHostAccountService()
+    private val observation = FakeHostObservationService()
 
     @Before
     fun setUp() {
@@ -58,6 +59,7 @@ class AccountHostContractTest {
             tokenRenewalManager = tokenRenewalManager,
             quotaPoller = quotaPoller,
             hostAccountService = service,
+            hostObservationService = observation,
             isAccountSwitchingFlow = MutableStateFlow(false),
             isOAuthAuthorizingFlow = MutableStateFlow(false),
             oauthAuthUrlFlow = MutableStateFlow(null),
@@ -72,6 +74,8 @@ class AccountHostContractTest {
         assertSame(service.ideActiveEmail, delegate.ideActiveEmailFlow)
         delegate.syncHostAccounts().join()
         assertEquals(1, service.syncCount)
+        delegate.onWindowFocusGained()
+        assertEquals(1, observation.focusCount)
         assertSame(service.activeAccounts, delegate.currentHostActiveAccounts())
     }
 }

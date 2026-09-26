@@ -283,6 +283,7 @@ subprojects {
                 "$applicationPackage.services.settings",
                 "$applicationPackage.services.models",
                 "$applicationPackage.services.host",
+                "$applicationPackage.services.events",
                 "$applicationPackage.services.auth.DefaultHostAccountService",
                 "$applicationPackage.services.auth.HostAccountDetector",
                 "$applicationPackage.services.auth.HostActiveStateHolder",
