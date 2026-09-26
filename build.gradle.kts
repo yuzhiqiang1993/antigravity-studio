@@ -282,6 +282,7 @@ subprojects {
                 "$applicationPackage.services.session",
                 "$applicationPackage.services.settings",
                 "$applicationPackage.services.models",
+                "$applicationPackage.services.host",
                 "$applicationPackage.doctor.engine",
                 "$applicationPackage.services.update",
                 "$applicationPackage.services.usage.DefaultUsageService",
@@ -381,8 +382,10 @@ subprojects {
         moduleCheck.configure { dependsOn(doctorCheck) }
         val hostPresentationCheck = tasks.register<CheckModuleArchitecture>("checkHostPresentationArchitecture") {
             group = "verification"
-            sources.from(fileTree("src/main/kotlin") { include("**/HostLifecycleManager.kt") })
-            allowedPackages.set(listOf("$applicationPackage.ui.presentation"))
+            sources.from(fileTree("src/main/kotlin") {
+                include("**/HostLifecycleManager.kt", "**/HostLifecycleDelegate.kt", "**/HostViewModel.kt", "**/OverviewScreen.kt", "**/ui/screens/overview/**/*.kt", "**/CustomHostPathDialog.kt", "**/HostDiscoveryDialog.kt")
+            })
+            allowedPackages.set(listOf("$applicationPackage.ui"))
             allowedProjects.set(emptyList())
             actualProjects.set(emptyList())
             forbiddenImports.set(listOf(
@@ -390,7 +393,8 @@ subprojects {
                 "$applicationPackage.network", "$applicationPackage.di", "$applicationPackage.contracts.port",
                 "$applicationPackage.host.HostProcessOperations", "$applicationPackage.host.HostStatusInspector",
                 "$applicationPackage.host.app", "$applicationPackage.host.cli", "$applicationPackage.host.ide",
-                "$applicationPackage.host.extension", "$applicationPackage.host.ownership", "$applicationPackage.host.version"
+                "$applicationPackage.host.extension", "$applicationPackage.host.ownership", "$applicationPackage.host.version",
+                "$applicationPackage.ui.presentation.AppRuntime"
             ))
         }
         moduleCheck.configure { dependsOn(hostPresentationCheck) }

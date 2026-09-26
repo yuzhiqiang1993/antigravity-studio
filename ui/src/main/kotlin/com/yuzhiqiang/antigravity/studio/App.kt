@@ -224,6 +224,7 @@ fun App(
                 // 自定义宿主路径配置对话框
                 hostPathDialogState?.let { state ->
                     CustomHostPathDialog(
+                        service = viewModel.hostService,
                         hostKey = state.hostKey,
                         hostTitle = state.hostTitle,
                         initialPath = state.currentPath,

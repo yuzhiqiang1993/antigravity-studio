@@ -40,6 +40,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -648,10 +649,12 @@ private fun EcosystemCockpitBanner(
     val s = strings()
     val isDark = MaterialTheme.isDark
     val isIdeInstalled by hostViewModel.isIdeInstalled.collectAsState()
-    val isInstalled = remember { com.yuzhiqiang.antigravity.host.ide.CockpitPluginDetector.isInstalled() }
+    val isInstalled by produceState<Boolean?>(null, hostViewModel.service) {
+        value = hostViewModel.service.isCockpitPluginInstalled()
+    }
     var isDismissed by remember { mutableStateOf(false) }
     // 只有检测到用户安装了 IDE 并且没安装插件时，才显示此横幅，否则不打扰用户
-    if (!isIdeInstalled || isInstalled || isDismissed) return
+    if (!isIdeInstalled || isInstalled != false || isDismissed) return
 
     val brandColor = MaterialTheme.colorScheme.primary
     val cardBg = if (isDark) {

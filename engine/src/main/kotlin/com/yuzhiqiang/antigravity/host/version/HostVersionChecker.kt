@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.host.version
 
+import com.yuzhiqiang.antigravity.host.model.HostVersionInfo
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.update.engine.SemVer
 import kotlinx.coroutines.CoroutineScope
@@ -18,15 +19,6 @@ import kotlinx.serialization.json.Json
 import java.net.HttpURLConnection
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
-
-data class HostVersionInfo(
-    val hostKey: String,
-    val currentVersion: String? = null,
-    val latestVersion: String? = null,
-    val hasUpdate: Boolean = false,
-    val releaseUrl: String? = null,
-    val lastCheckedAt: Long = 0L
-)
 
 internal typealias HostHttpFetcher = (url: String, method: String, headers: Map<String, String>, body: String?) -> String
 

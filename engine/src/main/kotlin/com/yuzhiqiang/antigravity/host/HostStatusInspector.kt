@@ -4,18 +4,9 @@ import com.yuzhiqiang.antigravity.host.app.AppHostManager
 import com.yuzhiqiang.antigravity.host.cli.CliHostManager
 import com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager
 import com.yuzhiqiang.antigravity.host.ide.IdeHostManager
+import com.yuzhiqiang.antigravity.host.model.HostInspectionResult
 import com.yuzhiqiang.antigravity.host.model.HostDetailedStatus
 import com.yuzhiqiang.antigravity.services.events.HostProcessWatcher
-
-/**
- * 宿主探针状态结果载体
- */
-data class HostInspectionResult(
-    val ideStatus: HostDetailedStatus,
-    val appStatus: HostDetailedStatus,
-    val cliStatus: HostDetailedStatus,
-    val extensionStatus: HostDetailedStatus
-)
 
 /**
  * 宿主探针状态监测器。

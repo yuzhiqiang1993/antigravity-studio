@@ -156,8 +156,10 @@ class ArchitectureRulesTest(unittest.TestCase):
                                "import java.io.File\n", package="update.model", module=":core:model")
         self.assert_rejected(result, "java.io.File")
 
-    def test_host_presentation_scheduler_cannot_import_implementations(self):
-        for imported in ("com.yuzhiqiang.antigravity.data.storage.ConfigStore",
+    def test_host_presentation_cannot_import_implementations(self):
+        for imported in ("com.yuzhiqiang.antigravity.services.host.DefaultHostService",
+                         "com.yuzhiqiang.antigravity.ui.presentation.AppRuntime",
+                         "com.yuzhiqiang.antigravity.data.storage.ConfigStore",
                          "com.yuzhiqiang.antigravity.host.HostProcessOperations",
                          "com.yuzhiqiang.antigravity.host.app.AppHostManager",
                          "com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer"):

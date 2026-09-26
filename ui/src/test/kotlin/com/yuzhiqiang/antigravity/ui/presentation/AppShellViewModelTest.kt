@@ -72,6 +72,7 @@ class AppShellViewModelTest {
             ),
             updateService = FakeUpdateService(),
             modelService = FakeModelService(),
+            hostService = FakeHostService(),
             scope = scope
         )
         runtime.close() // Close runtime background jobs for unit testing

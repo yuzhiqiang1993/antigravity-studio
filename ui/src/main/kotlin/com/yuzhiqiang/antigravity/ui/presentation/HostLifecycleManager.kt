@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.host.model.HostDetailedStatus
+import com.yuzhiqiang.antigravity.host.model.HostProcessResult
 import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
@@ -65,11 +66,12 @@ class HostLifecycleManager(
         hostTitle: String,
         actualPort: Int,
         actionType: ProcessActionType,
-        action: suspend () -> Boolean
+        action: suspend () -> HostProcessResult
     ): Job = launchHostAction(hostKey, actualPort) {
-        val ok = action()
+        val result = action()
         currentCoroutineContext().ensureActive()
-        val noticeMessage = when (actionType) {
+        val ok = result.succeeded
+        val noticeMessage = result.error ?: if (result.requiresProxy) s.hostLaunchProxyNotRunning(hostTitle) else when (actionType) {
             ProcessActionType.RESTART -> if (ok) s.hostRestartSuccess(hostTitle) else s.hostRestartFailed(hostTitle)
             ProcessActionType.LAUNCH -> if (ok) s.hostLaunchSuccess(hostTitle) else s.hostLaunchFailed(hostTitle)
             ProcessActionType.KILL -> if (ok) s.hostKillSuccess(hostTitle) else s.hostKillFailed(hostTitle)

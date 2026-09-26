@@ -1,18 +1,12 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
-import com.yuzhiqiang.antigravity.host.app.AppHostManager
-import com.yuzhiqiang.antigravity.host.cli.CliHostManager
-import com.yuzhiqiang.antigravity.host.ide.IdeHostManager
-import com.yuzhiqiang.antigravity.host.HostInspectionResult
-import com.yuzhiqiang.antigravity.host.HostProcessOperations
-import com.yuzhiqiang.antigravity.host.HostStatusInspector
 import com.yuzhiqiang.antigravity.host.model.ClientConfigurationState
 import com.yuzhiqiang.antigravity.host.model.ClientIntegrationState
 import com.yuzhiqiang.antigravity.host.model.HostDetailedStatus
 import com.yuzhiqiang.antigravity.host.model.HostType
+import com.yuzhiqiang.antigravity.host.model.HostProcessAction
+import com.yuzhiqiang.antigravity.contracts.app.host.HostService
 import com.yuzhiqiang.antigravity.logging.AppLog
-import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +14,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /**
@@ -28,8 +28,8 @@ import kotlinx.coroutines.launch
  */
 class HostLifecycleDelegate(
     private val scope: CoroutineScope,
-    private val configStore: ConfigStore,
-    private val proxyServer: LocalProxyServer
+    val service: HostService,
+    private val copyText: (String) -> Boolean = { com.yuzhiqiang.antigravity.ui.utils.copyToClipboard(it) }
 ) {
     private val _ideDetailedStatus = MutableStateFlow(
         HostDetailedStatus(
@@ -87,82 +87,111 @@ class HostLifecycleDelegate(
     private val _refreshingHostKeys = MutableStateFlow<Set<String>>(emptySet())
     val refreshingHostKeys: StateFlow<Set<String>> = _refreshingHostKeys.asStateFlow()
 
-    val hostVersionUpdates = com.yuzhiqiang.antigravity.host.version.HostVersionChecker.versionUpdates
-
-    private val inspector = HostStatusInspector()
-    private val operations = HostProcessOperations(configStore)
+    val hostVersionUpdates = service.versionUpdates
 
     private val lifecycleManager = HostLifecycleManager(
         scope = scope,
-        isProxyRunning = proxyServer.isRunning,
+        isProxyRunning = service.isProxyRunning,
         operatingHostKeys = _operatingHostKeys,
         refreshCallback = { refreshHostStatus(it) }
     )
+
+    val isIdeHostActive: StateFlow<Boolean> = ideDetailedStatus.map { it.isProxyActive }.stateIn(scope, SharingStarted.Eagerly, false)
+    val isIdeRunning: StateFlow<Boolean> = ideDetailedStatus.map { it.isRunning }.stateIn(scope, SharingStarted.Eagerly, false)
+    val isIdeInstalled: StateFlow<Boolean> = ideDetailedStatus.map { it.isInstalled }.stateIn(scope, SharingStarted.Eagerly, false)
+    val isAppHostActive: StateFlow<Boolean> = appDetailedStatus.map { it.isProxyActive }.stateIn(scope, SharingStarted.Eagerly, false)
+    val isAppRunning: StateFlow<Boolean> = appDetailedStatus.map { it.isRunning }.stateIn(scope, SharingStarted.Eagerly, false)
+    val isAppInstalled: StateFlow<Boolean> = appDetailedStatus.map { it.isInstalled }.stateIn(scope, SharingStarted.Eagerly, false)
+    val isCliInstalled: StateFlow<Boolean> = cliDetailedStatus.map { it.isInstalled }.stateIn(scope, SharingStarted.Eagerly, false)
+    val isCliHostActive: StateFlow<Boolean> = cliDetailedStatus.map { it.isProxyActive }.stateIn(scope, SharingStarted.Eagerly, false)
+    val isExtensionInstalled: StateFlow<Boolean> = extensionDetailedStatus.map { it.isInstalled }.stateIn(scope, SharingStarted.Eagerly, false)
+    val isExtensionHostActive: StateFlow<Boolean> = extensionDetailedStatus.map { it.isProxyActive }.stateIn(scope, SharingStarted.Eagerly, false)
+    val isExtensionRunning: StateFlow<Boolean> = extensionDetailedStatus.map { it.isRunning }.stateIn(scope, SharingStarted.Eagerly, false)
+
+
+    data class HostPathDialogState(
+        val hostKey: String,
+        val hostTitle: String,
+        val currentPath: String
+    )
+
+    private val _hostPathDialogState = MutableStateFlow<HostPathDialogState?>(null)
+    val hostPathDialogState: StateFlow<HostPathDialogState?> = _hostPathDialogState.asStateFlow()
+
+    fun openHostPathDialog(hostKey: String, hostTitle: String) {
+        val currentPath = service.config.value.customHostPaths[hostKey].orEmpty()
+        _hostPathDialogState.value = HostPathDialogState(hostKey, hostTitle, currentPath)
+    }
+
+    fun closeHostPathDialog() {
+        _hostPathDialogState.value = null
+    }
+
+    fun saveCustomHostPath(hostKey: String, path: String?) = pathCommands.submit {
+        val cleanPath = path?.trim()?.takeIf { it.isNotEmpty() }
+        service.saveCustomHostPath(hostKey, cleanPath)
+        currentCoroutineContext().ensureActive()
+        refreshHostStatus(service.actualProxyPort.value)
+        UiEventBus.showNotice(if (cleanPath != null) s.hostPathSavedCustom else s.hostPathResetNotice, NoticeKind.SUCCESS)
+        closeHostPathDialog()
+    }
+
+    private val pathCommands = SettingCommandRunner(scope) { error ->
+        showNotice(error.message ?: s.commonUnknown, NoticeKind.ERROR)
+    }
 
     private val s get() = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
     private fun showNotice(message: String, kind: NoticeKind) = UiEventBus.showNotice(message, kind)
     private fun showConfirmDialog(state: UiEventBus.ConfirmDialogState) = UiEventBus.showConfirmDialog(state)
 
-    fun refreshHost(hostKey: String, actualPort: Int, forceVersionCheck: Boolean = true) {
-        scope.launch(Dispatchers.IO) {
-            _refreshingHostKeys.value = _refreshingHostKeys.value + hostKey
-            val minDelayJob = launch { kotlinx.coroutines.delay(400L) }
-            try {
-                val status = inspector.inspectSingle(
-                    hostKey, actualPort, proxyServer.isRunning.value, configStore.currentConfig.customHostPaths
-                )
-                when (hostKey) {
-                    "ide" -> _ideDetailedStatus.value = status
-                    "app" -> _appDetailedStatus.value = status
-                    "cli" -> _cliDetailedStatus.value = status
-                    "extension" -> _extensionDetailedStatus.value = status
-                }
-
-                if (forceVersionCheck) {
-                    val currentVer = when (hostKey) {
-                        "ide" -> _ideDetailedStatus.value.version
-                        "app" -> _appDetailedStatus.value.version
-                        "cli" -> _cliDetailedStatus.value.version
-                        "extension" -> _extensionDetailedStatus.value.version
-                        else -> null
-                    }
-                    com.yuzhiqiang.antigravity.host.version.HostVersionChecker.checkSingle(hostKey, currentVer, force = true)
-                }
-
-                minDelayJob.join()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                AppLog.w("Host/Lifecycle", e) { "检查组件 $hostKey 状态异常: ${e.message}" }
-            } finally {
-                _refreshingHostKeys.value = _refreshingHostKeys.value - hostKey
+    fun refreshHost(hostKey: String, actualPort: Int, forceVersionCheck: Boolean = true) = scope.launch(Dispatchers.IO) {
+        while (true) {
+            val current = _refreshingHostKeys.value
+            if (hostKey in current) return@launch
+            if (_refreshingHostKeys.compareAndSet(current, current + hostKey)) break
+        }
+        val minDelayJob = launch { kotlinx.coroutines.delay(400L) }
+        try {
+            val status = service.inspectHost(hostKey, actualPort)
+            currentCoroutineContext().ensureActive()
+            when (hostKey) {
+                "ide" -> _ideDetailedStatus.value = status
+                "app" -> _appDetailedStatus.value = status
+                "cli" -> _cliDetailedStatus.value = status
+                "extension" -> _extensionDetailedStatus.value = status
             }
+            if (forceVersionCheck) service.checkVersions(mapOf(hostKey to status.version), force = true)
+            minDelayJob.join()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.w("Host/Lifecycle", e) { "检查组件 $hostKey 状态异常: ${e.message}" }
+        } finally {
+            _refreshingHostKeys.update { it - hostKey }
         }
     }
 
-    fun refreshHostStatus(actualPort: Int, forceVersionCheck: Boolean = false) {
-        scope.launch(Dispatchers.IO) {
-            val result = inspector.inspectAll(
-                actualPort, proxyServer.isRunning.value, configStore.currentConfig.customHostPaths
-            )
-
-            // 原子化统一提交，消除多重异步时差导致的 UI 频繁重组与动画闪烁
+    fun refreshHostStatus(actualPort: Int, forceVersionCheck: Boolean = false) = scope.launch(Dispatchers.IO) {
+        try {
+            val result = service.inspectAll(actualPort)
+            currentCoroutineContext().ensureActive()
             _ideDetailedStatus.value = result.ideStatus
             _appDetailedStatus.value = result.appStatus
             _cliDetailedStatus.value = result.cliStatus
             _extensionDetailedStatus.value = result.extensionStatus
-
-            try {
-                val versions = mapOf(
-                    "ide" to result.ideStatus.version,
-                    "app" to result.appStatus.version,
-                    "cli" to result.cliStatus.version,
-                    "extension" to result.extensionStatus.version
-                )
-                com.yuzhiqiang.antigravity.host.version.HostVersionChecker.checkAllAsync(scope, versions, force = forceVersionCheck)
-            } finally {
-                _isInitialDetecting.value = false
-            }
+            val versions = mapOf(
+                "ide" to result.ideStatus.version,
+                "app" to result.appStatus.version,
+                "cli" to result.cliStatus.version,
+                "extension" to result.extensionStatus.version
+            )
+            scope.launch { service.checkVersions(versions, forceVersionCheck) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.w("Host/Lifecycle", e) { "检查宿主状态异常: ${e.message}" }
+        } finally {
+            _isInitialDetecting.value = false
         }
     }
 
@@ -193,12 +222,11 @@ class HostLifecycleDelegate(
 
     fun enableIdeHostInternal(wasRunning: Boolean, actualPort: Int, isUpdate: Boolean = false) {
         lifecycleManager.launchHostAction("ide", actualPort) {
-            val customInstallation = configStore.currentConfig.customHostPaths["ide"]
-            val isCurrentlyRunning = wasRunning || IdeHostManager.isRunning(customInstallation)
-            val operationSucceeded = IdeHostManager.enable(actualPort)
-            val newStatus = IdeHostManager.inspect(actualPort, proxyServer.isRunning.value, customInstallation)
-            _ideDetailedStatus.value = newStatus
-            val succeeded = operationSucceeded && newStatus.isProxyActive
+            val result = service.setIntegration("ide", true, wasRunning, actualPort)
+            currentCoroutineContext().ensureActive()
+            result.status?.let { _ideDetailedStatus.value = it }
+            val isCurrentlyRunning = result.wasRunning
+            val succeeded = result.succeeded
             _ideHostError.value = if (succeeded) null else "host_update_failed"
             showNotice(
                 when {
@@ -214,12 +242,11 @@ class HostLifecycleDelegate(
 
     fun disableIdeHostInternal(wasRunning: Boolean, actualPort: Int) {
         lifecycleManager.launchHostAction("ide", actualPort) {
-            val customInstallation = configStore.currentConfig.customHostPaths["ide"]
-            val isCurrentlyRunning = wasRunning || IdeHostManager.isRunning(customInstallation)
-            val operationSucceeded = IdeHostManager.forceReset()
-            val newStatus = IdeHostManager.inspect(actualPort, proxyServer.isRunning.value, customInstallation)
-            _ideDetailedStatus.value = newStatus
-            val succeeded = operationSucceeded && !newStatus.isProxyActive
+            val result = service.setIntegration("ide", false, wasRunning, actualPort)
+            currentCoroutineContext().ensureActive()
+            result.status?.let { _ideDetailedStatus.value = it }
+            val isCurrentlyRunning = result.wasRunning
+            val succeeded = result.succeeded
             _ideHostError.value = if (succeeded) null else "host_update_failed"
             showNotice(
                 when {
@@ -259,23 +286,24 @@ class HostLifecycleDelegate(
 
     fun enableAppHostInternal(wasRunning: Boolean, actualPort: Int, isUpdate: Boolean = false) {
         lifecycleManager.launchHostAction("app", actualPort) {
-            val customInstallation = configStore.currentConfig.customHostPaths["app"]
-            val isCurrentlyRunning = wasRunning || AppHostManager.isRunning(customInstallation)
-            val result = AppHostManager.enableDetailed(actualPort, customInstallation)
-            val noticeMessage = if (result.isSuccess) {
+            val result = service.setIntegration("app", true, wasRunning, actualPort)
+            currentCoroutineContext().ensureActive()
+            val isCurrentlyRunning = result.wasRunning
+            val noticeMessage = if (result.succeeded) {
                 if (isCurrentlyRunning) s.hostAppEnabledRunning else s.hostAppEnabledPendingStart
             } else {
-                result.exceptionOrNull()?.message ?: s.hostAppEnableFailed
+                result.error ?: s.hostAppEnableFailed
             }
-            showNotice(noticeMessage, if (result.isSuccess) NoticeKind.SUCCESS else NoticeKind.ERROR)
+            showNotice(noticeMessage, if (result.succeeded) NoticeKind.SUCCESS else NoticeKind.ERROR)
         }
     }
 
     fun disableAppHostInternal(wasRunning: Boolean, actualPort: Int) {
         lifecycleManager.launchHostAction("app", actualPort) {
-            val customInstallation = configStore.currentConfig.customHostPaths["app"]
-            val isCurrentlyRunning = wasRunning || AppHostManager.isRunning(customInstallation)
-            val success = AppHostManager.disable(customInstallation)
+            val result = service.setIntegration("app", false, wasRunning, actualPort)
+            currentCoroutineContext().ensureActive()
+            val isCurrentlyRunning = result.wasRunning
+            val success = result.succeeded
             val noticeMessage = if (success) {
                 if (isCurrentlyRunning) s.hostAppRestoredRunning else s.hostAppRestored
             } else {
@@ -313,8 +341,8 @@ class HostLifecycleDelegate(
 
     private fun updateCliIntegration(actualPort: Int, enabled: Boolean) {
         lifecycleManager.launchHostAction("cli", actualPort) {
-            val customPath = configStore.currentConfig.customHostPaths["cli"]
-            val success = if (enabled) CliHostManager.enable(actualPort, customPath) else CliHostManager.disable()
+            val success = service.setIntegration("cli", enabled, false, actualPort).succeeded
+            currentCoroutineContext().ensureActive()
             showNotice(
                 if (success) {
                     if (enabled) s.hostCliEnabledNotice else s.hostCliDisabledNotice
@@ -334,7 +362,8 @@ class HostLifecycleDelegate(
                 isDestructive = false,
                 onConfirm = {
                     scope.launch(Dispatchers.IO) {
-                        val result = com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore.migrateLegacyEnvironment()
+                        val result = service.migrateSharedEnvironment()
+                        currentCoroutineContext().ensureActive()
                         showNotice(
                             if (result.isSuccess) s.hostMigrateSharedEnvironmentSuccess else result.exceptionOrNull()?.message ?: s.hostCliDisableFailed,
                             if (result.isSuccess) NoticeKind.SUCCESS else NoticeKind.ERROR
@@ -346,17 +375,19 @@ class HostLifecycleDelegate(
         )
     }
 
-    fun copyCliLaunchCommand(actualPort: Int) {
-        if (!proxyServer.isRunning.value) {
+    fun copyCliLaunchCommand(actualPort: Int): kotlinx.coroutines.Job? {
+        if (!service.isProxyRunning.value) {
             showNotice(s.hostCliLaunchCommandRequiresProxy, NoticeKind.ERROR)
-            return
+            return null
         }
-        scope.launch(Dispatchers.IO) {
-            val command = CliHostManager.buildLaunchCommand(actualPort, configStore.currentConfig.customHostPaths["cli"])
+        return scope.launch(Dispatchers.IO) {
+            val command = service.buildCliLaunchCommand(actualPort)
             command.fold(
                 onSuccess = { text ->
-                    val copied = com.yuzhiqiang.antigravity.ui.utils.copyToClipboard(text)
-                    val updated = copied && CliHostManager.enable(actualPort)
+                    currentCoroutineContext().ensureActive()
+                    val copied = copyText(text)
+                    val updated = copied && service.markCliLaunchCommandCopied(actualPort)
+                    currentCoroutineContext().ensureActive()
                     showNotice(if (updated) s.hostCliLaunchCommandCopied else s.hostCliEnableFailed, if (updated) NoticeKind.SUCCESS else NoticeKind.ERROR)
                     refreshHostStatus(actualPort)
                 },
@@ -396,12 +427,11 @@ class HostLifecycleDelegate(
 
     fun enableExtensionHostInternal(wasRunning: Boolean = false, actualPort: Int, isUpdate: Boolean = false) {
         lifecycleManager.launchHostAction("extension", actualPort) {
-            val customInstallation = configStore.currentConfig.customHostPaths["extension"]
-            val isCurrentlyRunning = wasRunning || com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.isRunning(customInstallation)
-            val operationSucceeded = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.enable(actualPort)
-            val newStatus = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.inspect(actualPort, proxyServer.isRunning.value, customInstallation)
-            _extensionDetailedStatus.value = newStatus
-            val succeeded = operationSucceeded && newStatus.isProxyActive
+            val result = service.setIntegration("extension", true, wasRunning, actualPort)
+            currentCoroutineContext().ensureActive()
+            result.status?.let { _extensionDetailedStatus.value = it }
+            val isCurrentlyRunning = result.wasRunning
+            val succeeded = result.succeeded
             showNotice(
                 when {
                     succeeded && isCurrentlyRunning && isUpdate -> s.hostExtensionEnabledRunning
@@ -416,11 +446,11 @@ class HostLifecycleDelegate(
 
     fun disableExtensionHostInternal(wasRunning: Boolean = false, actualPort: Int) {
         lifecycleManager.launchHostAction("extension", actualPort) {
-            val customInstallation = configStore.currentConfig.customHostPaths["extension"]
-            val isCurrentlyRunning = wasRunning || com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.isRunning(customInstallation)
-            val operationSucceeded = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.forceReset()
-            val newStatus = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.inspect(actualPort, proxyServer.isRunning.value, customInstallation)
-            _extensionDetailedStatus.value = newStatus
+            val result = service.setIntegration("extension", false, wasRunning, actualPort)
+            currentCoroutineContext().ensureActive()
+            result.status?.let { _extensionDetailedStatus.value = it }
+            val isCurrentlyRunning = result.wasRunning
+            val operationSucceeded = result.succeeded
             val noticeMessage = if (operationSucceeded) {
                 if (isCurrentlyRunning) s.hostExtensionRestoredRunning else s.hostExtensionRestored
             } else {
@@ -446,11 +476,8 @@ class HostLifecycleDelegate(
                 "cli" -> disableCliHostInternal(actualPort)
                 "extension" -> disableExtensionHostInternal(_extensionDetailedStatus.value.isRunning, actualPort)
                 "ide" -> lifecycleManager.launchHostAction("ide", actualPort) {
-                    val isRunning = operations.isIdeRunning()
-                    operations.forceResetIde()
-                    if (isRunning) {
-                        operations.restartIde()
-                    }
+                    service.executeProcess("ide", HostProcessAction.RESET, actualPort)
+                    currentCoroutineContext().ensureActive()
                     showNotice(s.hostForceResetSuccess(s.hostIdeTitle), NoticeKind.SUCCESS)
                 }
             }
@@ -464,20 +491,16 @@ class HostLifecycleDelegate(
         hostTitle = s.hostIdeTitle,
         actualPort = actualPort,
         actionType = HostLifecycleManager.ProcessActionType.RESTART,
-        action = { operations.restartIde() }
+        action = { service.executeProcess("ide", HostProcessAction.RESTART, actualPort) }
     )
 
     fun launchIde(actualPort: Int) {
-        if (operations.isIdeActive(actualPort) && !proxyServer.isRunning.value) {
-            showNotice(s.hostLaunchProxyNotRunning(s.hostIdeTitle), NoticeKind.ERROR)
-            return
-        }
         lifecycleManager.executeProcessAction(
             hostKey = "ide",
             hostTitle = s.hostIdeTitle,
             actualPort = actualPort,
             actionType = HostLifecycleManager.ProcessActionType.LAUNCH,
-            action = { operations.launchIde() }
+            action = { service.executeProcess("ide", HostProcessAction.LAUNCH, actualPort) }
         )
     }
 
@@ -486,42 +509,26 @@ class HostLifecycleDelegate(
         hostTitle = s.hostIdeTitle,
         actualPort = actualPort,
         actionType = HostLifecycleManager.ProcessActionType.KILL,
-        action = { operations.killIde() }
+        action = { service.executeProcess("ide", HostProcessAction.KILL, actualPort) }
     )
 
     fun restartApp(actualPort: Int) {
-        if (!canLaunchApp()) return
         lifecycleManager.executeProcessAction(
             hostKey = "app",
             hostTitle = s.hostAppTitle,
             actualPort = actualPort,
             actionType = HostLifecycleManager.ProcessActionType.RESTART,
-            action = { operations.restartApp(actualPort) }
+            action = { service.executeProcess("app", HostProcessAction.RESTART, actualPort) }
         )
     }
 
-    private fun canLaunchApp(): Boolean {
-        val configured = com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore
-            .configuredLaunchEndpoint(com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore.EnvironmentOwner.APP)
-        if (configured.isFailure) {
-            showNotice(configured.exceptionOrNull()?.message ?: s.hostLaunchFailed(s.hostAppTitle), NoticeKind.ERROR)
-            return false
-        }
-        if (configured.getOrNull() != null && !proxyServer.isRunning.value) {
-            showNotice(s.hostLaunchProxyNotRunning(s.hostAppTitle), NoticeKind.ERROR)
-            return false
-        }
-        return true
-    }
-
     fun launchApp(actualPort: Int) {
-        if (!canLaunchApp()) return
         lifecycleManager.executeProcessAction(
             hostKey = "app",
             hostTitle = s.hostAppTitle,
             actualPort = actualPort,
             actionType = HostLifecycleManager.ProcessActionType.LAUNCH,
-            action = { operations.launchApp(actualPort) }
+            action = { service.executeProcess("app", HostProcessAction.LAUNCH, actualPort) }
         )
     }
 
@@ -530,7 +537,7 @@ class HostLifecycleDelegate(
         hostTitle = s.hostAppTitle,
         actualPort = actualPort,
         actionType = HostLifecycleManager.ProcessActionType.KILL,
-        action = { operations.killApp() }
+        action = { service.executeProcess("app", HostProcessAction.KILL, actualPort) }
     )
 
     fun restartExtension(actualPort: Int) = lifecycleManager.executeProcessAction(
@@ -538,7 +545,7 @@ class HostLifecycleDelegate(
         hostTitle = s.hostExtensionTitle,
         actualPort = actualPort,
         actionType = HostLifecycleManager.ProcessActionType.RESTART,
-        action = { operations.restartExtension(actualPort) }
+        action = { service.executeProcess("extension", HostProcessAction.RESTART, actualPort) }
     )
 
     fun launchExtension(actualPort: Int) = lifecycleManager.executeProcessAction(
@@ -546,7 +553,7 @@ class HostLifecycleDelegate(
         hostTitle = s.hostExtensionTitle,
         actualPort = actualPort,
         actionType = HostLifecycleManager.ProcessActionType.LAUNCH,
-        action = { operations.launchExtension(actualPort) }
+        action = { service.executeProcess("extension", HostProcessAction.LAUNCH, actualPort) }
     )
 
     fun killExtension(actualPort: Int) = lifecycleManager.executeProcessAction(
@@ -554,6 +561,6 @@ class HostLifecycleDelegate(
         hostTitle = s.hostExtensionTitle,
         actualPort = actualPort,
         actionType = HostLifecycleManager.ProcessActionType.KILL,
-        action = { operations.killExtension() }
+        action = { service.executeProcess("extension", HostProcessAction.KILL, actualPort) }
     )
 }

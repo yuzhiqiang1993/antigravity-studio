@@ -72,6 +72,7 @@ class AppRuntimeTest {
             ),
             updateService = FakeUpdateService(),
             modelService = FakeModelService(),
+            hostService = FakeHostService(),
             scope = scope
         )
         try {
@@ -95,7 +96,7 @@ class AppRuntimeTest {
     fun pagesShareStateInsteadOfCreatingDelegates() = runBlocking {
         withRuntime { runtime ->
             val account = AccountViewModel(runtime)
-            val host = HostViewModel(runtime)
+            val host = HostViewModel(runtime.hostService, runtime.hostDelegate, runtime.activityRepository)
             val models = ModelViewModel(runtime.providerModelDelegate)
             val usage = UsageViewModel(runtime.usageDelegate)
             val activity = ActivityViewModel(runtime.activityService, runtime.scope, runtime.activityDelegate)
@@ -164,7 +165,7 @@ class AppRuntimeTest {
                 FakeDoctorService(),
                 runtime
             )
-            assertSame(HostViewModel(runtime).hostPathDialogState, shell.hostPathDialogState)
+            assertSame(HostViewModel(runtime.hostService, runtime.hostDelegate, runtime.activityRepository).hostPathDialogState, shell.hostPathDialogState)
             assertSame(runtime.hostPathDialogState, shell.hostPathDialogState)
             assertFalse(runtime.scope.isActive)
         }

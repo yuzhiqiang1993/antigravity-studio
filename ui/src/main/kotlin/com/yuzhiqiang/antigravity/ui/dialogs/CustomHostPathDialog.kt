@@ -19,15 +19,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.yuzhiqiang.antigravity.host.app.AppHostManager
-import com.yuzhiqiang.antigravity.host.cli.CliHostManager
-import com.yuzhiqiang.antigravity.host.ide.IdeHostManager
 import com.yuzhiqiang.antigravity.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.statusColors
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
-import java.io.File
+import com.yuzhiqiang.antigravity.contracts.app.host.HostService
+import com.yuzhiqiang.antigravity.host.model.HostPathCandidate
 
 /**
  * 自定义宿主安装路径配置对话框。
@@ -41,6 +39,7 @@ fun CustomHostPathDialog(
     hostKey: String,
     hostTitle: String,
     initialPath: String,
+    service: HostService,
     onSave: (String?) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -50,21 +49,15 @@ fun CustomHostPathDialog(
     var pathInput by remember(initialPath) { mutableStateOf(initialPath) }
     val trimmedPath = pathInput.trim()
 
-    // 智能发现候选路径
-    val candidatePaths = remember(hostKey) {
-        discoverCandidatePaths(hostKey)
+    val candidatePaths by produceState<List<HostPathCandidate>>(emptyList(), hostKey, service) {
+        value = service.discoverCandidatePaths(hostKey)
     }
-
-    val pathStatus = remember(trimmedPath) {
-        if (trimmedPath.isEmpty()) {
-            PathStatus.EMPTY
-        } else {
-            val file = File(trimmedPath)
-            if (file.exists()) {
-                PathStatus.VALID
-            } else {
-                PathStatus.NOT_FOUND
-            }
+    val pathStatus by produceState<PathStatus?>(null, trimmedPath, service) {
+        value = null
+        value = when {
+            trimmedPath.isEmpty() -> PathStatus.EMPTY
+            service.pathExists(trimmedPath) -> PathStatus.VALID
+            else -> PathStatus.NOT_FOUND
         }
     }
 
@@ -345,6 +338,7 @@ fun CustomHostPathDialog(
 
                 // 路径实时检测状态提示
                 when (pathStatus) {
+                    null -> Unit
                     PathStatus.VALID -> {
                         Row(
                             modifier = Modifier
@@ -460,34 +454,6 @@ fun CustomHostPathDialog(
             }
         }
     }
-}
-
-private data class CandidatePath(
-    val path: String,
-    val exists: Boolean
-)
-
-private fun discoverCandidatePaths(hostKey: String): List<CandidatePath> {
-    val candidateFiles: List<File> = when (hostKey) {
-        "ide" -> IdeHostManager.getCandidateInstallations()
-        "app" -> AppHostManager.getCandidateInstallations()
-        "cli" -> CliHostManager.getCandidateInstallations()
-        else -> emptyList()
-    }
-
-    return candidateFiles
-        .map { it.absolutePath }
-        .distinct()
-        .map { path ->
-            CandidatePath(
-                path = path,
-                exists = File(path).exists()
-            )
-        }
-        .sortedWith(
-            compareByDescending<CandidatePath> { it.exists }
-                .thenBy { it.path }
-        )
 }
 
 private fun openSystemHostPicker(

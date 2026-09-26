@@ -14,6 +14,10 @@ import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.data.storage.WindowStateStore
 import com.yuzhiqiang.antigravity.data.usage.UsageRepository
 import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
+import com.yuzhiqiang.antigravity.contracts.app.host.HostService
+import com.yuzhiqiang.antigravity.contracts.port.HostOperations
+import com.yuzhiqiang.antigravity.host.HostProcessOperations
+import com.yuzhiqiang.antigravity.services.host.DefaultHostService
 import com.yuzhiqiang.antigravity.doctor.engine.DoctorEngine
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.network.AccountHttpClientRegistry
@@ -63,6 +67,12 @@ import org.koin.dsl.module
 val engineModule = module {
     single<AppDispatchers> { DefaultAppDispatchers() }
     single { ConfigStore() }
+    single<HostOperations> { HostProcessOperations() }
+    single<HostService> {
+        val proxy = get<LocalProxyServer>()
+        DefaultHostService(get(), get(), proxy.isRunning, proxy.actualPort,
+            start = { proxy.start(it); Unit }, stop = { proxy.stop() })
+    }
     single {
         WindowStateStore(
             fallbackInitialState = get<ConfigStore>().currentConfig.windowState

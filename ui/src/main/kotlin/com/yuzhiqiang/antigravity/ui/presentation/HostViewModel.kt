@@ -2,18 +2,12 @@ package com.yuzhiqiang.antigravity.ui.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
+import com.yuzhiqiang.antigravity.contracts.app.host.HostService
+import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository
 import com.yuzhiqiang.antigravity.host.model.HostDetailedStatus
-import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
-import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
@@ -23,77 +17,39 @@ import kotlinx.coroutines.launch
  * 以及版本更新检查和路径迁移。
  */
 class HostViewModel(
-    val configStore: ConfigStore,
-    val proxyServer: LocalProxyServer,
+    val service: HostService,
     val hostDelegate: HostLifecycleDelegate,
-    val activityRepository: com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository,
-    private val runtime: AppRuntime? = null
+    val activityRepository: ActivityRepository
 ) : ViewModel() {
+    val config: StateFlow<AppConfig> = service.config
+    val isProxyRunning: StateFlow<Boolean> = service.isProxyRunning
+    val actualProxyPort: StateFlow<Int> = service.actualProxyPort
 
-    constructor(runtime: AppRuntime) : this(
-        configStore = runtime.configStore,
-        proxyServer = runtime.proxyServer,
-        hostDelegate = runtime.hostDelegate,
-        runtime = runtime,
-        activityRepository = runtime.activityRepository
-    )
+    fun startProxy() = viewModelScope.launch(Dispatchers.IO) { service.startProxy() }
+    fun stopProxy() = viewModelScope.launch(Dispatchers.IO) { service.stopProxy() }
 
-    val config: StateFlow<AppConfig> = configStore.configState
-    val isProxyRunning: StateFlow<Boolean> = proxyServer.isRunning
-    val actualProxyPort: StateFlow<Int> = proxyServer.actualPort
-
-    fun startProxy() {
-        viewModelScope.launch(Dispatchers.IO) {
-            proxyServer.start(configStore.currentConfig.proxyPort)
-        }
-    }
-
-    fun stopProxy() {
-        viewModelScope.launch(Dispatchers.IO) {
-            proxyServer.stop()
-        }
-    }
-
-    // --- 代理概览指标 ---
     val proxySummaryMetrics: StateFlow<ProxySummaryMetrics> = activityRepository.proxySummaryMetrics
-
-    // --- 宿主详细状态 ---
     val ideDetailedStatus: StateFlow<HostDetailedStatus> get() = hostDelegate.ideDetailedStatus
     val appDetailedStatus: StateFlow<HostDetailedStatus> get() = hostDelegate.appDetailedStatus
     val cliDetailedStatus: StateFlow<HostDetailedStatus> get() = hostDelegate.cliDetailedStatus
     val extensionDetailedStatus: StateFlow<HostDetailedStatus> get() = hostDelegate.extensionDetailedStatus
     val ideHostError: StateFlow<String?> get() = hostDelegate.ideHostError
 
-    // --- 派生便利状态 ---
-    val isIdeHostActive: StateFlow<Boolean> = runtime?.isIdeHostActive
-        ?: hostDelegate.ideDetailedStatus.map { it.isProxyActive }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val isIdeRunning: StateFlow<Boolean> = runtime?.isIdeRunning
-        ?: hostDelegate.ideDetailedStatus.map { it.isRunning }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val isIdeInstalled: StateFlow<Boolean> = runtime?.isIdeInstalled
-        ?: hostDelegate.ideDetailedStatus.map { it.isInstalled }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val isIdeHostActive: StateFlow<Boolean> = hostDelegate.isIdeHostActive
+    val isIdeRunning: StateFlow<Boolean> = hostDelegate.isIdeRunning
+    val isIdeInstalled: StateFlow<Boolean> = hostDelegate.isIdeInstalled
+    val isAppHostActive: StateFlow<Boolean> = hostDelegate.isAppHostActive
+    val isAppRunning: StateFlow<Boolean> = hostDelegate.isAppRunning
+    val isAppInstalled: StateFlow<Boolean> = hostDelegate.isAppInstalled
+    val isCliInstalled: StateFlow<Boolean> = hostDelegate.isCliInstalled
+    val isCliHostActive: StateFlow<Boolean> = hostDelegate.isCliHostActive
+    val isExtensionInstalled: StateFlow<Boolean> = hostDelegate.isExtensionInstalled
+    val isExtensionHostActive: StateFlow<Boolean> = hostDelegate.isExtensionHostActive
+    val isExtensionRunning: StateFlow<Boolean> = hostDelegate.isExtensionRunning
 
-    val isAppHostActive: StateFlow<Boolean> = runtime?.isAppHostActive
-        ?: hostDelegate.appDetailedStatus.map { it.isProxyActive }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val isAppRunning: StateFlow<Boolean> = runtime?.isAppRunning
-        ?: hostDelegate.appDetailedStatus.map { it.isRunning }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val isAppInstalled: StateFlow<Boolean> = runtime?.isAppInstalled
-        ?: hostDelegate.appDetailedStatus.map { it.isInstalled }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    val isCliInstalled: StateFlow<Boolean> = runtime?.isCliInstalled
-        ?: hostDelegate.cliDetailedStatus.map { it.isInstalled }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val isCliHostActive: StateFlow<Boolean> = runtime?.isCliHostActive
-        ?: hostDelegate.cliDetailedStatus.map { it.isProxyActive }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    val isExtensionInstalled: StateFlow<Boolean> = runtime?.isExtensionInstalled
-        ?: hostDelegate.extensionDetailedStatus.map { it.isInstalled }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val isExtensionHostActive: StateFlow<Boolean> = runtime?.isExtensionHostActive
-        ?: hostDelegate.extensionDetailedStatus.map { it.isProxyActive }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val isExtensionRunning: StateFlow<Boolean> = runtime?.isExtensionRunning
-        ?: hostDelegate.extensionDetailedStatus.map { it.isRunning }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    val isInitialHostDetecting: StateFlow<Boolean> = hostDelegate.isInitialDetecting
-    val operatingHostKeys: StateFlow<Set<String>> = hostDelegate.operatingHostKeys
-    val refreshingHostKeys: StateFlow<Set<String>> = hostDelegate.refreshingHostKeys
+    val isInitialHostDetecting = hostDelegate.isInitialDetecting
+    val operatingHostKeys = hostDelegate.operatingHostKeys
+    val refreshingHostKeys = hostDelegate.refreshingHostKeys
     val hostVersionUpdates = hostDelegate.hostVersionUpdates
 
     // --- I18n ---
@@ -212,45 +168,8 @@ class HostViewModel(
 
     fun forceResetHost(hostKey: String) = hostDelegate.requestForceResetHost(hostKey, actualProxyPort.value)
 
-    // --- 宿主路径对话框 ---
-    private val _localHostPathDialogState = MutableStateFlow<AppRuntime.HostPathDialogState?>(null)
-    val hostPathDialogState: StateFlow<AppRuntime.HostPathDialogState?> get() = runtime?.hostPathDialogState ?: _localHostPathDialogState
-
-    fun openHostPathDialog(hostKey: String, hostTitle: String) {
-        if (runtime != null) {
-            runtime.openHostPathDialog(hostKey, hostTitle)
-        } else {
-            val currentPath = configStore.currentConfig.customHostPaths[hostKey].orEmpty()
-            _localHostPathDialogState.value = AppRuntime.HostPathDialogState(hostKey, hostTitle, currentPath)
-        }
-    }
-
-    fun closeHostPathDialog() {
-        if (runtime != null) {
-            runtime.closeHostPathDialog()
-        } else {
-            _localHostPathDialogState.value = null
-        }
-    }
-
-    fun saveCustomHostPath(hostKey: String, path: String?) {
-        if (runtime != null) {
-            runtime.saveCustomHostPath(hostKey, path)
-        } else {
-            viewModelScope.launch(Dispatchers.IO) {
-                val normalized = path?.trim()?.takeIf { it.isNotEmpty() }
-                configStore.updateConfig { current ->
-                    val nextPaths = current.customHostPaths.toMutableMap()
-                    if (normalized == null) {
-                        nextPaths.remove(hostKey)
-                    } else {
-                        nextPaths[hostKey] = normalized
-                    }
-                    current.copy(customHostPaths = nextPaths)
-                }
-                refreshHost(hostKey, forceVersionCheck = true)
-            }
-            closeHostPathDialog()
-        }
-    }
+    val hostPathDialogState get() = hostDelegate.hostPathDialogState
+    fun openHostPathDialog(hostKey: String, hostTitle: String) = hostDelegate.openHostPathDialog(hostKey, hostTitle)
+    fun closeHostPathDialog() = hostDelegate.closeHostPathDialog()
+    fun saveCustomHostPath(hostKey: String, path: String?) = hostDelegate.saveCustomHostPath(hostKey, path)
 }

@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.host.model.ClientConfigurationState
 import com.yuzhiqiang.antigravity.host.model.ClientIntegrationState
 import com.yuzhiqiang.antigravity.host.model.HostDetailedStatus
 import com.yuzhiqiang.antigravity.host.model.HostType
+import com.yuzhiqiang.antigravity.host.model.HostProcessResult
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -70,12 +71,26 @@ class HostLifecycleManagerTest {
             actionType = HostLifecycleManager.ProcessActionType.RESTART
         ) {
             executed = true
-            true
+            HostProcessResult(true)
         }.join()
 
         assertTrue(executed)
         assertEquals(listOf(8321), refreshedPorts)
         assertFalse("cli" in operatingKeys.value)
+    }
+
+    @Test
+    fun processResultPreservesProxyRequirementAndFailureDetails() = withManager { manager, _, _ ->
+        manager.executeProcessAction("app", "App", 8321, HostLifecycleManager.ProcessActionType.LAUNCH) {
+            HostProcessResult(false, requiresProxy = true)
+        }.join()
+        assertEquals(com.yuzhiqiang.antigravity.i18n.I18nManager.strings.hostLaunchProxyNotRunning("App"), UiEventBus.notice.value?.message)
+        assertEquals(NoticeKind.ERROR, UiEventBus.notice.value?.kind)
+        manager.executeProcessAction("app", "App", 8321, HostLifecycleManager.ProcessActionType.RESTART) {
+            HostProcessResult(false, error = "ownership conflict")
+        }.join()
+        assertEquals("ownership conflict", UiEventBus.notice.value?.message)
+        assertEquals(NoticeKind.ERROR, UiEventBus.notice.value?.kind)
     }
 
     @Test
@@ -150,7 +165,7 @@ class HostLifecycleManagerTest {
         val release = CompletableDeferred<Unit>()
         val action = manager.executeProcessAction("ide", "IDE", 8321, HostLifecycleManager.ProcessActionType.LAUNCH) {
             withContext(NonCancellable) { entered.complete(Unit); release.await() }
-            true
+            HostProcessResult(true)
         }
         entered.await()
         action.cancel()

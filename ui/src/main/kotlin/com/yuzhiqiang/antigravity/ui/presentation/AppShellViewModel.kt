@@ -51,7 +51,8 @@ class AppShellViewModel(
     private val _showOnboardingDialog = MutableStateFlow(false)
     val showOnboardingDialog: StateFlow<Boolean> = _showOnboardingDialog.asStateFlow()
 
-    val hostPathDialogState: StateFlow<AppRuntime.HostPathDialogState?> = runtime.hostPathDialogState
+    val hostService get() = runtime.hostService
+    val hostPathDialogState: StateFlow<HostLifecycleDelegate.HostPathDialogState?> = runtime.hostPathDialogState
 
     val updateDelegate: UpdateDelegate = updateDelegate ?: runtime.updateDelegate
 

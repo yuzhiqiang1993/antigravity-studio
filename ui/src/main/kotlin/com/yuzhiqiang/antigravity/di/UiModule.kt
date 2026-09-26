@@ -53,7 +53,8 @@ val uiModule = module {
         )
     }
     viewModel {
-        HostViewModel(runtime = get())
+        val runtime = get<AppRuntime>()
+        HostViewModel(get(), runtime.hostDelegate, get())
     }
     viewModel {
         AccountViewModel(runtime = get())
