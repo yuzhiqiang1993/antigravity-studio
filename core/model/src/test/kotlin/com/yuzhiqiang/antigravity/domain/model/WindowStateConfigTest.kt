@@ -1,6 +1,5 @@
 package com.yuzhiqiang.antigravity.domain.model
 
-import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import kotlinx.serialization.json.Json
 import kotlin.test.*
 
@@ -57,13 +56,4 @@ class WindowStateConfigTest {
         assertTrue(decoded.desktopNotificationsEnabled)
     }
 
-    @Test
-    fun testClipboardUtilsFacade() {
-        val testText = "Antigravity-Studio-Test-${System.currentTimeMillis()}"
-        val copyResult = DesktopPlatformService.copyToClipboard(testText)
-        if (copyResult) {
-            val readResult = DesktopPlatformService.readFromClipboard()
-            assertEquals(testText, readResult)
-        }
-    }
 }

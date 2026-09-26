@@ -16,6 +16,8 @@ compose.resources {
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":core:runtime"))
+    implementation(project(":core:i18n"))
     implementation(project(":engine"))
 
     implementation(libs.compose.runtime)
@@ -34,21 +36,11 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.datetime)
 
-    // Logging (Kermit)
-    implementation(libs.kermit)
-
     // Koin DI
     implementation(libs.koin.core)
     implementation(libs.koin.compose)
     implementation(libs.koin.compose.viewmodel)
 
-    testImplementation(project(":core:model"))
-    testImplementation(project(":engine"))
-    testImplementation(libs.kotlin.test)
-    testImplementation(libs.kotlin.testJunit)
-    testImplementation(libs.junit)
+    testImplementation(libs.bundles.jvm.test)
     testRuntimeOnly(compose.desktop.currentOs)
-    testImplementation(libs.kotlinx.coroutines.core)
-    testImplementation(libs.kotlinx.datetime)
-    testImplementation(libs.kotlinx.serialization.json)
 }

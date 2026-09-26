@@ -15,6 +15,8 @@ val appVersion = providers.gradleProperty("app.version").get()
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":core:runtime"))
+    implementation(project(":core:i18n"))
     implementation(project(":core:database"))
     implementation(project(":engine"))
     implementation(project(":ui"))
@@ -24,10 +26,9 @@ dependencies {
     implementation(libs.kotlinx.datetime)
     implementation(libs.compose.components.uiToolingPreview)
     implementation(libs.koin.core)
-    implementation("org.slf4j:slf4j-nop:2.0.16")
+    runtimeOnly(libs.slf4j.nop)
 
-    testImplementation(libs.kotlin.test)
-    testImplementation(libs.junit)
+    testImplementation(libs.bundles.jvm.test)
     testImplementation(libs.androidx.lifecycle.viewmodelCompose)
 }
 

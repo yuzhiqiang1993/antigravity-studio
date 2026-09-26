@@ -55,3 +55,6 @@ jobs:
 
       - name: Run Quality Gate & Tests
         run: ./gradlew checkUnused checkArchitecture test :desktopApp:compileKotlin -PbuildType=release --stacktrace --warning-mode all
+
+      - name: Verify Architecture Guard Rejections
+        run: python3 scripts/test_architecture_rules.py

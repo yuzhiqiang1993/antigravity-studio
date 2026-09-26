@@ -15,6 +15,7 @@ pluginManagement {
 }
 
 dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google {
             mavenContent {
@@ -32,6 +33,8 @@ plugins {
 }
 
 include(":core:model")
+include(":core:runtime")
+include(":core:i18n")
 include(":core:database")
 include(":engine")
 include(":ui")

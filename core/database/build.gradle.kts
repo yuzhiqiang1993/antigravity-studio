@@ -11,10 +11,10 @@ kotlin {
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":core:runtime"))
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
-    implementation(libs.kermit)
     implementation(libs.koin.core)
 
     // Room JVM
@@ -22,12 +22,7 @@ dependencies {
     implementation(libs.androidx.sqlite.bundled)
     ksp(libs.androidx.room.compiler)
 
-    testImplementation(project(":core:model"))
-    testImplementation(libs.kotlin.test)
-    testImplementation(libs.kotlin.testJunit)
-    testImplementation(libs.junit)
-    testImplementation(libs.kotlinx.coroutines.core)
-    testImplementation(libs.kotlinx.serialization.json)
+    testImplementation(libs.bundles.jvm.test)
 }
 
 room {

@@ -8,17 +8,8 @@ kotlin {
 }
 
 dependencies {
-    implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
-    implementation(libs.kotlinx.datetime)
-    implementation(libs.kermit)
-
-    testImplementation(libs.kotlin.test)
-    testImplementation(libs.kotlin.testJunit)
-    testImplementation(libs.junit)
-    testImplementation(libs.kotlinx.coroutines.core)
-    testImplementation(libs.kotlinx.datetime)
-    testImplementation(libs.kotlinx.serialization.json)
+    testImplementation(libs.bundles.jvm.test)
 }
 
 // ---------------------------------------------------------------------------

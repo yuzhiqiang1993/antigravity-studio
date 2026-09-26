@@ -9,6 +9,8 @@ kotlin {
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":core:runtime"))
+    implementation(project(":core:i18n"))
     implementation(project(":core:database"))
 
     // Coroutines & Serialization
@@ -16,22 +18,15 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.datetime)
 
-    // Logging (Kermit)
-    implementation(libs.kermit)
-
     // Koin DI (Core only, no Compose)
     implementation(libs.koin.core)
 
     // Ktor Server & Client
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.cio)
-    implementation(libs.ktor.server.cors)
-    implementation(libs.ktor.server.content.negotiation)
     implementation(libs.ktor.client.core)
-    implementation(libs.ktor.client.cio)
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.content.negotiation)
-    implementation(libs.ktor.client.logging)
     implementation(libs.ktor.serialization.kotlinx.json)
 
     // SQLite Database for host detection
@@ -44,12 +39,6 @@ dependencies {
     // JTokkit for standard o200k_base tokenizer
     implementation(libs.jtokkit)
 
-    testImplementation(project(":core:model"))
-    testImplementation(project(":core:database"))
-    testImplementation(libs.kotlin.test)
-    testImplementation(libs.kotlin.testJunit)
-    testImplementation(libs.junit)
-    testImplementation(libs.kotlinx.coroutines.core)
-    testImplementation(libs.kotlinx.datetime)
-    testImplementation(libs.kotlinx.serialization.json)
+    testImplementation(libs.bundles.jvm.test)
+    testImplementation(libs.ktor.client.cio)
 }

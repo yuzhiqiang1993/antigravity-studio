@@ -4,7 +4,6 @@ plugins {
     alias(libs.plugins.composeMultiplatform) apply false
     alias(libs.plugins.composeCompiler) apply false
     alias(libs.plugins.kotlinJvm) apply false
-    alias(libs.plugins.kotlinMultiplatform) apply false
     alias(libs.plugins.kotlinSerialization) apply false
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.androidxRoom) apply false
@@ -24,6 +23,8 @@ abstract class CheckUnusedTask : DefaultTask() {
         val projectDir = rootDirProp.get().asFile
         val moduleDirs = listOf(
             File(projectDir, "core/model"),
+            File(projectDir, "core/runtime"),
+            File(projectDir, "core/i18n"),
             File(projectDir, "core/database"),
             File(projectDir, "engine"),
             File(projectDir, "ui"),
@@ -187,6 +188,9 @@ abstract class CheckModuleArchitecture : DefaultTask() {
     abstract val forbiddenImports: ListProperty<String>
 
     @get:Input
+    abstract val allowedPackages: ListProperty<String>
+
+    @get:Input
     abstract val allowedProjects: ListProperty<String>
 
     @get:Input
@@ -199,9 +203,21 @@ abstract class CheckModuleArchitecture : DefaultTask() {
             violations += "Forbidden project dependency: $it"
         }
         val importPattern = Regex("^\\s*import\\s+([^\\s;]+)")
+        val packagePattern = Regex("^\\s*package\\s+([\\w.]+)")
         sources.files.forEach { file ->
             file.useLines { lines ->
                 lines.forEachIndexed { index, line ->
+                    val declaredPackage = packagePattern.find(line)?.groupValues?.get(1)
+                    val pathPackage = file.invariantSeparatorsPath.substringAfter("/src/main/kotlin/")
+                        .substringBeforeLast('/').replace('/', '.')
+                    if (declaredPackage != null && declaredPackage != pathPackage) {
+                        violations += "${file.name}:${index + 1}: package $declaredPackage does not match directory $pathPackage"
+                    }
+                    if (declaredPackage != null && allowedPackages.get().none {
+                        declaredPackage == it || declaredPackage.startsWith("$it.")
+                    }) {
+                        violations += "${file.name}:${index + 1}: package $declaredPackage is outside this module"
+                    }
                     val imported = importPattern.find(line)?.groupValues?.get(1) ?: return@forEachIndexed
                     if (forbiddenImports.get().any { imported == it || imported.startsWith("$it.") }) {
                         violations += "${file.name}:${index + 1}: $imported"
@@ -215,10 +231,19 @@ abstract class CheckModuleArchitecture : DefaultTask() {
 
 val architectureDependencies = mapOf(
     ":core:model" to emptyList(),
-    ":core:database" to listOf(":core:model"),
-    ":engine" to listOf(":core:model", ":core:database"),
-    ":ui" to listOf(":core:model", ":engine"),
-    ":desktopApp" to listOf(":core:model", ":core:database", ":engine", ":ui")
+    ":core:runtime" to listOf(":core:model"),
+    ":core:i18n" to listOf(":core:model"),
+    ":core:database" to listOf(":core:model", ":core:runtime"),
+    ":engine" to listOf(":core:model", ":core:runtime", ":core:i18n", ":core:database"),
+    ":ui" to listOf(":core:model", ":core:runtime", ":core:i18n", ":engine"),
+    ":desktopApp" to listOf(":core:model", ":core:runtime", ":core:i18n", ":core:database", ":engine", ":ui")
+)
+val applicationPackage = "com.yuzhiqiang.antigravity"
+val corePackageOwnership = mapOf(
+    ":core:model" to listOf("domain", "doctor.model", "host.model", "proxy.model", "session.domain.model", "update.model", "core.util"),
+    ":core:runtime" to listOf("core", "logging"),
+    ":core:i18n" to listOf("i18n"),
+    ":core:database" to listOf("proxy.activity.db")
 )
 val checkArchitecture = tasks.register("checkArchitecture") { group = "verification" }
 subprojects {
@@ -227,21 +252,35 @@ subprojects {
         group = "verification"
         sources.from(fileTree("src/main/kotlin") { include("**/*.kt") })
         allowedProjects.set(allowed)
-        forbiddenImports.set(when (project.path) {
-            ":core:model", ":core:database", ":engine" -> listOf(
+        allowedPackages.set(corePackageOwnership[project.path]?.map { "$applicationPackage.$it" }
+            ?: listOf(applicationPackage))
+        val noUi = listOf(
                 "androidx.compose", "org.jetbrains.compose", "com.yuzhiqiang.antigravity.ui",
-                "com.yuzhiqiang.antigravity.session.ui"
+                "com.yuzhiqiang.antigravity.session.ui", "com.yuzhiqiang.antigravity.studio"
+        )
+        forbiddenImports.set(when (project.path) {
+            ":core:model" -> noUi + listOf(
+                "java.awt", "javax.swing", "java.nio", "io.ktor", "androidx.room", "org.koin", "co.touchlab",
+                "$applicationPackage.logging", "$applicationPackage.i18n", "$applicationPackage.core.platform",
+                "$applicationPackage.core.file", "$applicationPackage.core.lifecycle", "$applicationPackage.core.concurrency"
             )
+            ":core:i18n", ":core:runtime", ":core:database", ":engine" -> noUi
             ":ui" -> listOf("com.yuzhiqiang.antigravity.proxy.activity.db", "androidx.room")
             else -> emptyList()
         })
     }
     afterEvaluate {
         moduleCheck.configure {
-            actualProjects.set(configurations.filter {
-                it.name in setOf("api", "implementation", "compileOnly", "runtimeOnly")
-            }.flatMap { it.dependencies.withType<ProjectDependency>().map { dependency -> dependency.path } }.distinct())
+            actualProjects.set(configurations.flatMap {
+                it.dependencies.withType<ProjectDependency>().map { dependency -> dependency.path }
+            }.distinct())
         }
     }
+    tasks.matching { it.name == "check" }.configureEach { dependsOn(moduleCheck) }
     checkArchitecture.configure { dependsOn(moduleCheck) }
+}
+
+gradle.projectsEvaluated {
+    val modules = subprojects.filter { it.childProjects.isEmpty() }.map { it.path }.toSet()
+    check(modules == architectureDependencies.keys) { "Update architectureDependencies when adding or removing a module: $modules" }
 }

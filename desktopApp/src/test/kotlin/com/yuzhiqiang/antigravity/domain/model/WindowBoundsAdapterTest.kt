@@ -114,4 +114,3 @@ class WindowBoundsAdapterTest {
         assertEquals(150, y)
     }
 }
-
