@@ -115,7 +115,8 @@ class ArchitectureRulesTest(unittest.TestCase):
 
 
     def test_session_presentation_cannot_import_engine_implementations(self):
-        for imported in ("com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl",
+        for imported in ("com.yuzhiqiang.antigravity.session.data.source.SessionTitleGenerator",
+                         "com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl",
                          "com.yuzhiqiang.antigravity.data.storage.AccountStore",
                          "com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe",
                          "com.yuzhiqiang.antigravity.ui.presentation.AppRuntime"):

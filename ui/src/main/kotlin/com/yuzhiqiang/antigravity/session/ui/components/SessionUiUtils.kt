@@ -6,7 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import com.yuzhiqiang.antigravity.session.data.source.SessionTitleGenerator
+import com.yuzhiqiang.antigravity.session.domain.model.SessionTitleRules
 import com.yuzhiqiang.antigravity.session.domain.model.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.ui.utils.formatLastRefreshedText
 import kotlinx.coroutines.*
@@ -67,7 +67,7 @@ fun formatBytes(bytes: Long): String {
 }
 
 /**
- * 防御性会话标题清洗：全面基于 SessionTitleGenerator 清洗各类 XML/系统标签，
+ * 防御性会话标题清洗：全面基于 SessionTitleRules 清洗各类 XML/系统标签，
  * 杜绝裸 XML 标签在 UI 界面裸露呈现，空标题优雅回退。
  */
 fun cleanDisplayTitle(
@@ -75,8 +75,10 @@ fun cleanDisplayTitle(
     sessionId: String,
     language: com.yuzhiqiang.antigravity.i18n.AppLanguage = com.yuzhiqiang.antigravity.i18n.I18nManager.currentLanguage
 ): String {
-    val cleaned = SessionTitleGenerator.cleanRawPrompt(rawTitle)
-    val formatted = SessionTitleGenerator.formatCleanTitle(cleaned)
+    val cleaned = SessionTitleRules.cleanRawPrompt(rawTitle)
+    val formatted = SessionTitleRules.formatCleanTitle(
+        cleaned, maxLength = if (language == com.yuzhiqiang.antigravity.i18n.AppLanguage.EN_US) 60 else 45
+    )
     val fallback = if (language == com.yuzhiqiang.antigravity.i18n.AppLanguage.ZH_CN) "研发任务 ${sessionId.take(8)}" else "Dev Task ${sessionId.take(8)}"
     return formatted.ifBlank { fallback }
 }

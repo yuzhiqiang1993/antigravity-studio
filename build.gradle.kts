@@ -318,8 +318,8 @@ subprojects {
         moduleCheck.configure { dependsOn(activityCheck) }
         val sessionCheck = tasks.register<CheckModuleArchitecture>("checkSessionPresentationArchitecture") {
             group = "verification"
-            sources.from(fileTree("src/main/kotlin") { include("**/session/ui/presentation/**/*.kt") })
-            allowedPackages.set(listOf("$applicationPackage.session.ui.presentation"))
+            sources.from(fileTree("src/main/kotlin") { include("**/session/ui/**/*.kt") })
+            allowedPackages.set(listOf("$applicationPackage.session.ui"))
             allowedProjects.set(emptyList())
             actualProjects.set(emptyList())
             forbiddenImports.set(listOf(

@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.session
 
 import com.yuzhiqiang.antigravity.session.domain.model.*
+import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.session.ui.components.cleanDisplayTitle
 import com.yuzhiqiang.antigravity.session.ui.components.formatBytes
 import com.yuzhiqiang.antigravity.session.ui.components.formatDisplayPath
@@ -8,6 +9,15 @@ import com.yuzhiqiang.antigravity.session.ui.components.formatDuration
 import kotlin.test.*
 
 class SessionUiComponentsTest {
+
+    @Test
+    fun explicitLanguageControlsBothTitleLengthAndFallback() {
+        val text = "a".repeat(70)
+        assertEquals("a".repeat(60) + "...", cleanDisplayTitle(text, "session-123", AppLanguage.EN_US))
+        assertEquals("a".repeat(45) + "...", cleanDisplayTitle(text, "session-123", AppLanguage.ZH_CN))
+        assertEquals("Dev Task session-", cleanDisplayTitle("", "session-123", AppLanguage.EN_US))
+        assertEquals("研发任务 session-", cleanDisplayTitle("", "session-123", AppLanguage.ZH_CN))
+    }
 
     @Test
     fun testFormatBytes() {
@@ -295,4 +305,3 @@ class SessionUiComponentsTest {
         assertFalse(SessionSourceType.CLI.isCompatibleWith(SessionSourceType.IDE))
     }
 }
-
