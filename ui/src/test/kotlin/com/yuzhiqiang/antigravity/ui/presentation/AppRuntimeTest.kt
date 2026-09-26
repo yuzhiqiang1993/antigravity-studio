@@ -283,8 +283,9 @@ class AppRuntimeTest {
             AccountViewModel(runtime).toggleAccountPoolRelay(true).join()
             assertTrue(runtime.configStore.currentConfig.accountPoolRelayConfig.enabled)
             assertEquals(NoticeKind.SUCCESS, UiEventBus.notice.value?.kind)
-            runtime.configStore.configFile.delete()
-            runtime.configStore.configFile.mkdir()
+            val configFile = (runtime.configStore as ConfigStore).configFile
+            configFile.delete()
+            configFile.mkdir()
             AccountViewModel(runtime).toggleAccountPoolRelay(false).join()
             assertTrue(runtime.configStore.currentConfig.accountPoolRelayConfig.enabled)
             assertEquals(NoticeKind.ERROR, UiEventBus.notice.value?.kind)

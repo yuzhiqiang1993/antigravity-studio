@@ -3,7 +3,7 @@ package com.yuzhiqiang.antigravity.ui.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
 import com.yuzhiqiang.antigravity.doctor.model.DoctorFixAction
 import com.yuzhiqiang.antigravity.doctor.model.DoctorReport
@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
  * 彻底淘汰 10 参数上帝构造器与中间胶水层。
  */
 class AppShellViewModel(
-    val configStore: ConfigStore,
+    val configStore: ConfigRepository,
     val doctorService: DoctorService,
     val runtime: AppRuntime,
     updateDelegate: UpdateDelegate? = null

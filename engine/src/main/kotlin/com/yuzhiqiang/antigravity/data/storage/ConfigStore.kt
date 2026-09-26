@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.data.storage
 
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.core.platform.AppDataPaths
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
@@ -16,7 +17,7 @@ class ConfigStore(
     private val backupInvalidConfig: (File, File) -> Unit = { source, backup ->
         Files.copy(source.toPath(), backup.toPath(), NOFOLLOW_LINKS)
     }
-) {
+) : ConfigRepository {
     private val persistence = ConfigStorePersistence()
 
     private val canonicalConfigFile: File by lazy { AppDataPaths.configFile(customRootDir) }
@@ -31,7 +32,7 @@ class ConfigStore(
 
 
     private val _configState = MutableStateFlow(AppConfig())
-    val configState: StateFlow<AppConfig> = _configState.asStateFlow()
+    override val configState: StateFlow<AppConfig> = _configState.asStateFlow()
 
     private val _loadError = MutableStateFlow<String?>(null)
 
@@ -43,7 +44,7 @@ class ConfigStore(
         ModelIdentityRegistryHolder.updateConfig(_configState.value)
     }
 
-    val currentConfig: AppConfig
+    override val currentConfig: AppConfig
         get() = _configState.value
 
     @Synchronized
@@ -135,7 +136,7 @@ class ConfigStore(
     }
 
     @Synchronized
-    fun updateConfig(transform: (AppConfig) -> AppConfig) {
+    override fun updateConfig(transform: (AppConfig) -> AppConfig) {
         val updated = transform(currentConfig)
         saveConfig(updated)
     }

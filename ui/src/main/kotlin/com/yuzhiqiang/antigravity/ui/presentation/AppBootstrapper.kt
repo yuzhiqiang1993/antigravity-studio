@@ -2,7 +2,7 @@ package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository
 import com.yuzhiqiang.antigravity.contracts.app.account.AccountRepository
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.logging.AppLog
@@ -25,7 +25,7 @@ class BootstrapActions(
 /** 顺序启动核心服务，非关键预热独立运行；单个服务失败不阻断其他服务。 */
 class AppBootstrapper(
     private val scope: CoroutineScope,
-    private val configStore: ConfigStore,
+    private val configStore: ConfigRepository,
     private val accountStore: AccountRepository,
     private val actions: BootstrapActions,
     private val onCheckForUpdates: suspend () -> Unit,

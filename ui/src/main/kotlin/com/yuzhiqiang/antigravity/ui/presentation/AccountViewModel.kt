@@ -3,7 +3,7 @@ package com.yuzhiqiang.antigravity.ui.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.contracts.app.account.AccountRepository
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
  * 内部委托给 AccountDelegate 完成实际操作，支持通过 DI 容器直接构造注入。
  */
 class AccountViewModel(
-    val configStore: ConfigStore,
+    val configStore: ConfigRepository,
     val accountStore: AccountRepository,
     val authenticationService: AccountAuthenticationService,
     val accountPoolManager: AccountPoolManager,

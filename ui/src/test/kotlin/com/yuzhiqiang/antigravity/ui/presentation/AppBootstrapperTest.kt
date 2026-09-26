@@ -1,7 +1,9 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
+import com.yuzhiqiang.antigravity.domain.model.AppConfig
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.yuzhiqiang.antigravity.domain.model.Provider
 import com.yuzhiqiang.antigravity.domain.model.ProviderProtocol
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
@@ -14,7 +16,7 @@ import kotlin.test.*
 
 class AppBootstrapperTest {
     private fun withBootstrapper(
-        prepare: suspend (ConfigStore, AccountStore) -> Unit = { _, _ -> },
+        prepare: suspend (ConfigRepository, AccountStore) -> Unit = { _, _ -> },
         failSync: Boolean = false,
         cancelSync: Boolean = false,
         verify: (List<String>, Boolean, Job) -> Unit
@@ -22,7 +24,13 @@ class AppBootstrapperTest {
         val root = Files.createTempDirectory("bootstrap-test-").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val config = ConfigStore(root)
+            val config = object : ConfigRepository {
+                override val configState = MutableStateFlow(AppConfig())
+                override val currentConfig get() = configState.value
+                override fun updateConfig(transform: (AppConfig) -> AppConfig) {
+                    configState.value = transform(currentConfig)
+                }
+            }
             val accounts = AccountStore(root)
             prepare(config, accounts)
             val events = Collections.synchronizedList(mutableListOf<String>())

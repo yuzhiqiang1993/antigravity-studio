@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.data.storage
 
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.ModelCapabilities
 import com.yuzhiqiang.antigravity.domain.model.ModelRouteVariant
@@ -37,6 +38,35 @@ class ConfigStoreContractTest {
     @AfterTest
     fun tearDown() {
         tempDir.toFile().deleteRecursively()
+    }
+
+    @Test
+    fun repositoryContractUpdatesLatestStateAndPersistsIt() {
+        val store = ConfigStore(customRootDir = tempDir.toFile())
+        val repository: ConfigRepository = store
+        repository.updateConfig { it.copy(desktopNotificationsEnabled = false) }
+        repository.updateConfig { it.copy(hasCompletedOnboarding = true) }
+        assertEquals(repository.currentConfig, repository.configState.value)
+        val reloaded = ConfigStore(customRootDir = tempDir.toFile())
+        assertEquals(repository.currentConfig, reloaded.currentConfig)
+        assertEquals(false, reloaded.currentConfig.desktopNotificationsEnabled)
+        assertTrue(reloaded.currentConfig.hasCompletedOnboarding)
+    }
+
+    @Test
+    fun repositoryContractPropagatesPersistenceFailureWithoutPublishing() {
+        val store = ConfigStore(customRootDir = tempDir.toFile())
+        val repository: ConfigRepository = store
+        val original = repository.currentConfig
+        assertTrue(store.configFile.delete())
+        assertTrue(store.configFile.mkdir())
+        store.configFile.resolve("occupied").writeText("block replacement")
+        assertFailsWith<Exception> {
+            repository.updateConfig { it.copy(hasCompletedOnboarding = true) }
+        }
+        assertEquals(original, repository.currentConfig)
+        assertEquals(original, repository.configState.value)
+        assertNotNull(store.loadError.value)
     }
 
     @Test

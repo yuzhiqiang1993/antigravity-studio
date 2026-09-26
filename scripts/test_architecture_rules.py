@@ -161,6 +161,12 @@ class ArchitectureRulesTest(unittest.TestCase):
                                        f"import {imported}\n", package="ui.presentation", module=":ui")
                 self.assert_rejected(result, imported)
 
+    def test_ui_cannot_import_config_storage_implementation(self):
+        imported = "com.yuzhiqiang.antigravity.data.storage.ConfigStore"
+        result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.presentation\n"
+                               f"import {imported}\n", package="ui.presentation", module=":ui")
+        self.assert_rejected(result, imported)
+
     def test_ui_cannot_import_account_storage_implementation(self):
         imported = "com.yuzhiqiang.antigravity.data.storage.AccountStore"
         result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.presentation\n"

@@ -73,6 +73,7 @@ import org.koin.dsl.module
 val engineModule = module {
     single<AppDispatchers> { DefaultAppDispatchers() }
     single { ConfigStore() }
+    single<com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository> { get<ConfigStore>() }
     single<HostOperations> { HostProcessOperations() }
     single<HostService> {
         val proxy = get<LocalProxyServer>()

@@ -4,7 +4,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchTargetStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchOverallStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchTargetResult
 import com.yuzhiqiang.antigravity.contracts.app.account.AccountRepository
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 
 import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.contracts.app.account.AccountAuthenticationService
@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
  */
 class AccountDelegate(
     private val scope: CoroutineScope,
-    private val configStore: ConfigStore,
+    private val configStore: ConfigRepository,
     private val accountStore: AccountRepository,
     private val authenticationService: AccountAuthenticationService,
     private val hotSwitchCoordinator: AccountSwitchService,

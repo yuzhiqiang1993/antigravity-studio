@@ -45,6 +45,8 @@ class DependencyGraphTest {
         val pages = mutableListOf<ViewModel>()
         try {
             val runtime = app.koin.get<AppRuntime>()
+            assertSame(app.koin.get<ConfigStore>(), app.koin.get<com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository>())
+            assertSame(app.koin.get<ConfigStore>(), runtime.configStore)
             // Shell 构造会启动运行时，先关闭以隔离真实宿主、监听器和网络。
             runtime.closeAndJoin()
             val settings = app.koin.get<SettingsViewModel>()
@@ -77,6 +79,8 @@ class DependencyGraphTest {
             assertSame(runtime.hostPathDialogState, host.hostPathDialogState)
             val accounts = app.koin.get<AccountViewModel>()
             pages += accounts
+            assertSame(runtime.configStore, accounts.configStore)
+            assertSame(runtime.configStore, shell.configStore)
             assertSame(app.koin.get<com.yuzhiqiang.antigravity.contracts.app.account.AccountRepository>(), accounts.accountStore)
             assertSame(app.koin.get<com.yuzhiqiang.antigravity.data.storage.AccountStore>(), accounts.accountStore)
             assertSame(app.koin.get<com.yuzhiqiang.antigravity.contracts.app.account.AccountAuthenticationService>(), runtime.authenticationService)
