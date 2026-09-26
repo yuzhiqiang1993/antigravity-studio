@@ -121,7 +121,7 @@ abstract class CheckUnusedTask : DefaultTask() {
         val deadCodeSignatures = listOf(
             Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/theme/StudioThemeColors.kt", "claudeStatusBadge", "未使用的 Claude 状态徽章计算方法"),
             Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/network/ConnectionTester.kt", "testUpstream", "废弃的上游连通性检测方法"),
-            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/network/AccountHttpClientRegistry.kt", "invalidate", "未使用的代理失效清理方法"),
+            Triple("core/network/src/main/kotlin/com/yuzhiqiang/antigravity/network/AccountHttpClientRegistry.kt", "invalidate", "未使用的代理失效清理方法"),
             Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/model/NeutralTypes.kt", "NeutralToolCall", "未使用的冗余中立 ToolCall 数据模型"),
             Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/usage/UsageModels.kt", "WeekdayUsageBucket", "未使用的星期分布聚合桶模型"),
             Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/app/AppHostManager.kt", "buildWindowsShimScript", "废弃的 Windows 命令脚本生成（已由 WindowsShimBinary 替代）"),
@@ -136,11 +136,11 @@ abstract class CheckUnusedTask : DefaultTask() {
             Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/credentials/HostAccountDetector.kt", "isMacOs", "未使用的私有操作系统探测方法"),
             Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/credentials/HostAccountDetector.kt", "detectIdeActiveEmail", "未使用的废弃 IDE 邮箱探测方法"),
             Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/credentials/HostAccountDetector.kt", "resolveSharedExternalCredentialsFile", "废弃的共享凭据文件定位方法"),
-            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/session/data/source/AgyHubSummariesDecoder.kt", "fun sanitizeWorkspace(", "未使用的私有工作空间净化方法"),
-            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/session/data/sync/SessionHostSyncService.kt", "val httpClient", "未使用的私有 HTTP 客户端实例"),
-            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/adapters/ProviderAdapter.kt", "readLimitedResponseBytes", "已废弃未使用的响应读取包装方法"),
-            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/encoder/ResponseEncoder.kt", "encodeChunkToGeminiSse", "已废弃未使用的无状态流编码方法（已由 newStreamEncoder 替代）"),
-            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/OfficialPassthroughUsage.kt", "extractUsageFromSseBuffer", "已废弃未使用的包装方法"),
+            Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/session/data/source/AgyHubSummariesDecoder.kt", "fun sanitizeWorkspace(", "未使用的私有工作空间净化方法"),
+            Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/session/data/sync/SessionHostSyncService.kt", "val httpClient", "未使用的私有 HTTP 客户端实例"),
+            Triple("proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/adapters/ProviderAdapter.kt", "readLimitedResponseBytes", "已废弃未使用的响应读取包装方法"),
+            Triple("proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/encoder/ResponseEncoder.kt", "encodeChunkToGeminiSse", "已废弃未使用的无状态流编码方法（已由 newStreamEncoder 替代）"),
+            Triple("proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/OfficialPassthroughUsage.kt", "extractUsageFromSseBuffer", "已废弃未使用的包装方法"),
             Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageComponents.kt", "TokenCompositionCard", "旧版用量五维构成卡片（已整合入 KPI 概览）"),
             Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageComponents.kt", "TopConversationsCard", "旧版会话消耗排行卡片"),
             Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageComponents.kt", "CustomDateRangeDialog", "旧版自定义日期弹窗（已由 UsageDateRangePicker 替代）"),
@@ -253,8 +253,8 @@ val corePackageOwnership = mapOf(
     ":core:runtime" to listOf("core", "logging"),
     ":core:network" to listOf("network"),
     ":core:i18n" to listOf("i18n"),
-    ":data" to listOf("proxy.activity.db", "data"),
-    ":host" to listOf("host", "services.events"),
+    ":data" to listOf("proxy.activity.db", "data", "session.data.cache", "session.domain.service.title", "update.engine"),
+    ":host" to listOf("host", "services.events", "session.data.source", "session.data.sync"),
     ":proxy" to listOf("proxy")
 )
 val checkArchitecture = tasks.register("checkArchitecture") { group = "verification" }

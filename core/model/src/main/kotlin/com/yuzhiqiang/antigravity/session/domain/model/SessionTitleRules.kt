@@ -93,4 +93,28 @@ object SessionTitleRules {
             sentence
         }
     }
+
+    fun formatCleanTitle(text: String, isZh: Boolean = true): String {
+        return formatCleanTitle(text, maxLength = if (isZh) 45 else 60)
+    }
+
+    fun extractTitleFromMarkdown(file: java.io.File?, isZh: Boolean = true): String? {
+        if (file == null || !file.exists() || file.length() <= 0L) return null
+        return try {
+            file.useLines { lines ->
+                for (line in lines) {
+                    val trimmed = line.removePrefix("\uFEFF").trim()
+                    if (trimmed.startsWith("#") && !trimmed.startsWith("##")) {
+                        val title = trimmed.removePrefix("#").trim()
+                        if (title.isNotBlank() && !isTrivialPrompt(title) && !title.startsWith("[")) {
+                            return@useLines formatCleanTitle(title, isZh)
+                        }
+                    }
+                }
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
 }

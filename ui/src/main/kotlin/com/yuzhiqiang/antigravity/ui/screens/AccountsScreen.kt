@@ -240,7 +240,7 @@ fun AccountsScreen(
             .filter { entry ->
                 val sid = entry.key.substringBeforeLast(':')
                 sid in activeSessionIds || activeSessionIds.any {
-                    com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveParentSessionId(it) == sid
+                    accountViewModel.resolveParentSessionId(it) == sid
                 }
             }
             .groupingBy { it.value }
@@ -256,13 +256,13 @@ fun AccountsScreen(
                 return@forEach
             }
             val isSessionActive = sid in activeSessionIds || activeSessionIds.any {
-                com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveParentSessionId(it) == sid
+                accountViewModel.resolveParentSessionId(it) == sid
             }
             if (!isSessionActive) return@forEach
 
             val summary = sessionsMap[sid]
             val isSubagent = (summary?.isSubagent == true) ||
-                    com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveParentSessionId(sid) != null
+                    accountViewModel.resolveParentSessionId(sid) != null
             if (isSubagent) return@forEach
 
             val title = when {
@@ -430,6 +430,7 @@ fun AccountsScreen(
                             onOpenSettings = { showAccountPoolRelayConfigDialog = true },
                             onToggleEnabled = { accountViewModel.toggleAccountPoolRelay(it) },
                             onSelectStrategy = { accountViewModel.updateRelayStrategy(it) },
+                            resolveParentSessionId = accountViewModel::resolveParentSessionId,
                             wrapInCard = false,
                             modifier = Modifier.tourAnchor(TourStep.ACCOUNTS_SCHEDULING, tourManager)
                         )

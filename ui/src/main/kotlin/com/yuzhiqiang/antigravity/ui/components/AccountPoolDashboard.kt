@@ -68,6 +68,7 @@ fun AccountPoolDashboard(
     boundAccountCounts: Map<String, Int> = emptyMap(),
     sessionServingAccounts: Map<String, String> = emptyMap(),
     sessions: List<SessionSummary> = emptyList(),
+    resolveParentSessionId: (String?) -> String? = { com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.parentSessionQuery.resolveParentSessionId(it) },
     modifier: Modifier = Modifier,
     wrapInCard: Boolean = true
 ) {
@@ -116,7 +117,8 @@ fun AccountPoolDashboard(
                             boundAccountCounts = boundAccountCounts,
                             sessionServingAccounts = sessionServingAccounts,
                             sessions = sessions,
-                            snapshots = quotas.values.toList()
+                            snapshots = quotas.values.toList(),
+                            resolveParentSessionId = resolveParentSessionId
                         )
                         PoolSettingsButton(onOpenSettings = onOpenSettings)
                     }
@@ -153,7 +155,8 @@ fun AccountPoolDashboard(
                             boundAccountCounts = boundAccountCounts,
                             sessionServingAccounts = sessionServingAccounts,
                             sessions = sessions,
-                            snapshots = quotas.values.toList()
+                            snapshots = quotas.values.toList(),
+                            resolveParentSessionId = resolveParentSessionId
                         )
                         PoolSettingsButton(onOpenSettings = onOpenSettings)
                     }
@@ -391,6 +394,7 @@ private fun PoolStatus(
     sessionServingAccounts: Map<String, String> = emptyMap(),
     sessions: List<SessionSummary> = emptyList(),
     snapshots: List<AccountQuotaSnapshot> = emptyList(),
+    resolveParentSessionId: (String?) -> String? = { com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.parentSessionQuery.resolveParentSessionId(it) },
     modifier: Modifier = Modifier
 ) {
     val s = strings()
@@ -545,13 +549,12 @@ private fun PoolStatus(
                             // 1.会话元数据标记 2.transcript特征匹配 3.父子关系数据库查表（终极兜底）
                             val isSubagent = (summary?.isSubagent == true)
                                 || isSubagentFast(sessionId)
-                                || com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver
-                                    .resolveParentSessionId(sessionId) != null
+                                || resolveParentSessionId(sessionId) != null
                             // 与会话管理列表保持一致：子代理会话不独立展示
                             if (isSubagent) return@mapNotNull null
                             // 仅保留有活跃请求的会话（自身活跃，或其派生的子会话处于活跃状态）
                             val isSessionActive = sessionId in activeSessionIds || activeSessionIds.any {
-                                com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveParentSessionId(it) == sessionId
+                                resolveParentSessionId(it) == sessionId
                             }
                             if (!isSessionActive) return@mapNotNull null
                             val clientSource = summary?.sourceType?.displayName(summary.hostDetail)

@@ -26,6 +26,7 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     testImplementation(libs.bundles.jvm.test)
+    testImplementation(testFixtures(project(":core:contracts")))
 }
 
 room {

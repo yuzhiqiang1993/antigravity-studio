@@ -38,8 +38,13 @@ class AccountViewModel(
     val accountDelegate: AccountDelegate,
     val sessionRepository: SessionRepository,
     val claudeScreeningService: ClaudeScreening,
+    val parentSessionQuery: com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery =
+        com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.parentSessionQuery,
     private val runtime: AppRuntime? = null
 ) : ViewModel() {
+
+    fun resolveParentSessionId(sessionId: String?): String? =
+        parentSessionQuery.resolveParentSessionId(sessionId)
 
     constructor(runtime: AppRuntime) : this(
         configStore = runtime.configStore,
