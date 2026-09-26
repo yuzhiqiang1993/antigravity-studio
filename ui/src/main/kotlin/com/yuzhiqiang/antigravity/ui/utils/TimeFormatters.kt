@@ -10,29 +10,7 @@ import kotlin.math.round
  * - 1s ~ 60s: 换算为秒，保留 1 位有效小数（如 "7.5s", "57.1s", "1s"）
  * - >= 60s: 换算为分秒（如 "1m 5s", "2m"）
  */
-fun formatDuration(durationMs: Long?): String {
-    if (durationMs == null) return "--"
-    if (durationMs < 0L) return "0 ms"
-    if (durationMs < 1000L) {
-        return "$durationMs ms"
-    }
-    if (durationMs < 60_000L) {
-        val seconds = durationMs / 1000.0
-        val rounded = round(seconds * 10) / 10.0
-        return if (rounded == rounded.toLong().toDouble()) {
-            "${rounded.toLong()}s"
-        } else {
-            "${rounded}s"
-        }
-    }
-    val minutes = durationMs / 60_000L
-    val remainingSeconds = (durationMs % 60_000L) / 1000L
-    return if (remainingSeconds > 0L) {
-        "${minutes}m ${remainingSeconds}s"
-    } else {
-        "${minutes}m"
-    }
-}
+fun formatDuration(durationMs: Long?): String = com.yuzhiqiang.antigravity.domain.model.formatDuration(durationMs)
 
 /**
  * 将上次刷新时间戳转换为自然语言相对时间描述 (刚刚更新、上次刷新 2 分钟前、上次刷新 3 小时前等)

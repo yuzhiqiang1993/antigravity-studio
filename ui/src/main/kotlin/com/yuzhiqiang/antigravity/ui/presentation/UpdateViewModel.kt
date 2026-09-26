@@ -1,17 +1,22 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 
 class UpdateViewModel(
-    configStore: ConfigStore
+    val delegate: UpdateDelegate
 ) : ViewModel() {
 
-    val delegate = UpdateDelegate(
-        scope = viewModelScope,
-        configStore = configStore
+    constructor(runtime: AppRuntime) : this(runtime.updateDelegate)
+
+    constructor(configStore: ConfigStore) : this(
+        UpdateDelegate(
+            scope = CoroutineScope(Dispatchers.Main),
+            configStore = configStore
+        )
     )
 
     val updateState get() = delegate.updateState

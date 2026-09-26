@@ -4,6 +4,9 @@ import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.host.app.AppHostManager
 import com.yuzhiqiang.antigravity.host.cli.CliHostManager
 import com.yuzhiqiang.antigravity.host.ide.IdeHostManager
+import com.yuzhiqiang.antigravity.host.HostInspectionResult
+import com.yuzhiqiang.antigravity.host.HostProcessOperations
+import com.yuzhiqiang.antigravity.host.HostStatusInspector
 import com.yuzhiqiang.antigravity.host.model.ClientConfigurationState
 import com.yuzhiqiang.antigravity.host.model.ClientIntegrationState
 import com.yuzhiqiang.antigravity.host.model.HostDetailedStatus

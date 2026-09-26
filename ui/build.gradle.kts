@@ -15,9 +15,8 @@ compose.resources {
 }
 
 dependencies {
-    api(project(":core:model"))
-    implementation(project(":core:database"))
-    api(project(":engine"))
+    implementation(project(":core:model"))
+    implementation(project(":engine"))
 
     implementation(libs.compose.runtime)
     implementation(libs.compose.foundation)
@@ -44,7 +43,6 @@ dependencies {
     implementation(libs.koin.compose.viewmodel)
 
     testImplementation(project(":core:model"))
-    testImplementation(project(":core:database"))
     testImplementation(project(":engine"))
     testImplementation(libs.kotlin.test)
     testImplementation(libs.kotlin.testJunit)

@@ -14,6 +14,9 @@ kotlin {
 val appVersion = providers.gradleProperty("app.version").get()
 
 dependencies {
+    implementation(project(":core:model"))
+    implementation(project(":core:database"))
+    implementation(project(":engine"))
     implementation(project(":ui"))
 
     implementation(compose.desktop.currentOs)

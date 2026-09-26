@@ -1,9 +1,11 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
+import com.yuzhiqiang.antigravity.data.activity.ActivityRepository
+import com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.domain.model.ProxySummaryMetrics
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
-import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,10 +18,12 @@ import kotlinx.coroutines.withContext
 
 /**
  * 负责活动调用日志的数据流处理、多维指标统计、分页控制及清空管理。
+ * 全面接入 [ActivityRepository] 抽象，切断对底层持久化数据库的直接依赖。
  */
 class ActivityDelegate(
     private val scope: CoroutineScope,
-    private val configStore: ConfigStore
+    private val configStore: ConfigStore,
+    val repository: ActivityRepository = DefaultActivityRepository(scope)
 ) {
     private val configWriteMutex = Mutex()
     private val _currentPage = MutableStateFlow(1)
@@ -37,12 +41,12 @@ class ActivityDelegate(
     private val _historicalLogs = MutableStateFlow<PagedHistoricalLogs?>(null)
     private var loadJob: Job? = null
 
-    val totalCount: StateFlow<Int> = ActivityDatabaseManager.observeTotalCount()
+    val totalCount: StateFlow<Int> = repository.totalCount
         .catch { emit(0) }
         .stateIn(scope, SharingStarted.WhileSubscribed(5000), 0)
 
     val activityLogs: StateFlow<List<ActivityLog>> = combine(
-        ActivityRecorder.logs,
+        repository.liveLogs,
         _currentPage,
         _pageSize,
         _historicalLogs
@@ -85,45 +89,22 @@ class ActivityDelegate(
         }
         scope.launch {
             @OptIn(kotlinx.coroutines.FlowPreview::class)
-            totalCount.drop(1).debounce(300L).collect {
-                if (_currentPage.value == 1 && _pageSize.value > ActivityRecorder.MAX_LOGS) {
+            totalCount.drop(1).debounce(300L).collect { count ->
+                if (count == 0) {
+                    _historicalLogs.value = null
+                    _currentPage.value = 1
+                } else if (_currentPage.value == 1 && _pageSize.value > ActivityRecorder.MAX_LOGS) {
                     loadHistoricalLogs(1, _pageSize.value)
                 }
             }
         }
     }
 
-    @OptIn(kotlinx.coroutines.FlowPreview::class)
-    val proxySummaryMetrics: StateFlow<ProxySummaryMetrics> = ActivityRecorder.logs
-        .debounce(300L)
-        .map { logs ->
-            if (logs.isEmpty()) {
-                ProxySummaryMetrics()
-            } else {
-                val total = logs.size
-                val failedCount = logs.count { it.statusCode >= 400 }
-                val rate = ((total - failedCount) * 100f / total).toInt()
-                val completed = logs.filter { !it.isPending && it.durationMs > 0 }
-                val avgLatency = if (completed.isEmpty()) 0L else completed.map { it.durationMs }.average().toLong()
-                ProxySummaryMetrics(
-                    totalRequests = total,
-                    successRateText = "$rate%",
-                    avgLatencyText = com.yuzhiqiang.antigravity.ui.utils.formatDuration(avgLatency)
-                )
-            }
-        }
-        .stateIn(
-            scope = scope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = ProxySummaryMetrics()
-        )
+    val proxySummaryMetrics: StateFlow<ProxySummaryMetrics> = repository.proxySummaryMetrics
 
-    private val _isPrivacyMode = MutableStateFlow(false)
-    val isPrivacyMode: StateFlow<Boolean> = _isPrivacyMode.asStateFlow()
+    val isPrivacyMode: StateFlow<Boolean> = repository.isPrivacyMode
 
-    fun togglePrivacyMode() {
-        _isPrivacyMode.value = !_isPrivacyMode.value
-    }
+    fun togglePrivacyMode() = repository.togglePrivacyMode()
 
     fun setPage(page: Int) {
         val newPage = page.coerceAtLeast(1)
@@ -152,8 +133,8 @@ class ActivityDelegate(
     private fun loadHistoricalLogs(page: Int, pageSize: Int) {
         loadJob?.cancel()
         loadJob = scope.launch(Dispatchers.IO) {
-            ActivityDatabaseManager.flush()
-            val logs = ActivityDatabaseManager.getLogsPage(page, pageSize)
+            repository.flush()
+            val logs = repository.getLogsPage(page, pageSize)
             _historicalLogs.value = PagedHistoricalLogs(page, pageSize, logs)
         }
     }
@@ -161,9 +142,7 @@ class ActivityDelegate(
     fun clearLogs() {
         scope.launch(Dispatchers.IO) {
             loadJob?.cancel()
-            ActivityRecorder.clear()
-            ActivityDatabaseManager.flush()
-            ActivityDatabaseManager.clearAll()
+            repository.clearAll()
             _historicalLogs.value = null
             _currentPage.value = 1
         }

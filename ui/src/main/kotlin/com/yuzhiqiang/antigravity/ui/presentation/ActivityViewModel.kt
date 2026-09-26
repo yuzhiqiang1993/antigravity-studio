@@ -2,6 +2,8 @@ package com.yuzhiqiang.antigravity.ui.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.yuzhiqiang.antigravity.data.activity.ActivityRepository
+import com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
@@ -11,23 +13,26 @@ import kotlinx.coroutines.flow.StateFlow
 
 /**
  * 活动调用日志与指标分析 ViewModel。
- * 直接依赖 [ConfigStore] 与仓储层，摆脱对上帝类 [AppRuntime] 的中转依赖。
+ * 全面接入 [ActivityRepository] 与全局单例委托，消除双实例运行缺陷与隐私模式割裂。
  */
 class ActivityViewModel(
     val configStore: ConfigStore,
+    val activityRepository: ActivityRepository? = null,
     scope: CoroutineScope? = null,
     delegate: ActivityDelegate? = null
 ) : ViewModel() {
 
     constructor(runtime: AppRuntime) : this(
         configStore = runtime.configStore,
+        activityRepository = runtime.activityRepository,
         scope = runtime.scope,
         delegate = runtime.activityDelegate
     )
 
     private val effectiveDelegate = delegate ?: ActivityDelegate(
         scope = scope ?: viewModelScope,
-        configStore = configStore
+        configStore = configStore,
+        repository = activityRepository ?: DefaultActivityRepository(scope ?: viewModelScope)
     )
 
     val currentPage get() = effectiveDelegate.currentPage

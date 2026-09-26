@@ -49,12 +49,17 @@ fun SettingsScreen(
     val networkSettingsRequest by settingsViewModel.networkSettingsRequest.collectAsState()
     val isTestingOutboundProxy by settingsViewModel.isTestingOutboundProxy.collectAsState()
     val outboundProxyTestResult by settingsViewModel.outboundProxyTestResult.collectAsState()
+    val databaseFileSizeFormatted by settingsViewModel.databaseFileSizeFormatted.collectAsState()
 
     var selectedSection by remember { mutableStateOf(SettingsSection.GENERAL) }
     var portInput by remember(config.proxyPort) { mutableStateOf(config.proxyPort.toString()) }
     var portError by remember { mutableStateOf<String?>(null) }
     var openDirectoryError by remember { mutableStateOf<String?>(null) }
     val scrollState = rememberScrollState()
+
+    LaunchedEffect(Unit) {
+        settingsViewModel.refreshDatabaseFileSize()
+    }
 
     LaunchedEffect(networkSettingsRequest) {
         if (networkSettingsRequest > 0L) {
@@ -128,6 +133,7 @@ fun SettingsScreen(
                 portInput = portInput,
                 portError = portError,
                 openDirectoryError = openDirectoryError,
+                databaseFileSizeFormatted = databaseFileSizeFormatted,
                 onUpdateLanguage = { settingsViewModel.updateLanguage(it) },
                 onUpdateThemeMode = { settingsViewModel.updateThemeMode(it) },
                 onUpdateThemePalette = { settingsViewModel.updateThemePalette(it) },
@@ -181,6 +187,7 @@ private fun SettingsContent(
     portInput: String,
     portError: String?,
     openDirectoryError: String?,
+    databaseFileSizeFormatted: String = "0 B",
     onUpdateLanguage: (com.yuzhiqiang.antigravity.i18n.AppLanguage) -> Unit,
     onUpdateThemeMode: (String) -> Unit,
     onUpdateThemePalette: (String) -> Unit,
@@ -245,6 +252,7 @@ private fun SettingsContent(
                 collectNonChatLogs = config.collectNonChatLogs,
                 activityPersistenceEnabled = config.activityPersistenceEnabled,
                 activityRetentionDays = config.activityRetentionDays,
+                databaseFileSizeFormatted = databaseFileSizeFormatted,
                 onUpdateCustomPricing = onUpdateCustomPricing,
                 onUpdateCollectNonChatLogs = onUpdateCollectNonChatLogs,
                 onUpdateActivityPersistenceEnabled = onUpdateActivityPersistenceEnabled,

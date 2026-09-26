@@ -28,7 +28,8 @@ import java.io.File
 class AppShellViewModel(
     val configStore: ConfigStore,
     val doctorEngine: DoctorEngine,
-    val runtime: AppRuntime
+    val runtime: AppRuntime,
+    updateDelegate: UpdateDelegate? = null
 ) : ViewModel() {
 
     val config: StateFlow<AppConfig> = configStore.configState
@@ -53,10 +54,7 @@ class AppShellViewModel(
 
     val hostPathDialogState: StateFlow<AppRuntime.HostPathDialogState?> = runtime.hostPathDialogState
 
-    val updateDelegate = UpdateDelegate(
-        scope = viewModelScope,
-        configStore = configStore
-    )
+    val updateDelegate: UpdateDelegate = updateDelegate ?: runtime.updateDelegate
 
     val showUpdateDialog: StateFlow<Boolean> get() = updateDelegate.showUpdateDialog
     val showUpdateRestrictedDialog: StateFlow<Boolean> get() = updateDelegate.showUpdateRestrictedDialog
@@ -86,7 +84,7 @@ class AppShellViewModel(
 
     init {
         runtime.start(
-            onCheckForUpdates = { updateDelegate.checkForUpdates(isManual = false) },
+            onCheckForUpdates = { this.updateDelegate.checkForUpdates(isManual = false) },
             onShowOnboarding = { _showOnboardingDialog.value = true }
         )
     }

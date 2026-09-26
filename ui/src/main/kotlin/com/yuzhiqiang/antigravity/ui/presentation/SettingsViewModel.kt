@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.ui.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.yuzhiqiang.antigravity.data.activity.ActivityRepository
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.data.usage.UsageRepository
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
@@ -10,7 +11,6 @@ import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.network.ConnectionTester
 import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
-import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.update.model.AppUpdateDownloadState
@@ -31,7 +31,9 @@ class SettingsViewModel(
     val configStore: ConfigStore,
     val proxyServer: LocalProxyServer,
     val usageRepository: UsageRepository? = null,
-    val notificationCenter: UiNotificationCenter? = null
+    val notificationCenter: UiNotificationCenter? = null,
+    val activityRepository: ActivityRepository? = null,
+    updateDelegate: UpdateDelegate? = null
 ) : ViewModel() {
 
     private val s get() = I18nManager.strings
@@ -47,7 +49,7 @@ class SettingsViewModel(
     val config: StateFlow<AppConfig> = configStore.configState
     val configLoadError: StateFlow<String?> = configStore.loadError
 
-    val updateDelegate = UpdateDelegate(
+    val updateDelegate = updateDelegate ?: UpdateDelegate(
         scope = viewModelScope,
         configStore = configStore
     )
@@ -69,6 +71,20 @@ class SettingsViewModel(
     private val _outboundProxyTestResult = MutableStateFlow<ConnectionTester.OutboundProxyTestResult?>(null)
     val outboundProxyTestResult: StateFlow<ConnectionTester.OutboundProxyTestResult?> = _outboundProxyTestResult.asStateFlow()
     private var outboundProxyTestJob: Job? = null
+
+    private val _databaseFileSizeFormatted = MutableStateFlow("0 B")
+    val databaseFileSizeFormatted: StateFlow<String> = _databaseFileSizeFormatted.asStateFlow()
+
+    init {
+        refreshDatabaseFileSize()
+    }
+
+    fun refreshDatabaseFileSize() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val formatted = activityRepository?.getDatabaseFileSizeFormatted() ?: "0 B"
+            _databaseFileSizeFormatted.value = formatted
+        }
+    }
 
     fun updateLanguage(language: AppLanguage) {
         I18nManager.currentLanguage = language
@@ -196,19 +212,23 @@ class SettingsViewModel(
     fun updateActivityPersistenceEnabled(enabled: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             configStore.updateConfig { it.copy(activityPersistenceEnabled = enabled) }
+            refreshDatabaseFileSize()
         }
     }
 
     fun updateActivityRetentionDays(days: Int) {
         viewModelScope.launch(Dispatchers.IO) {
             configStore.updateConfig { it.copy(activityRetentionDays = days) }
+            activityRepository?.initialize(retentionDays = days)
+            refreshDatabaseFileSize()
         }
     }
 
     fun clearActivityHistoryDatabase() {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                ActivityDatabaseManager.clearAll()
+                activityRepository?.clearAll()
+                refreshDatabaseFileSize()
                 showNotice(s.settingsActivityHistoryCleared, NoticeKind.SUCCESS)
             } catch (e: Exception) {
                 showNotice(s.commonError + ": " + (e.message ?: s.commonUnknown), NoticeKind.ERROR)

@@ -1,9 +1,9 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
+import com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
-import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -94,7 +94,8 @@ class ActivityDelegateTest {
     @Test
     fun testPaginationWhenPageSizeExceedsMaxLogs() = runBlocking {
         val dbDir = File(tempDir, "db").apply { mkdirs() }
-        ActivityDatabaseManager.initialize(dataDir = dbDir, retentionDays = 7)
+        val repository = DefaultActivityRepository(scope = testScope)
+        repository.initialize(retentionDays = 7, dataDir = dbDir)
         ActivityRecorder.clear()
 
         try {
@@ -109,12 +110,12 @@ class ActivityDelegateTest {
                     statusCode = 200,
                     durationMs = 100L
                 )
-                ActivityDatabaseManager.enqueue(log)
+                repository.recordLog(log)
             }
-            ActivityDatabaseManager.flush()
+            repository.flush()
 
             val store = ConfigStore(tempDir)
-            val delegate = ActivityDelegate(testScope, store)
+            val delegate = ActivityDelegate(testScope, store, repository = repository)
 
             // 1. 设置 pageSize = 100 (> MAX_LOGS = 50)
             delegate.setPageSize(100)
@@ -194,9 +195,8 @@ class ActivityDelegateTest {
             }
             assertTrue(clearedLogs.isEmpty(), "clearLogs 后 activityLogs 必须为空列表")
         } finally {
-            ActivityRecorder.clear()
-            ActivityDatabaseManager.clearAll()
-            ActivityDatabaseManager.close()
+            repository.clearAll()
+            repository.close()
         }
     }
 }

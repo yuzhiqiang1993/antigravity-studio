@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -25,14 +26,17 @@ class HostViewModel(
     val configStore: ConfigStore,
     val proxyServer: LocalProxyServer,
     val hostDelegate: HostLifecycleDelegate,
-    private val runtime: AppRuntime? = null
+    private val runtime: AppRuntime? = null,
+    val activityRepository: com.yuzhiqiang.antigravity.data.activity.ActivityRepository = runtime?.activityRepository
+        ?: com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository()
 ) : ViewModel() {
 
     constructor(runtime: AppRuntime) : this(
         configStore = runtime.configStore,
         proxyServer = runtime.proxyServer,
         hostDelegate = runtime.hostDelegate,
-        runtime = runtime
+        runtime = runtime,
+        activityRepository = runtime.activityRepository
     )
 
     val config: StateFlow<AppConfig> = configStore.configState
@@ -52,28 +56,7 @@ class HostViewModel(
     }
 
     // --- 代理概览指标 ---
-    val proxySummaryMetrics: StateFlow<ProxySummaryMetrics> = ActivityRecorder.logs
-        .map { logs ->
-            if (logs.isEmpty()) {
-                ProxySummaryMetrics()
-            } else {
-                val total = logs.size
-                val failedCount = logs.count { it.statusCode >= 400 }
-                val rate = ((total - failedCount) * 100f / total).toInt()
-                val completed = logs.filter { !it.isPending && it.durationMs > 0 }
-                val avgLatency = if (completed.isEmpty()) 0L else completed.map { it.durationMs }.average().toLong()
-                ProxySummaryMetrics(
-                    totalRequests = total,
-                    successRateText = "$rate%",
-                    avgLatencyText = com.yuzhiqiang.antigravity.ui.utils.formatDuration(avgLatency)
-                )
-            }
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = ProxySummaryMetrics()
-        )
+    val proxySummaryMetrics: StateFlow<ProxySummaryMetrics> = activityRepository.proxySummaryMetrics
 
     // --- 宿主详细状态 ---
     val ideDetailedStatus: StateFlow<HostDetailedStatus> get() = hostDelegate.ideDetailedStatus

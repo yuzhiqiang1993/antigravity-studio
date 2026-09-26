@@ -36,6 +36,7 @@ fun DataSettingsSection(
     collectNonChatLogs: Boolean,
     activityPersistenceEnabled: Boolean = true,
     activityRetentionDays: Int = 7,
+    databaseFileSizeFormatted: String = "0 B",
     onUpdateCustomPricing: (String?) -> Unit,
     onUpdateCollectNonChatLogs: (Boolean) -> Unit,
     onUpdateActivityPersistenceEnabled: (Boolean) -> Unit = {},
@@ -201,7 +202,7 @@ fun DataSettingsSection(
                     SettingRow(
                         icon = Icons.Outlined.Folder,
                         title = s.settingsActivityRetentionTitle,
-                        description = s.settingsActivityRetentionDesc(com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager.getDatabaseFileSizeFormatted()),
+                        description = s.settingsActivityRetentionDesc(databaseFileSizeFormatted),
                         modifier = Modifier.padding(vertical = 4.dp)
                     ) {
                         Row(

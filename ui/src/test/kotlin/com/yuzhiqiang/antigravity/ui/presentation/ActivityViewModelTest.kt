@@ -75,4 +75,22 @@ class ActivityViewModelTest {
         viewModel.setActivityAutoScroll(true).join()
         assertEquals(true, configStore.currentConfig.activityAutoScroll)
     }
+
+    @Test
+    fun testCrossViewModelPrivacyModeSynchronization() {
+        val repo = com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository(scope = testScope)
+        val vm1 = ActivityViewModel(configStore = configStore, activityRepository = repo, scope = testScope)
+        val vm2 = ActivityViewModel(configStore = configStore, activityRepository = repo, scope = testScope)
+
+        assertFalse(vm1.isPrivacyMode.value)
+        assertFalse(vm2.isPrivacyMode.value)
+
+        vm1.togglePrivacyMode()
+        assertTrue(vm1.isPrivacyMode.value)
+        assertTrue(vm2.isPrivacyMode.value)
+
+        vm2.togglePrivacyMode()
+        assertFalse(vm1.isPrivacyMode.value)
+        assertFalse(vm2.isPrivacyMode.value)
+    }
 }

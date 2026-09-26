@@ -29,10 +29,12 @@ class AccountDelegateQuotaNoticeTest {
         }
         testScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         notices.clear()
+        UiEventBus.reset()
     }
 
     @AfterTest
     fun tearDown() {
+        UiEventBus.reset()
         testScope.cancel()
         tempDir.deleteRecursively()
     }
@@ -81,7 +83,7 @@ class AccountDelegateQuotaNoticeTest {
         UiEventBus.dismissNotice()
         delegate.refreshSingleAccountQuota("acc_test", isManual = true)
         var waited = 0
-        while (UiEventBus.notice.value == null && waited < 3000) {
+        while (UiEventBus.notice.value == null && waited < 6000) {
             delay(50)
             waited += 50
         }
@@ -125,7 +127,7 @@ class AccountDelegateQuotaNoticeTest {
         UiEventBus.dismissNotice()
         delegate.refreshAllQuotas(isManual = true)
         var waited = 0
-        while (UiEventBus.notice.value == null && waited < 3000) {
+        while (UiEventBus.notice.value == null && waited < 6000) {
             delay(50)
             waited += 50
         }

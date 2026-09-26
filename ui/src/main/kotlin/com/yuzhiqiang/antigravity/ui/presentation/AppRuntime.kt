@@ -30,8 +30,10 @@ class AppRuntime(
     val quotaFetchService: QuotaFetchService,
     val usageRepository: UsageRepository,
     val sessionRepository: SessionRepository,
-    val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    val activityRepository: com.yuzhiqiang.antigravity.data.activity.ActivityRepository = com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository(scope)
 ) : AutoCloseable {
+
     private var started = false
     private var closed = false
     private val s get() = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
@@ -55,7 +57,8 @@ class AppRuntime(
         }
     }
 
-    val activityDelegate = ActivityDelegate(scope, configStore)
+    val activityDelegate = ActivityDelegate(scope, configStore, activityRepository)
+    val updateDelegate = UpdateDelegate(scope, configStore)
     private val _appCliActiveEmail = MutableStateFlow<String?>(null)
     val appCliActiveEmail: StateFlow<String?> = _appCliActiveEmail.asStateFlow()
 
@@ -172,7 +175,8 @@ class AppRuntime(
             onFetchOfficialModels = { providerModelDelegate.fetchOfficialModels() },
             onCheckForUpdates = onCheckForUpdates,
             onRefreshHostStatus = { hostDelegate.refreshHostStatus(actualProxyPort.value) },
-            onShowOnboarding = onShowOnboarding
+            onShowOnboarding = onShowOnboarding,
+            activityRepository = activityRepository
         )
         scope.launch {
             accountPoolManager.relayEvents.collect { event ->
