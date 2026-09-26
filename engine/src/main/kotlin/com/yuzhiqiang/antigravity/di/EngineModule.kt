@@ -14,7 +14,6 @@ import com.yuzhiqiang.antigravity.doctor.engine.DoctorEngine
 import com.yuzhiqiang.antigravity.network.AccountHttpClientRegistry
 import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityStatisticsWorker
-import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
@@ -40,7 +39,15 @@ val engineModule = module {
     }
     single { AccountStore() }
     single { UsageRepository() }
-    single<ActivityRepository> { DefaultActivityRepository() }
+    single<ActivityRepository> {
+        DefaultActivityRepository().also { repository ->
+            AppLifecycle.register(
+                AppCloseable.of("ActivityRepository", priority = 70, timeoutMs = 2000L) {
+                    repository.close()
+                }
+            )
+        }
+    }
     single {
         GoogleAuthService().also { service ->
             AppLifecycle.register(
@@ -110,11 +117,6 @@ fun registerEngineCloseables() {
     AppLifecycle.register(
         AppCloseable.of("ActivityStatisticsWorker", priority = 75, timeoutMs = 1000L) {
             ActivityStatisticsWorker.flush()
-        }
-    )
-    AppLifecycle.register(
-        AppCloseable.of("ActivityDatabaseManager", priority = 70, timeoutMs = 2000L) {
-            ActivityDatabaseManager.close()
         }
     )
     AppLifecycle.register(

@@ -8,8 +8,12 @@ import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.joinAll
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
+import com.yuzhiqiang.antigravity.data.activity.ActivityRepository
+import com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -26,6 +30,10 @@ class SettingsViewModelTest {
     private lateinit var proxyServer: LocalProxyServer
     private lateinit var notificationCenter: UiNotificationCenter
     private lateinit var viewModel: SettingsViewModel
+    private lateinit var activityRepository: DefaultActivityRepository
+    private val persistenceChanges = mutableListOf<Pair<Boolean, Int>>()
+    private var clearFailure = false
+    private lateinit var previousLanguage: AppLanguage
 
     @Before
     fun setUp() {
@@ -36,54 +44,62 @@ class SettingsViewModelTest {
         configStore = ConfigStore(customRootDir = tempDir)
         proxyServer = LocalProxyServer(configStore)
         notificationCenter = UiNotificationCenter()
+        previousLanguage = I18nManager.currentLanguage
+        activityRepository = DefaultActivityRepository()
         viewModel = SettingsViewModel(
             configStore = configStore,
             proxyServer = proxyServer,
             usageRepository = null,
-            notificationCenter = notificationCenter
+            notificationCenter = notificationCenter,
+            activityRepository = object : ActivityRepository by activityRepository {
+                override suspend fun configurePersistence(enabled: Boolean, retentionDays: Int) {
+                    persistenceChanges += enabled to retentionDays
+                }
+                override suspend fun clearAll() {
+                    if (clearFailure) error("clear failed")
+                }
+            }
         )
     }
 
     @After
     fun tearDown() {
+        viewModel.viewModelScope.cancel()
+        runBlocking { activityRepository.close() }
+        I18nManager.currentLanguage = previousLanguage
+        com.yuzhiqiang.antigravity.network.PlatformNetworkConfig.applyOutboundProxy(OutboundProxyConfig())
         notificationCenter.reset()
         tempDir.deleteRecursively()
     }
 
     @Test
     fun testUpdateLanguage() = runBlocking {
-        viewModel.updateLanguage(AppLanguage.EN_US)
-        delay(50)
+        viewModel.updateLanguage(AppLanguage.EN_US).join()
         assertEquals(AppLanguage.EN_US, I18nManager.currentLanguage)
         assertEquals("en-US", configStore.currentConfig.language)
 
-        viewModel.updateLanguage(AppLanguage.ZH_CN)
-        delay(50)
+        viewModel.updateLanguage(AppLanguage.ZH_CN).join()
         assertEquals(AppLanguage.ZH_CN, I18nManager.currentLanguage)
         assertEquals("zh-CN", configStore.currentConfig.language)
     }
 
     @Test
     fun testUpdateThemeAndPalette() = runBlocking {
-        viewModel.updateThemeMode("dark")
-        delay(50)
+        viewModel.updateThemeMode("dark").join()
         assertEquals("dark", configStore.currentConfig.themeMode)
 
-        viewModel.updateThemePalette("monochrome")
-        delay(50)
+        viewModel.updateThemePalette("monochrome").join()
         assertEquals("monochrome", configStore.currentConfig.themePalette)
     }
 
     @Test
     fun testDeveloperModeToggle() = runBlocking {
         assertFalse(configStore.currentConfig.developerMode)
-        viewModel.toggleDeveloperMode()
-        delay(50)
+        viewModel.toggleDeveloperMode().join()
         assertTrue(configStore.currentConfig.developerMode)
         assertEquals(NoticeKind.INFO, notificationCenter.notice.value?.kind)
 
-        viewModel.toggleDeveloperMode()
-        delay(50)
+        viewModel.toggleDeveloperMode().join()
         assertFalse(configStore.currentConfig.developerMode)
     }
 
@@ -93,12 +109,10 @@ class SettingsViewModelTest {
 
         // 端口超出合法范围 (1024..65535) 应被拒绝并弹出错误 Notice
         viewModel.updateProxyPort(80)
-        delay(50)
         assertEquals(initialPort, configStore.currentConfig.proxyPort)
         assertEquals(NoticeKind.ERROR, notificationCenter.notice.value?.kind)
 
         viewModel.updateProxyPort(70000)
-        delay(50)
         assertEquals(initialPort, configStore.currentConfig.proxyPort)
         assertEquals(NoticeKind.ERROR, notificationCenter.notice.value?.kind)
     }
@@ -111,24 +125,20 @@ class SettingsViewModelTest {
             host = "127.0.0.1",
             port = 7890
         )
-        viewModel.saveOutboundProxy(proxyConfig)
-        delay(50)
+        viewModel.saveOutboundProxy(proxyConfig).join()
         assertEquals(proxyConfig, configStore.currentConfig.outboundProxy)
         assertEquals(NoticeKind.SUCCESS, notificationCenter.notice.value?.kind)
     }
 
     @Test
     fun testActivityPersistenceAndRetentionSettings() = runBlocking {
-        viewModel.updateCollectNonChatLogs(true)
-        delay(50)
+        viewModel.updateCollectNonChatLogs(true).join()
         assertTrue(configStore.currentConfig.collectNonChatLogs)
 
-        viewModel.updateActivityPersistenceEnabled(false)
-        delay(50)
+        viewModel.updateActivityPersistenceEnabled(false).join()
         assertFalse(configStore.currentConfig.activityPersistenceEnabled)
 
-        viewModel.updateActivityRetentionDays(15)
-        delay(50)
+        viewModel.updateActivityRetentionDays(15).join()
         assertEquals(15, configStore.currentConfig.activityRetentionDays)
     }
 
@@ -145,5 +155,31 @@ class SettingsViewModelTest {
     fun testClearOutboundProxyTestResult() {
         viewModel.clearOutboundProxyTestResult()
         assertNull(viewModel.outboundProxyTestResult.value)
+    }
+
+    @Test
+    fun failedSaveDoesNotChangeLanguageAndReportsError() = runBlocking {
+        val original = I18nManager.currentLanguage
+        val target = if (original == AppLanguage.EN_US) AppLanguage.ZH_CN else AppLanguage.EN_US
+        assertTrue(configStore.configFile.delete())
+        assertTrue(configStore.configFile.mkdir())
+        viewModel.updateLanguage(target).join()
+        assertEquals(original, I18nManager.currentLanguage)
+        assertEquals(NoticeKind.ERROR, notificationCenter.notice.value?.kind)
+    }
+
+    @Test
+    fun rapidTogglesAndPersistenceChangesAreAppliedInOrder() = runBlocking {
+        joinAll(viewModel.toggleDeveloperMode(), viewModel.toggleDeveloperMode())
+        assertFalse(configStore.currentConfig.developerMode)
+        joinAll(viewModel.updateActivityPersistenceEnabled(false), viewModel.updateActivityRetentionDays(2))
+        assertEquals(listOf(false to 7, false to 2), persistenceChanges)
+    }
+
+    @Test
+    fun clearFailureDoesNotShowSuccess() = runBlocking {
+        clearFailure = true
+        viewModel.clearActivityHistoryDatabase().join()
+        assertEquals(NoticeKind.ERROR, notificationCenter.notice.value?.kind)
     }
 }

@@ -9,6 +9,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.*
@@ -24,8 +27,8 @@ class ActivityRepositoryTest {
         tempDir = Files.createTempDirectory("activity-repo-test-").toFile()
         val dbDir = File(tempDir, "db").apply { mkdirs() }
         ActivityRecorder.clear()
-        ActivityDatabaseManager.initialize(dataDir = dbDir, retentionDays = 7)
-        repository = DefaultActivityRepository(scope = scope)
+        repository = DefaultActivityRepository(scope = scope, dataDir = dbDir)
+        repository.initialize()
     }
 
     @AfterTest
@@ -44,6 +47,51 @@ class ActivityRepositoryTest {
         assertTrue(repository.isPrivacyMode.value)
         repository.setPrivacyMode(false)
         assertFalse(repository.isPrivacyMode.value)
+    }
+
+    @Test
+    fun disablingPersistenceStopsNewWritesAndCanBeReenabled() = runBlocking {
+        fun log(id: String) = ActivityLog(id = id, method = "GET", path = "/test", timestamp = System.currentTimeMillis())
+        repository.recordLog(log("accepted"))
+        repository.configurePersistence(enabled = false, retentionDays = 7)
+        repository.recordLog(log("disabled"))
+        ActivityRecorder.record(method = "GET", path = "/disabled", providerName = null,
+            statusCode = 200, durationMs = 1, isOfficialPassthrough = false)
+        repository.flush()
+        assertEquals(listOf("accepted"), repository.getLogsPage(1, 100).map { it.id })
+        repository.configurePersistence(enabled = true, retentionDays = 7)
+        repository.recordLog(log("reenabled"))
+        repository.flush()
+        assertEquals(setOf("accepted", "reenabled"), repository.getLogsPage(1, 100).map { it.id }.toSet())
+    }
+
+    @Test
+    fun shorterRetentionPrunesExistingRecordsImmediately() = runBlocking {
+        repository.recordLog(ActivityLog(id = "expired", method = "GET", path = "/test",
+            timestamp = System.currentTimeMillis() - 2 * 86_400_000L))
+        repository.flush()
+        assertEquals(1, repository.getLogsPage(1, 10).size)
+        repository.configurePersistence(enabled = true, retentionDays = 1)
+        assertTrue(repository.getLogsPage(1, 10).isEmpty())
+    }
+
+    @Test
+    fun periodicPruningAndCloseReleaseOnlyRepositoryJobs() = runBlocking {
+        repository.close()
+        repository = DefaultActivityRepository(scope = scope, dataDir = File(tempDir, "periodic"), pruneIntervalMs = 25)
+        repository.configurePersistence(enabled = true, retentionDays = 1)
+        repository.recordLog(ActivityLog(id = "expired", method = "GET", path = "/test",
+            timestamp = System.currentTimeMillis() - 2 * 86_400_000L))
+        repository.flush()
+        withTimeout(3000) {
+            while (repository.getLogsPage(1, 10).isNotEmpty()) delay(25)
+        }
+        assertTrue(scope.coroutineContext[Job]!!.children.any())
+        repository.close()
+        assertTrue(scope.coroutineContext[Job]!!.isActive)
+        assertFalse(scope.coroutineContext[Job]!!.children.any())
+        assertFailsWith<IllegalStateException> { repository.configurePersistence(true, 7) }
+        Unit
     }
 
     @Test

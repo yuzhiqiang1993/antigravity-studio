@@ -6,7 +6,6 @@ import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.data.usage.UsageRepository
 import com.yuzhiqiang.antigravity.domain.model.*
 import com.yuzhiqiang.antigravity.domain.model.account.*
-import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
@@ -14,6 +13,13 @@ import com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator
 import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
 import com.yuzhiqiang.antigravity.services.quota.QuotaFetchService
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
+import com.yuzhiqiang.antigravity.services.events.HostEvent
+import com.yuzhiqiang.antigravity.services.events.HostEventHub
+import com.yuzhiqiang.antigravity.services.events.HostFileWatcher
+import com.yuzhiqiang.antigravity.services.events.HostProcessWatcher
+import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
+import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
+import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
 import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionDelegate
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
@@ -163,18 +169,35 @@ class AppRuntime(
         val bootstrapper = AppBootstrapper(
             scope = scope,
             configStore = configStore,
-            proxyServer = proxyServer,
             accountStore = accountStore,
-            accountDelegate = accountDelegate,
-            tokenRenewalManager = tokenRenewalManager,
-            quotaPoller = quotaPoller,
-            usageRepository = usageRepository,
-            usageDelegate = usageDelegate,
-            sessionDelegate = sessionDelegate,
-            onOfficialModelsUpdated = providerModelDelegate::updateOfficialModels,
-            onFetchOfficialModels = { providerModelDelegate.fetchOfficialModels() },
+            actions = BootstrapActions(
+                configureNetwork = { PlatformNetworkConfig.applyOutboundProxy(configStore.currentConfig.outboundProxy) },
+                startWatchers = ::startSystemWatchers,
+                syncAccounts = {
+                    accountDelegate.syncHostAccounts().join()
+                    accountDelegate.startHostAccountDetectionLoop()
+                },
+                startTokenRenewal = { tokenRenewalManager.start() },
+                startQuotaPolling = {
+                    quotaPoller.start(
+                        accountsProvider = { accountStore.currentAccounts() },
+                        activeAccountsProvider = { accountDelegate.currentActiveAccounts() },
+                        configProvider = { configStore.currentConfig }
+                    )
+                },
+                startProxy = { proxyServer.start(configStore.currentConfig.proxyPort).getOrThrow() },
+                refreshHostStatus = { hostDelegate.refreshHostStatus(actualProxyPort.value) },
+                fetchOfficialModels = { providerModelDelegate.fetchOfficialModels().join() },
+                warmUsage = {
+                    configStore.currentConfig.customPricingPath?.takeIf { it.isNotBlank() }?.let {
+                        usageRepository.pricingService.setCustomPricingSource(it)
+                    }
+                    usageDelegate.recompute()
+                    usageDelegate.startInitialRefresh()
+                },
+                refreshSessions = { sessionDelegate.onIntent(SessionIntent.Refresh()) }
+            ),
             onCheckForUpdates = onCheckForUpdates,
-            onRefreshHostStatus = { hostDelegate.refreshHostStatus(actualProxyPort.value) },
             onShowOnboarding = onShowOnboarding,
             activityRepository = activityRepository
         )
@@ -191,6 +214,24 @@ class AppRuntime(
             }
         }
         bootstrapper.bootstrap()
+    }
+
+    private fun startSystemWatchers() {
+        HostFileWatcher.start()
+        HostProcessWatcher.start()
+        scope.launch(Dispatchers.IO) {
+            HostEventHub.events.collect { event ->
+                when (event) {
+                    is HostEvent.FileModified -> accountDelegate.syncHostAccounts()
+                    is HostEvent.ProcessExited -> hostDelegate.refreshHostStatus(actualProxyPort.value)
+                }
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            OfficialCatalogProbe.officialModelsFlow.collect { models ->
+                if (models.isNotEmpty()) providerModelDelegate.updateOfficialModels(models)
+            }
+        }
     }
 
     data class HostPathDialogState(
@@ -225,22 +266,12 @@ class AppRuntime(
         closeHostPathDialog()
     }
 
-    private val settingMutex = kotlinx.coroutines.sync.Mutex()
+    private val settingCommands = SettingCommandRunner(scope) { error ->
+        UiEventBus.showNotice(error.message ?: s.commonUnknown, NoticeKind.ERROR)
+    }
 
     /** 从 UI 顺序提交设置；锁覆盖保存及后续动作，失败不提前反馈成功。 */
-    fun saveSetting(action: suspend () -> Unit): Job = scope.launch {
-        settingMutex.lock()
-        try {
-            action()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            AppLog.w("Settings/Save", error) { "保存设置失败" }
-            UiEventBus.showNotice(error.message ?: s.commonUnknown, NoticeKind.ERROR)
-        } finally {
-            settingMutex.unlock()
-        }
-    }
+    fun saveSetting(action: suspend () -> Unit): Job = settingCommands.submit(action)
 
     fun saveRelayConfig(transform: (AccountPoolRelayConfig) -> AccountPoolRelayConfig): Job = saveSetting {
         var wasEnabled = false

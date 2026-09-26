@@ -18,6 +18,7 @@ import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
 import com.yuzhiqiang.antigravity.update.model.UpdateState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +38,9 @@ class SettingsViewModel(
 ) : ViewModel() {
 
     private val s get() = I18nManager.strings
+    private val settingCommands = SettingCommandRunner(viewModelScope) { error ->
+        showNotice(s.commonError + ": " + (error.message ?: s.commonUnknown), NoticeKind.ERROR)
+    }
 
     private fun showNotice(message: String, kind: NoticeKind = NoticeKind.SUCCESS) {
         if (notificationCenter != null) {
@@ -86,56 +90,45 @@ class SettingsViewModel(
         }
     }
 
-    fun updateLanguage(language: AppLanguage) {
+    fun updateLanguage(language: AppLanguage): Job = settingCommands.submit {
+        configStore.updateConfig { it.copy(language = language.code) }
         I18nManager.currentLanguage = language
-        viewModelScope.launch(Dispatchers.IO) {
-            configStore.updateConfig { it.copy(language = language.code) }
-        }
     }
 
-    fun updateThemeMode(themeMode: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            configStore.updateConfig { it.copy(themeMode = themeMode) }
-        }
+    fun updateThemeMode(themeMode: String): Job = settingCommands.submit {
+        configStore.updateConfig { it.copy(themeMode = themeMode) }
     }
 
-    fun updateThemePalette(themePalette: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            configStore.updateConfig { it.copy(themePalette = themePalette) }
-        }
+    fun updateThemePalette(themePalette: String): Job = settingCommands.submit {
+        configStore.updateConfig { it.copy(themePalette = themePalette) }
     }
 
-    fun updateAutoCheckUpdate(autoCheck: Boolean) {
-        viewModelScope.launch(Dispatchers.IO) {
-            configStore.updateConfig { it.copy(autoCheckUpdate = autoCheck) }
-        }
+    fun updateAutoCheckUpdate(autoCheck: Boolean): Job = settingCommands.submit {
+        configStore.updateConfig { it.copy(autoCheckUpdate = autoCheck) }
     }
 
-    fun updateDefaultSwitchTarget(target: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            configStore.updateConfig { it.copy(defaultSwitchTarget = target) }
-        }
+    fun updateDefaultSwitchTarget(target: String): Job = settingCommands.submit {
+        configStore.updateConfig { it.copy(defaultSwitchTarget = target) }
     }
 
-    fun updateAiTitleModel(model: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            configStore.updateConfig { it.copy(aiTitleModel = model) }
-        }
+    fun updateAiTitleModel(model: String): Job = settingCommands.submit {
+        configStore.updateConfig { it.copy(aiTitleModel = model) }
     }
 
-    fun updateDeveloperMode(developerMode: Boolean) {
-        viewModelScope.launch(Dispatchers.IO) {
-            configStore.updateConfig { it.copy(developerMode = developerMode) }
-            showNotice(
-                if (developerMode) s.settingsDeveloperModeEnabled else s.settingsDeveloperModeDisabled,
-                NoticeKind.INFO
-            )
-        }
+    fun updateDeveloperMode(developerMode: Boolean): Job = settingCommands.submit {
+        configStore.updateConfig { it.copy(developerMode = developerMode) }
+        showNotice(
+            if (developerMode) s.settingsDeveloperModeEnabled else s.settingsDeveloperModeDisabled,
+            NoticeKind.INFO
+        )
     }
 
-    fun toggleDeveloperMode() {
-        val current = configStore.currentConfig.developerMode
-        updateDeveloperMode(!current)
+    fun toggleDeveloperMode(): Job = settingCommands.submit {
+        configStore.updateConfig { it.copy(developerMode = !it.developerMode) }
+        showNotice(
+            if (configStore.currentConfig.developerMode) s.settingsDeveloperModeEnabled else s.settingsDeveloperModeDisabled,
+            NoticeKind.INFO
+        )
     }
 
     fun updateProxyPort(port: Int) {
@@ -143,7 +136,7 @@ class SettingsViewModel(
             showNotice(s.settingsPortInvalid, NoticeKind.ERROR)
             return
         }
-        viewModelScope.launch(Dispatchers.IO) {
+        settingCommands.submit {
             try {
                 configStore.updateConfig { current -> current.copy(proxyPort = port) }
                 proxyServer.stop()
@@ -156,25 +149,27 @@ class SettingsViewModel(
                         NoticeKind.ERROR
                     )
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 showNotice(s.settingsPortUpdateFailed(error.message ?: s.commonUnknown), NoticeKind.ERROR)
             }
         }
     }
 
-    fun saveOutboundProxy(proxyConfig: OutboundProxyConfig) {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                configStore.updateConfig { current -> current.copy(outboundProxy = proxyConfig) }
-                PlatformNetworkConfig.applyOutboundProxy(configStore.currentConfig.outboundProxy)
-                _outboundProxyTestResult.value = null
-                showNotice(s.settingsOutboundProxySaved, NoticeKind.SUCCESS)
-            } catch (error: Exception) {
-                showNotice(
-                    s.settingsOutboundProxySaveFailed(error.message ?: s.commonUnknown),
-                    NoticeKind.ERROR
-                )
-            }
+    fun saveOutboundProxy(proxyConfig: OutboundProxyConfig): Job = settingCommands.submit {
+        try {
+            configStore.updateConfig { current -> current.copy(outboundProxy = proxyConfig) }
+            PlatformNetworkConfig.applyOutboundProxy(configStore.currentConfig.outboundProxy)
+            _outboundProxyTestResult.value = null
+            showNotice(s.settingsOutboundProxySaved, NoticeKind.SUCCESS)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            showNotice(
+                s.settingsOutboundProxySaveFailed(error.message ?: s.commonUnknown),
+                NoticeKind.ERROR
+            )
         }
     }
 
@@ -197,43 +192,33 @@ class SettingsViewModel(
 
     fun updateCustomPricingPath(path: String?) {
         val trimmed = path?.trim()?.takeIf { it.isNotEmpty() }
-        viewModelScope.launch(Dispatchers.IO) {
+        settingCommands.submit {
             configStore.updateConfig { it.copy(customPricingPath = trimmed) }
             usageRepository?.pricingService?.setCustomPricingSource(trimmed)
         }
     }
 
-    fun updateCollectNonChatLogs(collect: Boolean) {
-        viewModelScope.launch(Dispatchers.IO) {
-            configStore.updateConfig { it.copy(collectNonChatLogs = collect) }
-        }
+    fun updateCollectNonChatLogs(collect: Boolean): Job = settingCommands.submit {
+        configStore.updateConfig { it.copy(collectNonChatLogs = collect) }
     }
 
-    fun updateActivityPersistenceEnabled(enabled: Boolean) {
-        viewModelScope.launch(Dispatchers.IO) {
-            configStore.updateConfig { it.copy(activityPersistenceEnabled = enabled) }
-            refreshDatabaseFileSize()
-        }
+    fun updateActivityPersistenceEnabled(enabled: Boolean): Job = settingCommands.submit {
+        configStore.updateConfig { it.copy(activityPersistenceEnabled = enabled) }
+        activityRepository?.configurePersistence(enabled, configStore.currentConfig.activityRetentionDays)
+        refreshDatabaseFileSize()
     }
 
-    fun updateActivityRetentionDays(days: Int) {
-        viewModelScope.launch(Dispatchers.IO) {
-            configStore.updateConfig { it.copy(activityRetentionDays = days) }
-            activityRepository?.initialize(retentionDays = days)
-            refreshDatabaseFileSize()
-        }
+    fun updateActivityRetentionDays(days: Int): Job = settingCommands.submit {
+        configStore.updateConfig { it.copy(activityRetentionDays = days.coerceIn(1, 30)) }
+        val saved = configStore.currentConfig
+        activityRepository?.configurePersistence(saved.activityPersistenceEnabled, saved.activityRetentionDays)
+        refreshDatabaseFileSize()
     }
 
-    fun clearActivityHistoryDatabase() {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                activityRepository?.clearAll()
-                refreshDatabaseFileSize()
-                showNotice(s.settingsActivityHistoryCleared, NoticeKind.SUCCESS)
-            } catch (e: Exception) {
-                showNotice(s.commonError + ": " + (e.message ?: s.commonUnknown), NoticeKind.ERROR)
-            }
-        }
+    fun clearActivityHistoryDatabase(): Job = settingCommands.submit {
+        activityRepository?.clearAll()
+        refreshDatabaseFileSize()
+        showNotice(s.settingsActivityHistoryCleared, NoticeKind.SUCCESS)
     }
 
     fun checkForUpdates(isManual: Boolean = true) = updateDelegate.checkForUpdates(isManual = isManual)

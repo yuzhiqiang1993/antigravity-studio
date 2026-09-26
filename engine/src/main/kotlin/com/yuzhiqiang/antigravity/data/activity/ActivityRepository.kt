@@ -3,10 +3,13 @@ package com.yuzhiqiang.antigravity.data.activity
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ProxySummaryMetrics
 import com.yuzhiqiang.antigravity.domain.model.calculateProxySummaryMetrics
+import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 /**
@@ -48,6 +51,9 @@ interface ActivityRepository {
     /** 初始化数据库管理器与自动修剪保留期 */
     fun initialize(retentionDays: Int = 7, dataDir: File? = null)
 
+    /** 保存配置后同步写入开关与保留期；关闭时等待已接受的日志落盘。 */
+    suspend fun configurePersistence(enabled: Boolean, retentionDays: Int)
+
     /** 预热初始日志进内存缓冲 */
     suspend fun preloadInitialLogs(pageSize: Int = 100)
 
@@ -63,10 +69,21 @@ interface ActivityRepository {
  * 统一桥接 ActivityRecorder 与 ActivityDatabaseManager。
  */
 class DefaultActivityRepository(
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    scope: CoroutineScope? = null,
     private val activityRecorder: ActivityRecorder = ActivityRecorder,
-    private val databaseManager: ActivityDatabaseManager = ActivityDatabaseManager
+    private val databaseManager: ActivityDatabaseManager = ActivityDatabaseManager,
+    private val dataDir: File? = null,
+    private val pruneIntervalMs: Long = 60 * 60 * 1000L
 ) : ActivityRepository {
+
+    private val repositoryJob = SupervisorJob(scope?.coroutineContext?.get(Job))
+    private val repositoryScope = CoroutineScope((scope?.coroutineContext ?: Dispatchers.Default) + repositoryJob)
+    private val persistenceMutex = Mutex()
+    private val writeLock = Any()
+    private var persistenceEnabled = false
+    private var initialized = false
+    @Volatile private var retentionDays = 7
+    private val persistenceSink: (ActivityLog) -> Unit = ::recordLog
 
     private val _isPrivacyMode = MutableStateFlow(false)
     override val isPrivacyMode: StateFlow<Boolean> = _isPrivacyMode.asStateFlow()
@@ -80,7 +97,7 @@ class DefaultActivityRepository(
         .debounce(300L)
         .map { logs -> calculateProxySummaryMetrics(logs) }
         .stateIn(
-            scope = scope,
+            scope = repositoryScope,
             started = SharingStarted.Eagerly,
             initialValue = calculateProxySummaryMetrics(activityRecorder.logs.value)
         )
@@ -116,10 +133,45 @@ class DefaultActivityRepository(
     }
 
     override fun initialize(retentionDays: Int, dataDir: File?) {
-        if (dataDir != null) {
-            databaseManager.initialize(dataDir = dataDir, retentionDays = retentionDays)
-        } else {
-            databaseManager.initialize(retentionDays = retentionDays)
+        synchronized(writeLock) {
+            ensureInitialized(retentionDays, dataDir ?: this.dataDir)
+            persistenceEnabled = true
+        }
+    }
+
+    private fun ensureInitialized(retentionDays: Int, directory: File?) {
+        check(repositoryJob.isActive) { "活动日志仓储已关闭" }
+        this.retentionDays = retentionDays.coerceIn(1, 30)
+        if (initialized) return
+        if (directory != null) databaseManager.initialize(directory, this.retentionDays)
+        else databaseManager.initialize(retentionDays = this.retentionDays)
+        initialized = true
+        activityRecorder.setPersistenceSink(persistenceSink)
+        repositoryScope.launch(Dispatchers.IO) {
+            while (isActive) {
+                delay(pruneIntervalMs)
+                persistenceMutex.withLock {
+                    try {
+                        databaseManager.pruneExpiredLogs(this@DefaultActivityRepository.retentionDays)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        AppLog.w("Activity/Repository", error) { "定期清理日志失败" }
+                    }
+                }
+            }
+        }
+    }
+
+    override suspend fun configurePersistence(enabled: Boolean, retentionDays: Int) = withContext(Dispatchers.IO) {
+        persistenceMutex.withLock {
+            synchronized(writeLock) {
+                ensureInitialized(retentionDays, dataDir)
+                persistenceEnabled = enabled
+            }
+            databaseManager.flush()
+            databaseManager.pruneExpiredLogs(this@DefaultActivityRepository.retentionDays)
+            Unit
         }
     }
 
@@ -129,10 +181,25 @@ class DefaultActivityRepository(
     }
 
     override fun recordLog(log: ActivityLog) {
-        databaseManager.enqueue(log)
+        synchronized(writeLock) {
+            if (persistenceEnabled && repositoryJob.isActive) databaseManager.enqueue(log)
+        }
     }
 
     override suspend fun close() {
-        databaseManager.close()
+        persistenceMutex.withLock {
+            synchronized(writeLock) {
+                persistenceEnabled = false
+                activityRecorder.clearPersistenceSink(persistenceSink)
+            }
+            repositoryJob.cancelAndJoin()
+            if (initialized) {
+                try {
+                    databaseManager.close()
+                } finally {
+                    initialized = false
+                }
+            }
+        }
     }
 }

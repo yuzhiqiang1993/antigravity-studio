@@ -8,7 +8,6 @@ import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 import com.yuzhiqiang.antigravity.domain.model.calculateSpeedMetrics
 import com.yuzhiqiang.antigravity.domain.service.withResponseModelId
-import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
 import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +24,19 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 object ActivityRecorder {
+    @Volatile private var persistenceSink: ((ActivityLog) -> Unit)? = null
+
+    internal fun setPersistenceSink(sink: (ActivityLog) -> Unit) {
+        persistenceSink = sink
+    }
+
+    internal fun clearPersistenceSink(sink: (ActivityLog) -> Unit) {
+        if (persistenceSink === sink) persistenceSink = null
+    }
+
+    private fun persist(log: ActivityLog) {
+        persistenceSink?.invoke(log)
+    }
     const val MAX_LOGS = 50
     private val _logs = MutableStateFlow<List<ActivityLog>>(emptyList())
     val logs: StateFlow<List<ActivityLog>> = _logs.asStateFlow()
@@ -343,7 +355,7 @@ object ActivityRecorder {
         }
         updated?.let {
             if (!it.isPending) {
-                ActivityDatabaseManager.enqueue(it)
+                persist(it)
             }
         }
     }
@@ -482,7 +494,7 @@ object ActivityRecorder {
             }
         }
         if (params.persistToDatabase) {
-            finishedLog?.let { ActivityDatabaseManager.enqueue(it) }
+            finishedLog?.let(::persist)
         }
     }
 
@@ -593,7 +605,7 @@ object ActivityRecorder {
                 speedUnmeasurableReason = reason ?: speed.unmeasurableReason
             )
         }
-        updated?.let(ActivityDatabaseManager::enqueue)
+        updated?.let(::persist)
     }
 
     fun record(
@@ -701,7 +713,7 @@ object ActivityRecorder {
             }
             next
         }
-        ActivityDatabaseManager.enqueue(newLog)
+        persist(newLog)
     }
 
 
