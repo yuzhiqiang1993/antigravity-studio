@@ -9,14 +9,14 @@ import com.yuzhiqiang.antigravity.domain.model.ModelIdentityStatus
 /**
  * 将底层模型观测元数据转化为上层活动模型身份凭据。
  */
-fun ModelObservation.resolveActivityIdentity(): ActivityModelIdentity {
+fun ModelObservation.resolveActivityIdentity(registry: ModelIdentityRegistry): ActivityModelIdentity {
     val observedResponseModelId = responseModelId?.trim()?.takeIf(String::isNotEmpty)
     if (observedResponseModelId != null) {
         return copy(responseModelId = null)
-            .resolveActivityIdentity()
-            .withResponseModelId(observedResponseModelId)
+            .resolveActivityIdentity(registry)
+            .withResponseModelId(observedResponseModelId, registry)
     }
-    val resolved = ModelIdentityRegistryHolder.snapshot().resolve(this)
+    val resolved = registry.resolve(this)
     val source = when {
         !responseModelId.isNullOrBlank() -> ModelIdentitySource.PROVIDER_RESPONSE
         !variantId.isNullOrBlank() || !bindingId.isNullOrBlank() -> ModelIdentitySource.ROUTE_SNAPSHOT
@@ -52,9 +52,9 @@ fun ModelObservation.resolveActivityIdentity(): ActivityModelIdentity {
 /**
  * 依据实际收到的响应模型标识，强化与修正活动模型标识。
  */
-fun ActivityModelIdentity.withResponseModelId(value: String?): ActivityModelIdentity {
+fun ActivityModelIdentity.withResponseModelId(value: String?, registry: ModelIdentityRegistry): ActivityModelIdentity {
     val responseId = value?.trim()?.takeIf(String::isNotEmpty) ?: return this
-    val resolved = ModelIdentityRegistryHolder.snapshot().resolve(
+    val resolved = registry.resolve(
         ModelObservation(
             providerConfigId = providerConfigId,
             responseModelId = responseId,

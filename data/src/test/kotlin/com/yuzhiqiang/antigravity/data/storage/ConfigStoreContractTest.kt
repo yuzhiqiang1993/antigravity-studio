@@ -41,6 +41,25 @@ class ConfigStoreContractTest {
     }
 
     @Test
+    fun configurationCallbackReceivesInitialAndPersistedValuesOnly() {
+        val changes = mutableListOf<AppConfig>()
+        val store = ConfigStore(customRootDir = tempDir.toFile(), onConfigChanged = changes::add)
+        assertEquals(listOf(store.currentConfig), changes)
+        store.updateConfig { it.copy(hasCompletedOnboarding = true) }
+        assertEquals(2, changes.size)
+        assertEquals(store.currentConfig, changes.last())
+        assertEquals(store.currentConfig, ConfigStore(customRootDir = tempDir.toFile()).currentConfig)
+        assertTrue(store.configFile.delete())
+        assertTrue(store.configFile.mkdir())
+        store.configFile.resolve("occupied").writeText("block replacement")
+        assertFailsWith<Exception> {
+            store.updateConfig { it.copy(hasCompletedOnboarding = false) }
+        }
+        assertEquals(2, changes.size)
+        assertEquals(store.currentConfig, changes.last())
+    }
+
+    @Test
     fun repositoryContractUpdatesLatestStateAndPersistsIt() {
         val store = ConfigStore(customRootDir = tempDir.toFile())
         val repository: ConfigRepository = store

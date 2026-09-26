@@ -4,7 +4,6 @@ import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.core.platform.AppDataPaths
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
-import com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistryHolder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,6 +13,7 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 
 class ConfigStore(
     private val customRootDir: File? = null,
+    private val onConfigChanged: (AppConfig) -> Unit = {},
     private val backupInvalidConfig: (File, File) -> Unit = { source, backup ->
         Files.copy(source.toPath(), backup.toPath(), NOFOLLOW_LINKS)
     }
@@ -41,7 +41,7 @@ class ConfigStore(
 
     init {
         _configState.value = loadConfig()
-        ModelIdentityRegistryHolder.updateConfig(_configState.value)
+        onConfigChanged(_configState.value)
     }
 
     override val currentConfig: AppConfig
@@ -131,7 +131,7 @@ class ConfigStore(
             throw error
         }
         _configState.value = normalized
-        ModelIdentityRegistryHolder.updateConfig(normalized)
+        onConfigChanged(normalized)
         _loadError.value = null
     }
 

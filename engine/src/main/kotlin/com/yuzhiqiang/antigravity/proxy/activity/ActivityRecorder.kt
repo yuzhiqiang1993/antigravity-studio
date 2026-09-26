@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.activity
 
+import com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistryHolder
 import com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason
 import com.yuzhiqiang.antigravity.proxy.tokenizer.PerformanceTextBuffer
 
@@ -390,7 +391,7 @@ object ActivityRecorder {
                 statusCode = params.statusCode,
                 durationMs = params.durationMs,
                 modelIdentity = (params.modelIdentity ?: log.modelIdentity)
-                    ?.withResponseModelId(params.responseModelId),
+                    ?.withResponseModelId(params.responseModelId, ModelIdentityRegistryHolder.snapshot()),
                 providerName = params.providerName ?: log.providerName,
                 errorMessage = params.errorMessage,
                 errorSource = params.errorSource,

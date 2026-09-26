@@ -48,6 +48,14 @@ class ArchitectureRulesTest(unittest.TestCase):
         self.assertNotEqual(0, result.returncode, result.stdout)
         self.assertIn(diagnostic, result.stdout)
 
+    def test_model_and_data_cannot_import_global_identity_runtime(self):
+        imported = "com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistryHolder"
+        for module, package in ((":core:model", "domain.service"), (":data", "data.storage")):
+            with self.subTest(module=module):
+                result = self.run_gate("", f"package com.yuzhiqiang.antigravity.{package}\n"
+                                       f"import {imported}\n", package=package, module=module)
+                self.assert_rejected(result, imported)
+
     def test_data_cannot_depend_on_engine(self):
         for configuration in ("implementation", "testImplementation", "runtimeOnly"):
             with self.subTest(configuration=configuration):

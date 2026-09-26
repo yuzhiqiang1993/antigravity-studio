@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.server
 
+import com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistryHolder
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.service.ModelObservation
 import com.yuzhiqiang.antigravity.domain.service.resolveActivityIdentity
@@ -272,7 +273,7 @@ internal class OfficialPassthroughCatalogHandler(
             method = method,
             path = path,
             modelIdentity = modelId?.let {
-                ModelObservation(requestedModelId = it, catalogModelId = it).resolveActivityIdentity()
+                ModelObservation(requestedModelId = it, catalogModelId = it).resolveActivityIdentity(ModelIdentityRegistryHolder.snapshot())
             },
             clientSource = clientSource,
             providerName = "Official Cloud Code",

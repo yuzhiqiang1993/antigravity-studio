@@ -274,6 +274,7 @@ subprojects {
                 "$applicationPackage.core.lifecycle", "$applicationPackage.core.concurrency"
             )
             ":core:model" -> noUi + listOf(
+                "$applicationPackage.domain.service.ModelIdentityRegistryHolder",
                 "java.awt", "javax.swing", "java.io", "java.nio", "io.ktor", "androidx.room", "org.koin", "co.touchlab",
                 "$applicationPackage.logging", "$applicationPackage.i18n", "$applicationPackage.core.platform",
                 "$applicationPackage.core.file", "$applicationPackage.core.lifecycle", "$applicationPackage.core.concurrency"
@@ -285,6 +286,7 @@ subprojects {
                 "$applicationPackage.domain.model.AppConfig", "io.ktor.server", "androidx.room", "org.koin"
             )
             ":data" -> noUi + listOf(
+                "$applicationPackage.domain.service.ModelIdentityRegistryHolder",
                 "$applicationPackage.services", "$applicationPackage.host.app",
                 "$applicationPackage.proxy.server", "$applicationPackage.proxy.pool",
                 "$applicationPackage.proxy.adapters", "$applicationPackage.proxy.activity.ActivityRecorder",

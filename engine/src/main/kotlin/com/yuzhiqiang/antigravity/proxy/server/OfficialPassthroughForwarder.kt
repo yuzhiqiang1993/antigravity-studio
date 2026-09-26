@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.server
 
+import com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistryHolder
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.service.ModelObservation
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
@@ -120,7 +121,7 @@ internal class OfficialPassthroughForwarder(
                     method = call.request.httpMethod.value,
                     path = path,
                     modelIdentity = resolvedModelId?.let {
-                        ModelObservation(requestedModelId = it, catalogModelId = it).resolveActivityIdentity()
+                        ModelObservation(requestedModelId = it, catalogModelId = it).resolveActivityIdentity(ModelIdentityRegistryHolder.snapshot())
                     },
                     clientSource = clientSource,
                     providerName = "Official Cloud Code",
@@ -159,7 +160,7 @@ internal class OfficialPassthroughForwarder(
                 method = call.request.httpMethod.value,
                 path = path,
                 modelIdentity = resolvedModelId?.let {
-                    ModelObservation(requestedModelId = it, catalogModelId = it).resolveActivityIdentity()
+                    ModelObservation(requestedModelId = it, catalogModelId = it).resolveActivityIdentity(ModelIdentityRegistryHolder.snapshot())
                 },
                 clientSource = clientSource,
                 providerName = "Official Cloud Code",
@@ -654,4 +655,3 @@ internal fun extractSessionId(call: ApplicationCall, rawBody: ByteArray): String
     val snippet = rawBody.decodeToString(0, minOf(rawBody.size, MAX_SESSION_SNIPPET_CHARS))
     return extractSessionId(call, snippet)
 }
-

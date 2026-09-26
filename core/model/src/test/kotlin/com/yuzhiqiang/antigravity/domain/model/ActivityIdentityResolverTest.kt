@@ -6,31 +6,46 @@ import kotlin.test.assertEquals
 
 class ActivityIdentityResolverTest {
     @Test
+    fun independentSnapshotsDoNotAffectEachOther() {
+        val configured = ModelIdentityRegistry.from(identityConfig(), emptyList())
+        val empty = ModelIdentityRegistry.empty()
+        val observation = ModelObservation(variantId = "variant-a")
+        assertEquals(ModelIdentityStatus.RESOLVED, observation.resolveActivityIdentity(configured).identityResolution.status)
+        assertEquals(ModelIdentityStatus.UNRESOLVED, observation.resolveActivityIdentity(empty).identityResolution.status)
+        assertEquals("canonical-a", observation.resolveActivityIdentity(configured).canonicalModelId)
+    }
+
+    @Test
+    fun responseAndRouteUseTheSameSnapshot() {
+        val registry = ModelIdentityRegistry.from(identityConfig(), emptyList())
+        val resolved = ModelObservation(variantId = "variant-a", responseModelId = "provider-model-b")
+            .resolveActivityIdentity(registry)
+        assertEquals(ModelIdentityStatus.CONFLICT, resolved.identityResolution.status)
+        assertEquals("canonical-b", resolved.canonicalModelId)
+    }
+
+    @Test
     fun responseResolutionUsesOnlyActualResponseEvidence() {
-        ModelIdentityRegistryHolder.updateConfig(identityConfig())
-        try {
-            val routeIdentity = ModelObservation(variantId = "variant-a").resolveActivityIdentity()
+        val registry = ModelIdentityRegistry.from(identityConfig(), emptyList())
+        val routeIdentity = ModelObservation(variantId = "variant-a").resolveActivityIdentity(registry)
 
-            val unknown = routeIdentity.withResponseModelId("unknown-response")
-            assertEquals(ModelIdentityStatus.UNRESOLVED, unknown.identityResolution.status)
-            assertEquals(ModelIdentitySource.PROVIDER_RESPONSE, unknown.identityResolution.source)
-            assertEquals(ModelIdentityConfidence.UNKNOWN, unknown.identityResolution.confidence)
-            assertEquals("canonical-a", unknown.canonicalModelId)
+        val unknown = routeIdentity.withResponseModelId("unknown-response", registry)
+        assertEquals(ModelIdentityStatus.UNRESOLVED, unknown.identityResolution.status)
+        assertEquals(ModelIdentitySource.PROVIDER_RESPONSE, unknown.identityResolution.source)
+        assertEquals(ModelIdentityConfidence.UNKNOWN, unknown.identityResolution.confidence)
+        assertEquals("canonical-a", unknown.canonicalModelId)
 
-            val exact = routeIdentity.withResponseModelId("provider-model-a")
-            assertEquals(ModelIdentityStatus.RESOLVED, exact.identityResolution.status)
-            assertEquals(ModelIdentityConfidence.EXACT, exact.identityResolution.confidence)
+        val exact = routeIdentity.withResponseModelId("provider-model-a", registry)
+        assertEquals(ModelIdentityStatus.RESOLVED, exact.identityResolution.status)
+        assertEquals(ModelIdentityConfidence.EXACT, exact.identityResolution.confidence)
 
-            val alias = routeIdentity.withResponseModelId("response-alias-a")
-            assertEquals(ModelIdentityStatus.RESOLVED, alias.identityResolution.status)
-            assertEquals(ModelIdentityConfidence.REGISTERED, alias.identityResolution.confidence)
+        val alias = routeIdentity.withResponseModelId("response-alias-a", registry)
+        assertEquals(ModelIdentityStatus.RESOLVED, alias.identityResolution.status)
+        assertEquals(ModelIdentityConfidence.REGISTERED, alias.identityResolution.confidence)
 
-            val conflict = routeIdentity.withResponseModelId("provider-model-b")
-            assertEquals(ModelIdentityStatus.CONFLICT, conflict.identityResolution.status)
-            assertEquals("canonical-b", conflict.canonicalModelId)
-        } finally {
-            ModelIdentityRegistryHolder.updateConfig(AppConfig())
-        }
+        val conflict = routeIdentity.withResponseModelId("provider-model-b", registry)
+        assertEquals(ModelIdentityStatus.CONFLICT, conflict.identityResolution.status)
+        assertEquals("canonical-b", conflict.canonicalModelId)
     }
 }
 
