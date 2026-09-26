@@ -1,4 +1,4 @@
-package com.yuzhiqiang.antigravity.update.engine
+package com.yuzhiqiang.antigravity.update.model
 
 /**
  * 语义化版本号（Semantic Versioning）解析与比较器。

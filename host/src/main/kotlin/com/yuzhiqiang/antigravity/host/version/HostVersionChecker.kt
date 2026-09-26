@@ -2,7 +2,7 @@ package com.yuzhiqiang.antigravity.host.version
 
 import com.yuzhiqiang.antigravity.host.model.HostVersionInfo
 import com.yuzhiqiang.antigravity.logging.AppLog
-import com.yuzhiqiang.antigravity.update.engine.SemVer
+import com.yuzhiqiang.antigravity.update.model.SemVer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async

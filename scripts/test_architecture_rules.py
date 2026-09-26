@@ -56,6 +56,32 @@ class ArchitectureRulesTest(unittest.TestCase):
                                        f"import {imported}\n", package=package, module=module)
                 self.assert_rejected(result, imported)
 
+    def test_main_source_paths_have_one_module_owner(self):
+        owners = {}
+        modules = [path for path in ROOT.iterdir() if path.is_dir()]
+        modules += list((ROOT / "core").iterdir())
+        for module in modules:
+            source = module / "src/main/kotlin"
+            for path in source.rglob("*.kt"):
+                relative = path.relative_to(source).as_posix()
+                self.assertNotIn(relative, owners, f"Duplicate main source: {relative}: {owners.get(relative)} and {module}")
+                owners[relative] = module
+
+    def test_host_cannot_depend_on_engine(self):
+        for configuration in ("implementation", "testImplementation", "runtimeOnly"):
+            with self.subTest(configuration=configuration):
+                result = self.run_gate("", module=":host", dependency_configuration=configuration)
+                self.assert_rejected(result, "Forbidden project dependency: :engine")
+
+    def test_host_cannot_import_application_or_persistence(self):
+        for imported in ("com.yuzhiqiang.antigravity.data.storage.AccountStore",
+                         "com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator",
+                         "com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer"):
+            with self.subTest(imported=imported):
+                result = self.run_gate("", "package com.yuzhiqiang.antigravity.host\n"
+                                       f"import {imported}\n", package="host", module=":host")
+                self.assert_rejected(result, imported)
+
     def test_data_cannot_depend_on_engine(self):
         for configuration in ("implementation", "testImplementation", "runtimeOnly"):
             with self.subTest(configuration=configuration):
@@ -319,6 +345,7 @@ gradle.projectsEvaluated {
         ":core:contracts": ["runtimeClasspath"],
         ":core:network": ["runtimeClasspath"],
         ":data": ["runtimeClasspath"],
+        ":host": ["runtimeClasspath"],
         ":engine": ["runtimeClasspath", "testRuntimeClasspath"],
         ":ui": ["compileClasspath", "testCompileClasspath"],
         ":desktopApp": ["runtimeClasspath"]
@@ -378,6 +405,17 @@ gradle.projectsEvaluated {
         components = self.classpaths[":ui:testCompileClasspath"]
         self.assertNotIn("project :data", components)
         self.assertFalse(any(item.startswith(("androidx.room:", "androidx.sqlite:")) for item in components))
+
+    def test_ui_cannot_compile_against_host_implementation(self):
+        for configuration in ("compileClasspath", "testCompileClasspath"):
+            self.assertNotIn("project :host", self.classpaths[f":ui:{configuration}"])
+
+    def test_host_only_depends_on_foundations(self):
+        components = self.classpaths[":host:runtimeClasspath"]
+        projects = [item for item in components if item.startswith("project ")]
+        self.assertEqual(["project :core:contracts", "project :core:model", "project :core:runtime", "project :host"], projects)
+        self.assertFalse(any(item.startswith(("androidx.room:", "io.ktor:ktor-server-", "org.jetbrains.compose."))
+                             for item in components))
 
     def test_contracts_only_expose_model_and_coroutine_libraries(self):
         components = self.classpaths[":core:contracts:runtimeClasspath"]

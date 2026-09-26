@@ -5,7 +5,7 @@ import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore
 import java.nio.file.Files
 
 /** 隔离系统环境与全局收据；清理阶段绝不调用生产 reset。 */
-internal class HostTestEnvironment : AutoCloseable {
+class HostTestEnvironment : AutoCloseable {
     val root = Files.createTempDirectory("host-test-").toFile()
     var endpoint: String? = null
     var environmentWrites = 0

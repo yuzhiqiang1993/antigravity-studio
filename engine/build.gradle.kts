@@ -14,6 +14,7 @@ dependencies {
     implementation(project(":core:network"))
     implementation(project(":core:i18n"))
     implementation(project(":data"))
+    implementation(project(":host"))
 
     // Coroutines & Serialization
     implementation(libs.kotlinx.coroutines.core)
@@ -42,5 +43,6 @@ dependencies {
     implementation(libs.jtokkit)
 
     testImplementation(libs.bundles.jvm.test)
+    testImplementation(testFixtures(project(":host")))
     testImplementation(libs.ktor.client.cio)
 }

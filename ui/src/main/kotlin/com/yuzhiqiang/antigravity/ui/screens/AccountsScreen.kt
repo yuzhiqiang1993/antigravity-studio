@@ -158,6 +158,8 @@ fun AccountsScreen(
     val isIdeInstalled by hostViewModel.isIdeInstalled.collectAsState()
     val isAppInstalled by hostViewModel.isAppInstalled.collectAsState()
     val isCliInstalled by hostViewModel.isCliInstalled.collectAsState()
+    val isExtensionInstalled by hostViewModel.isExtensionInstalled.collectAsState()
+    val isExtensionRunning by hostViewModel.isExtensionRunning.collectAsState()
     val isAccountSwitching by accountViewModel.isAccountSwitching.collectAsState()
     val hostServingAccounts by accountViewModel.hostServingAccounts.collectAsState()
     val allServingAccountIds by accountViewModel.allServingAccountIds.collectAsState()
@@ -651,6 +653,8 @@ fun AccountsScreen(
             isIdeInstalled = isIdeInstalled,
             isAppInstalled = isAppInstalled,
             isCliInstalled = isCliInstalled,
+            isExtensionInstalled = isExtensionInstalled,
+            isExtensionRunning = isExtensionRunning,
             isIdeRunning = isIdeRunning,
             isAppRunning = isAppRunning,
             isIdeActive = isTargetIdeActive,

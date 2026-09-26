@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.update
 
-import com.yuzhiqiang.antigravity.update.engine.SemVer
+import com.yuzhiqiang.antigravity.update.model.SemVer
 import com.yuzhiqiang.antigravity.update.model.ReleaseAsset
 import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
 import kotlin.test.Test

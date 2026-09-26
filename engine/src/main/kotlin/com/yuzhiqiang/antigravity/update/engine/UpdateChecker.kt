@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.update.engine
 
+import com.yuzhiqiang.antigravity.update.model.SemVer
+
 import com.yuzhiqiang.antigravity.update.model.AppVersion
 import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
 import kotlinx.coroutines.Dispatchers

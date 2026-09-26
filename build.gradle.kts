@@ -29,6 +29,7 @@ abstract class CheckUnusedTask : DefaultTask() {
             File(projectDir, "core/i18n"),
             File(projectDir, "data"),
             File(projectDir, "engine"),
+            File(projectDir, "host"),
             File(projectDir, "ui"),
             File(projectDir, "desktopApp")
         )
@@ -94,7 +95,7 @@ abstract class CheckUnusedTask : DefaultTask() {
             "engine/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/ProxyAccessTokenStore.kt",
             "engine/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/ProxyEndpoint.kt",
             "engine/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/checkpoint/Checkpointer.kt",
-            "engine/src/main/kotlin/com/yuzhiqiang/antigravity/host/process/ProcessDetector.kt"
+            "host/src/main/kotlin/com/yuzhiqiang/antigravity/host/process/ProcessDetector.kt"
         )
         val orphanFiles = mutableListOf<File>()
         for (relPath in knownOrphanCandidates) {
@@ -122,8 +123,8 @@ abstract class CheckUnusedTask : DefaultTask() {
             Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/network/AccountHttpClientRegistry.kt", "invalidate", "未使用的代理失效清理方法"),
             Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/model/NeutralTypes.kt", "NeutralToolCall", "未使用的冗余中立 ToolCall 数据模型"),
             Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/usage/UsageModels.kt", "WeekdayUsageBucket", "未使用的星期分布聚合桶模型"),
-            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/host/app/AppHostManager.kt", "buildWindowsShimScript", "废弃的 Windows 命令脚本生成（已由 WindowsShimBinary 替代）"),
-            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/host/ownership/HostOwnershipStore.kt", "buildEnvironmentReceipt", "未使用的私有收据构建方法（已内联构建）"),
+            Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/app/AppHostManager.kt", "buildWindowsShimScript", "废弃的 Windows 命令脚本生成（已由 WindowsShimBinary 替代）"),
+            Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/ownership/HostOwnershipStore.kt", "buildEnvironmentReceipt", "未使用的私有收据构建方法（已内联构建）"),
             Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/ReasoningMappingSupport.kt", "parseLevel", "未使用的私有推理等级解析方法"),
             Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/ModelCompressionPolicy.kt", "preset200k", "废弃的 Checkpointer 压缩预设工厂方法"),
             Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/ModelIdentity.kt", "configuredModelDisplayName", "废弃的模型展示名称方法（已由 ModelDisplayNameResolver 替代）"),
@@ -238,9 +239,10 @@ val architectureDependencies = mapOf(
     ":core:network" to listOf(":core:model", ":core:runtime"),
     ":core:i18n" to listOf(":core:model"),
     ":data" to listOf(":core:model", ":core:runtime", ":core:contracts"),
-    ":engine" to listOf(":core:network", ":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":data"),
+    ":host" to listOf(":core:model", ":core:runtime", ":core:contracts"),
+    ":engine" to listOf(":host", ":core:network", ":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":data"),
     ":ui" to listOf(":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":engine"),
-    ":desktopApp" to listOf(":core:network", ":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":data", ":engine", ":ui")
+    ":desktopApp" to listOf(":host", ":core:network", ":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":data", ":engine", ":ui")
 )
 val applicationPackage = "com.yuzhiqiang.antigravity"
 val corePackageOwnership = mapOf(
@@ -249,7 +251,8 @@ val corePackageOwnership = mapOf(
     ":core:runtime" to listOf("core", "logging"),
     ":core:network" to listOf("network"),
     ":core:i18n" to listOf("i18n"),
-    ":data" to listOf("proxy.activity.db", "data")
+    ":data" to listOf("proxy.activity.db", "data"),
+    ":host" to listOf("host", "services.events")
 )
 val checkArchitecture = tasks.register("checkArchitecture") { group = "verification" }
 subprojects {
@@ -293,8 +296,19 @@ subprojects {
                 "$applicationPackage.proxy.adapters", "$applicationPackage.proxy.activity.ActivityRecorder",
                 "io.ktor.server"
             )
+            ":host" -> noUi + listOf(
+                "$applicationPackage.data", "$applicationPackage.proxy", "$applicationPackage.di",
+                "$applicationPackage.services.auth", "$applicationPackage.services.host",
+                "$applicationPackage.update.engine", "io.ktor.server", "androidx.room", "org.koin"
+            )
             ":core:i18n", ":core:runtime", ":engine" -> noUi
             ":ui" -> listOf(
+                "$applicationPackage.host.app", "$applicationPackage.host.cli",
+                "$applicationPackage.host.ide", "$applicationPackage.host.extension",
+                "$applicationPackage.host.ipc", "$applicationPackage.host.process",
+                "$applicationPackage.host.ownership", "$applicationPackage.host.version",
+                "$applicationPackage.host.macos", "$applicationPackage.host.windows",
+                "$applicationPackage.host.HostStatusInspector", "$applicationPackage.host.HostProcessOperations",
                 "$applicationPackage.network.PlatformNetworkConfig",
                 "$applicationPackage.network.StudioHttpClientFactory",
                 "$applicationPackage.data.storage.AccountStore",
