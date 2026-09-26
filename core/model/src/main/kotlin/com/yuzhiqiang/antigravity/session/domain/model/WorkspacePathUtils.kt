@@ -1,4 +1,4 @@
-package com.yuzhiqiang.antigravity.session.data.source
+package com.yuzhiqiang.antigravity.session.domain.model
 
 import java.net.URLDecoder
 
@@ -79,9 +79,8 @@ object WorkspacePathUtils {
     /**
      * 路径紧凑格式化（将长用户根目录替换为 ~，便于在紧凑空间中展示）
      */
-    fun formatDisplayPath(rawPath: String): String {
+    fun formatDisplayPath(rawPath: String, rawUserHome: String): String {
         val clean = sanitizeWorkspacePath(rawPath)
-        val rawUserHome = System.getProperty("user.home") ?: ""
         val userHome = rawUserHome.replace('\\', '/').trimEnd('/')
         return if (userHome.isNotBlank() && clean.startsWith(userHome, ignoreCase = true)) {
             "~" + clean.substring(userHome.length)

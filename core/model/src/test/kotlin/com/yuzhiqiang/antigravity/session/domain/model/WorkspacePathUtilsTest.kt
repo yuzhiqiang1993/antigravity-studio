@@ -1,6 +1,6 @@
-package com.yuzhiqiang.antigravity.session.data.source
+package com.yuzhiqiang.antigravity.session.domain.model
 
-import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils.formatDisplayPath
+import com.yuzhiqiang.antigravity.session.domain.model.WorkspacePathUtils.formatDisplayPath
 import kotlin.test.*
 
 class WorkspacePathUtilsTest {
@@ -49,19 +49,17 @@ class WorkspacePathUtilsTest {
     }
 
     @Test
-    fun testFormatDisplayPathWindows() {
-        val originalUserHome = System.getProperty("user.home")
-        try {
-            System.setProperty("user.home", """C:\Users\Tester""")
-            val result = formatDisplayPath("file:///C:/Users/Tester/my_project")
-            assertEquals("~/my_project", result)
+    fun testEscapedPathsAndRemotePlusSignsKeepExistingMeaning() {
+        assertEquals("/Users/test/C++ project", WorkspacePathUtils.sanitizeWorkspacePath("file://localhost/Users/test/C%2B%2B%20project/"))
+        assertEquals("vscode-remote://ssh-remote+host/code", WorkspacePathUtils.sanitizeWorkspacePath("vscode-remote://ssh-remote+host/code/"))
+        assertEquals(WorkspacePathUtils.UNCATEGORIZED_WORKSPACE_KEY, WorkspacePathUtils.normalizeWorkspaceKey("  "))
+        assertEquals("/Users/test/project", formatDisplayPath("file:///Users/test/project", ""))
+    }
 
-            val resultBackslash = formatDisplayPath("""C:\Users\Tester\my_project""")
-            assertEquals("~/my_project", resultBackslash)
-        } finally {
-            if (originalUserHome != null) {
-                System.setProperty("user.home", originalUserHome)
-            }
-        }
+    @Test
+    fun testFormatDisplayPathWindows() {
+        val userHome = """C:\Users\Tester"""
+        assertEquals("~/my_project", formatDisplayPath("file:///C:/Users/Tester/my_project", userHome))
+        assertEquals("~/my_project", formatDisplayPath("""C:\Users\Tester\my_project""", userHome))
     }
 }

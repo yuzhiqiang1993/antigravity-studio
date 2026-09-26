@@ -21,7 +21,7 @@ import com.yuzhiqiang.antigravity.services.events.HostProcessWatcher
 import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
 import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
-import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
+import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionDelegate
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.*

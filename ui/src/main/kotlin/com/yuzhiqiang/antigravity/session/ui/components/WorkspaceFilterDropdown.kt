@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
 import com.yuzhiqiang.antigravity.i18n.strings
-import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
+import com.yuzhiqiang.antigravity.session.domain.model.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.ui.components.StudioSearchField
 import androidx.compose.foundation.*
 import androidx.compose.foundation.text.BasicTextField
@@ -401,4 +401,3 @@ private fun WorkspaceMenuItemRow(
         }
     }
 }
-

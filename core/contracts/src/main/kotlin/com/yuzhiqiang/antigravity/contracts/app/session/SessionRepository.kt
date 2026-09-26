@@ -1,4 +1,4 @@
-package com.yuzhiqiang.antigravity.session.domain.repository
+package com.yuzhiqiang.antigravity.contracts.app.session
 
 import com.yuzhiqiang.antigravity.session.domain.model.SearchMatch
 import com.yuzhiqiang.antigravity.session.domain.model.SessionDetail
@@ -43,10 +43,10 @@ interface SessionRepository {
     /** 迁移会话到新工作区 */
     suspend fun moveSessionWorkspace(sessionId: String, newWorkspacePath: String): Result<Unit>
 
-    /** 生成/建议智能标题 */
+    /** 生成标题建议，不执行重命名；languageCode 由调用方显式传入（如 zh-CN、en-US）。 */
     suspend fun suggestAiTitle(
         sessionId: String,
-        language: com.yuzhiqiang.antigravity.i18n.AppLanguage = com.yuzhiqiang.antigravity.i18n.I18nManager.currentLanguage
+        languageCode: String
     ): Result<String>
 
     /** 切换会话置顶状态 */

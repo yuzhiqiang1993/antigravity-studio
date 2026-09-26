@@ -279,6 +279,8 @@ subprojects {
             ":ui" -> listOf(
                 "$applicationPackage.contracts.port",
                 "$applicationPackage.services.activity",
+                "$applicationPackage.services.session",
+                "$applicationPackage.session.domain.repository",
                 "com.yuzhiqiang.antigravity.proxy.activity.db", "androidx.room",
                 "$applicationPackage.data.activity.DefaultActivityRepository",
                 "$applicationPackage.data.activity.ManagedActivityRepository"
@@ -311,6 +313,21 @@ subprojects {
             ))
         }
         moduleCheck.configure { dependsOn(activityCheck) }
+        val sessionCheck = tasks.register<CheckModuleArchitecture>("checkSessionPresentationArchitecture") {
+            group = "verification"
+            sources.from(fileTree("src/main/kotlin") { include("**/session/ui/presentation/**/*.kt") })
+            allowedPackages.set(listOf("$applicationPackage.session.ui.presentation"))
+            allowedProjects.set(emptyList())
+            actualProjects.set(emptyList())
+            forbiddenImports.set(listOf(
+                "$applicationPackage.data", "$applicationPackage.proxy", "$applicationPackage.host",
+                "$applicationPackage.services", "$applicationPackage.network", "$applicationPackage.di",
+                "$applicationPackage.session.data", "$applicationPackage.session.domain.service",
+                "$applicationPackage.session.domain.repository", "$applicationPackage.contracts.port",
+                "$applicationPackage.ui.presentation.AppRuntime"
+            ))
+        }
+        moduleCheck.configure { dependsOn(sessionCheck) }
     }
 }
 

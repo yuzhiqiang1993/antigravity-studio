@@ -3,9 +3,8 @@ package com.yuzhiqiang.antigravity.session.data.repository
 import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
 import com.yuzhiqiang.antigravity.session.data.cache.SafeLruDetailCache
 import com.yuzhiqiang.antigravity.session.data.source.SessionDataSource
-import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.session.domain.model.*
-import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
+import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -262,7 +261,7 @@ class SessionRepositoryImpl(
 
     override suspend fun suggestAiTitle(
         sessionId: String,
-        language: com.yuzhiqiang.antigravity.i18n.AppLanguage
+        languageCode: String
     ): Result<String> = withContext(dispatchers.io) {
         try {
             val summary = _sessionsFlow.value.find { it.id == sessionId }
@@ -290,7 +289,7 @@ class SessionRepositoryImpl(
                 dbFile = if (dbFile.exists()) dbFile else null,
                 cliHistoryFile = if (summary.sourceType == SessionSourceType.CLI) File(source.rootDir, "history.jsonl") else null,
                 workspaceName = summary.workspaceName.takeIf { it.isNotBlank() },
-                language = language
+                language = com.yuzhiqiang.antigravity.i18n.AppLanguage.fromCode(languageCode)
             )
 
             // suggestAiTitle 只负责提炼返回建议标题，严禁在未获用户弹窗确认前直接调用 renameSession 触发物理写盘

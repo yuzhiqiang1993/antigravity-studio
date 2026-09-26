@@ -2,11 +2,11 @@ package com.yuzhiqiang.antigravity.session.ui.presentation
 
 import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
 import com.yuzhiqiang.antigravity.i18n.currentStrings
-import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
+import com.yuzhiqiang.antigravity.session.domain.model.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.session.domain.model.SessionDetail
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
 import com.yuzhiqiang.antigravity.session.domain.model.copyText
-import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
+import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
@@ -162,7 +162,10 @@ class SessionBatchActionCoordinator(
         scope.launch(dispatchers.io) {
             val s = currentStrings()
             try {
-                val result = sessionRepository.suggestAiTitle(sessionId)
+                val result = sessionRepository.suggestAiTitle(
+                    sessionId,
+                    languageCode = com.yuzhiqiang.antigravity.i18n.I18nManager.currentLanguage.code
+                )
                 val newTitle = result.getOrNull()
                 if (!newTitle.isNullOrBlank()) {
                     uiState.update {

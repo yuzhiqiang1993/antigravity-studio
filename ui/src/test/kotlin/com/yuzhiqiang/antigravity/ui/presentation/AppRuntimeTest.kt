@@ -89,7 +89,13 @@ class AppRuntimeTest {
             val models = ModelViewModel(runtime)
             val usage = UsageViewModel(runtime)
             val activity = ActivityViewModel(runtime.activityService, runtime.scope, runtime.activityDelegate)
-            val sessions = SessionViewModel(runtime)
+            val sessions = SessionViewModel(
+                com.yuzhiqiang.antigravity.services.session.DefaultSessionService(
+                    runtime.sessionRepository, runtime.configStore, runtime.accountStore.accountsState,
+                    kotlinx.coroutines.flow.MutableStateFlow(emptyList())
+                ),
+                delegate = runtime.sessionDelegate
+            )
             assertSame(runtime.accountDelegate, account.accountDelegate)
             assertSame(runtime.quotaPoller.quotaSnapshots, account.accountQuotas)
             assertSame(account.accountQuotas.value, runtime.accountPoolManager.quotaSnapshots.value)

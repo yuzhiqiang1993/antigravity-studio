@@ -2,7 +2,7 @@ package com.yuzhiqiang.antigravity.session.ui.presentation
 
 import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
 import com.yuzhiqiang.antigravity.session.domain.model.*
-import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
+import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.util.concurrent.atomic.AtomicInteger

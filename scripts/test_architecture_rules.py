@@ -114,6 +114,18 @@ class ArchitectureRulesTest(unittest.TestCase):
                 self.assert_rejected(result, imported)
 
 
+    def test_session_presentation_cannot_import_engine_implementations(self):
+        for imported in ("com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl",
+                         "com.yuzhiqiang.antigravity.data.storage.AccountStore",
+                         "com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe",
+                         "com.yuzhiqiang.antigravity.ui.presentation.AppRuntime"):
+            with self.subTest(imported=imported):
+                result = self.run_gate("", "package com.yuzhiqiang.antigravity.session.ui.presentation\n"
+                                       f"import {imported}\n", package="session.ui.presentation", module=":ui",
+                                       task="checkSessionPresentationArchitecture")
+                self.assert_rejected(result, imported)
+
+
 class ResolvedClasspathTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

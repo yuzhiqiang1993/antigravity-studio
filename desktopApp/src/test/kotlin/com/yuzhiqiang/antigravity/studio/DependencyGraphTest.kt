@@ -14,7 +14,8 @@ import com.yuzhiqiang.antigravity.di.uiModule
 import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
 import com.yuzhiqiang.antigravity.proxy.activity.db.coreDatabaseModule
 import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
-import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
+import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
+import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.*
 import kotlinx.coroutines.cancel
@@ -49,7 +50,8 @@ class DependencyGraphTest {
             val activity = app.koin.get<ActivityViewModel>()
             pages += activity
             pages += app.koin.get<UpdateViewModel>()
-            pages += app.koin.get<SessionViewModel>()
+            val sessions = app.koin.get<SessionViewModel>()
+            pages += sessions
             pages += app.koin.get<HostViewModel>()
             pages += app.koin.get<AccountViewModel>()
             pages += app.koin.get<ModelViewModel>()
@@ -63,6 +65,12 @@ class DependencyGraphTest {
             assertSame(runtime.activityRepository.isPrivacyMode, activity.isPrivacyMode)
             assertSame(runtime.activityDelegate.activityLogs, activity.activityLogs)
             assertSame(runtime.config, activity.config)
+            assertSame(app.koin.get<SessionService>(), sessions.sessionService)
+            assertSame(runtime.sessionRepository.sessionsFlow, sessions.sessionService.sessionsFlow)
+            assertSame(runtime.sessionDelegate.uiState, sessions.uiState)
+            assertSame(runtime.config, sessions.config)
+            assertSame(runtime.accountStore.accountsState, sessions.accounts)
+            assertSame(activity.officialModels, sessions.officialModels)
             assertSame(com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe.officialModelsFlow, activity.officialModels)
             assertSame(runtime.updateDelegate, settings.updateDelegate)
             assertSame(ActivityDatabaseManager, app.koin.get<ActivityDatabaseManager>())

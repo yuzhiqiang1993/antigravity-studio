@@ -31,7 +31,9 @@ import com.yuzhiqiang.antigravity.services.quota.AccountQuotaRuntime
 import com.yuzhiqiang.antigravity.services.quota.selectActiveQuotaAccounts
 import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService
-import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
+import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
+import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
+import com.yuzhiqiang.antigravity.services.session.DefaultSessionService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -190,6 +192,9 @@ val engineModule = module {
             googleAuthService = get(),
             configStore = get()
         )
+    }
+    single<SessionService> {
+        DefaultSessionService(get(), get(), get<AccountStore>().accountsState, OfficialCatalogProbe.officialModelsFlow)
     }
 }
 

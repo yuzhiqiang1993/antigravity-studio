@@ -74,7 +74,10 @@ val uiModule = module {
         UpdateViewModel(delegate = runtime.updateDelegate)
     }
     viewModel {
-        com.yuzhiqiang.antigravity.session.ui.presentation.SessionViewModel(runtime = get())
+        com.yuzhiqiang.antigravity.session.ui.presentation.SessionViewModel(
+            sessionService = get(),
+            delegate = get<AppRuntime>().sessionDelegate
+        )
     }
     viewModel {
         HostViewModel(runtime = get())

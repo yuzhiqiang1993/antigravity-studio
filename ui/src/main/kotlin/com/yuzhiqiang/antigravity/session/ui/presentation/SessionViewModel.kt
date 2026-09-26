@@ -4,55 +4,42 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
 import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
-import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
-import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
-import com.yuzhiqiang.antigravity.ui.presentation.AppRuntime
+import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 /**
  * 会话管理主屏 ViewModel。
- * 直接依赖 [SessionRepository]、[ConfigStore]、[AccountStore]，摆脱对 [AppViewModel] 的依赖。
+ * 通过 [SessionService] 消费应用能力，共享委托由装配入口注入。
  */
 class SessionViewModel(
-    val sessionRepository: SessionRepository,
-    val configStore: ConfigStore,
-    val accountStore: AccountStore,
+    val sessionService: SessionService,
     dispatchers: AppDispatchers = DefaultAppDispatchers(),
     delegate: SessionDelegate? = null,
-    runtime: AppRuntime? = null
+    private val scope: CoroutineScope? = null
 ) : ViewModel() {
 
-    constructor(runtime: AppRuntime) : this(
-        sessionRepository = runtime.sessionRepository,
-        configStore = runtime.configStore,
-        accountStore = runtime.accountStore,
-        delegate = runtime.sessionDelegate,
-        runtime = runtime
-    )
-
     private val delegate = delegate ?: SessionDelegate(
-        scope = viewModelScope,
-        sessionRepository = sessionRepository,
+        scope = scope ?: viewModelScope,
+        sessionRepository = sessionService,
         dispatchers = dispatchers
     )
 
     val uiState: StateFlow<SessionUiState> get() = delegate.uiState
-    val config: StateFlow<AppConfig> get() = configStore.configState
-    val accounts: StateFlow<List<AccountInfo>> get() = accountStore.accountsState
-    val officialModels: StateFlow<List<OfficialCatalogModel>> get() = OfficialCatalogProbe.officialModelsFlow
+    val config: StateFlow<AppConfig> get() = sessionService.config
+    val accounts: StateFlow<List<AccountInfo>> get() = sessionService.accounts
+    val officialModels: StateFlow<List<OfficialCatalogModel>> get() = sessionService.officialModels
 
     fun onIntent(intent: SessionIntent) = delegate.onIntent(intent)
 
     fun updateAiTitleModel(model: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            configStore.updateConfig { it.copy(aiTitleModel = model) }
+        (scope ?: viewModelScope).launch(Dispatchers.IO) {
+            sessionService.updateAiTitleModel(model)
         }
     }
 }

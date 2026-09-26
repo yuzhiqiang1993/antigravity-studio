@@ -7,7 +7,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import com.yuzhiqiang.antigravity.session.data.source.SessionTitleGenerator
-import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
+import com.yuzhiqiang.antigravity.session.domain.model.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.ui.utils.formatLastRefreshedText
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -84,7 +84,7 @@ fun cleanDisplayTitle(
 /**
  * 路径紧凑格式化（将长用户根目录替换为 ~，便于在桌面紧凑空间中展示）
  */
-fun formatDisplayPath(rawPath: String): String = WorkspacePathUtils.formatDisplayPath(rawPath)
+fun formatDisplayPath(rawPath: String): String = WorkspacePathUtils.formatDisplayPath(rawPath, System.getProperty("user.home").orEmpty())
 
 /**
  * 格式化会话活跃耗时（毫秒跨度 -> 紧凑文字，如 "12m", "1h 24m", "45s"）

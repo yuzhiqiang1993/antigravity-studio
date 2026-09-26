@@ -129,7 +129,7 @@ fun SessionScreen(
             }
             targetList
                 .flatMap { it.workspacePaths.ifEmpty { listOf(it.workspacePath) } }
-                .map { com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils.sanitizeWorkspacePath(it) }
+                .map { com.yuzhiqiang.antigravity.session.domain.model.WorkspacePathUtils.sanitizeWorkspacePath(it) }
                 .filter { it.isNotBlank() }
                 .groupingBy { it }
                 .eachCount()

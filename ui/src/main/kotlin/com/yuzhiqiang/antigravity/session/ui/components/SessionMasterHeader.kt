@@ -29,7 +29,7 @@ import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
 
 import java.io.File
-import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
+import com.yuzhiqiang.antigravity.session.domain.model.WorkspacePathUtils
 
 @Composable
 internal fun SessionMasterHeader(

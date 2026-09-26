@@ -4,7 +4,7 @@ import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
 import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.session.data.source.CliHistoryReader
 import com.yuzhiqiang.antigravity.session.data.source.SessionTitleGenerator
-import com.yuzhiqiang.antigravity.session.data.source.WorkspacePathUtils
+import com.yuzhiqiang.antigravity.session.domain.model.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType
 import com.yuzhiqiang.antigravity.session.domain.model.displayName
@@ -805,5 +805,4 @@ class SessionRepositoryTest {
         }
     }
 }
-
 
