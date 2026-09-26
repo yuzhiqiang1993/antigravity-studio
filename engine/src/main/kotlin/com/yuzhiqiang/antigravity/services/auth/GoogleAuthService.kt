@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.domain.model.account.RefreshTokenParser
 import com.yuzhiqiang.antigravity.domain.model.account.newAccountId
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile

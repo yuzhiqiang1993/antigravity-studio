@@ -1,4 +1,4 @@
-package com.yuzhiqiang.antigravity.services.auth
+package com.yuzhiqiang.antigravity.host.credentials
 
 import kotlin.test.Ignore
 import kotlin.test.Test
@@ -40,4 +40,3 @@ class HostAccountDetectorTest {
         println("AppProbes: $appProbes")
     }
 }
-

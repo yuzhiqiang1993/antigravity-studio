@@ -1,4 +1,4 @@
-package com.yuzhiqiang.antigravity.services.auth
+package com.yuzhiqiang.antigravity.host.credentials
 
 import org.junit.After
 import org.junit.Before

@@ -32,7 +32,7 @@ import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService
 import com.yuzhiqiang.antigravity.services.auth.DefaultHostAccountService
-import com.yuzhiqiang.antigravity.services.auth.HostAccountDetector
+import com.yuzhiqiang.antigravity.host.credentials.HostAccountDetector
 import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
 import com.yuzhiqiang.antigravity.services.events.HostFileWatcher
 import com.yuzhiqiang.antigravity.services.events.HostProcessWatcher
@@ -85,8 +85,8 @@ val engineModule = module {
             fallbackInitialState = get<ConfigStore>().currentConfig.windowState
         )
     }
-    single { AccountStore(readExternalAccount = get<com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore>()::importAccount) }
-    single { com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore() }
+    single { AccountStore(readExternalAccount = get<com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore>()::importAccount) }
+    single { com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore() }
     single<com.yuzhiqiang.antigravity.contracts.app.account.AccountRepository> { get<AccountStore>() }
     single { UsageRepository() }
     single {
@@ -151,7 +151,7 @@ val engineModule = module {
     }
     single<com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService> {
         val auth = get<GoogleAuthService>()
-        val credentials = get<com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore>()
+        val credentials = get<com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore>()
         com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager(
             accountStore = get(),
             refreshTokens = auth::refreshAccessToken,
@@ -228,7 +228,7 @@ val engineModule = module {
             configStore = get(),
             accountStore = get(),
             hostActiveState = get(),
-            credentialsFile = get<com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore>()::primaryFile,
+            credentialsFile = get<com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore>()::primaryFile,
             detectAppCli = { file, path -> HostAccountDetector.detectAppCliAccountProbes(file, path) },
             detectIde = { path -> HostAccountDetector.detectIdeAccountProbes(path) },
             findRefreshToken = HostAccountDetector::findAvailableRefreshToken,
@@ -338,7 +338,7 @@ val engineModule = module {
             accountStore = get(),
             googleAuthService = get(),
             configStore = get(),
-            readExternalAccount = get<com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore>()::importAccount
+            readExternalAccount = get<com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore>()::importAccount
         )
     }
     single<UpdateService> { DefaultUpdateService(get()) }

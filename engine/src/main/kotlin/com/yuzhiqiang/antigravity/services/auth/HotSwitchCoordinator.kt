@@ -16,7 +16,7 @@ import kotlinx.coroutines.withContext
  */
 class HotSwitchCoordinator(
     private val accountStore: AccountStore,
-    private val officialCredentialsStore: com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore,
+    private val officialCredentialsStore: com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore,
     private val customHostPathsProvider: () -> Map<String, String?> = { emptyMap() },
     private val proxyPortProvider: () -> Int? = { null },
     private val googleAuthService: GoogleAuthService

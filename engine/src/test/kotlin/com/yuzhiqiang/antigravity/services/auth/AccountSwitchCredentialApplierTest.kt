@@ -43,7 +43,7 @@ class AccountSwitchCredentialApplierTest {
         accountStore.upsertAccount(target).getOrThrow()
         val applier = AccountSwitchCredentialApplier(
             accountStore = accountStore,
-            officialCredentialsStore = com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore(tempDir),
+            officialCredentialsStore = com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore(tempDir),
             tokenRefresher = {
                 Result.success(
                     OAuthTokens(
@@ -92,7 +92,7 @@ class AccountSwitchCredentialApplierTest {
 
         val applier = AccountSwitchCredentialApplier(
             accountStore = accountStore,
-            officialCredentialsStore = com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore(tempDir),
+            officialCredentialsStore = com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore(tempDir),
             tokenRefresher = { Result.success(target.tokens) },
             systemCredentialStore = mockSystemStore
         )

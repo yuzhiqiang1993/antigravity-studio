@@ -1,4 +1,4 @@
-package com.yuzhiqiang.antigravity.services.auth
+package com.yuzhiqiang.antigravity.host.credentials
 
 import com.sun.jna.Library
 import com.sun.jna.Memory
@@ -35,7 +35,7 @@ import javax.net.ssl.X509TrustManager
 /**
  * 运行态账号探测引擎，封装与 language_server 通信的底层进程发现、端口解析与 HTTP/SSL 请求。
  */
-internal object RuntimeAccountProbe {
+object RuntimeAccountProbe {
 
     internal fun interface ProcessMatcher {
         fun matches(command: String, osName: String): Boolean
@@ -52,7 +52,7 @@ internal object RuntimeAccountProbe {
         val port: Int
     )
 
-    internal data class LanguageServerEndpoint(
+    data class LanguageServerEndpoint(
         val port: Int,
         val csrfToken: String
     )
@@ -92,7 +92,7 @@ internal object RuntimeAccountProbe {
     // 缓存稳定运行中进程成功握手的端口 (PID -> Port)，避免每次心跳均重复执行耗时系统命令
     internal val cachedPortsByPid = java.util.concurrent.ConcurrentHashMap<Long, Int>()
 
-    fun clearPortCache() {
+    internal fun clearPortCache() {
         cachedPortsByPid.clear()
     }
 
@@ -103,7 +103,7 @@ internal object RuntimeAccountProbe {
     /**
      * 探测指定目标配置的运行态账号。
      */
-    suspend fun detectProfile(target: TargetConfig): Result<HostAccountDetector.IdeAccountProfile?> =
+    internal suspend fun detectProfile(target: TargetConfig): Result<HostAccountDetector.IdeAccountProfile?> =
         withContext(Dispatchers.IO) {
             val discovery = discoverCandidates(target.processMatcher)
             if (discovery.isFailure) {
@@ -178,7 +178,7 @@ internal object RuntimeAccountProbe {
     // ========== 进程发现 ==========
 
     /** 用量回退使用全部可验证的本机 Language Server，不依赖某一宿主的账号探针。 */
-    internal fun discoverLanguageServerEndpoints(): Result<List<LanguageServerEndpoint>> =
+    fun discoverLanguageServerEndpoints(): Result<List<LanguageServerEndpoint>> =
         discoverCandidates { _, _ -> true }.map { candidates ->
             candidates
                 .map { LanguageServerEndpoint(it.port, it.csrfToken) }
@@ -514,7 +514,7 @@ internal object RuntimeAccountProbe {
      * 向本机 Language Server 发送 ConnectRPC 风格 JSON 请求。
      * 官方版本可能在同一端口上使用 HTTP 或自签 HTTPS，因此按 HTTPS → HTTP 回退。
      */
-    internal fun requestLanguageServerJson(
+    fun requestLanguageServerJson(
         endpoint: LanguageServerEndpoint,
         method: String,
         body: String,

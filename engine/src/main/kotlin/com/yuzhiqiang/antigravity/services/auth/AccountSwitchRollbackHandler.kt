@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.services.auth
 
-import com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore
+import com.yuzhiqiang.antigravity.host.credentials.StateDbInjector
+import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
 import com.yuzhiqiang.antigravity.host.app.AppHostManager
 import com.yuzhiqiang.antigravity.host.ide.IdeHostManager
 import kotlinx.coroutines.NonCancellable

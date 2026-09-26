@@ -1,4 +1,4 @@
-package com.yuzhiqiang.antigravity.services.auth
+package com.yuzhiqiang.antigravity.host.credentials
 
 import java.util.Locale
 

@@ -16,6 +16,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.jna)
     implementation(libs.jna.platform)
+    runtimeOnly(libs.sqlite.jdbc)
 
     testImplementation(libs.bundles.jvm.test)
 }

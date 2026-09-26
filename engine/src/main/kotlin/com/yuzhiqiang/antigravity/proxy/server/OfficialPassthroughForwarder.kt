@@ -89,7 +89,7 @@ internal class OfficialPassthroughForwarder(
         val isFailoverRelayed = isDifferentAccount && (activeStrategy == null || activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY)
 
         val fallbackEmail = if (currentAccount == null && hostAccount == null) {
-            com.yuzhiqiang.antigravity.services.auth.HostAccountDetector.detectSharedExternalProfile()?.email
+            com.yuzhiqiang.antigravity.host.credentials.HostAccountDetector.detectSharedExternalProfile()?.email
         } else null
         val effectiveAccountId = if (isRelayed) currentAccount.id else (hostAccount?.id ?: fallbackEmail)
         val effectiveAccountEmail = if (isRelayed) currentAccount.email else (hostAccount?.email ?: fallbackEmail)

@@ -15,7 +15,7 @@ import kotlinx.coroutines.delay
  */
 internal class AccountSwitchSession(
     private val accountStore: AccountStore,
-    private val officialCredentialsStore: com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore,
+    private val officialCredentialsStore: com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore,
     private val googleAuthService: GoogleAuthService = GoogleAuthService(),
     private val systemCredentialStore: SystemCredentialStore = SystemCredentialInjector
 ) {

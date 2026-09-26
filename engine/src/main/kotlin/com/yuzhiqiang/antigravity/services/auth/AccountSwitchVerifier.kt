@@ -1,9 +1,10 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.host.credentials.HostAccountDetector
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchTargetStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchTargetResult
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchReport
-import com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore
+import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.host.app.AppHostManager
 import com.yuzhiqiang.antigravity.host.ide.IdeHostManager

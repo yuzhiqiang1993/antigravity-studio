@@ -1,4 +1,6 @@
-package com.yuzhiqiang.antigravity.services.auth
+package com.yuzhiqiang.antigravity.host.credentials
+
+import com.yuzhiqiang.antigravity.domain.model.account.RefreshTokenParser
 
 import com.yuzhiqiang.antigravity.host.app.AppHostManager
 import com.yuzhiqiang.antigravity.host.ide.IdeHostManager

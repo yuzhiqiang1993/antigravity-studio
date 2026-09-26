@@ -132,9 +132,9 @@ abstract class CheckUnusedTask : DefaultTask() {
             Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/SystemCredentialInjector.kt", "ERROR_NOT_FOUND", "未使用的私有常量定义"),
             Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/GoogleAuthService.kt", "clearOAuthFlow", "未使用的私有 OAuth 清理方法"),
             Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/GoogleAuthService.kt", "GoogleTokenResponse", "未使用的 Google 响应反序列化类（已由手动提取替代）"),
-            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/HostAccountDetector.kt", "isMacOs", "未使用的私有操作系统探测方法"),
-            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/HostAccountDetector.kt", "detectIdeActiveEmail", "未使用的废弃 IDE 邮箱探测方法"),
-            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/HostAccountDetector.kt", "resolveSharedExternalCredentialsFile", "废弃的共享凭据文件定位方法"),
+            Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/credentials/HostAccountDetector.kt", "isMacOs", "未使用的私有操作系统探测方法"),
+            Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/credentials/HostAccountDetector.kt", "detectIdeActiveEmail", "未使用的废弃 IDE 邮箱探测方法"),
+            Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/credentials/HostAccountDetector.kt", "resolveSharedExternalCredentialsFile", "废弃的共享凭据文件定位方法"),
             Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/session/data/source/AgyHubSummariesDecoder.kt", "fun sanitizeWorkspace(", "未使用的私有工作空间净化方法"),
             Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/session/data/sync/SessionHostSyncService.kt", "val httpClient", "未使用的私有 HTTP 客户端实例"),
             Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/adapters/ProviderAdapter.kt", "readLimitedResponseBytes", "已废弃未使用的响应读取包装方法"),
@@ -289,7 +289,7 @@ subprojects {
                 "$applicationPackage.domain.model.AppConfig", "io.ktor.server", "androidx.room", "org.koin"
             )
             ":data" -> noUi + listOf(
-                "$applicationPackage.data.storage.OfficialCredentialsStore",
+                "$applicationPackage.host.credentials.OfficialCredentialsStore",
                 "$applicationPackage.domain.service.ModelIdentityRegistryHolder",
                 "$applicationPackage.services", "$applicationPackage.host.app",
                 "$applicationPackage.proxy.server", "$applicationPackage.proxy.pool",
@@ -303,6 +303,7 @@ subprojects {
             )
             ":core:i18n", ":core:runtime", ":engine" -> noUi
             ":ui" -> listOf(
+                "$applicationPackage.host.credentials",
                 "$applicationPackage.host.app", "$applicationPackage.host.cli",
                 "$applicationPackage.host.ide", "$applicationPackage.host.extension",
                 "$applicationPackage.host.ipc", "$applicationPackage.host.process",
@@ -312,7 +313,6 @@ subprojects {
                 "$applicationPackage.network.PlatformNetworkConfig",
                 "$applicationPackage.network.StudioHttpClientFactory",
                 "$applicationPackage.data.storage.AccountStore",
-                "$applicationPackage.data.storage.OfficialCredentialsStore",
                 "$applicationPackage.data.storage.ConfigStore",
                 "$applicationPackage.contracts.port",
                 "$applicationPackage.services.activity",

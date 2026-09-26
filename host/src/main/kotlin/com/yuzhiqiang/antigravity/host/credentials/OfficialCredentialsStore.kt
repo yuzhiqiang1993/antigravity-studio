@@ -1,4 +1,6 @@
-package com.yuzhiqiang.antigravity.data.storage
+package com.yuzhiqiang.antigravity.host.credentials
+
+import com.yuzhiqiang.antigravity.domain.model.account.RefreshTokenParser
 
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.logging.AppLog
@@ -8,8 +10,6 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
-import com.yuzhiqiang.antigravity.services.auth.HostAccountDetector
-import com.yuzhiqiang.antigravity.services.auth.RefreshTokenParser
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject

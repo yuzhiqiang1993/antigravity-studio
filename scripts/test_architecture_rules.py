@@ -89,7 +89,7 @@ class ArchitectureRulesTest(unittest.TestCase):
                 self.assert_rejected(result, "Forbidden project dependency: :engine")
 
     def test_data_cannot_import_orchestration_or_proxy_runtime(self):
-        for imported in ("com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore",
+        for imported in ("com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore",
                          "com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator",
                          "com.yuzhiqiang.antigravity.host.app.AppHostManager",
                          "com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder",
@@ -203,7 +203,7 @@ class ArchitectureRulesTest(unittest.TestCase):
         self.assert_rejected(result, imported)
 
     def test_ui_cannot_import_external_credentials_adapter(self):
-        imported = "com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore"
+        imported = "com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore"
         result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.presentation\n"
                                f"import {imported}\n", package="ui.presentation", module=":ui")
         self.assert_rejected(result, imported)

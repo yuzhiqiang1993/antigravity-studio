@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.data.usage
 
-import com.yuzhiqiang.antigravity.services.auth.RuntimeAccountProbe
+import com.yuzhiqiang.antigravity.host.credentials.RuntimeAccountProbe
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals

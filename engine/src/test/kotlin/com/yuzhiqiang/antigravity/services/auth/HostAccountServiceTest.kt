@@ -3,9 +3,9 @@ package com.yuzhiqiang.antigravity.services.auth
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.account.*
-import com.yuzhiqiang.antigravity.services.auth.HostAccountDetector.AccountProbeResult
-import com.yuzhiqiang.antigravity.services.auth.HostAccountDetector.AccountProbeSource
-import com.yuzhiqiang.antigravity.services.auth.HostAccountDetector.IdeAccountProfile
+import com.yuzhiqiang.antigravity.host.credentials.HostAccountDetector.AccountProbeResult
+import com.yuzhiqiang.antigravity.host.credentials.HostAccountDetector.AccountProbeSource
+import com.yuzhiqiang.antigravity.host.credentials.HostAccountDetector.IdeAccountProfile
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.*

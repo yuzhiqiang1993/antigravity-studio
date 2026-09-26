@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.services.auth
 
-import com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore
-
+import com.yuzhiqiang.antigravity.host.credentials.StateDbInjector
+import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
 import java.io.File
 
 /**

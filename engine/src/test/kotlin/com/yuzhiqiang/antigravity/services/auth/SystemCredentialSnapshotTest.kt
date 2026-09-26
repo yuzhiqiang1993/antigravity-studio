@@ -2,7 +2,7 @@ package com.yuzhiqiang.antigravity.services.auth
 
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
-import com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore
+import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
 import java.io.File
 import kotlin.test.assertFalse
 
