@@ -28,6 +28,8 @@ class DefaultHostAccountService(
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + dispatcher)
     private val syncMutex = Mutex()
+    private val stateLock = Any()
+    private var probeGeneration = 0L
     override val appCliActiveEmail: StateFlow<String?> get() = hostActiveState.appCliActiveEmail
     override val ideActiveEmail: StateFlow<String?> get() = hostActiveState.ideActiveEmail
 
@@ -37,33 +39,19 @@ class DefaultHostAccountService(
 
     internal var hostActiveGracePeriodMs: Long = DEFAULT_HOST_ACTIVE_GRACE_PERIOD_MS
 
-    @Volatile
     private var lastAppCliActiveMs: Long = 0L
 
-    @Volatile
     private var lastAppCliActiveEmail: String? = null
 
-    @Volatile
     private var lastIdeActiveMs: Long = 0L
 
-    @Volatile
     private var lastIdeActiveEmail: String? = null
-
-    internal fun clearHostActiveGracePeriod(target: String? = null) {
-        if (target == null || target.contains("app", ignoreCase = true) || target.contains("cli", ignoreCase = true)) {
-            lastAppCliActiveMs = 0L
-            lastAppCliActiveEmail = null
-        }
-        if (target == null || target.contains("ide", ignoreCase = true)) {
-            lastIdeActiveMs = 0L
-            lastIdeActiveEmail = null
-        }
-    }
 
     override fun syncHostAccounts(): Job {
         return scope.launch {
             syncMutex.withLock {
                 try {
+                    val generation = synchronized(stateLock) { probeGeneration }
                     val customHostPaths = configStore.currentConfig.customHostPaths
                     val appCliProbes = detectAppCli(
                         accountStore.officialCredentialsFile(), customHostPaths["app"]
@@ -83,46 +71,50 @@ class DefaultHostAccountService(
                         probe.source == HostAccountDetector.AccountProbeSource.STATE_DB
                     }?.profile
 
-                    // 活跃账号标签基于运行态证据，并提供 Grace Period 失活防抖缓冲，避免偶发系统命令或网络超时导致 UI 掉标闪烁
-                    val prevAppCliEmail = appCliActiveEmail.value
-                    val prevIdeEmail = ideActiveEmail.value
-                    val now = nowMillis()
+                    val activeChanged = synchronized(stateLock) {
+                        // A switch invalidates evidence collected before its grace reset.
+                        if (generation != probeGeneration) return@withLock
+                        // 活跃账号标签基于运行态证据，并提供 Grace Period 失活防抖缓冲，避免偶发系统命令或网络超时导致 UI 掉标闪烁
+                        val prevAppCliEmail = appCliActiveEmail.value
+                        val prevIdeEmail = ideActiveEmail.value
+                        val now = nowMillis()
 
-                    val nextAppCliEmail = when {
-                        appCliRuntimeProfile != null -> {
-                            lastAppCliActiveMs = now
-                            lastAppCliActiveEmail = appCliRuntimeProfile.email
-                            appCliRuntimeProfile.email
+                        val nextAppCliEmail = when {
+                            appCliRuntimeProfile != null -> {
+                                lastAppCliActiveMs = now
+                                lastAppCliActiveEmail = appCliRuntimeProfile.email
+                                appCliRuntimeProfile.email
+                            }
+                            (now - lastAppCliActiveMs) <= hostActiveGracePeriodMs -> {
+                                lastAppCliActiveEmail
+                            }
+                            else -> {
+                                lastAppCliActiveEmail = null
+                                null
+                            }
                         }
-                        (now - lastAppCliActiveMs) <= hostActiveGracePeriodMs -> {
-                            lastAppCliActiveEmail
+
+                        val nextIdeEmail = when {
+                            ideRuntimeProfile != null -> {
+                                lastIdeActiveMs = now
+                                lastIdeActiveEmail = ideRuntimeProfile.email
+                                ideRuntimeProfile.email
+                            }
+                            (now - lastIdeActiveMs) <= hostActiveGracePeriodMs -> {
+                                lastIdeActiveEmail
+                            }
+                            else -> {
+                                lastIdeActiveEmail = null
+                                null
+                            }
                         }
-                        else -> {
-                            lastAppCliActiveEmail = null
-                            null
-                        }
+
+                        hostActiveState.updateAppCliActiveEmail(nextAppCliEmail)
+                        hostActiveState.updateIdeActiveEmail(nextIdeEmail)
+
+                        (prevAppCliEmail != hostActiveState.appCliActiveEmail.value) ||
+                                (prevIdeEmail != hostActiveState.ideActiveEmail.value)
                     }
-
-                    val nextIdeEmail = when {
-                        ideRuntimeProfile != null -> {
-                            lastIdeActiveMs = now
-                            lastIdeActiveEmail = ideRuntimeProfile.email
-                            ideRuntimeProfile.email
-                        }
-                        (now - lastIdeActiveMs) <= hostActiveGracePeriodMs -> {
-                            lastIdeActiveEmail
-                        }
-                        else -> {
-                            lastIdeActiveEmail = null
-                            null
-                        }
-                    }
-
-                    hostActiveState.updateAppCliActiveEmail(nextAppCliEmail)
-                    hostActiveState.updateIdeActiveEmail(nextIdeEmail)
-
-                    val activeChanged = (prevAppCliEmail != hostActiveState.appCliActiveEmail.value) ||
-                            (prevIdeEmail != hostActiveState.ideActiveEmail.value)
 
                     // 1. 自动同步 IDE 宿主账号至 Studio 账号列表
                     if (ideProfile != null && ideProfile.email.isNotBlank()) {
@@ -245,9 +237,19 @@ class DefaultHostAccountService(
     }
 
     override fun prepareForSwitch(appCli: Boolean, ide: Boolean) {
-        if (appCli) clearHostActiveGracePeriod("app")
-        if (ide) clearHostActiveGracePeriod("ide")
-        if (appCli || ide) clearPortCache()
+        if (!appCli && !ide) return
+        synchronized(stateLock) {
+            probeGeneration++
+            if (appCli) {
+                lastAppCliActiveMs = 0L
+                lastAppCliActiveEmail = null
+            }
+            if (ide) {
+                lastIdeActiveMs = 0L
+                lastIdeActiveEmail = null
+            }
+            clearPortCache()
+        }
     }
 
     override fun currentHostActiveAccounts(): List<AccountInfo> =

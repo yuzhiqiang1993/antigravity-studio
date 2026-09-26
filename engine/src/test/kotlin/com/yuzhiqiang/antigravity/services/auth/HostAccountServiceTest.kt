@@ -139,6 +139,40 @@ class HostAccountServiceTest {
     }
 
     @Test
+    fun switchPreparationRejectsAnOlderProbeAlreadyInFlight() = withFixture { f ->
+        val release = CompletableDeferred<Unit>()
+        f.appProbes = listOf(probe("old@example.com", AccountProbeSource.RUNTIME_API))
+        f.beforeIde = { release.await() }
+        val pending = f.service.syncHostAccounts()
+        f.service.prepareForSwitch(appCli = true, ide = true)
+        release.complete(Unit)
+        pending.join()
+        assertNull(f.service.appCliActiveEmail.value)
+        assertTrue(f.accounts.currentAccounts().isEmpty())
+        assertTrue(f.refreshed.isEmpty())
+        assertEquals(0, f.activeRefreshes)
+        assertEquals(1, f.cacheClears)
+
+        f.appProbes = listOf(probe("new@example.com", AccountProbeSource.RUNTIME_API))
+        f.sync()
+        assertEquals("new@example.com", f.service.appCliActiveEmail.value)
+        assertEquals(listOf("new@example.com"), f.accounts.currentAccounts().map { it.email })
+    }
+
+    @Test
+    fun emptySwitchTargetsDoNotInvalidateCurrentProbe() = withFixture { f ->
+        val release = CompletableDeferred<Unit>()
+        f.appProbes = listOf(probe("app@example.com", AccountProbeSource.RUNTIME_API))
+        f.beforeIde = { release.await() }
+        val pending = f.service.syncHostAccounts()
+        f.service.prepareForSwitch(appCli = false, ide = false)
+        release.complete(Unit)
+        pending.join()
+        assertEquals("app@example.com", f.service.appCliActiveEmail.value)
+        assertEquals(0, f.cacheClears)
+    }
+
+    @Test
     fun probesUseConfiguredPathsAndOwnedCredentialsFile() = withFixture { f ->
         f.config.updateConfig { it.copy(customHostPaths = mapOf("app" to "/test/app", "ide" to "/test/ide")) }
         f.sync()
