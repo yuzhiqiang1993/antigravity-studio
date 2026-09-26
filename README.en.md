@@ -1,5 +1,7 @@
 # Antigravity Studio
 
+Developer reference: [Module and dependency boundaries (Chinese)](docs/architecture.md).
+
 [简体中文](README.md) · English · [Changelog](CHANGELOG.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)

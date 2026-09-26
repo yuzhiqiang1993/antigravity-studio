@@ -150,6 +150,8 @@ Antigravity IDE / App / CLI
 
 开发环境要求：JDK 21（推荐 Eclipse Temurin 或 Azul Zulu）。
 
+开发前请阅读[模块与依赖边界](docs/architecture.md)，了解各层职责、分包规则和验证入口。
+
 ```bash
 # 本地运行
 ./app_build.sh run
