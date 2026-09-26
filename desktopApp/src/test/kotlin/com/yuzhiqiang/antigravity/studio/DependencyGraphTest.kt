@@ -75,7 +75,14 @@ class DependencyGraphTest {
             assertSame(runtime.proxyServer.isRunning, host.isProxyRunning)
             assertSame(runtime.proxyServer.actualPort, host.actualProxyPort)
             assertSame(runtime.hostPathDialogState, host.hostPathDialogState)
-            pages += app.koin.get<AccountViewModel>()
+            val accounts = app.koin.get<AccountViewModel>()
+            pages += accounts
+            val hostAccounts = app.koin.get<com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService>()
+            assertSame(hostAccounts, runtime.hostAccountService)
+            assertSame(hostAccounts, accounts.accountDelegate.hostAccountService)
+            val hostState = app.koin.get<com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder>()
+            assertSame(hostState.appCliActiveEmail, hostAccounts.appCliActiveEmail)
+            assertSame(hostState.ideActiveEmail, hostAccounts.ideActiveEmail)
             val models = app.koin.get<ModelViewModel>()
             pages += models
             assertSame(runtime.providerModelDelegate, models.providerModelDelegate)

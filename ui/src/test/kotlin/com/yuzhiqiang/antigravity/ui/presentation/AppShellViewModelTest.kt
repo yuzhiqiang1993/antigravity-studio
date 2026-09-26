@@ -59,7 +59,7 @@ class AppShellViewModelTest {
             proxyServer = proxy,
             quotaPoller = quotaPoller,
             accountQuotaRuntime = quotaRuntime,
-            hostActiveState = hostActiveState,
+            hostAccountService = FakeHostAccountService(),
             usageService = FakeUsageService(),
             usageRuntime = usageRuntime,
             sessionService = com.yuzhiqiang.antigravity.session.SessionServiceStub(

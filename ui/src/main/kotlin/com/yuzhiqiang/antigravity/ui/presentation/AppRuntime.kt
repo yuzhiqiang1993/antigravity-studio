@@ -13,7 +13,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
-import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
+import com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService
 import com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator
 import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
@@ -39,7 +39,7 @@ class AppRuntime(
     val proxyServer: LocalProxyServer,
     val quotaPoller: QuotaPoller,
     val accountQuotaRuntime: AccountQuotaRuntime,
-    val hostActiveState: HostActiveStateHolder,
+    val hostAccountService: HostAccountService,
     val usageService: UsageService,
     val usageRuntime: UsageRuntime,
     val sessionService: SessionService,
@@ -69,13 +69,13 @@ class AppRuntime(
     val activityDelegate = ActivityDelegate(scope, activityService)
     val updateDelegate = UpdateDelegate(scope, updateService)
 
-    val appCliActiveEmail: StateFlow<String?> get() = hostActiveState.appCliActiveEmail
+    val appCliActiveEmail: StateFlow<String?> get() = hostAccountService.appCliActiveEmail
 
     // App 与 CLI 共用同一运行态账号来源，保留现有公开访问入口。
     val appActiveEmail: StateFlow<String?> get() = appCliActiveEmail
     val cliActiveEmail: StateFlow<String?> get() = appCliActiveEmail
 
-    val ideActiveEmail: StateFlow<String?> get() = hostActiveState.ideActiveEmail
+    val ideActiveEmail: StateFlow<String?> get() = hostAccountService.ideActiveEmail
 
     private val _isAccountSwitching = MutableStateFlow(false)
     val isAccountSwitching: StateFlow<Boolean> = _isAccountSwitching.asStateFlow()
@@ -132,7 +132,7 @@ class AppRuntime(
         hotSwitchCoordinator = hotSwitchCoordinator,
         tokenRenewalManager = tokenRenewalManager,
         quotaPoller = quotaPoller,
-        hostActiveState = hostActiveState,
+        hostAccountService = hostAccountService,
         isAccountSwitchingFlow = _isAccountSwitching,
         isOAuthAuthorizingFlow = _isOAuthAuthorizing,
         oauthAuthUrlFlow = _oauthAuthUrl,

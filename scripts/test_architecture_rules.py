@@ -103,6 +103,14 @@ class ArchitectureRulesTest(unittest.TestCase):
                                f"import {imported}\n", package="ui.presentation", module=":ui")
         self.assert_rejected(result, imported)
 
+    def test_ui_cannot_manage_host_account_synchronization(self):
+        for name in ("HostAccountDetector", "HostActiveStateHolder", "DefaultHostAccountService"):
+            imported = f"com.yuzhiqiang.antigravity.services.auth.{name}"
+            with self.subTest(imported=imported):
+                result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.presentation\n"
+                                       f"import {imported}\n", package="ui.presentation", module=":ui")
+                self.assert_rejected(result, imported)
+
     def test_activity_presentation_cannot_regress_to_engine_imports(self):
         for imported in ("com.yuzhiqiang.antigravity.data.storage.ConfigStore",
                          "com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder",

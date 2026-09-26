@@ -59,7 +59,7 @@ class AppRuntimeTest {
             proxyServer = LocalProxyServer(config),
             quotaPoller = quotaPoller,
             accountQuotaRuntime = quotaRuntime,
-            hostActiveState = hostActiveState,
+            hostAccountService = FakeHostAccountService(),
             usageService = FakeUsageService(),
             usageRuntime = usageRuntime,
             sessionService = com.yuzhiqiang.antigravity.session.SessionServiceStub(

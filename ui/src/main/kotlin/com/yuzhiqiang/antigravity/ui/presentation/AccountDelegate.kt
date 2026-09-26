@@ -6,8 +6,7 @@ import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator
-import com.yuzhiqiang.antigravity.services.auth.HostAccountDetector
-import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
+import com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService
 import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
@@ -35,7 +34,7 @@ class AccountDelegate(
     private val hotSwitchCoordinator: HotSwitchCoordinator,
     private val tokenRenewalManager: TokenRenewalManager,
     val quotaPoller: QuotaPoller,
-    val hostActiveState: HostActiveStateHolder,
+    val hostAccountService: HostAccountService,
     val isAccountSwitchingFlow: MutableStateFlow<Boolean>,
     val isOAuthAuthorizingFlow: MutableStateFlow<Boolean>,
     val oauthAuthUrlFlow: MutableStateFlow<String?>,
@@ -43,224 +42,15 @@ class AccountDelegate(
     private val onFetchOfficialModels: () -> Job,
     private val activeAccountsProvider: () -> List<AccountInfo>
 ) {
-    val appCliActiveEmailFlow: StateFlow<String?> get() = hostActiveState.appCliActiveEmail
-    val ideActiveEmailFlow: StateFlow<String?> get() = hostActiveState.ideActiveEmail
+    val appCliActiveEmailFlow: StateFlow<String?> get() = hostAccountService.appCliActiveEmail
+    val ideActiveEmailFlow: StateFlow<String?> get() = hostAccountService.ideActiveEmail
 
     private fun showNotice(message: String, kind: NoticeKind) = UiEventBus.showNotice(message, kind)
 
     private val accountSwitchRequestActive = AtomicBoolean(false)
     private val s get() = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
 
-    companion object {
-        internal const val DEFAULT_HOST_ACTIVE_GRACE_PERIOD_MS = 60_000L
-    }
-
-    var hostActiveGracePeriodMs: Long = DEFAULT_HOST_ACTIVE_GRACE_PERIOD_MS
-
-    @Volatile
-    private var lastAppCliActiveMs: Long = 0L
-
-    @Volatile
-    private var lastAppCliActiveEmail: String? = null
-
-    @Volatile
-    private var lastIdeActiveMs: Long = 0L
-
-    @Volatile
-    private var lastIdeActiveEmail: String? = null
-
-    fun clearHostActiveGracePeriod(target: String? = null) {
-        if (target == null || target.contains("app", ignoreCase = true) || target.contains("cli", ignoreCase = true)) {
-            lastAppCliActiveMs = 0L
-            lastAppCliActiveEmail = null
-        }
-        if (target == null || target.contains("ide", ignoreCase = true)) {
-            lastIdeActiveMs = 0L
-            lastIdeActiveEmail = null
-        }
-    }
-
-    fun syncHostAccounts(): Job {
-        return scope.launch(Dispatchers.IO) {
-            try {
-                val customHostPaths = configStore.currentConfig.customHostPaths
-                val appCliProbes = HostAccountDetector.detectAppCliAccountProbes(
-                    credentialsFile = accountStore.officialCredentialsFile(),
-                    installationPath = customHostPaths["app"]
-                )
-                val ideProbes = HostAccountDetector.detectIdeAccountProbes(customHostPaths["ide"])
-                val appCliRuntimeProfile = appCliProbes.firstOrNull { probe ->
-                    probe.source == HostAccountDetector.AccountProbeSource.RUNTIME_API
-                }?.profile
-                val ideRuntimeProfile = ideProbes.firstOrNull { probe ->
-                    probe.source == HostAccountDetector.AccountProbeSource.RUNTIME_API
-                }?.profile
-                val appCliProfile = appCliRuntimeProfile ?: appCliProbes.firstOrNull { probe ->
-                    probe.source == HostAccountDetector.AccountProbeSource.SHARED_CREDENTIALS
-                }?.profile
-                val ideProfile = ideRuntimeProfile ?: ideProbes.firstOrNull { probe ->
-                    probe.source == HostAccountDetector.AccountProbeSource.STATE_DB
-                }?.profile
-
-                // 活跃账号标签基于运行态证据，并提供 Grace Period 失活防抖缓冲，避免偶发系统命令或网络超时导致 UI 掉标闪烁
-                val prevAppCliEmail = appCliActiveEmailFlow.value
-                val prevIdeEmail = ideActiveEmailFlow.value
-                val now = System.currentTimeMillis()
-
-                val nextAppCliEmail = when {
-                    appCliRuntimeProfile != null -> {
-                        lastAppCliActiveMs = now
-                        lastAppCliActiveEmail = appCliRuntimeProfile.email
-                        appCliRuntimeProfile.email
-                    }
-                    (now - lastAppCliActiveMs) <= hostActiveGracePeriodMs -> {
-                        lastAppCliActiveEmail
-                    }
-                    else -> {
-                        lastAppCliActiveEmail = null
-                        null
-                    }
-                }
-
-                val nextIdeEmail = when {
-                    ideRuntimeProfile != null -> {
-                        lastIdeActiveMs = now
-                        lastIdeActiveEmail = ideRuntimeProfile.email
-                        ideRuntimeProfile.email
-                    }
-                    (now - lastIdeActiveMs) <= hostActiveGracePeriodMs -> {
-                        lastIdeActiveEmail
-                    }
-                    else -> {
-                        lastIdeActiveEmail = null
-                        null
-                    }
-                }
-
-                hostActiveState.updateAppCliActiveEmail(nextAppCliEmail)
-                hostActiveState.updateIdeActiveEmail(nextIdeEmail)
-
-                val activeChanged = (prevAppCliEmail != hostActiveState.appCliActiveEmail.value) ||
-                        (prevIdeEmail != hostActiveState.ideActiveEmail.value)
-
-                // 1. 自动同步 IDE 宿主账号至 Studio 账号列表
-                if (ideProfile != null && ideProfile.email.isNotBlank()) {
-                    val currentList = accountStore.currentAccounts()
-                    val existing = currentList.firstOrNull { it.email.equals(ideProfile.email, ignoreCase = true) }
-                    val tier = when {
-                        ideProfile.tierText?.contains("ultra", ignoreCase = true) == true -> AccountTier.ULTRA
-                        ideProfile.tierText?.contains("pro", ignoreCase = true) == true -> AccountTier.PRO
-                        ideProfile.tierText?.contains("enterprise", ignoreCase = true) == true -> AccountTier.ENTERPRISE
-                        else -> existing?.profile?.tier ?: AccountTier.FREE
-                    }
-                    val rt = existing?.tokens?.refreshToken?.takeIf { it.isNotBlank() }
-                        ?: HostAccountDetector.findAvailableRefreshToken(ideProfile.email)
-                        ?: ""
-
-                    if (existing == null) {
-                        val newAccount = AccountInfo(
-                            id = newAccountId(ideProfile.email),
-                            profile = AccountProfile(
-                                email = ideProfile.email,
-                                name = ideProfile.name,
-                                avatarUrl = ideProfile.avatarUrl,
-                                tier = tier
-                            ),
-                            tokens = OAuthTokens(
-                                accessToken = "",
-                                refreshToken = rt,
-                                expiryTimestamp = System.currentTimeMillis() / 1000L + 3600L
-                            ),
-                            isActive = ideRuntimeProfile != null,
-                            status = AccountStatus.ACTIVE
-                        )
-                        accountStore.importAuthenticatedAccount(newAccount).getOrThrow()
-                        if (rt.isNotBlank()) {
-                            refreshSingleAccountQuota(newAccount.id, isManual = false)
-                        }
-                    } else {
-                        val needsUpdate = (existing.profile.name != ideProfile.name && ideProfile.name != null) ||
-                                (existing.profile.avatarUrl != ideProfile.avatarUrl && ideProfile.avatarUrl != null) ||
-                                (existing.tokens.refreshToken.isBlank() && rt.isNotBlank())
-                        if (needsUpdate) {
-                            val updated = existing.copy(
-                                profile = existing.profile.copy(
-                                    name = ideProfile.name ?: existing.profile.name,
-                                    avatarUrl = ideProfile.avatarUrl ?: existing.profile.avatarUrl,
-                                    tier = tier
-                                ),
-                                tokens = if (existing.tokens.refreshToken.isBlank() && rt.isNotBlank()) {
-                                    existing.tokens.copy(refreshToken = rt)
-                                } else existing.tokens
-                            )
-                            accountStore.upsertAccount(updated).getOrThrow()
-                            if (rt.isNotBlank()) {
-                                refreshSingleAccountQuota(updated.id, isManual = false)
-                            }
-                        }
-                    }
-                }
-
-                // 2. 自动同步 App & CLI 宿主账号至 Studio 账号列表
-                if (appCliProfile != null && appCliProfile.email.isNotBlank()) {
-                    val currentList = accountStore.currentAccounts()
-                    val existing = currentList.firstOrNull {
-                        it.email.equals(appCliProfile.email, ignoreCase = true)
-                    }
-                    val rt = existing?.tokens?.refreshToken?.takeIf { it.isNotBlank() }
-                        ?: HostAccountDetector.findAvailableRefreshToken(appCliProfile.email)
-                        ?: ""
-
-                    if (existing == null) {
-                        val newAccount = AccountInfo(
-                            id = newAccountId(appCliProfile.email),
-                            profile = AccountProfile(
-                                email = appCliProfile.email,
-                                name = appCliProfile.name,
-                                avatarUrl = appCliProfile.avatarUrl,
-                                tier = AccountTier.PRO
-                            ),
-                            tokens = OAuthTokens(
-                                accessToken = "",
-                                refreshToken = rt,
-                                expiryTimestamp = System.currentTimeMillis() / 1000L + 3600L
-                            ),
-                            isActive = appCliRuntimeProfile != null,
-                            status = AccountStatus.ACTIVE
-                        )
-                        accountStore.importAuthenticatedAccount(newAccount).getOrThrow()
-                        if (rt.isNotBlank()) {
-                            refreshSingleAccountQuota(newAccount.id, isManual = false)
-                        }
-                    } else {
-                        val needsUpdate = (existing.tokens.refreshToken.isBlank() && rt.isNotBlank()) ||
-                                (existing.profile.name != appCliProfile.name && appCliProfile.name != null)
-                        if (needsUpdate) {
-                            val updated = existing.copy(
-                                profile = existing.profile.copy(
-                                    name = appCliProfile.name ?: existing.profile.name,
-                                    avatarUrl = appCliProfile.avatarUrl ?: existing.profile.avatarUrl
-                                ),
-                                tokens = if (existing.tokens.refreshToken.isBlank() && rt.isNotBlank()) {
-                                    existing.tokens.copy(refreshToken = rt)
-                                } else existing.tokens
-                            )
-                            accountStore.upsertAccount(updated).getOrThrow()
-                            if (rt.isNotBlank()) {
-                                refreshSingleAccountQuota(updated.id, isManual = false)
-                            }
-                        }
-                    }
-                }
-
-                if (activeChanged) {
-                    quotaPoller.refreshActiveAccountsNow()
-                }
-            } catch (e: Throwable) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-            }
-        }
-    }
+    fun syncHostAccounts(): Job = hostAccountService.syncHostAccounts()
 
     fun startHostAccountDetectionLoop() {
         scope.launch(Dispatchers.IO) {
@@ -381,14 +171,7 @@ class AccountDelegate(
         }
         isAccountSwitchingFlow.value = true
 
-        if (applyToAppCli) {
-            clearHostActiveGracePeriod("app")
-            HostAccountDetector.clearPortCache()
-        }
-        if (applyToIde) {
-            clearHostActiveGracePeriod("ide")
-            HostAccountDetector.clearPortCache()
-        }
+        hostAccountService.prepareForSwitch(appCli = applyToAppCli, ide = applyToIde)
 
         scope.launch(Dispatchers.IO) {
             try {
@@ -564,7 +347,7 @@ class AccountDelegate(
      * 获取宿主（IDE 与 App&CLI）当前真实登录并运行的主账号列表
      */
     fun currentHostActiveAccounts(): List<AccountInfo> =
-        hostActiveState.resolveActiveHostAccounts(accountStore)
+        hostAccountService.currentHostActiveAccounts()
 
     /**
      * 获取所有需要高频轮询的活跃账号列表（包含宿主正在登录的主账号、会话中账号与接力账号，保持相同的高频刷新周期）

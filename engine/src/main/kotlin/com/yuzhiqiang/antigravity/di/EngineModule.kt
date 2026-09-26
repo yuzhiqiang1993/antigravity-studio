@@ -27,6 +27,9 @@ import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
+import com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService
+import com.yuzhiqiang.antigravity.services.auth.DefaultHostAccountService
+import com.yuzhiqiang.antigravity.services.auth.HostAccountDetector
 import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
 import com.yuzhiqiang.antigravity.services.events.HostFileWatcher
 import com.yuzhiqiang.antigravity.services.events.HostProcessWatcher
@@ -145,6 +148,27 @@ val engineModule = module {
         )
     }
     single { HostActiveStateHolder() }
+    single<HostAccountService> {
+        val poller = get<QuotaPoller>()
+        val quotaRuntime = get<AccountQuotaRuntime>()
+        DefaultHostAccountService(
+            configStore = get(),
+            accountStore = get(),
+            hostActiveState = get(),
+            detectAppCli = { file, path -> HostAccountDetector.detectAppCliAccountProbes(file, path) },
+            detectIde = { path -> HostAccountDetector.detectIdeAccountProbes(path) },
+            findRefreshToken = HostAccountDetector::findAvailableRefreshToken,
+            clearPortCache = HostAccountDetector::clearPortCache,
+            refreshAccount = { account, active -> poller.refreshSingle(account, active); Unit },
+            refreshActiveAccounts = poller::refreshActiveAccountsNow,
+            activeAccountsProvider = quotaRuntime::currentActiveAccounts,
+            dispatcher = get<AppDispatchers>().io
+        ).also { service ->
+            AppLifecycle.register(AppCloseable.of("HostAccountService", priority = 85) {
+                service.closeAndJoin()
+            })
+        }
+    }
     single {
         val pollerJob = SupervisorJob()
         val pollerScope = CoroutineScope(Dispatchers.IO + pollerJob)

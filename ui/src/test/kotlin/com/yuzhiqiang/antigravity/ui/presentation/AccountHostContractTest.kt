@@ -17,15 +17,14 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import java.io.File
-import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
+import kotlin.test.assertSame
 
-class AccountDelegateHostGracePeriodTest {
+class AccountHostContractTest {
 
     private lateinit var tempDir: File
     private lateinit var testScope: CoroutineScope
-    private val hostActiveState = HostActiveStateHolder()
+    private val service = FakeHostAccountService()
 
     @Before
     fun setUp() {
@@ -42,7 +41,7 @@ class AccountDelegateHostGracePeriodTest {
     }
 
     @Test
-    fun testClearHostActiveGracePeriodResetsImmediately() = runBlocking {
+    fun hostSyncAndActiveStateAreProvidedByService() = runBlocking {
         val configStore = ConfigStore(tempDir)
         val accountStore = AccountStore(tempDir)
         val googleAuthService = GoogleAuthService()
@@ -58,21 +57,21 @@ class AccountDelegateHostGracePeriodTest {
             hotSwitchCoordinator = hotSwitchCoordinator,
             tokenRenewalManager = tokenRenewalManager,
             quotaPoller = quotaPoller,
-            hostActiveState = hostActiveState,
+            hostAccountService = service,
             isAccountSwitchingFlow = MutableStateFlow(false),
             isOAuthAuthorizingFlow = MutableStateFlow(false),
             oauthAuthUrlFlow = MutableStateFlow(null),
             onRefreshHostStatus = {},
             onFetchOfficialModels = { testScope.launch {} },
-            activeAccountsProvider = { hostActiveState.resolveActiveHostAccounts(accountStore) }
+            activeAccountsProvider = { service.currentHostActiveAccounts() }
         )
 
-        delegate.hostActiveGracePeriodMs = 500L
-        assertEquals(500L, delegate.hostActiveGracePeriodMs)
-
-        // 测试 clearHostActiveGracePeriod 行为
-        delegate.clearHostActiveGracePeriod("app")
-        delegate.clearHostActiveGracePeriod("ide")
-        delegate.clearHostActiveGracePeriod(null)
+        service.appCliActiveEmail.value = "app@example.com"
+        service.ideActiveEmail.value = "ide@example.com"
+        assertSame(service.appCliActiveEmail, delegate.appCliActiveEmailFlow)
+        assertSame(service.ideActiveEmail, delegate.ideActiveEmailFlow)
+        delegate.syncHostAccounts().join()
+        assertEquals(1, service.syncCount)
+        assertSame(service.activeAccounts, delegate.currentHostActiveAccounts())
     }
 }

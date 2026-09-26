@@ -6,7 +6,6 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
-import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
 import com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator
 import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
@@ -78,11 +77,6 @@ class AccountRelayPriorityAndRefreshTest {
     fun activeAccountsAreProvidedByEngine() {
         var activeAccounts = listOf(accountApp, accountIde, accountRelay)
 
-        val hostActiveState = HostActiveStateHolder().apply {
-            updateIdeActiveEmail("ide@example.com")
-            updateAppCliActiveEmail("app@example.com")
-        }
-
         val accountDelegate = AccountDelegate(
             scope = CoroutineScope(Dispatchers.Unconfined),
             configStore = configStore,
@@ -91,7 +85,7 @@ class AccountRelayPriorityAndRefreshTest {
             hotSwitchCoordinator = HotSwitchCoordinator(accountStore),
             tokenRenewalManager = TokenRenewalManager(accountStore, GoogleAuthService(), CoroutineScope(Dispatchers.Unconfined)),
             quotaPoller = QuotaPoller(),
-            hostActiveState = hostActiveState,
+            hostAccountService = FakeHostAccountService(),
             isAccountSwitchingFlow = MutableStateFlow(false),
             isOAuthAuthorizingFlow = MutableStateFlow(false),
             oauthAuthUrlFlow = MutableStateFlow(null),
