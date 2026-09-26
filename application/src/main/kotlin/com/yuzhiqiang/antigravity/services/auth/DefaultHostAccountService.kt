@@ -2,8 +2,8 @@ package com.yuzhiqiang.antigravity.services.auth
 
 import com.yuzhiqiang.antigravity.host.credentials.HostAccountDetector
 import com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.domain.model.account.*
 import java.io.File
 import kotlinx.coroutines.*
@@ -13,8 +13,8 @@ import kotlinx.coroutines.sync.withLock
 
 /** Synchronizes host evidence and persisted accounts independently of presentation lifetimes. */
 class DefaultHostAccountService(
-    private val configStore: ConfigStore,
-    private val accountStore: AccountStore,
+    private val configStore: ConfigRepository,
+    private val accountStore: AccountPersistence,
     private val hostActiveState: HostActiveStateHolder,
     private val credentialsFile: () -> File,
     private val detectAppCli: suspend (File, String?) -> List<HostAccountDetector.AccountProbeResult>,

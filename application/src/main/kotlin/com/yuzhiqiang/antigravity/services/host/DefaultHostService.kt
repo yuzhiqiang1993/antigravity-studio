@@ -2,13 +2,13 @@ package com.yuzhiqiang.antigravity.services.host
 
 import com.yuzhiqiang.antigravity.contracts.app.host.HostService
 import com.yuzhiqiang.antigravity.contracts.port.HostOperations
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.host.model.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.StateFlow
 
 class DefaultHostService(
-    private val store: ConfigStore,
+    private val store: ConfigRepository,
     private val operations: HostOperations,
     override val isProxyRunning: StateFlow<Boolean>,
     override val actualProxyPort: StateFlow<Int>,

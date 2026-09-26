@@ -22,7 +22,7 @@ class ModelServiceBoundaryTest {
         val requests = mutableListOf<Pair<AccountInfo?, Set<String>>>()
         val service = DefaultModelService(
             store, accounts, updates, { active },
-            fetchCatalog = { account, excluded -> requests += account to excluded; Result.success(updates.value) },
+            rawCatalog = { "{}" }, modifiedCatalog = { _, _ -> "{}" }, fetchCatalog = { account, excluded -> requests += account to excluded; Result.success(updates.value) },
             discoverModels = { error("Unexpected discovery") },
             probeModel = { _, _, _ -> error("Unexpected probe") }
         )
@@ -56,7 +56,7 @@ class ModelServiceBoundaryTest {
         var cancel = false
         val service = DefaultModelService(
             store, MutableStateFlow(emptyList()), MutableStateFlow(emptyList()), { null },
-            fetchCatalog = { _, _ -> Result.failure(CancellationException()) },
+            rawCatalog = { "{}" }, modifiedCatalog = { _, _ -> "{}" }, fetchCatalog = { _, _ -> Result.failure(CancellationException()) },
             discoverModels = { assertSame(provider, it); catalog },
             probeModel = { p, id, imageOnly ->
                 assertSame(provider, p)

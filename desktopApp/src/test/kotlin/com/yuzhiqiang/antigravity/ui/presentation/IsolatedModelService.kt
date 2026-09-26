@@ -10,7 +10,7 @@ internal fun isolatedModelService(config: ConfigStore, accounts: AccountStore) =
     accounts = accounts.accountsState,
     catalogUpdates = MutableStateFlow(emptyList()),
     activeAccount = accounts::currentActiveAccount,
-    fetchCatalog = { _, _ -> error("Persistence tests must not fetch catalogs") },
+    rawCatalog = { "{}" }, modifiedCatalog = { _, _ -> "{}" }, fetchCatalog = { _, _ -> error("Persistence tests must not fetch catalogs") },
     discoverModels = { error("Persistence tests must not discover providers") },
     probeModel = { _, _, _ -> error("Persistence tests must not probe models") }
 )

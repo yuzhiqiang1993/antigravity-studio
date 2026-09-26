@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.session.domain.service.title
 
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
@@ -24,9 +24,9 @@ import java.util.concurrent.ConcurrentHashMap
  * 专职管理 Google Cloud Code streamGenerateContent 端点请求体构造、双端点轮询与 OAuth Token 自动刷新。
  */
 class CloudCodeAiTitleClient(
-    private val accountStore: AccountStore? = null,
+    private val accountStore: AccountPersistence? = null,
     private val tokenRefresher: (suspend (refreshToken: String) -> Result<OAuthTokens>)? = null,
-    private val configStore: ConfigStore? = null,
+    private val configStore: ConfigRepository? = null,
     httpClient: HttpClient? = null,
     private val responseParser: LlmTitleResponseParser = LlmTitleResponseParser(),
     private val readExternalAccount: () -> AccountInfo? = { null },

@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.services.auth
 
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
@@ -14,7 +14,7 @@ import kotlinx.coroutines.sync.withLock
  * 周期性扫描所有托管账号，在 Access Token 到期前 5 分钟自动静默刷新。
  */
 class TokenRenewalManager(
-    private val accountStore: AccountStore,
+    private val accountStore: AccountPersistence,
     private val refreshTokens: suspend (String) -> Result<OAuthTokens>,
     private val readExternalAccount: () -> AccountInfo?,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,

@@ -1,12 +1,12 @@
 package com.yuzhiqiang.antigravity.session.domain.service
 
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
-import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
+import com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher
 import com.yuzhiqiang.antigravity.session.domain.service.title.*
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
@@ -21,9 +21,9 @@ typealias DefaultSessionDbStepReader = com.yuzhiqiang.antigravity.session.domain
  * 组合上下文抽取、云端调用、LLM 响应解析与本地语义兜底等子模块。
  */
 class SessionAiTitleService(
-    accountStore: AccountStore? = null,
-    googleAuthService: GoogleAuthService? = null,
-    configStore: ConfigStore? = null,
+    accountStore: AccountPersistence? = null,
+    googleAuthService: AccountTokenRefresher? = null,
+    configStore: ConfigRepository? = null,
     httpClient: HttpClient = StudioHttpClientFactory.apiClient,
     sessionDbStepReader: SessionDbStepReader = DefaultSessionDbStepReader(),
     private val contextExtractor: ConversationContextExtractor = ConversationContextExtractor(sessionDbStepReader),

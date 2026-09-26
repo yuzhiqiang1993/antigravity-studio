@@ -451,8 +451,8 @@ gradle.projectsEvaluated {
     def test_data_only_depends_on_foundations(self):
         components = self.classpaths[":data:runtimeClasspath"]
         projects = [item for item in components if item.startswith("project ")]
-        self.assertEqual(["project :core:contracts", "project :core:model", "project :core:runtime", "project :data"], projects)
-        self.assertFalse(any(item.startswith(("io.ktor:ktor-server-", "androidx.compose."))
+        self.assertEqual(["project :core:contracts", "project :core:model", "project :core:network", "project :core:runtime", "project :data"], projects)
+        self.assertFalse(any(item.startswith(("project :proxy", "project :host", "project :application", "androidx.compose."))
                              for item in components))
 
     def test_data_has_a_runtime_http_engine(self):

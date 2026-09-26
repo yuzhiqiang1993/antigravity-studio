@@ -40,7 +40,7 @@ data class QuotaStoreData(
  * 支持磁盘缓存极速秒开、多协程并发极速拉取配额（Semaphore 并发限流为 8）。
  */
 class QuotaPoller(
-    private val quotaFetchService: QuotaFetchService = QuotaFetchService(),
+    private val quotaFetchService: com.yuzhiqiang.antigravity.contracts.port.AccountQuotaSource,
     private val coroutineScope: CoroutineScope = CoroutineScope(Dispatchers.IO),
     private val customRootDir: File? = null,
     private val onAccountSnapshotUpdated: ((snapshot: AccountQuotaSnapshot) -> Unit)? = null

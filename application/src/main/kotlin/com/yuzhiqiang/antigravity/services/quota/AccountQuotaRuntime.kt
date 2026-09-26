@@ -2,7 +2,6 @@ package com.yuzhiqiang.antigravity.services.quota
 
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
-import com.yuzhiqiang.antigravity.proxy.pool.AccountRelayEvent
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -14,7 +13,7 @@ import kotlinx.coroutines.launch
 
 /** Engine-owned quota polling and relay subscriptions; construction has no side effects. */
 class AccountQuotaRuntime(
-    private val relayEvents: Flow<AccountRelayEvent>,
+    private val relayEvents: Flow<*>,
     private val quotaSnapshots: Flow<Map<String, AccountQuotaSnapshot>>,
     private val startPolling: () -> Unit,
     private val stopPolling: () -> Unit,
@@ -61,7 +60,7 @@ class AccountQuotaRuntime(
     }
 }
 
-internal fun selectActiveQuotaAccounts(
+fun selectActiveQuotaAccounts(
     hosts: List<AccountInfo>,
     accounts: List<AccountInfo>,
     servingIds: Set<String>,

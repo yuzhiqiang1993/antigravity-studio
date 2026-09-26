@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.services.models
 
 import com.yuzhiqiang.antigravity.contracts.app.models.ModelService
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.domain.model.*
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.service.ProviderModelSynchronizer
@@ -12,13 +12,15 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class DefaultModelService(
-    private val configStore: ConfigStore,
+    private val configStore: ConfigRepository,
     override val accounts: StateFlow<List<AccountInfo>>,
     override val catalogUpdates: StateFlow<List<OfficialCatalogModel>>,
     private val activeAccount: () -> AccountInfo?,
     private val fetchCatalog: suspend (AccountInfo?, Set<String>) -> Result<List<OfficialCatalogModel>>,
     private val discoverModels: suspend (Provider) -> ProviderCatalogResult,
-    private val probeModel: suspend (Provider, String, Boolean) -> ModelConnectionResult
+    private val probeModel: suspend (Provider, String, Boolean) -> ModelConnectionResult,
+    private val rawCatalog: () -> String,
+    private val modifiedCatalog: (AppConfig, Int) -> String
 ) : ModelService {
     override val config = configStore.configState
     private val configWriteMutex = Mutex()
@@ -238,8 +240,8 @@ class DefaultModelService(
     }
 
     override fun getFormattedRawJson(): String =
-        com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe.getFormattedRawJson()
+        rawCatalog()
 
     override fun getFormattedModifiedJson(config: AppConfig, proxyPort: Int): String =
-        com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe.getFormattedModifiedJson(config, proxyPort)
+        modifiedCatalog(config, proxyPort)
 }

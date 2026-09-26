@@ -58,6 +58,8 @@ class SettingsViewModelTest {
             updateDelegate = UpdateDelegate(testScope, DefaultUpdateService(configStore)),
             settingsService = DefaultSettingsService(
                 configStore = configStore,
+                configLoadError = configStore.loadError,
+                configDirectoryPath = configStore.configFile.parentFile.absolutePath,
                 activityRepository = object : ActivityRepository by activityRepository {
                     override suspend fun configurePersistence(enabled: Boolean, retentionDays: Int) {
                         persistenceChanges += enabled to retentionDays

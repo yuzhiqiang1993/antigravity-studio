@@ -1,9 +1,11 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher
+
 import com.yuzhiqiang.antigravity.contracts.port.SystemCredentialOperations
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchOverallStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchReport
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.host.app.AppHostManager
 import com.yuzhiqiang.antigravity.host.ide.IdeHostManager
@@ -16,9 +18,9 @@ import kotlinx.coroutines.delay
  * 执行单次账号切换事务，负责宿主启停、共享凭据写入、运行态确认和失败回滚。
  */
 internal class AccountSwitchSession(
-    private val accountStore: AccountStore,
+    private val accountStore: AccountPersistence,
     private val officialCredentialsStore: com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore,
-    private val googleAuthService: GoogleAuthService = GoogleAuthService(),
+    private val googleAuthService: AccountTokenRefresher,
     private val systemCredentialStore: SystemCredentialOperations = SystemCredentialInjector
 ) {
     private val credentialApplier = AccountSwitchCredentialApplier(

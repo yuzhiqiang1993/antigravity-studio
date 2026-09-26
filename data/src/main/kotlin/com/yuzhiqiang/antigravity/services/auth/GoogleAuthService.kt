@@ -56,7 +56,7 @@ data class GoogleUserInfo(
 
 class GoogleAuthService(
     private val httpClient: HttpClient = com.yuzhiqiang.antigravity.network.StudioHttpClientFactory.apiClient
-) : AutoCloseable {
+) : AutoCloseable, com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher {
 
     companion object {
         const val CLIENT_ID = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
@@ -366,7 +366,7 @@ class GoogleAuthService(
     /**
      * 使用 Refresh Token 刷新获取新的 Access Token
      */
-    suspend fun refreshAccessToken(refreshToken: String, account: com.yuzhiqiang.antigravity.domain.model.account.AccountInfo? = null): Result<OAuthTokens> = withContext(Dispatchers.IO) {
+    override suspend fun refreshAccessToken(refreshToken: String, account: com.yuzhiqiang.antigravity.domain.model.account.AccountInfo?): Result<OAuthTokens> = withContext(Dispatchers.IO) {
         val mutexKey = account?.email ?: refreshToken
         val mutex = refreshMutexes.getOrPut(mutexKey) { Mutex() }
         mutex.withLock {

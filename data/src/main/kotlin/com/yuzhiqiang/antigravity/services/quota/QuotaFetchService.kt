@@ -32,7 +32,7 @@ import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 class QuotaFetchService(
     private val tokenRefreshCallback: (suspend (refreshToken: String) -> Result<String>)? = null,
     private val httpClient: HttpClient = StudioHttpClientFactory.apiClient
-) {
+) : com.yuzhiqiang.antigravity.contracts.port.AccountQuotaSource {
 
     companion object {
         private val CLOUD_CODE_HOSTS = listOf(
@@ -51,11 +51,11 @@ class QuotaFetchService(
     /**
      * 直接通过官方 REST API 拉取账号实时配额与订阅层级数据
      */
-    suspend fun fetchActiveAccountQuota(activeAccount: AccountInfo): Result<AccountQuotaSnapshot> = withContext(Dispatchers.IO) {
+    override suspend fun fetchActiveAccountQuota(activeAccount: AccountInfo): Result<AccountQuotaSnapshot> = withContext(Dispatchers.IO) {
         fetchRemoteAccountQuota(activeAccount)
     }
 
-    suspend fun fetchRemoteAccountQuota(account: AccountInfo): Result<AccountQuotaSnapshot> = withContext(Dispatchers.IO) {
+    override suspend fun fetchRemoteAccountQuota(account: AccountInfo): Result<AccountQuotaSnapshot> = withContext(Dispatchers.IO) {
         if (account.tokens.accessToken.isBlank() && account.tokens.refreshToken.isBlank()) {
             return@withContext Result.failure(IllegalStateException("账号暂无可用凭据"))
         }

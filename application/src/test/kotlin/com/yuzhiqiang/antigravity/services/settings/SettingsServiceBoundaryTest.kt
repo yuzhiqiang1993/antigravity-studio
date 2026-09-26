@@ -56,6 +56,8 @@ class SettingsServiceBoundaryTest {
     private var probeFailure: Exception? = null
     private val service = DefaultSettingsService(
         configStore = store,
+        configLoadError = store.loadError,
+        configDirectoryPath = store.configFile.parentFile.absolutePath,
         activityRepository = repository,
         stopProxy = {
             assertEquals(9000, ConfigStore(root).currentConfig.proxyPort)

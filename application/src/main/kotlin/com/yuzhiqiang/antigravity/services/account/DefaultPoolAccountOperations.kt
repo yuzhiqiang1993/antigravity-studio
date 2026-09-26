@@ -1,17 +1,17 @@
 package com.yuzhiqiang.antigravity.services.account
 
 import com.yuzhiqiang.antigravity.contracts.port.PoolAccountOperations
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
-import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
+import com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher
 import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
 import kotlinx.coroutines.flow.StateFlow
 
 class DefaultPoolAccountOperations(
-    private val accountStore: AccountStore,
-    private val googleAuthService: GoogleAuthService,
+    private val accountStore: AccountPersistence,
+    private val googleAuthService: AccountTokenRefresher,
     private val hostActiveState: HostActiveStateHolder
 ) : PoolAccountOperations {
     override fun currentAccounts(): List<AccountInfo> = accountStore.currentAccounts()

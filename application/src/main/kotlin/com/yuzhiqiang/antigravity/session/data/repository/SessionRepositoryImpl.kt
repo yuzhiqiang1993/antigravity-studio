@@ -14,9 +14,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
-import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
+import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
+import com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher
 import com.yuzhiqiang.antigravity.session.domain.service.SessionAiTitleService
 import java.io.File
 
@@ -26,9 +26,9 @@ import java.io.File
 class SessionRepositoryImpl(
     private val dispatchers: AppDispatchers,
     customUserHome: File? = null,
-    accountStore: AccountStore? = null,
-    googleAuthService: GoogleAuthService? = null,
-    private val configStore: ConfigStore? = null,
+    accountStore: AccountPersistence? = null,
+    googleAuthService: AccountTokenRefresher? = null,
+    private val configStore: ConfigRepository? = null,
     readExternalAccount: () -> com.yuzhiqiang.antigravity.domain.model.account.AccountInfo? = { null },
     private val scanSource: (SessionDataSource) -> List<SessionSummary> = SessionDataSource::scanSessions
 ) : SessionRepository {

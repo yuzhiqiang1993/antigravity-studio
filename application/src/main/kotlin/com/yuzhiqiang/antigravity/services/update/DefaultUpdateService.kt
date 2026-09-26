@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.services.update
 
 import com.yuzhiqiang.antigravity.contracts.app.update.UpdateService
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.update.engine.AppUpdateDownloader
 import com.yuzhiqiang.antigravity.update.engine.AppUpdateInstaller
 import com.yuzhiqiang.antigravity.update.engine.UpdateChecker
@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 class DefaultUpdateService(
-    private val configStore: ConfigStore,
+    private val configStore: ConfigRepository,
     private val checkRemote: suspend (String) -> Result<ReleaseInfo?> = { UpdateChecker.checkUpdate(it) },
     private val resolveTarget: (String) -> File = AppUpdateDownloader::resolveTargetFile,
     private val validateCache: suspend (ReleaseAsset, String, File) -> DownloadedUpdateArtifact? =

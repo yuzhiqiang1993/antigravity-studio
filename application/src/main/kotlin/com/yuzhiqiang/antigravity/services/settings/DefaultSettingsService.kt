@@ -2,7 +2,7 @@ package com.yuzhiqiang.antigravity.services.settings
 
 import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository
 import com.yuzhiqiang.antigravity.contracts.app.settings.SettingsService
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyConfig
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyInspection
@@ -12,7 +12,9 @@ import kotlinx.coroutines.withContext
 
 /** Uses the existing stores and runtime; owns no background work. */
 class DefaultSettingsService(
-    private val configStore: ConfigStore,
+    private val configStore: ConfigRepository,
+    override val configLoadError: kotlinx.coroutines.flow.StateFlow<String?>,
+    override val configDirectoryPath: String,
     private val activityRepository: ActivityRepository,
     private val stopProxy: suspend () -> Unit,
     private val startProxy: suspend (Int) -> Result<Int>,
@@ -22,8 +24,6 @@ class DefaultSettingsService(
     private val applyPricingSource: suspend (String?) -> Unit
 ) : SettingsService {
     override val config get() = configStore.configState
-    override val configLoadError get() = configStore.loadError
-    override val configDirectoryPath get() = configStore.configFile.parentFile.absolutePath
 
     private suspend fun update(transform: (AppConfig) -> AppConfig) = withContext(Dispatchers.IO) {
         configStore.updateConfig(transform)

@@ -1,6 +1,8 @@
 package com.yuzhiqiang.antigravity.services.auth
 
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher
+
+import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.contracts.app.account.AccountSwitchService
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchReport
@@ -15,11 +17,11 @@ import kotlinx.coroutines.withContext
  * 管理账号切换互斥状态，并将单次宿主切换交给 [AccountSwitchSession] 执行。
  */
 class HotSwitchCoordinator(
-    private val accountStore: AccountStore,
+    private val accountStore: AccountPersistence,
     private val officialCredentialsStore: com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore,
     private val customHostPathsProvider: () -> Map<String, String?> = { emptyMap() },
     private val proxyPortProvider: () -> Int? = { null },
-    private val googleAuthService: GoogleAuthService
+    private val googleAuthService: AccountTokenRefresher
 ) : AccountSwitchService {
     private val switchMutex = Mutex()
 

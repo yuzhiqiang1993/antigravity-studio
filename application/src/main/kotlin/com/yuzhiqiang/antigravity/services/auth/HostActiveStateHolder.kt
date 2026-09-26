@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.services.auth
 
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,7 +32,7 @@ class HostActiveStateHolder {
      * 3. 若均未命中但当前存在账号，保底回退至首个账号；
      * 4. 按 account.id 进行 distinctBy 去重。
      */
-    fun resolveActiveHostAccounts(accountStore: AccountStore): List<AccountInfo> {
+    fun resolveActiveHostAccounts(accountStore: AccountPersistence): List<AccountInfo> {
         val allAccounts = accountStore.currentAccounts()
         val ideEmail = _ideActiveEmail.value
         val appCliEmail = _appCliActiveEmail.value

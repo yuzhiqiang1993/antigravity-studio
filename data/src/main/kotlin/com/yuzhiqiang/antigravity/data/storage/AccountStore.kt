@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.data.storage
 
-import com.yuzhiqiang.antigravity.contracts.app.account.AccountRepository
+import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProxyConfig
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.core.platform.AppDataPaths
@@ -47,7 +47,7 @@ data class ActiveAccountSnapshot(
 class AccountStore(
     private val customRootDir: File? = null,
     private val readExternalAccount: () -> AccountInfo? = { null }
-) : AccountRepository {
+) : AccountPersistence {
 
     private val json = Json {
         prettyPrint = true
@@ -82,7 +82,7 @@ class AccountStore(
 
     override fun currentAccounts(): List<AccountInfo> = _accountsState.value
 
-    fun currentActiveAccount(): AccountInfo? = _activeAccountState.value
+    override fun currentActiveAccount(): AccountInfo? = _activeAccountState.value
 
     /**
      * 加载本地账号列表。
@@ -153,10 +153,10 @@ class AccountStore(
     /**
      * 保存或更新单个账号
      */
-    suspend fun upsertAccount(account: AccountInfo): Result<Unit> = saveAccount(account, authenticationImport = false)
+    override suspend fun upsertAccount(account: AccountInfo): Result<Unit> = saveAccount(account, authenticationImport = false)
 
     /** 认证只更新凭据和用户资料，不覆盖本地备注、代理、排序及历史 ID。 */
-    suspend fun importAuthenticatedAccount(account: AccountInfo): Result<Unit> =
+    override suspend fun importAuthenticatedAccount(account: AccountInfo): Result<Unit> =
         saveAccount(account, authenticationImport = true)
 
     private suspend fun saveAccount(account: AccountInfo, authenticationImport: Boolean): Result<Unit> = mutex.withLock {
@@ -267,11 +267,11 @@ class AccountStore(
     /**
      * 更新账号凭据与元数据
      */
-    suspend fun updateTokens(
+    override suspend fun updateTokens(
         email: String,
         tokens: OAuthTokens,
-        name: String? = null,
-        avatarUrl: String? = null
+        name: String?,
+        avatarUrl: String?
     ): Result<Unit> = mutex.withLock {
         try {
             val current = _accountsState.value.toMutableList()
@@ -309,7 +309,7 @@ class AccountStore(
     /**
      * 在外部凭据与宿主验证全部成功后，一次性提交目标账号 Token 与活跃状态。
      */
-    suspend fun commitSwitchedAccount(account: AccountInfo): Result<AccountInfo> = mutex.withLock {
+    override suspend fun commitSwitchedAccount(account: AccountInfo): Result<AccountInfo> = mutex.withLock {
         try {
             val current = _accountsState.value.toMutableList()
             val index = current.indexOfFirst { stored ->
@@ -470,7 +470,7 @@ class AccountStore(
     /**
      * 标记账号错误状态
      */
-    suspend fun markAccountError(email: String, errorMessage: String): Result<Unit> = mutex.withLock {
+    override suspend fun markAccountError(email: String, errorMessage: String): Result<Unit> = mutex.withLock {
         try {
             val current = _accountsState.value.toMutableList()
             val index = current.indexOfFirst { it.email.equals(email, ignoreCase = true) }
@@ -493,7 +493,7 @@ class AccountStore(
     /**
      * 更新指定账号的 Claude 状态
      */
-    suspend fun updateClaudeStatus(accountId: String, status: ClaudeStatus): Result<Unit> = mutex.withLock {
+    override suspend fun updateClaudeStatus(accountId: String, status: ClaudeStatus): Result<Unit> = mutex.withLock {
         try {
             val current = _accountsState.value.toMutableList()
             val index = current.indexOfFirst { it.id == accountId }
@@ -514,7 +514,7 @@ class AccountStore(
     /**
      * 批量更新账号的 Claude 状态
      */
-    suspend fun updateClaudeStatuses(statuses: Map<String, ClaudeStatus>): Result<Unit> = mutex.withLock {
+    override suspend fun updateClaudeStatuses(statuses: Map<String, ClaudeStatus>): Result<Unit> = mutex.withLock {
         try {
             if (statuses.isEmpty()) return Result.success(Unit)
             val current = _accountsState.value.map { acc ->

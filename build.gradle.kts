@@ -246,7 +246,7 @@ val architectureDependencies = mapOf(
     ":core:runtime" to listOf(":core:model"),
     ":core:network" to listOf(":core:model", ":core:runtime"),
     ":core:i18n" to listOf(":core:model"),
-    ":data" to listOf(":core:model", ":core:runtime", ":core:contracts"),
+    ":data" to listOf(":core:model", ":core:runtime", ":core:contracts", ":core:network"),
     ":host" to listOf(":core:model", ":core:runtime", ":core:contracts"),
     ":proxy" to listOf(":core:model", ":core:runtime", ":core:contracts", ":core:network"),
     ":application" to listOf(":host", ":proxy", ":core:network", ":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":data"),
@@ -260,9 +260,9 @@ val corePackageOwnership = mapOf(
     ":core:runtime" to listOf("core", "logging"),
     ":core:network" to listOf("network"),
     ":core:i18n" to listOf("i18n"),
-    ":data" to listOf("proxy.activity.db", "data", "session.data.cache", "session.domain.service.title", "update.engine"),
+    ":data" to listOf("proxy.activity.db", "data", "session.data.cache", "session.domain.service.title", "update.engine", "services.auth", "services.quota", "network"),
     ":host" to listOf("host", "services.events", "session.data.source", "session.data.sync"),
-    ":proxy" to listOf("proxy")
+    ":proxy" to listOf("proxy", "network")
 )
 val checkArchitecture = tasks.register("checkArchitecture") { group = "verification" }
 subprojects {
@@ -304,8 +304,7 @@ subprojects {
                 "$applicationPackage.domain.service.ModelIdentityRegistryHolder",
                 "$applicationPackage.services", "$applicationPackage.host.app",
                 "$applicationPackage.proxy.server", "$applicationPackage.proxy.pool",
-                "$applicationPackage.proxy.adapters", "$applicationPackage.proxy.activity.ActivityRecorder",
-                "io.ktor.server"
+                "$applicationPackage.proxy.adapters", "$applicationPackage.proxy.activity.ActivityRecorder"
             )
             ":host" -> noUi + listOf(
                 "$applicationPackage.data", "$applicationPackage.proxy", "$applicationPackage.di",

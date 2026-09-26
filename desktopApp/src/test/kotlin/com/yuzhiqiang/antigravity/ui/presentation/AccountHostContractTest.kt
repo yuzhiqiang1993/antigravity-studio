@@ -44,7 +44,7 @@ class AccountHostContractTest {
         val accountStore = AccountStore(tempDir)
         val hotSwitchCoordinator = FakeAccountSwitchService()
         val tokenRenewalManager = FakeTokenRenewalService()
-        val quotaPoller = QuotaPoller(coroutineScope = testScope)
+        val quotaPoller = QuotaPoller(quotaFetchService = com.yuzhiqiang.antigravity.services.quota.QuotaFetchService(), coroutineScope = testScope)
 
         val delegate = AccountDelegate(
             scope = testScope,

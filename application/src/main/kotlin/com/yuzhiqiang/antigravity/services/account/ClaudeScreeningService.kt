@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.services.account
 
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
 import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
 import com.yuzhiqiang.antigravity.contracts.app.account.ClaudeScreening
 import com.yuzhiqiang.antigravity.domain.model.account.*
@@ -8,7 +8,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.ClaudeModelCatalog.extrac
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.network.AccountHttpClientRegistry
 import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
-import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
+import com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -35,8 +35,8 @@ fun interface ClaudeTestExecutor {
 }
 
 class ClaudeScreeningService(
-    private val accountStore: AccountStore,
-    private val googleAuthService: GoogleAuthService,
+    private val accountStore: AccountPersistence,
+    private val googleAuthService: AccountTokenRefresher,
     private val testExecutor: ClaudeTestExecutor? = null,
     private val officialModelsFlow: StateFlow<List<OfficialCatalogModel>> = OfficialCatalogProbe.officialModelsFlow,
     private val projectIdResolver: (suspend (AccountInfo, String) -> String)? = null,

@@ -94,6 +94,8 @@ val applicationModule = module {
     single { AccountStore(readExternalAccount = get<com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore>()::importAccount) }
     single { com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore() }
     single<com.yuzhiqiang.antigravity.contracts.app.account.AccountRepository> { get<AccountStore>() }
+    single<com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher> { get<GoogleAuthService>() }
+    single<com.yuzhiqiang.antigravity.contracts.port.AccountPersistence> { get<AccountStore>() }
     single<com.yuzhiqiang.antigravity.contracts.port.UsageScannerPort> {
         com.yuzhiqiang.antigravity.host.usage.UsageLogScanner()
     }
@@ -394,6 +396,8 @@ val applicationModule = module {
         val pricing = get<UsageRepository>().pricingService
         DefaultSettingsService(
             configStore = get(),
+            configLoadError = get<ConfigStore>().loadError,
+            configDirectoryPath = get<ConfigStore>().configFile.parentFile.absolutePath,
             activityRepository = get(),
             stopProxy = server::stop,
             startProxy = server::start,
@@ -418,6 +422,8 @@ val applicationModule = module {
         val accounts = get<AccountStore>()
         val auth = get<GoogleAuthService>()
         DefaultModelService(
+            rawCatalog = OfficialCatalogProbe::getFormattedRawJson,
+            modifiedCatalog = OfficialCatalogProbe::getFormattedModifiedJson,
             configStore = get(),
             accounts = accounts.accountsState,
             catalogUpdates = OfficialCatalogProbe.officialModelsFlow,
