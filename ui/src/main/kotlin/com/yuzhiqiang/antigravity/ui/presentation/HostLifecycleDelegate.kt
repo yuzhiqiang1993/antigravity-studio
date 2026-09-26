@@ -476,9 +476,12 @@ class HostLifecycleDelegate(
                 "cli" -> disableCliHostInternal(actualPort)
                 "extension" -> disableExtensionHostInternal(_extensionDetailedStatus.value.isRunning, actualPort)
                 "ide" -> lifecycleManager.launchHostAction("ide", actualPort) {
-                    service.executeProcess("ide", HostProcessAction.RESET, actualPort)
+                    val result = service.executeProcess("ide", HostProcessAction.RESET, actualPort)
                     currentCoroutineContext().ensureActive()
-                    showNotice(s.hostForceResetSuccess(s.hostIdeTitle), NoticeKind.SUCCESS)
+                    showNotice(
+                        if (result.succeeded) s.hostForceResetSuccess(s.hostIdeTitle) else s.hostForceResetFailed(s.hostIdeTitle),
+                        if (result.succeeded) NoticeKind.SUCCESS else NoticeKind.ERROR
+                    )
                 }
             }
         }

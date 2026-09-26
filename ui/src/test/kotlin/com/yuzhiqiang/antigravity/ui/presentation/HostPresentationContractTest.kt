@@ -180,4 +180,23 @@ class HostPresentationContractTest {
         assertNull(f.copied)
         assertEquals(NoticeKind.ERROR, UiEventBus.notice.value?.kind)
     }
+
+    @Test
+    fun failedForceResetIsNotReportedAsSuccess() = withFixture { f ->
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        f.service.process = { key, action, port ->
+            assertEquals("ide", key); assertEquals(HostProcessAction.RESET, action); assertEquals(9000, port)
+            entered.complete(Unit); release.await()
+            HostProcessResult(false)
+        }
+        f.delegate.requestForceResetHost("ide", 9000)
+        assertNotNull(UiEventBus.confirmDialog.value).onConfirm()
+        entered.await()
+        release.complete(Unit)
+        f.delegate.operatingHostKeys.first { it.isEmpty() }
+        assertEquals(NoticeKind.ERROR, UiEventBus.notice.value?.kind)
+        val strings = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
+        assertEquals(strings.hostForceResetFailed(strings.hostIdeTitle), UiEventBus.notice.value?.message)
+    }
 }

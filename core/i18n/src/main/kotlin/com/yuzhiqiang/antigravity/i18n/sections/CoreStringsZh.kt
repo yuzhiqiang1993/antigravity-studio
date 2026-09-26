@@ -400,6 +400,7 @@ object CoreStringsZh : CoreStrings {
         "将强制清除 $hostName 的代理配置并切回官方直连。是否继续？"
 
     override fun hostForceResetSuccess(hostName: String) = "$hostName 已恢复官方直连"
+    override fun hostForceResetFailed(hostName: String) = "$hostName 重置未完成，请检查宿主状态"
     override val hostMigrateSharedEnvironment = "清除系统残留变量"
     override val hostMigrateSharedEnvironmentConfirmMessage =
         "将从系统全局配置中移除该环境变量，恢复系统环境干净。已经在跑的程序不受影响，重新打开即可生效。确定清除吗？"

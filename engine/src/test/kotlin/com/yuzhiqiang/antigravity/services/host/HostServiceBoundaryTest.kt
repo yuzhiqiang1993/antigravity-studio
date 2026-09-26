@@ -17,6 +17,7 @@ class HostServiceBoundaryTest {
         var running = false
         var integrationResult = Result.success(Unit)
         var endpoint: Result<String?> = Result.success(null)
+        val processResults = mutableMapOf<HostProcessAction, Boolean>()
         override fun inspect(hostKey: String, port: Int, proxyRunning: Boolean, paths: Map<String, String?>): HostDetailedStatus {
             calls += "inspect:$hostKey:$port:$proxyRunning:${paths[hostKey]}"
             return HostDetailedStatus(HostType.valueOf(hostKey.uppercase()), true, running,
@@ -34,7 +35,7 @@ class HostServiceBoundaryTest {
         }
         override suspend fun process(hostKey: String, action: HostProcessAction, port: Int, path: String?): Boolean {
             calls += "process:$hostKey:$action:$port:$path"
-            return true
+            return processResults[action] ?: true
         }
         override fun isIdeActive(port: Int): Boolean { calls += "active:$port"; return active }
         override fun configuredAppLaunchEndpoint(): Result<String?> { calls += "endpoint"; return endpoint }
@@ -165,6 +166,22 @@ class HostServiceBoundaryTest {
         f.operations.running = false
         f.service.executeProcess("ide", HostProcessAction.RESET, 9000)
         assertEquals(listOf("running:ide:null", "process:ide:RESET:9000:null"), f.operations.calls)
+    }
+
+    @Test
+    fun failedIdeResetDoesNotRestartOrReturnSuccess() = withFixture { f ->
+        f.operations.running = true
+        f.operations.processResults[HostProcessAction.RESET] = false
+        assertFalse(f.service.executeProcess("ide", HostProcessAction.RESET, 9000).succeeded)
+        assertEquals(listOf("running:ide:null", "process:ide:RESET:9000:null"), f.operations.calls)
+    }
+
+    @Test
+    fun failedRestartAfterIdeResetDoesNotReturnSuccess() = withFixture { f ->
+        f.operations.running = true
+        f.operations.processResults[HostProcessAction.RESTART] = false
+        assertFalse(f.service.executeProcess("ide", HostProcessAction.RESET, 9000).succeeded)
+        assertEquals("process:ide:RESTART:9000:null", f.operations.calls.last())
     }
 
     @Test

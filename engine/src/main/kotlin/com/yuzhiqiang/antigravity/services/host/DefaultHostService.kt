@@ -61,11 +61,9 @@ class DefaultHostService(
         }
         if (hostKey == "ide" && action == HostProcessAction.RESET) {
             val running = operations.isRunning(hostKey, path)
-            operations.process(hostKey, action, port, path)
+            val reset = operations.process(hostKey, action, port, path)
             currentCoroutineContext().ensureActive()
-            if (running) operations.process(hostKey, HostProcessAction.RESTART, port, path)
-            // Preserve the existing reset flow; normal reset uses setIntegration's status verification.
-            return@withContext HostProcessResult(true)
+            return@withContext HostProcessResult(reset && (!running || operations.process(hostKey, HostProcessAction.RESTART, port, path)))
         }
         HostProcessResult(operations.process(hostKey, action, port, path))
     }

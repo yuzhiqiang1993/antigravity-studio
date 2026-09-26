@@ -405,6 +405,7 @@ object CoreStringsEn : CoreStrings {
         "This will clear proxy settings and restore clean official direct mode for $hostName. Continue?"
 
     override fun hostForceResetSuccess(hostName: String) = "$hostName has been reset to official direct mode"
+    override fun hostForceResetFailed(hostName: String) = "Reset did not complete for $hostName. Check its status."
     override val hostMigrateSharedEnvironment = "Clean Up Legacy Shared Integration"
     override val hostMigrateSharedEnvironmentConfirmMessage = "This separately cleans up legacy Studio shared integration. The previous environment is restored only if the old receipt matches its current value; otherwise external settings are preserved. App / CLI Studio launch switches remain unchanged. Running processes are not immediately affected. Continue?"
     override val hostMigrateSharedEnvironmentSuccess = "Legacy shared integration cleanup complete; external settings, launch switches and running processes are preserved"

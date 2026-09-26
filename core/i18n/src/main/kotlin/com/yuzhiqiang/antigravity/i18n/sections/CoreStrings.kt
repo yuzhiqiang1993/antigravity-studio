@@ -377,6 +377,7 @@ interface CoreStrings {
     fun hostForceResetConfirmTitle(hostName: String): String
     fun hostForceResetConfirmMessage(hostName: String): String
     fun hostForceResetSuccess(hostName: String): String
+    fun hostForceResetFailed(hostName: String): String
     fun hostLaunchResetConfirmTitle(hostName: String): String
     fun hostLaunchResetConfirmMessage(hostName: String): String
     fun hostExternalEnvironmentNotice(endpoint: String): String
