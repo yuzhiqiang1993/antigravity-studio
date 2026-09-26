@@ -1,10 +1,9 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
+import com.yuzhiqiang.antigravity.services.activity.DefaultActivityService
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -17,6 +16,7 @@ class ActivityViewModelTest {
 
     private lateinit var tempDir: File
     private lateinit var configStore: ConfigStore
+    private lateinit var activityRepository: com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository
     private lateinit var viewModel: ActivityViewModel
     private val testScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
@@ -27,11 +27,17 @@ class ActivityViewModelTest {
         tempDir.mkdirs()
 
         configStore = ConfigStore(customRootDir = tempDir)
-        viewModel = ActivityViewModel(configStore = configStore, scope = testScope)
+        activityRepository = com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository(scope = testScope)
+        viewModel = ActivityViewModel(
+            activityService = DefaultActivityService(activityRepository, configStore, MutableStateFlow(emptyList())),
+            scope = testScope
+        )
     }
 
     @After
     fun tearDown() {
+        runBlocking { activityRepository.close() }
+        testScope.cancel()
         tempDir.deleteRecursively()
     }
 
@@ -77,10 +83,24 @@ class ActivityViewModelTest {
     }
 
     @Test
+    fun failedPersistenceKeepsPublishedConfigurationUnchanged() = runBlocking {
+        val original = configStore.currentConfig
+        configStore.configFile.delete()
+        configStore.configFile.mkdir()
+        try {
+            viewModel.setAutoScroll(!original.activityAutoScroll).join()
+            assertEquals(original, viewModel.config.value)
+            assertEquals(com.yuzhiqiang.antigravity.ui.components.NoticeKind.ERROR, UiEventBus.notice.value?.kind)
+        } finally {
+            UiEventBus.dismissNotice()
+        }
+    }
+
+    @Test
     fun testCrossViewModelPrivacyModeSynchronization() {
         val repo = com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository(scope = testScope)
-        val vm1 = ActivityViewModel(configStore = configStore, activityRepository = repo, scope = testScope)
-        val vm2 = ActivityViewModel(configStore = configStore, activityRepository = repo, scope = testScope)
+        val vm1 = ActivityViewModel(activityService = DefaultActivityService(repo, configStore, MutableStateFlow(emptyList())), scope = testScope)
+        val vm2 = ActivityViewModel(activityService = DefaultActivityService(repo, configStore, MutableStateFlow(emptyList())), scope = testScope)
 
         assertFalse(vm1.isPrivacyMode.value)
         assertFalse(vm2.isPrivacyMode.value)

@@ -17,6 +17,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
@@ -24,8 +25,7 @@ class AccountDelegateHostGracePeriodTest {
 
     private lateinit var tempDir: File
     private lateinit var testScope: CoroutineScope
-    private val appCliActiveFlow = MutableStateFlow<String?>(null)
-    private val ideActiveFlow = MutableStateFlow<String?>(null)
+    private val hostActiveState = HostActiveStateHolder()
 
     @Before
     fun setUp() {
@@ -58,13 +58,13 @@ class AccountDelegateHostGracePeriodTest {
             hotSwitchCoordinator = hotSwitchCoordinator,
             tokenRenewalManager = tokenRenewalManager,
             quotaPoller = quotaPoller,
-            appCliActiveEmailFlow = appCliActiveFlow,
-            ideActiveEmailFlow = ideActiveFlow,
+            hostActiveState = hostActiveState,
             isAccountSwitchingFlow = MutableStateFlow(false),
             isOAuthAuthorizingFlow = MutableStateFlow(false),
             oauthAuthUrlFlow = MutableStateFlow(null),
             onRefreshHostStatus = {},
-            onFetchOfficialModels = { testScope.launch {} }
+            onFetchOfficialModels = { testScope.launch {} },
+            activeAccountsProvider = { hostActiveState.resolveActiveHostAccounts(accountStore) }
         )
 
         delegate.hostActiveGracePeriodMs = 500L

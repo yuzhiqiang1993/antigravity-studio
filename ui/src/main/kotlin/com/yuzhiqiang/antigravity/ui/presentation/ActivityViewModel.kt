@@ -2,37 +2,25 @@ package com.yuzhiqiang.antigravity.ui.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.yuzhiqiang.antigravity.data.activity.ActivityRepository
-import com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityService
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
-import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 
 /**
  * 活动调用日志与指标分析 ViewModel。
- * 全面接入 [ActivityRepository] 与全局单例委托，消除双实例运行缺陷与隐私模式割裂。
+ * 消费应用契约与共享委托，不构造业务实现。
  */
 class ActivityViewModel(
-    val configStore: ConfigStore,
-    val activityRepository: ActivityRepository? = null,
+    val activityService: ActivityService,
     scope: CoroutineScope? = null,
     delegate: ActivityDelegate? = null
 ) : ViewModel() {
 
-    constructor(runtime: AppRuntime) : this(
-        configStore = runtime.configStore,
-        activityRepository = runtime.activityRepository,
-        scope = runtime.scope,
-        delegate = runtime.activityDelegate
-    )
-
     private val effectiveDelegate = delegate ?: ActivityDelegate(
         scope = scope ?: viewModelScope,
-        configStore = configStore,
-        repository = activityRepository ?: DefaultActivityRepository(scope ?: viewModelScope)
+        service = activityService
     )
 
     val currentPage get() = effectiveDelegate.currentPage
@@ -42,8 +30,8 @@ class ActivityViewModel(
     val proxySummaryMetrics get() = effectiveDelegate.proxySummaryMetrics
     val isPrivacyMode get() = effectiveDelegate.isPrivacyMode
 
-    val config: StateFlow<AppConfig> get() = configStore.configState
-    val officialModels: StateFlow<List<OfficialCatalogModel>> get() = OfficialCatalogProbe.officialModelsFlow
+    val config: StateFlow<AppConfig> get() = activityService.config
+    val officialModels: StateFlow<List<OfficialCatalogModel>> get() = activityService.officialModels
 
     fun setActivityAutoScroll(enabled: Boolean) = effectiveDelegate.setAutoScroll(enabled)
     fun setAutoScroll(enabled: Boolean) = effectiveDelegate.setAutoScroll(enabled)

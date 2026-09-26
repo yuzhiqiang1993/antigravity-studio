@@ -10,10 +10,9 @@ import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.services.quota.QuotaFetchService
 import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.runBlocking
+import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
+import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
+import kotlinx.coroutines.*
 import java.nio.file.Files
 import kotlin.test.*
 
@@ -25,12 +24,47 @@ class AppShellViewModelTest {
         val config = ConfigStore(root)
         val accounts = AccountStore(root)
         val auth = GoogleAuthService()
-        val pool = AccountPoolManager(accounts, config, auth)
+        val hostActiveState = HostActiveStateHolder()
+        val pollerScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val quotaPoller = QuotaPoller(
+            quotaFetchService = QuotaFetchService(),
+            coroutineScope = pollerScope,
+            customRootDir = root
+        )
+        val pool = AccountPoolManager(
+            accountStore = accounts,
+            configStore = config,
+            googleAuthService = auth,
+            quotaSnapshots = quotaPoller.quotaSnapshots,
+            hostActiveState = hostActiveState
+        )
         val proxy = LocalProxyServer(config)
+        val activityRepo = com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository(scope)
+        val quotaRuntime = com.yuzhiqiang.antigravity.services.quota.AccountQuotaRuntime(
+            relayEvents = pool.relayEvents,
+            quotaSnapshots = quotaPoller.quotaSnapshots,
+            startPolling = { fail("UI wiring tests must not start polling") },
+            stopPolling = quotaPoller::stop,
+            refreshActiveAccounts = quotaPoller::refreshActiveAccountsNow,
+            restoreHostRelay = pool::checkAndRestoreHostRelay,
+            activeAccountsProvider = accounts::currentAccounts
+        )
         val runtime = AppRuntime(
-            config, accounts, auth, pool, proxy, QuotaFetchService(),
-            UsageRepository(customRootDir = root, refreshPricingCatalog = false),
-            SessionRepositoryImpl(DefaultAppDispatchers(), customUserHome = root), scope
+            configStore = config,
+            accountStore = accounts,
+            googleAuthService = auth,
+            accountPoolManager = pool,
+            proxyServer = proxy,
+            quotaPoller = quotaPoller,
+            accountQuotaRuntime = quotaRuntime,
+            hostActiveState = hostActiveState,
+            usageRepository = UsageRepository(customRootDir = root, refreshPricingCatalog = false),
+            sessionRepository = SessionRepositoryImpl(DefaultAppDispatchers(), customUserHome = root),
+            activityRepository = activityRepo,
+            activityService = com.yuzhiqiang.antigravity.services.activity.DefaultActivityService(
+                activityRepo, config, kotlinx.coroutines.flow.MutableStateFlow(emptyList())
+            ),
+            scope = scope
         )
         runtime.close() // Close runtime background jobs for unit testing
 
@@ -41,6 +75,11 @@ class AppShellViewModelTest {
             test(viewModel, runtime)
         } finally {
             runtime.closeAndJoin()
+            quotaRuntime.closeAndJoin()
+            pool.closeAndJoin()
+            quotaPoller.stop()
+            pollerScope.cancel()
+            activityRepo.close()
             auth.close()
             root.deleteRecursively()
         }

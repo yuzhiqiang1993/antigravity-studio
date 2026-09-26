@@ -14,6 +14,12 @@ import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
+import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -32,6 +38,38 @@ class AccountPoolManagerTest {
     private lateinit var accountStore: AccountStore
     private lateinit var configStore: ConfigStore
     private lateinit var poolManager: AccountPoolManager
+    private var quotasProviderLambda: () -> Map<String, AccountQuotaSnapshot> = { emptyMap() }
+
+    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+    private val dynamicQuotaSnapshots = object : StateFlow<Map<String, AccountQuotaSnapshot>> {
+        override val value: Map<String, AccountQuotaSnapshot> get() = quotasProviderLambda()
+        override val replayCache: List<Map<String, AccountQuotaSnapshot>> get() = listOf(value)
+        override suspend fun collect(collector: FlowCollector<Map<String, AccountQuotaSnapshot>>): Nothing {
+            collector.emit(value)
+            awaitCancellation()
+        }
+    }
+    private val hostActiveState = HostActiveStateHolder()
+
+    private var AccountPoolManager.quotasProvider: () -> Map<String, AccountQuotaSnapshot>
+        get() = quotasProviderLambda
+        set(value) { quotasProviderLambda = value }
+
+    private var AccountPoolManager.ideActiveEmailProvider: (() -> String?)?
+        get() = { hostActiveState.ideActiveEmail.value }
+        set(value) { hostActiveState.updateIdeActiveEmail(value?.invoke()) }
+
+    private var AccountPoolManager.appCliActiveEmailProvider: (() -> String?)?
+        get() = { hostActiveState.appCliActiveEmail.value }
+        set(value) { hostActiveState.updateAppCliActiveEmail(value?.invoke()) }
+
+    private var AccountPoolManager.activeHostAccountsProvider: (() -> List<AccountInfo>)?
+        get() = { hostActiveState.resolveActiveHostAccounts(accountStore) }
+        set(value) {
+            val list = value?.invoke().orEmpty()
+            hostActiveState.updateIdeActiveEmail(list.firstOrNull()?.email)
+            hostActiveState.updateAppCliActiveEmail(list.drop(1).firstOrNull()?.email)
+        }
 
     private val accountA = AccountInfo(
         id = "acc_a",
@@ -74,12 +112,24 @@ class AccountPoolManagerTest {
             )
         )
 
-        poolManager = AccountPoolManager(accountStore, configStore)
+        hostActiveState.updateIdeActiveEmail(null)
+        hostActiveState.updateAppCliActiveEmail(null)
+        quotasProviderLambda = { emptyMap() }
+        poolManager = AccountPoolManager(
+            accountStore = accountStore,
+            configStore = configStore,
+            googleAuthService = GoogleAuthService(),
+            quotaSnapshots = dynamicQuotaSnapshots,
+            hostActiveState = hostActiveState
+        )
         poolManager.testCooldownMsOverride = 0L
     }
 
     @After
     fun tearDown() {
+        runBlocking {
+            poolManager.closeAndJoin()
+        }
         tempDir.deleteRecursively()
     }
 

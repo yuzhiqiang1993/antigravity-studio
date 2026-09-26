@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
+import com.yuzhiqiang.antigravity.services.activity.DefaultActivityService
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
@@ -43,50 +45,57 @@ class ActivityDelegateTest {
     @Test
     fun testPagingAndStateTransitions() = runBlocking {
         val store = ConfigStore(tempDir)
-        val delegate = ActivityDelegate(testScope, store)
+        val repository = DefaultActivityRepository(scope = testScope)
+        try {
+            val delegate = ActivityDelegate(testScope, DefaultActivityService(repository, store, MutableStateFlow(emptyList())))
 
-        // 默认状态
-        assertEquals(1, delegate.currentPage.value)
-        assertEquals(50, delegate.pageSize.value)
-        assertFalse(delegate.isPrivacyMode.value)
+            // 默认状态
+            assertEquals(1, delegate.currentPage.value)
+            assertEquals(50, delegate.pageSize.value)
+            assertFalse(delegate.isPrivacyMode.value)
 
-        // 切换页码与每页大小
-        delegate.setPage(3)
-        assertEquals(3, delegate.currentPage.value)
+            // 切换页码与每页大小
+            delegate.setPage(3)
+            assertEquals(3, delegate.currentPage.value)
 
-        delegate.setPageSize(20)
-        assertEquals(20, delegate.pageSize.value)
-        assertEquals(1, delegate.currentPage.value, "修改每页条数应自动重置到第 1 页")
+            delegate.setPageSize(20)
+            assertEquals(20, delegate.pageSize.value)
+            assertEquals(1, delegate.currentPage.value, "修改每页条数应自动重置到第 1 页")
 
-        delegate.setPage(5)
-        assertEquals(5, delegate.currentPage.value)
-        delegate.jumpToLatestPage()
-        assertEquals(1, delegate.currentPage.value, "跳转最新页必须回到第 1 页")
+            delegate.setPage(5)
+            assertEquals(5, delegate.currentPage.value)
+            delegate.jumpToLatestPage()
+            assertEquals(1, delegate.currentPage.value, "跳转最新页必须回到第 1 页")
 
-        // 隐私模式切换
-        delegate.togglePrivacyMode()
-        assertTrue(delegate.isPrivacyMode.value)
-        delegate.togglePrivacyMode()
-        assertFalse(delegate.isPrivacyMode.value)
+            // 隐私模式切换
+            delegate.togglePrivacyMode()
+            assertTrue(delegate.isPrivacyMode.value)
+            delegate.togglePrivacyMode()
+            assertFalse(delegate.isPrivacyMode.value)
 
-        // 自动滚动配置
-        delegate.setAutoScroll(true).join()
-        assertTrue(store.currentConfig.activityAutoScroll)
-        delegate.setAutoScroll(false).join()
-        assertFalse(store.currentConfig.activityAutoScroll)
+            // 自动滚动配置
+            delegate.setAutoScroll(true).join()
+            assertTrue(store.currentConfig.activityAutoScroll)
+            delegate.setAutoScroll(false).join()
+            assertFalse(store.currentConfig.activityAutoScroll)
+        } finally {
+            repository.close()
+        }
     }
 
     @Test
     fun rapidAutoScrollChangesKeepTheLastRequestedState() = runBlocking {
         val store = ConfigStore(tempDir)
         val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val repository = DefaultActivityRepository(scope = uiScope)
         try {
-            val delegate = ActivityDelegate(uiScope, store)
+            val delegate = ActivityDelegate(uiScope, DefaultActivityService(repository, store, MutableStateFlow(emptyList())))
             val writes = (1..12).map { delegate.setAutoScroll(it % 2 == 1) }
             writes.forEach { it.join() }
             assertFalse(store.currentConfig.activityAutoScroll)
             assertFalse(ConfigStore(tempDir).currentConfig.activityAutoScroll)
         } finally {
+            repository.close()
             uiScope.cancel()
         }
     }
@@ -115,7 +124,7 @@ class ActivityDelegateTest {
             repository.flush()
 
             val store = ConfigStore(tempDir)
-            val delegate = ActivityDelegate(testScope, store, repository = repository)
+            val delegate = ActivityDelegate(testScope, DefaultActivityService(repository, store, MutableStateFlow(emptyList())))
 
             // 1. 设置 pageSize = 100 (> MAX_LOGS = 50)
             delegate.setPageSize(100)

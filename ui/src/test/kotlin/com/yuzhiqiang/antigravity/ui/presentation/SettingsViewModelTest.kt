@@ -8,11 +8,9 @@ import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.*
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.cancel
-import com.yuzhiqiang.antigravity.data.activity.ActivityRepository
+import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository
 import com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository
 import org.junit.After
 import org.junit.Before
@@ -35,6 +33,8 @@ class SettingsViewModelTest {
     private var clearFailure = false
     private lateinit var previousLanguage: AppLanguage
 
+    private val testScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+
     @Before
     fun setUp() {
         tempDir = File.createTempFile("settings_vm_test_", "")
@@ -45,7 +45,7 @@ class SettingsViewModelTest {
         proxyServer = LocalProxyServer(configStore)
         notificationCenter = UiNotificationCenter()
         previousLanguage = I18nManager.currentLanguage
-        activityRepository = DefaultActivityRepository()
+        activityRepository = DefaultActivityRepository(scope = testScope)
         viewModel = SettingsViewModel(
             configStore = configStore,
             proxyServer = proxyServer,
@@ -66,6 +66,7 @@ class SettingsViewModelTest {
     fun tearDown() {
         viewModel.viewModelScope.cancel()
         runBlocking { activityRepository.close() }
+        testScope.cancel()
         I18nManager.currentLanguage = previousLanguage
         com.yuzhiqiang.antigravity.network.PlatformNetworkConfig.applyOutboundProxy(OutboundProxyConfig())
         notificationCenter.reset()

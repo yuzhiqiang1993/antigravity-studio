@@ -23,10 +23,13 @@ val uiModule = module {
             googleAuthService = get(),
             accountPoolManager = get(),
             proxyServer = get(),
-            quotaFetchService = get(),
+            quotaPoller = get(),
+            accountQuotaRuntime = get(),
+            hostActiveState = get(),
             usageRepository = get(),
             sessionRepository = get(),
-            activityRepository = get()
+            activityRepository = get(),
+            activityService = get()
         ).also { runtime ->
             AppLifecycle.register(
                 AppCloseable.of("AppRuntime", priority = 100) {
@@ -59,7 +62,12 @@ val uiModule = module {
         UsageViewModel(runtime = get())
     }
     viewModel {
-        ActivityViewModel(runtime = get())
+        val runtime: AppRuntime = get()
+        ActivityViewModel(
+            activityService = get(),
+            scope = runtime.scope,
+            delegate = runtime.activityDelegate
+        )
     }
     viewModel {
         val runtime: AppRuntime = get()

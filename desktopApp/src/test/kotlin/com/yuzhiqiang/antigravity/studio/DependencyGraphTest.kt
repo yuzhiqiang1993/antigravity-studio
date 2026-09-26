@@ -4,7 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
 import com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle
-import com.yuzhiqiang.antigravity.data.activity.ActivityRepository
+import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository
+import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityService
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.data.usage.UsageRepository
@@ -45,15 +46,24 @@ class DependencyGraphTest {
             pages += settings
             pages += app.koin.get<AppShellViewModel>()
             pages += app.koin.get<UsageViewModel>()
-            pages += app.koin.get<ActivityViewModel>()
+            val activity = app.koin.get<ActivityViewModel>()
+            pages += activity
             pages += app.koin.get<UpdateViewModel>()
             pages += app.koin.get<SessionViewModel>()
             pages += app.koin.get<HostViewModel>()
             pages += app.koin.get<AccountViewModel>()
             pages += app.koin.get<ModelViewModel>()
             assertSame(runtime, app.koin.get<AppRuntime>())
+            assertSame(runtime.accountQuotaRuntime, app.koin.get<com.yuzhiqiang.antigravity.services.quota.AccountQuotaRuntime>())
             assertSame(runtime.activityRepository, app.koin.get<ActivityRepository>())
             assertSame(runtime.activityRepository, settings.activityRepository)
+            assertSame(app.koin.get<ActivityService>(), activity.activityService)
+            assertSame(runtime.activityService, activity.activityService)
+            assertSame(runtime.activityRepository.liveLogs, activity.activityService.liveLogs)
+            assertSame(runtime.activityRepository.isPrivacyMode, activity.isPrivacyMode)
+            assertSame(runtime.activityDelegate.activityLogs, activity.activityLogs)
+            assertSame(runtime.config, activity.config)
+            assertSame(com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe.officialModelsFlow, activity.officialModels)
             assertSame(runtime.updateDelegate, settings.updateDelegate)
             assertSame(ActivityDatabaseManager, app.koin.get<ActivityDatabaseManager>())
             assertFalse(runtime.proxyServer.isRunning.value)

@@ -4,25 +4,38 @@ import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
 import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
 import com.yuzhiqiang.antigravity.core.lifecycle.AppCloseable
 import com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle
-import com.yuzhiqiang.antigravity.data.activity.ActivityRepository
+import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository
+import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityService
+import com.yuzhiqiang.antigravity.services.activity.DefaultActivityService
+import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
 import com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.data.storage.WindowStateStore
 import com.yuzhiqiang.antigravity.data.usage.UsageRepository
 import com.yuzhiqiang.antigravity.doctor.engine.DoctorEngine
+import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.network.AccountHttpClientRegistry
 import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityStatisticsWorker
+import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
+import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
 import com.yuzhiqiang.antigravity.services.events.HostFileWatcher
 import com.yuzhiqiang.antigravity.services.events.HostProcessWatcher
 import com.yuzhiqiang.antigravity.services.quota.QuotaFetchService
+import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
+import com.yuzhiqiang.antigravity.services.quota.AccountQuotaRuntime
+import com.yuzhiqiang.antigravity.services.quota.selectActiveQuotaAccounts
 import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService
 import com.yuzhiqiang.antigravity.session.domain.repository.SessionRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.koin.dsl.module
 
 /**
@@ -39,6 +52,9 @@ val engineModule = module {
     }
     single { AccountStore() }
     single { UsageRepository() }
+    single<ActivityService> {
+        DefaultActivityService(get(), get(), OfficialCatalogProbe.officialModelsFlow)
+    }
     single<ActivityRepository> {
         DefaultActivityRepository().also { repository ->
             AppLifecycle.register(
@@ -78,7 +94,85 @@ val engineModule = module {
             }
         )
     }
-    single { AccountPoolManager(get(), get(), get()) }
+    single { HostActiveStateHolder() }
+    single {
+        val pollerJob = SupervisorJob()
+        val pollerScope = CoroutineScope(Dispatchers.IO + pollerJob)
+        val accountStore = get<AccountStore>()
+        val configStore = get<ConfigStore>()
+        val quotaFetchService = get<QuotaFetchService>()
+
+        val poller = QuotaPoller(
+            quotaFetchService = quotaFetchService,
+            coroutineScope = pollerScope,
+            customRootDir = configStore.configFile.parentFile,
+            onAccountSnapshotUpdated = { snapshot ->
+                val acc = accountStore.currentAccounts().firstOrNull { it.id == snapshot.accountId }
+                if (acc != null && acc.profile.tier != snapshot.tier && snapshot.tier != AccountTier.FREE) {
+                    val updated = acc.copy(profile = acc.profile.copy(tier = snapshot.tier))
+                    pollerScope.launch(Dispatchers.IO) {
+                        accountStore.upsertAccount(updated)
+                    }
+                }
+            }
+        )
+
+        AppLifecycle.register(
+            AppCloseable.of("QuotaPoller", priority = 74, timeoutMs = 2000L) {
+                poller.stop()
+                pollerJob.cancel()
+                pollerJob.join()
+            }
+        )
+
+        poller
+    }
+    single {
+        val poller = get<QuotaPoller>()
+        val manager = AccountPoolManager(
+            accountStore = get(),
+            configStore = get(),
+            googleAuthService = get(),
+            quotaSnapshots = poller.quotaSnapshots,
+            hostActiveState = get(),
+            dispatcher = get<AppDispatchers>().io
+        )
+        AppLifecycle.register(
+            AppCloseable.of("AccountPoolManager", priority = 76, timeoutMs = 2000L) {
+                manager.closeAndJoin()
+            }
+        )
+        manager
+    }
+    single {
+        val pool = get<AccountPoolManager>()
+        val poller = get<QuotaPoller>()
+        val accounts = get<AccountStore>()
+        val config = get<ConfigStore>()
+        val activeAccounts = {
+            selectActiveQuotaAccounts(
+                hosts = pool.hostActiveState.resolveActiveHostAccounts(accounts),
+                accounts = accounts.currentAccounts(),
+                servingIds = pool.hostServingAccounts.value.values.toSet() +
+                    pool.sessionServingAccounts.value.values.toSet() + ActivityRecorder.activeServingAccountIds.value,
+                backups = pool.getTopRelayBackupAccounts(modelId = "gemini")
+            )
+        }
+        AccountQuotaRuntime(
+            relayEvents = pool.relayEvents,
+            quotaSnapshots = poller.quotaSnapshots,
+            startPolling = { poller.start(accounts::currentAccounts, activeAccounts) { config.currentConfig } },
+            stopPolling = poller::stop,
+            refreshActiveAccounts = poller::refreshActiveAccountsNow,
+            restoreHostRelay = pool::checkAndRestoreHostRelay,
+            activeAccountsProvider = activeAccounts,
+            dispatcher = get<AppDispatchers>().io
+        ).also { runtime ->
+            AppLifecycle.register(AppCloseable.of("AccountQuotaRuntime", priority = 77, timeoutMs = 2000L) {
+                runtime.closeAndJoin()
+            })
+        }
+    }
     single {
         LocalProxyServer(get(), get()).also { server ->
             AppLifecycle.register(

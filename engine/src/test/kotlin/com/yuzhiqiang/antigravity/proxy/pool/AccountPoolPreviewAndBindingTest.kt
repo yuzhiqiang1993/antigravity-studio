@@ -11,7 +11,10 @@ import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
+import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
+import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
 import com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -31,7 +34,15 @@ class AccountPoolPreviewAndBindingTest {
     private val host = account("host")
     private val backupA = account("backup-a")
     private val backupB = account("backup-b")
-    private val quotas = mutableMapOf<String, AccountQuotaSnapshot>()
+    private val quotasFlow = MutableStateFlow<Map<String, AccountQuotaSnapshot>>(emptyMap())
+    private val quotas = object : LinkedHashMap<String, AccountQuotaSnapshot>() {
+        override fun put(key: String, value: AccountQuotaSnapshot): AccountQuotaSnapshot? {
+            val prev = super.put(key, value)
+            quotasFlow.value = this.toMap()
+            return prev
+        }
+    }
+    private val hostActiveState = HostActiveStateHolder()
 
     @Before
     fun setUp() = runBlocking {
@@ -43,13 +54,22 @@ class AccountPoolPreviewAndBindingTest {
             quotas[it.id] = quota(it, gemini = 100, claude = 100)
         }
         accounts.setActiveAccount(host.id)
+        hostActiveState.updateIdeActiveEmail(host.email)
         setStrategy(AccountPoolRelayStrategy.FAILOVER_RELAY)
-        manager = AccountPoolManager(accounts, config, quotasProvider = { quotas })
-        manager.activeHostAccountsProvider = { listOf(host) }
+        manager = AccountPoolManager(
+            accountStore = accounts,
+            configStore = config,
+            googleAuthService = GoogleAuthService(),
+            quotaSnapshots = quotasFlow,
+            hostActiveState = hostActiveState
+        )
     }
 
     @After
     fun tearDown() {
+        runBlocking {
+            manager.closeAndJoin()
+        }
         ParentSessionResolver.clearCache()
         root.deleteRecursively()
     }
@@ -86,7 +106,8 @@ class AccountPoolPreviewAndBindingTest {
         accounts.upsertAccount(otherHost)
         quotas[host.id] = quota(host, gemini = 0, claude = 0)
         quotas[otherHost.id] = quota(otherHost, gemini = 0, claude = 0)
-        manager.activeHostAccountsProvider = { listOf(host, otherHost) }
+        hostActiveState.updateIdeActiveEmail(host.email)
+        hostActiveState.updateAppCliActiveEmail(otherHost.email)
         manager.setHostServingAccount(host.id, backupA.id, "gemini")
         manager.setHostServingAccount(otherHost.id, backupB.id, "gemini")
 

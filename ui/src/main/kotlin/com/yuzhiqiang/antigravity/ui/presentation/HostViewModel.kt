@@ -26,9 +26,8 @@ class HostViewModel(
     val configStore: ConfigStore,
     val proxyServer: LocalProxyServer,
     val hostDelegate: HostLifecycleDelegate,
-    private val runtime: AppRuntime? = null,
-    val activityRepository: com.yuzhiqiang.antigravity.data.activity.ActivityRepository = runtime?.activityRepository
-        ?: com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository()
+    val activityRepository: com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository,
+    private val runtime: AppRuntime? = null
 ) : ViewModel() {
 
     constructor(runtime: AppRuntime) : this(

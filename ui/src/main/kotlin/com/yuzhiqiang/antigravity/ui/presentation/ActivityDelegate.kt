@@ -1,11 +1,8 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
-import com.yuzhiqiang.antigravity.data.activity.ActivityRepository
-import com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityService
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ProxySummaryMetrics
-import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,12 +15,11 @@ import kotlinx.coroutines.withContext
 
 /**
  * 负责活动调用日志的数据流处理、多维指标统计、分页控制及清空管理。
- * 全面接入 [ActivityRepository] 抽象，切断对底层持久化数据库的直接依赖。
+ * 仅消费 [ActivityService]，不感知配置、代理缓存及持久化实现。
  */
 class ActivityDelegate(
     private val scope: CoroutineScope,
-    private val configStore: ConfigStore,
-    val repository: ActivityRepository = DefaultActivityRepository(scope)
+    val service: ActivityService
 ) {
     private val configWriteMutex = Mutex()
     private val _currentPage = MutableStateFlow(1)
@@ -41,18 +37,18 @@ class ActivityDelegate(
     private val _historicalLogs = MutableStateFlow<PagedHistoricalLogs?>(null)
     private var loadJob: Job? = null
 
-    val totalCount: StateFlow<Int> = repository.totalCount
+    val totalCount: StateFlow<Int> = service.totalCount
         .catch { emit(0) }
         .stateIn(scope, SharingStarted.WhileSubscribed(5000), 0)
 
     val activityLogs: StateFlow<List<ActivityLog>> = combine(
-        repository.liveLogs,
+        service.liveLogs,
         _currentPage,
         _pageSize,
         _historicalLogs
     ) { liveLogs, page, pageSize, pagedHist ->
         if (page == 1) {
-            if (pageSize > ActivityRecorder.MAX_LOGS) {
+            if (pageSize > service.liveLogCapacity) {
                 if (pagedHist != null && pagedHist.page == 1 && pagedHist.pageSize == pageSize) {
                     val liveIds = liveLogs.map { it.id }.toSet()
                     val merged = ArrayList<ActivityLog>(pageSize)
@@ -84,7 +80,7 @@ class ActivityDelegate(
     )
 
     init {
-        if (_pageSize.value > ActivityRecorder.MAX_LOGS) {
+        if (_pageSize.value > service.liveLogCapacity) {
             loadHistoricalLogs(1, _pageSize.value)
         }
         scope.launch {
@@ -93,23 +89,23 @@ class ActivityDelegate(
                 if (count == 0) {
                     _historicalLogs.value = null
                     _currentPage.value = 1
-                } else if (_currentPage.value == 1 && _pageSize.value > ActivityRecorder.MAX_LOGS) {
+                } else if (_currentPage.value == 1 && _pageSize.value > service.liveLogCapacity) {
                     loadHistoricalLogs(1, _pageSize.value)
                 }
             }
         }
     }
 
-    val proxySummaryMetrics: StateFlow<ProxySummaryMetrics> = repository.proxySummaryMetrics
+    val proxySummaryMetrics: StateFlow<ProxySummaryMetrics> = service.proxySummaryMetrics
 
-    val isPrivacyMode: StateFlow<Boolean> = repository.isPrivacyMode
+    val isPrivacyMode: StateFlow<Boolean> = service.isPrivacyMode
 
-    fun togglePrivacyMode() = repository.togglePrivacyMode()
+    fun togglePrivacyMode() = service.togglePrivacyMode()
 
     fun setPage(page: Int) {
         val newPage = page.coerceAtLeast(1)
         _currentPage.value = newPage
-        if (newPage > 1 || _pageSize.value > ActivityRecorder.MAX_LOGS) {
+        if (newPage > 1 || _pageSize.value > service.liveLogCapacity) {
             loadHistoricalLogs(newPage, _pageSize.value)
         }
     }
@@ -118,14 +114,14 @@ class ActivityDelegate(
         val newSize = size.coerceIn(1, 200)
         _pageSize.value = newSize
         _currentPage.value = 1
-        if (newSize > ActivityRecorder.MAX_LOGS) {
+        if (newSize > service.liveLogCapacity) {
             loadHistoricalLogs(1, newSize)
         }
     }
 
     fun jumpToLatestPage() {
         _currentPage.value = 1
-        if (_pageSize.value > ActivityRecorder.MAX_LOGS) {
+        if (_pageSize.value > service.liveLogCapacity) {
             loadHistoricalLogs(1, _pageSize.value)
         }
     }
@@ -133,8 +129,8 @@ class ActivityDelegate(
     private fun loadHistoricalLogs(page: Int, pageSize: Int) {
         loadJob?.cancel()
         loadJob = scope.launch(Dispatchers.IO) {
-            repository.flush()
-            val logs = repository.getLogsPage(page, pageSize)
+            service.flush()
+            val logs = service.getLogsPage(page, pageSize)
             _historicalLogs.value = PagedHistoricalLogs(page, pageSize, logs)
         }
     }
@@ -142,7 +138,7 @@ class ActivityDelegate(
     fun clearLogs() {
         scope.launch(Dispatchers.IO) {
             loadJob?.cancel()
-            repository.clearAll()
+            service.clearAll()
             _historicalLogs.value = null
             _currentPage.value = 1
         }
@@ -152,7 +148,7 @@ class ActivityDelegate(
         configWriteMutex.withLock {
             withContext(Dispatchers.IO) {
                 try {
-                    configStore.updateConfig { it.copy(activityAutoScroll = enabled) }
+                    service.setAutoScroll(enabled)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {

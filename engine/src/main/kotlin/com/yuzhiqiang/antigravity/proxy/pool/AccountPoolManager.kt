@@ -10,9 +10,12 @@ import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
+import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.FlowCollector
@@ -25,6 +28,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Collections
+import java.util.LinkedHashSet
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -53,10 +59,9 @@ class AccountPoolManager(
     private val accountStore: AccountStore,
     private val configStore: ConfigStore,
     private val googleAuthService: GoogleAuthService = GoogleAuthService(),
-    var quotasProvider: () -> Map<String, AccountQuotaSnapshot> = { emptyMap() },
-    var activeHostAccountsProvider: (() -> List<AccountInfo>)? = null,
-    var ideActiveEmailProvider: (() -> String?)? = null,
-    var appCliActiveEmailProvider: (() -> String?)? = null
+    val quotaSnapshots: StateFlow<Map<String, AccountQuotaSnapshot>>,
+    val hostActiveState: HostActiveStateHolder,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     private val logTag = "Proxy/AccountPool"
 
@@ -65,7 +70,67 @@ class AccountPoolManager(
     val relayEvents: SharedFlow<AccountRelayEvent> = _relayEvents.asSharedFlow()
 
     // 核心组件与独立选择器
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val poolJob = SupervisorJob()
+    private val scope = CoroutineScope(dispatcher + poolJob)
+    private val closeLock = Any()
+    private val shutdownMutex = Mutex()
+    private var isClosed = false
+    private val pendingJobs = Collections.synchronizedSet(LinkedHashSet<Job>())
+
+    internal fun submitBackgroundTask(action: suspend CoroutineScope.() -> Unit): Boolean {
+        val job: Job
+        synchronized(closeLock) {
+            if (isClosed || !poolJob.isActive) {
+                return false
+            }
+            job = scope.launch {
+                try {
+                    action()
+                } finally {
+                    // completion recorded below
+                }
+            }
+            pendingJobs.add(job)
+        }
+        job.invokeOnCompletion {
+            pendingJobs.remove(job)
+        }
+        return true
+    }
+
+    suspend fun closeAndJoin(drainTimeoutMs: Long = DEFAULT_DRAIN_TIMEOUT_MS) {
+        shutdownMutex.withLock {
+            synchronized(closeLock) {
+                if (!isClosed) {
+                    isClosed = true
+                    poolJob.complete()
+                }
+            }
+            if (poolJob.isCompleted) {
+                return@withLock
+            }
+            try {
+                val completedCleanly = withTimeoutOrNull(drainTimeoutMs) {
+                    poolJob.join()
+                    true
+                }
+                if (completedCleanly == null) {
+                    val unfinishedCount = pendingTaskCount
+                    AppLog.w(logTag) { "关闭排空超时 (${drainTimeoutMs}ms)，仍有 $unfinishedCount 个后台写入任务未完成，正在请求取消" }
+                    poolJob.cancel()
+                }
+            } finally {
+                if (!poolJob.isCompleted) {
+                    poolJob.cancel()
+                }
+            }
+        }
+    }
+
+    internal val pendingTaskCount: Int
+        get() = synchronized(pendingJobs) { pendingJobs.count { !it.isCompleted } }
+    internal val isClosedForTesting: Boolean get() = synchronized(closeLock) { isClosed }
+
     private val cooldownTracker = AccountCooldownTracker()
     private val quotaEvaluator = AccountQuotaEvaluator()
 
@@ -169,7 +234,7 @@ class AccountPoolManager(
             family = family,
             modelId = modelId,
             isRateLimited = isAccountRateLimited(accountId, family),
-            quotas = quotasProvider(),
+            quotas = quotaSnapshots.value,
             preemptiveThresholdPercent = configStore.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent,
             accountStore = accountStore,
             accounts = accountStore.currentAccounts()
@@ -193,7 +258,7 @@ class AccountPoolManager(
         syncBindingStrategy(config)
         if (!config.enabled) return
 
-        val quotas = quotasProvider()
+        val quotas = quotaSnapshots.value
         val thresholdFraction = if (config.enablePreemptiveRelay && config.preemptiveThresholdPercent > 0) {
             config.preemptiveThresholdPercent / 100.0
         } else {
@@ -238,7 +303,7 @@ class AccountPoolManager(
         val family = AccountQuotaSnapshot.resolveModelFamily(modelId)
         val isRateLimited = isAccountRateLimited(accountId, family)
         return quotaEvaluator.isAccountBelowThreshold(
-            quotas = quotasProvider(),
+            quotas = quotaSnapshots.value,
             accountId = accountId,
             thresholdPercent = configStore.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent,
             enablePreemptiveRelay = configStore.currentConfig.accountPoolRelayConfig.enablePreemptiveRelay,
@@ -292,19 +357,19 @@ class AccountPoolManager(
                     clientSource.contains("Xcode", ignoreCase = true)
 
             if (isAppOrCli) {
-                val appCliEmail = appCliActiveEmailProvider?.invoke()
+                val appCliEmail = hostActiveState.appCliActiveEmail.value
                 if (!appCliEmail.isNullOrBlank()) {
                     allAccounts.firstOrNull { it.email.equals(appCliEmail, ignoreCase = true) }?.let { return it }
                 }
             } else if (isIde) {
-                val ideEmail = ideActiveEmailProvider?.invoke()
+                val ideEmail = hostActiveState.ideActiveEmail.value
                 if (!ideEmail.isNullOrBlank()) {
                     allAccounts.firstOrNull { it.email.equals(ideEmail, ignoreCase = true) }?.let { return it }
                 }
             }
         }
 
-        val hosts = activeHostAccountsProvider?.invoke().orEmpty()
+        val hosts = hostActiveState.resolveActiveHostAccounts(accountStore)
         return hosts.firstOrNull()
             ?: accountStore.currentActiveAccount()
             ?: allAccounts.firstOrNull()
@@ -313,13 +378,13 @@ class AccountPoolManager(
     fun resolveActiveHostIds(effectiveHost: AccountInfo?): Set<String> {
         val activeHostIds = mutableSetOf<String>()
         if (effectiveHost != null) activeHostIds.add(effectiveHost.id)
-        activeHostAccountsProvider?.invoke()?.map { it.id }?.let { activeHostIds.addAll(it) }
+        activeHostIds.addAll(hostActiveState.resolveActiveHostAccounts(accountStore).map { it.id })
         val allAccounts = accountStore.currentAccounts()
-        val ideEmail = ideActiveEmailProvider?.invoke()
+        val ideEmail = hostActiveState.ideActiveEmail.value
         if (!ideEmail.isNullOrBlank()) {
             allAccounts.firstOrNull { it.email.equals(ideEmail, ignoreCase = true) }?.let { activeHostIds.add(it.id) }
         }
-        val appCliEmail = appCliActiveEmailProvider?.invoke()
+        val appCliEmail = hostActiveState.appCliActiveEmail.value
         if (!appCliEmail.isNullOrBlank()) {
             allAccounts.firstOrNull { it.email.equals(appCliEmail, ignoreCase = true) }?.let { activeHostIds.add(it.id) }
         }
@@ -341,7 +406,7 @@ class AccountPoolManager(
             allAccounts = accountStore.currentAccounts(),
             effectiveHost = effectiveHost,
             config = configStore.currentConfig.accountPoolRelayConfig,
-            quotas = quotasProvider(),
+            quotas = quotaSnapshots.value,
             effectiveCooldownMs = effectiveCooldownMs,
             modelId = modelId,
             sessionId = sessionId,
@@ -354,11 +419,11 @@ class AccountPoolManager(
     }
 
     fun getWeeklyFraction(accountId: String, family: String?): Double {
-        return quotaEvaluator.getWeeklyFraction(quotasProvider(), accountId, family)
+        return quotaEvaluator.getWeeklyFraction(quotaSnapshots.value, accountId, family)
     }
 
     fun getFiveHourFraction(accountId: String, family: String?, modelId: String? = null): Double {
-        return quotaEvaluator.getFiveHourFraction(quotasProvider(), accountId, family, modelId)
+        return quotaEvaluator.getFiveHourFraction(quotaSnapshots.value, accountId, family, modelId)
     }
 
     fun compareAccountsByWeeklyThenFiveHour(
@@ -367,7 +432,7 @@ class AccountPoolManager(
         family: String?,
         modelId: String? = null
     ): Int {
-        return quotaEvaluator.compareAccountsByWeeklyThenFiveHour(quotasProvider(), a, b, family, modelId)
+        return quotaEvaluator.compareAccountsByWeeklyThenFiveHour(quotaSnapshots.value, a, b, family, modelId)
     }
 
     fun hasFiveHourQuotaRemaining(
@@ -378,7 +443,7 @@ class AccountPoolManager(
         val targetFamily = (family ?: AccountQuotaSnapshot.resolveModelFamily(modelId))?.lowercase()
         val isRateLimited = isAccountRateLimited(accountId, targetFamily)
         return quotaEvaluator.hasFiveHourQuotaRemaining(
-            quotas = quotasProvider(),
+            quotas = quotaSnapshots.value,
             accountId = accountId,
             family = targetFamily,
             modelId = modelId,
@@ -436,8 +501,9 @@ class AccountPoolManager(
         modelId: String? = null
     ): List<AccountInfo> {
         restoreRecoveredAccounts()
+        val host = effectiveHost ?: getEffectiveHostAccount()
         val context = buildSelectionContext(
-            effectiveHost = effectiveHost,
+            effectiveHost = host,
             modelId = modelId,
             sessionId = null,
             isAuxiliaryTask = false,
@@ -489,7 +555,7 @@ class AccountPoolManager(
         val targetFamily = family ?: "default"
         val isForbidden = reason == RelayReason.Forbidden
 
-        val snapshot = quotasProvider()[failedAccountId]
+        val snapshot = quotaSnapshots.value[failedAccountId]
         val cooldownMs = if (isForbidden) {
             cooldownTracker.testCooldownMsOverride ?: maxOf(effectiveCooldownMs, 30 * 60 * 1000L)
         } else {
@@ -508,7 +574,7 @@ class AccountPoolManager(
         )
 
         if (family == "claude" && isForbidden) {
-            scope.launch {
+            submitBackgroundTask {
                 runCatchingCancellable { accountStore.updateClaudeStatus(failedAccountId, ClaudeStatus.RESTRICTED) }
                     .onFailure { e -> AppLog.e(logTag, e) { "更新 Claude 受限状态失败: ${e.message}" } }
             }
@@ -580,7 +646,7 @@ class AccountPoolManager(
         return strategyEngine.rankBackupCandidates(
             allAccounts = allAccounts,
             config = configStore.currentConfig.accountPoolRelayConfig,
-            quotas = quotasProvider(),
+            quotas = quotaSnapshots.value,
             effectiveCooldownMs = effectiveCooldownMs,
             activeHostIds = context.activeHostIds,
             modelId = modelId
@@ -658,6 +724,7 @@ class AccountPoolManager(
     }
 
     companion object {
+        const val DEFAULT_DRAIN_TIMEOUT_MS = 1500L
         const val RATE_LIMIT_COOLDOWN_MS = 60_000L
         private val JWT_EMAIL_REGEX = Regex(""""email"\s*:\s*"([^"]+)"""")
 

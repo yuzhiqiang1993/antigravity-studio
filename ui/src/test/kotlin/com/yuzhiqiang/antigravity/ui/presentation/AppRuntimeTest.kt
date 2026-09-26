@@ -12,6 +12,8 @@ import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionViewModel
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.*
+import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
+import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import java.nio.file.Files
 import kotlin.test.*
 
@@ -22,17 +24,57 @@ class AppRuntimeTest {
         val config = ConfigStore(root)
         val accounts = AccountStore(root)
         val auth = GoogleAuthService()
-        val pool = AccountPoolManager(accounts, config, auth)
+        val hostActiveState = HostActiveStateHolder()
+        val pollerScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val quotaPoller = QuotaPoller(
+            quotaFetchService = QuotaFetchService(),
+            coroutineScope = pollerScope,
+            customRootDir = root
+        )
+        val pool = AccountPoolManager(
+            accountStore = accounts,
+            configStore = config,
+            googleAuthService = auth,
+            quotaSnapshots = quotaPoller.quotaSnapshots,
+            hostActiveState = hostActiveState
+        )
+        val activityRepo = com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository(scope)
+        val quotaRuntime = com.yuzhiqiang.antigravity.services.quota.AccountQuotaRuntime(
+            relayEvents = pool.relayEvents,
+            quotaSnapshots = quotaPoller.quotaSnapshots,
+            startPolling = { fail("UI wiring tests must not start polling") },
+            stopPolling = quotaPoller::stop,
+            refreshActiveAccounts = quotaPoller::refreshActiveAccountsNow,
+            restoreHostRelay = pool::checkAndRestoreHostRelay,
+            activeAccountsProvider = accounts::currentAccounts
+        )
         val runtime = AppRuntime(
-            config, accounts, auth, pool, LocalProxyServer(config), QuotaFetchService(),
-            UsageRepository(customRootDir = root, refreshPricingCatalog = false),
-            SessionRepositoryImpl(DefaultAppDispatchers(), customUserHome = root), scope
+            configStore = config,
+            accountStore = accounts,
+            googleAuthService = auth,
+            accountPoolManager = pool,
+            proxyServer = LocalProxyServer(config),
+            quotaPoller = quotaPoller,
+            accountQuotaRuntime = quotaRuntime,
+            hostActiveState = hostActiveState,
+            usageRepository = UsageRepository(customRootDir = root, refreshPricingCatalog = false),
+            sessionRepository = SessionRepositoryImpl(DefaultAppDispatchers(), customUserHome = root),
+            activityRepository = activityRepo,
+            activityService = com.yuzhiqiang.antigravity.services.activity.DefaultActivityService(
+                activityRepo, config, kotlinx.coroutines.flow.MutableStateFlow(emptyList())
+            ),
+            scope = scope
         )
         try {
             // 不启动 Bootstrapper：不得启动真实宿主探测、OAuth 或代理监听。
             test(runtime)
         } finally {
             runtime.closeAndJoin()
+            quotaRuntime.closeAndJoin()
+            pool.closeAndJoin()
+            quotaPoller.stop()
+            pollerScope.cancel()
+            activityRepo.close()
             auth.close()
             UiEventBus.dismissNotice()
             root.deleteRecursively()
@@ -46,11 +88,11 @@ class AppRuntimeTest {
             val host = HostViewModel(runtime)
             val models = ModelViewModel(runtime)
             val usage = UsageViewModel(runtime)
-            val activity = ActivityViewModel(runtime)
+            val activity = ActivityViewModel(runtime.activityService, runtime.scope, runtime.activityDelegate)
             val sessions = SessionViewModel(runtime)
             assertSame(runtime.accountDelegate, account.accountDelegate)
             assertSame(runtime.quotaPoller.quotaSnapshots, account.accountQuotas)
-            assertSame(account.accountQuotas.value, runtime.accountPoolManager.quotasProvider())
+            assertSame(account.accountQuotas.value, runtime.accountPoolManager.quotaSnapshots.value)
             assertSame(runtime.proxyServer.actualPort, account.actualProxyPort)
             assertSame(runtime.hostDelegate, host.hostDelegate)
             assertSame(runtime.hostDelegate.isInitialDetecting, host.isInitialHostDetecting)

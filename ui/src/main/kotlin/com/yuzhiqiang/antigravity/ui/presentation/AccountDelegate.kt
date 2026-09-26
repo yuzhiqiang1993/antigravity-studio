@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator
 import com.yuzhiqiang.antigravity.services.auth.HostAccountDetector
+import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
 import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
@@ -17,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -33,16 +35,16 @@ class AccountDelegate(
     private val hotSwitchCoordinator: HotSwitchCoordinator,
     private val tokenRenewalManager: TokenRenewalManager,
     val quotaPoller: QuotaPoller,
-    val appCliActiveEmailFlow: MutableStateFlow<String?>,
-    val ideActiveEmailFlow: MutableStateFlow<String?>,
+    val hostActiveState: HostActiveStateHolder,
     val isAccountSwitchingFlow: MutableStateFlow<Boolean>,
     val isOAuthAuthorizingFlow: MutableStateFlow<Boolean>,
     val oauthAuthUrlFlow: MutableStateFlow<String?>,
     private val onRefreshHostStatus: () -> Unit,
     private val onFetchOfficialModels: () -> Job,
-    private val servingAccountIdsProvider: (() -> Set<String>)? = null,
-    private val backupAccountsProvider: (() -> List<AccountInfo>)? = null
+    private val activeAccountsProvider: () -> List<AccountInfo>
 ) {
+    val appCliActiveEmailFlow: StateFlow<String?> get() = hostActiveState.appCliActiveEmail
+    val ideActiveEmailFlow: StateFlow<String?> get() = hostActiveState.ideActiveEmail
 
     private fun showNotice(message: String, kind: NoticeKind) = UiEventBus.showNotice(message, kind)
 
@@ -135,11 +137,11 @@ class AccountDelegate(
                     }
                 }
 
-                appCliActiveEmailFlow.value = nextAppCliEmail
-                ideActiveEmailFlow.value = nextIdeEmail
+                hostActiveState.updateAppCliActiveEmail(nextAppCliEmail)
+                hostActiveState.updateIdeActiveEmail(nextIdeEmail)
 
-                val activeChanged = (prevAppCliEmail != appCliActiveEmailFlow.value) ||
-                        (prevIdeEmail != ideActiveEmailFlow.value)
+                val activeChanged = (prevAppCliEmail != hostActiveState.appCliActiveEmail.value) ||
+                        (prevIdeEmail != hostActiveState.ideActiveEmail.value)
 
                 // 1. 自动同步 IDE 宿主账号至 Studio 账号列表
                 if (ideProfile != null && ideProfile.email.isNotBlank()) {
@@ -561,44 +563,13 @@ class AccountDelegate(
     /**
      * 获取宿主（IDE 与 App&CLI）当前真实登录并运行的主账号列表
      */
-    fun currentHostActiveAccounts(): List<AccountInfo> {
-        val allAccounts = accountStore.currentAccounts()
-        val ideEmail = ideActiveEmailFlow.value
-        val appCliEmail = appCliActiveEmailFlow.value
-        val defaultActive = accountStore.currentActiveAccount()
-
-        val list = mutableListOf<AccountInfo>()
-        if (!ideEmail.isNullOrBlank()) {
-            allAccounts.firstOrNull { it.email.equals(ideEmail, ignoreCase = true) }?.let { list.add(it) }
-        }
-        val appCliAccount = if (!appCliEmail.isNullOrBlank()) {
-            allAccounts.firstOrNull { it.email.equals(appCliEmail, ignoreCase = true) }
-        } else {
-            defaultActive
-        }
-        if (appCliAccount != null) {
-            list.add(appCliAccount)
-        }
-        if (list.isEmpty() && allAccounts.isNotEmpty()) {
-            list.add(allAccounts.first())
-        }
-        return list.distinctBy { it.id }
-    }
+    fun currentHostActiveAccounts(): List<AccountInfo> =
+        hostActiveState.resolveActiveHostAccounts(accountStore)
 
     /**
      * 获取所有需要高频轮询的活跃账号列表（包含宿主正在登录的主账号、会话中账号与接力账号，保持相同的高频刷新周期）
      */
-    fun currentActiveAccounts(): List<AccountInfo> {
-        val list = currentHostActiveAccounts().toMutableList()
-        val hostIds = list.map { it.id }.toSet()
-        val externalServingIds = servingAccountIdsProvider?.invoke().orEmpty()
-        val realtimeActiveIds = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.activeServingAccountIds.value
-        val allServingIds = (externalServingIds + realtimeActiveIds) - hostIds
-        list.addAll(accountStore.currentAccounts().filter { it.id in allServingIds })
-        val backups = backupAccountsProvider?.invoke().orEmpty()
-        list.addAll(backups)
-        return list.distinctBy { it.id }
-    }
+    fun currentActiveAccounts(): List<AccountInfo> = activeAccountsProvider()
 
     fun refreshAllQuotas(isManual: Boolean = false) {
         scope.launch(Dispatchers.IO) {

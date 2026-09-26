@@ -23,6 +23,7 @@ abstract class CheckUnusedTask : DefaultTask() {
         val projectDir = rootDirProp.get().asFile
         val moduleDirs = listOf(
             File(projectDir, "core/model"),
+            File(projectDir, "core/contracts"),
             File(projectDir, "core/runtime"),
             File(projectDir, "core/i18n"),
             File(projectDir, "core/database"),
@@ -231,15 +232,17 @@ abstract class CheckModuleArchitecture : DefaultTask() {
 
 val architectureDependencies = mapOf(
     ":core:model" to emptyList(),
+    ":core:contracts" to listOf(":core:model"),
     ":core:runtime" to listOf(":core:model"),
     ":core:i18n" to listOf(":core:model"),
     ":core:database" to listOf(":core:model", ":core:runtime"),
-    ":engine" to listOf(":core:model", ":core:runtime", ":core:i18n", ":core:database"),
-    ":ui" to listOf(":core:model", ":core:runtime", ":core:i18n", ":engine"),
-    ":desktopApp" to listOf(":core:model", ":core:runtime", ":core:i18n", ":core:database", ":engine", ":ui")
+    ":engine" to listOf(":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":core:database"),
+    ":ui" to listOf(":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":engine"),
+    ":desktopApp" to listOf(":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":core:database", ":engine", ":ui")
 )
 val applicationPackage = "com.yuzhiqiang.antigravity"
 val corePackageOwnership = mapOf(
+    ":core:contracts" to listOf("contracts"),
     ":core:model" to listOf("domain", "doctor.model", "host.model", "proxy.model", "session.domain.model", "update.model", "core.util"),
     ":core:runtime" to listOf("core", "logging"),
     ":core:i18n" to listOf("i18n"),
@@ -259,13 +262,27 @@ subprojects {
                 "com.yuzhiqiang.antigravity.session.ui", "com.yuzhiqiang.antigravity.studio"
         )
         forbiddenImports.set(when (project.path) {
+            ":core:contracts" -> noUi + listOf(
+                "java.io", "java.nio", "java.net", "java.awt", "javax.swing", "io.ktor", "okhttp3",
+                "androidx.room", "org.koin", "com.sun.jna", "co.touchlab",
+                "$applicationPackage.data", "$applicationPackage.services", "$applicationPackage.network",
+                "$applicationPackage.logging", "$applicationPackage.i18n", "$applicationPackage.di",
+                "$applicationPackage.core.platform", "$applicationPackage.core.file",
+                "$applicationPackage.core.lifecycle", "$applicationPackage.core.concurrency"
+            )
             ":core:model" -> noUi + listOf(
                 "java.awt", "javax.swing", "java.nio", "io.ktor", "androidx.room", "org.koin", "co.touchlab",
                 "$applicationPackage.logging", "$applicationPackage.i18n", "$applicationPackage.core.platform",
                 "$applicationPackage.core.file", "$applicationPackage.core.lifecycle", "$applicationPackage.core.concurrency"
             )
             ":core:i18n", ":core:runtime", ":core:database", ":engine" -> noUi
-            ":ui" -> listOf("com.yuzhiqiang.antigravity.proxy.activity.db", "androidx.room")
+            ":ui" -> listOf(
+                "$applicationPackage.contracts.port",
+                "$applicationPackage.services.activity",
+                "com.yuzhiqiang.antigravity.proxy.activity.db", "androidx.room",
+                "$applicationPackage.data.activity.DefaultActivityRepository",
+                "$applicationPackage.data.activity.ManagedActivityRepository"
+            )
             else -> emptyList()
         })
     }
@@ -278,6 +295,23 @@ subprojects {
     }
     tasks.matching { it.name == "check" }.configureEach { dependsOn(moduleCheck) }
     checkArchitecture.configure { dependsOn(moduleCheck) }
+    if (path == ":ui") {
+        val activityCheck = tasks.register<CheckModuleArchitecture>("checkActivityPresentationArchitecture") {
+            group = "verification"
+            sources.from(fileTree("src/main/kotlin") {
+                include("**/ActivityDelegate.kt", "**/ActivityViewModel.kt")
+            })
+            allowedPackages.set(listOf("$applicationPackage.ui.presentation"))
+            allowedProjects.set(emptyList())
+            actualProjects.set(emptyList())
+            forbiddenImports.set(listOf(
+                "$applicationPackage.data", "$applicationPackage.proxy", "$applicationPackage.host",
+                "$applicationPackage.services", "$applicationPackage.network", "$applicationPackage.di",
+                "$applicationPackage.contracts.port", "$applicationPackage.ui.presentation.AppRuntime"
+            ))
+        }
+        moduleCheck.configure { dependsOn(activityCheck) }
+    }
 }
 
 gradle.projectsEvaluated {

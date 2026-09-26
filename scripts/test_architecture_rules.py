@@ -1,5 +1,6 @@
 """Exercise the real Gradle architecture gate without editing project sources."""
 
+import json
 import pathlib
 import subprocess
 import tempfile
@@ -10,7 +11,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 class ArchitectureRulesTest(unittest.TestCase):
-    def run_gate(self, configuration, source=None, package="domain.model", dependency_configuration=None, unknown_module=False):
+    def run_gate(self, configuration, source=None, package="domain.model", dependency_configuration=None, unknown_module=False,
+                 module=":core:model", task="checkModuleArchitecture"):
         with tempfile.TemporaryDirectory(prefix="studio-architecture-") as directory:
             root = pathlib.Path(directory)
             if source is not None:
@@ -27,17 +29,17 @@ class ArchitectureRulesTest(unittest.TestCase):
                 '}\n'
             ) if unknown_module else ""
             dependency = (
-                f'  rootProject.project(":core:model").dependencies.add("{dependency_configuration}", '
+                f'  rootProject.project("{module}").dependencies.add("{dependency_configuration}", '
                 'rootProject.project(":engine"))\n'
             ) if dependency_configuration else ""
             script.write_text(
                 settings + 'gradle.projectsEvaluated {\n' + dependency +
-                '  rootProject.project(":core:model").tasks.named("checkModuleArchitecture") {\n'
+                f'  rootProject.project("{module}").tasks.named("{task}") {{\n'
                 + configuration + '\n  }\n}\n',
                 encoding="utf-8",
             )
             return subprocess.run(
-                [str(ROOT / "gradlew"), ":core:model:checkModuleArchitecture", "--offline",
+                [str(ROOT / "gradlew"), f"{module}:{task}", "--offline",
                  "--no-configuration-cache", "--console=plain", "-I", str(script)],
                 cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120,
             )
@@ -73,6 +75,133 @@ class ArchitectureRulesTest(unittest.TestCase):
     def test_package_directory_mismatch(self):
         result = self.run_gate("", "package com.yuzhiqiang.antigravity.domain.service\nclass Fixture\n")
         self.assert_rejected(result, "does not match directory")
+
+    def test_ui_cannot_import_managed_activity_repository(self):
+        for name in ("ManagedActivityRepository", "DefaultActivityRepository"):
+            with self.subTest(name=name):
+                result = self.run_gate("", "package com.yuzhiqiang.antigravity.domain.model\n"
+                                       f"import com.yuzhiqiang.antigravity.data.activity.{name}\n", module=":ui")
+                self.assert_rejected(result, f"com.yuzhiqiang.antigravity.data.activity.{name}")
+
+    def test_contracts_cannot_depend_on_engine_even_in_tests(self):
+        for configuration in ("implementation", "testImplementation", "runtimeOnly"):
+            with self.subTest(configuration=configuration):
+                result = self.run_gate("", dependency_configuration=configuration, module=":core:contracts")
+                self.assert_rejected(result, "Forbidden project dependency: :engine")
+
+    def test_contracts_cannot_import_technical_or_global_state_types(self):
+        for imported in ("io.ktor.client.HttpClient", "java.io.File",
+                         "com.yuzhiqiang.antigravity.i18n.I18nManager", "org.koin.core.Koin"):
+            with self.subTest(imported=imported):
+                result = self.run_gate("", "package com.yuzhiqiang.antigravity.contracts.app.activity\n"
+                                       f"import {imported}\n", package="contracts.app.activity", module=":core:contracts")
+                self.assert_rejected(result, imported)
+
+    def test_ui_cannot_consume_implementation_ports(self):
+        imported = "com.yuzhiqiang.antigravity.contracts.port.ExamplePort"
+        result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.presentation\n"
+                               f"import {imported}\n", package="ui.presentation", module=":ui")
+        self.assert_rejected(result, imported)
+
+    def test_activity_presentation_cannot_regress_to_engine_imports(self):
+        for imported in ("com.yuzhiqiang.antigravity.data.storage.ConfigStore",
+                         "com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder",
+                         "com.yuzhiqiang.antigravity.services.activity.DefaultActivityService"):
+            with self.subTest(imported=imported):
+                result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.presentation\n"
+                                       f"import {imported}\n", package="ui.presentation", module=":ui",
+                                       task="checkActivityPresentationArchitecture")
+                self.assert_rejected(result, imported)
+
+
+class ResolvedClasspathTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with tempfile.TemporaryDirectory(prefix="studio-classpath-") as directory:
+            script = pathlib.Path(directory) / "classpath.init.gradle"
+            script.write_text('''
+gradle.projectsEvaluated {
+    def targets = [
+        ":core:model": ["runtimeClasspath"],
+        ":core:contracts": ["runtimeClasspath"],
+        ":engine": ["runtimeClasspath", "testRuntimeClasspath"],
+        ":ui": ["compileClasspath"],
+        ":desktopApp": ["runtimeClasspath"]
+    ]
+    targets.each { path, names ->
+        def owner = rootProject.project(path)
+        owner.tasks.register("architectureClasspathSnapshot") {
+            doLast {
+                def snapshot = [:]
+                names.each { name ->
+                    def configuration = owner.configurations.getByName(name)
+                    def resolution = configuration.incoming.resolutionResult
+                    resolution.allDependencies.each { dependency ->
+                        if (dependency instanceof org.gradle.api.artifacts.result.UnresolvedDependencyResult) {
+                            throw new GradleException("Unresolved dependency in ${path}:${name}", dependency.failure)
+                        }
+                    }
+                    snapshot[path + ":" + name] = resolution.allComponents.collect { component ->
+                        def id = component.id
+                        id instanceof org.gradle.api.artifacts.component.ProjectComponentIdentifier
+                            ? "project " + id.projectPath : id.displayName
+                    }.sort()
+                }
+                println("ARCHITECTURE_CLASSPATH=" + groovy.json.JsonOutput.toJson(snapshot))
+            }
+        }
+    }
+}
+''', encoding="utf-8")
+            result = subprocess.run(
+                [str(ROOT / "gradlew"), "architectureClasspathSnapshot", "--offline",
+                 "--no-configuration-cache", "--console=plain", "-I", str(script)],
+                cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120,
+            )
+            if result.returncode != 0:
+                raise AssertionError(result.stdout)
+            prefix = "ARCHITECTURE_CLASSPATH="
+            cls.classpaths = {}
+            for line in result.stdout.splitlines():
+                if line.startswith(prefix):
+                    cls.classpaths.update(json.loads(line[len(prefix):]))
+
+    def test_model_only_has_value_and_serialization_libraries(self):
+        components = self.classpaths[":core:model:runtimeClasspath"]
+        self.assertIn("project :core:model", components)
+        allowed = ("project :core:model", "org.jetbrains.kotlin:kotlin-stdlib:",
+                   "org.jetbrains:annotations:", "org.jetbrains.kotlinx:kotlinx-serialization-")
+        self.assertEqual([], [item for item in components if not item.startswith(allowed)])
+
+    def test_ui_cannot_compile_against_database_implementation(self):
+        components = self.classpaths[":ui:compileClasspath"]
+        self.assertIn("project :engine", components)
+        self.assertEqual([], [item for item in components if item.startswith(
+            ("project :core:database", "androidx.room:", "androidx.sqlite:"))])
+
+    def test_contracts_only_expose_model_and_coroutine_libraries(self):
+        components = self.classpaths[":core:contracts:runtimeClasspath"]
+        self.assertIn("project :core:model", components)
+        self.assertTrue(any(item.startswith("org.jetbrains.kotlinx:kotlinx-coroutines-core") for item in components))
+        allowed = ("project :core:contracts", "project :core:model", "org.jetbrains.kotlin:kotlin-stdlib:",
+                   "org.jetbrains:annotations:", "org.jetbrains.kotlinx:kotlinx-serialization-",
+                   "org.jetbrains.kotlinx:kotlinx-coroutines-")
+        self.assertEqual([], [item for item in components if not item.startswith(allowed)])
+
+    def test_engine_production_does_not_pull_ui_or_test_only_clients(self):
+        components = self.classpaths[":engine:runtimeClasspath"]
+        forbidden = ("project :ui", "project :desktopApp", "org.jetbrains.compose.", "androidx.compose.",
+                     "io.ktor:ktor-client-cio", "io.ktor:ktor-client-logging",
+                     "io.ktor:ktor-server-cors", "io.ktor:ktor-server-content-negotiation")
+        self.assertEqual([], [item for item in components if item.startswith(forbidden)])
+
+    def test_engine_tests_retain_cio_client(self):
+        self.assertTrue(any(item.startswith("io.ktor:ktor-client-cio-jvm:")
+                            for item in self.classpaths[":engine:testRuntimeClasspath"]))
+
+    def test_desktop_retains_runtime_logging_backend(self):
+        self.assertTrue(any(item.startswith("org.slf4j:slf4j-nop:")
+                            for item in self.classpaths[":desktopApp:runtimeClasspath"]))
 
 
 if __name__ == "__main__":

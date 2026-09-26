@@ -1,0 +1,15 @@
+package com.yuzhiqiang.antigravity.contracts.app.activity
+
+import com.yuzhiqiang.antigravity.domain.model.AppConfig
+import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
+import kotlinx.coroutines.flow.StateFlow
+
+/** Activity-page capabilities sharing the application's existing log state. */
+interface ActivityService : ActivityRepository {
+    val config: StateFlow<AppConfig>
+    val officialModels: StateFlow<List<OfficialCatalogModel>>
+    /** Stable maximum number of records retained in liveLogs; larger pages query history. */
+    val liveLogCapacity: Int
+
+    suspend fun setAutoScroll(enabled: Boolean)
+}

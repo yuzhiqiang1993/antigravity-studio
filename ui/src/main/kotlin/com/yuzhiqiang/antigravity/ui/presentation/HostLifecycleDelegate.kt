@@ -89,7 +89,7 @@ class HostLifecycleDelegate(
 
     val hostVersionUpdates = com.yuzhiqiang.antigravity.host.version.HostVersionChecker.versionUpdates
 
-    private val inspector = HostStatusInspector(configStore, proxyServer)
+    private val inspector = HostStatusInspector()
     private val operations = HostProcessOperations(configStore)
 
     private val lifecycleManager = HostLifecycleManager(
@@ -110,7 +110,9 @@ class HostLifecycleDelegate(
             _refreshingHostKeys.value = _refreshingHostKeys.value + hostKey
             val minDelayJob = launch { kotlinx.coroutines.delay(400L) }
             try {
-                val status = inspector.inspectSingle(hostKey, actualPort)
+                val status = inspector.inspectSingle(
+                    hostKey, actualPort, proxyServer.isRunning.value, configStore.currentConfig.customHostPaths
+                )
                 when (hostKey) {
                     "ide" -> _ideDetailedStatus.value = status
                     "app" -> _appDetailedStatus.value = status
@@ -142,7 +144,9 @@ class HostLifecycleDelegate(
 
     fun refreshHostStatus(actualPort: Int, forceVersionCheck: Boolean = false) {
         scope.launch(Dispatchers.IO) {
-            val result = inspector.inspectAll(actualPort)
+            val result = inspector.inspectAll(
+                actualPort, proxyServer.isRunning.value, configStore.currentConfig.customHostPaths
+            )
 
             // 原子化统一提交，消除多重异步时差导致的 UI 频繁重组与动画闪烁
             _ideDetailedStatus.value = result.ideStatus

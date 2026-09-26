@@ -12,6 +12,9 @@ import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
+import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
+import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -29,6 +32,12 @@ class AccountPoolRelayStrategyTest {
     private lateinit var accountStore: AccountStore
     private lateinit var configStore: ConfigStore
     private lateinit var poolManager: AccountPoolManager
+    private val quotaSnapshotsFlow = MutableStateFlow<Map<String, AccountQuotaSnapshot>>(emptyMap())
+    private val hostActiveState = HostActiveStateHolder()
+
+    private var AccountPoolManager.quotasProvider: () -> Map<String, AccountQuotaSnapshot>
+        get() = { quotaSnapshotsFlow.value }
+        set(value) { quotaSnapshotsFlow.value = value() }
 
     private val hostAccount = AccountInfo(
         id = "acc_host",
@@ -63,16 +72,24 @@ class AccountPoolRelayStrategyTest {
             accountStore.upsertAccount(backup1)
             accountStore.upsertAccount(backup2)
 
+            hostActiveState.updateIdeActiveEmail(hostAccount.email)
+            quotaSnapshotsFlow.value = emptyMap()
+
             poolManager = AccountPoolManager(
                 accountStore = accountStore,
-                configStore = configStore
+                configStore = configStore,
+                googleAuthService = GoogleAuthService(),
+                quotaSnapshots = quotaSnapshotsFlow,
+                hostActiveState = hostActiveState
             )
-            poolManager.activeHostAccountsProvider = { listOf(hostAccount) }
         }
     }
 
     @After
     fun tearDown() {
+        runBlocking {
+            poolManager.closeAndJoin()
+        }
         tempDir.deleteRecursively()
     }
 

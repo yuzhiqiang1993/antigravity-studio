@@ -9,10 +9,11 @@ import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
+import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
 import com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator
 import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
-import com.yuzhiqiang.antigravity.services.quota.QuotaFetchService
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
+import com.yuzhiqiang.antigravity.services.quota.AccountQuotaRuntime
 import com.yuzhiqiang.antigravity.services.events.HostEvent
 import com.yuzhiqiang.antigravity.services.events.HostEventHub
 import com.yuzhiqiang.antigravity.services.events.HostFileWatcher
@@ -33,11 +34,14 @@ class AppRuntime(
     val googleAuthService: GoogleAuthService,
     val accountPoolManager: AccountPoolManager,
     val proxyServer: LocalProxyServer,
-    val quotaFetchService: QuotaFetchService,
+    val quotaPoller: QuotaPoller,
+    val accountQuotaRuntime: AccountQuotaRuntime,
+    val hostActiveState: HostActiveStateHolder,
     val usageRepository: UsageRepository,
     val sessionRepository: SessionRepository,
-    val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
-    val activityRepository: com.yuzhiqiang.antigravity.data.activity.ActivityRepository = com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository(scope)
+    val activityRepository: com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository,
+    val activityService: com.yuzhiqiang.antigravity.contracts.app.activity.ActivityService,
+    val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 ) : AutoCloseable {
 
     private var started = false
@@ -53,27 +57,17 @@ class AppRuntime(
         googleAuthService = googleAuthService
     )
     val tokenRenewalManager = TokenRenewalManager(accountStore, googleAuthService, scope)
-    val quotaPoller = QuotaPoller(quotaFetchService, scope, configStore.configFile.parentFile) { snapshot ->
-        val acc = accountStore.currentAccounts().firstOrNull { it.id == snapshot.accountId }
-        if (acc != null && acc.profile.tier != snapshot.tier && snapshot.tier != com.yuzhiqiang.antigravity.domain.model.account.AccountTier.FREE) {
-            val updated = acc.copy(profile = acc.profile.copy(tier = snapshot.tier))
-            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                accountStore.upsertAccount(updated)
-            }
-        }
-    }
 
-    val activityDelegate = ActivityDelegate(scope, configStore, activityRepository)
+    val activityDelegate = ActivityDelegate(scope, activityService)
     val updateDelegate = UpdateDelegate(scope, configStore)
-    private val _appCliActiveEmail = MutableStateFlow<String?>(null)
-    val appCliActiveEmail: StateFlow<String?> = _appCliActiveEmail.asStateFlow()
+
+    val appCliActiveEmail: StateFlow<String?> get() = hostActiveState.appCliActiveEmail
 
     // App 与 CLI 共用同一运行态账号来源，保留现有公开访问入口。
     val appActiveEmail: StateFlow<String?> get() = appCliActiveEmail
     val cliActiveEmail: StateFlow<String?> get() = appCliActiveEmail
 
-    private val _ideActiveEmail = MutableStateFlow<String?>(null)
-    val ideActiveEmail: StateFlow<String?> = _ideActiveEmail.asStateFlow()
+    val ideActiveEmail: StateFlow<String?> get() = hostActiveState.ideActiveEmail
 
     private val _isAccountSwitching = MutableStateFlow(false)
     val isAccountSwitching: StateFlow<Boolean> = _isAccountSwitching.asStateFlow()
@@ -134,20 +128,13 @@ class AppRuntime(
         hotSwitchCoordinator = hotSwitchCoordinator,
         tokenRenewalManager = tokenRenewalManager,
         quotaPoller = quotaPoller,
-        appCliActiveEmailFlow = _appCliActiveEmail,
-        ideActiveEmailFlow = _ideActiveEmail,
+        hostActiveState = hostActiveState,
         isAccountSwitchingFlow = _isAccountSwitching,
         isOAuthAuthorizingFlow = _isOAuthAuthorizing,
         oauthAuthUrlFlow = _oauthAuthUrl,
         onRefreshHostStatus = { hostDelegate.refreshHostStatus(actualProxyPort.value) },
         onFetchOfficialModels = providerModelDelegate::fetchOfficialModels,
-        servingAccountIdsProvider = {
-            val hostServing = accountPoolManager.hostServingAccounts.value.values.toSet()
-            val sessionServing = accountPoolManager.sessionServingAccounts.value.values.toSet()
-            val activeServing = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.activeServingAccountIds.value
-            hostServing + sessionServing + activeServing
-        },
-        backupAccountsProvider = { accountPoolManager.getTopRelayBackupAccounts(modelId = "gemini") }
+        activeAccountsProvider = accountQuotaRuntime::currentActiveAccounts
     )
 
     val sessionDelegate = SessionDelegate(
@@ -155,12 +142,6 @@ class AppRuntime(
         sessionRepository = sessionRepository,
         dispatchers = DefaultAppDispatchers()
     )
-    init {
-        accountPoolManager.quotasProvider = { quotaPoller.quotaSnapshots.value }
-        accountPoolManager.activeHostAccountsProvider = { accountDelegate.currentHostActiveAccounts() }
-        accountPoolManager.ideActiveEmailProvider = { _ideActiveEmail.value }
-        accountPoolManager.appCliActiveEmailProvider = { _appCliActiveEmail.value }
-    }
 
     @Synchronized
     fun start(onCheckForUpdates: suspend () -> Unit, onShowOnboarding: () -> Unit) {
@@ -178,13 +159,7 @@ class AppRuntime(
                     accountDelegate.startHostAccountDetectionLoop()
                 },
                 startTokenRenewal = { tokenRenewalManager.start() },
-                startQuotaPolling = {
-                    quotaPoller.start(
-                        accountsProvider = { accountStore.currentAccounts() },
-                        activeAccountsProvider = { accountDelegate.currentActiveAccounts() },
-                        configProvider = { configStore.currentConfig }
-                    )
-                },
+                startQuotaPolling = accountQuotaRuntime::start,
                 startProxy = { proxyServer.start(configStore.currentConfig.proxyPort).getOrThrow() },
                 refreshHostStatus = { hostDelegate.refreshHostStatus(actualProxyPort.value) },
                 fetchOfficialModels = { providerModelDelegate.fetchOfficialModels().join() },
@@ -201,18 +176,6 @@ class AppRuntime(
             onShowOnboarding = onShowOnboarding,
             activityRepository = activityRepository
         )
-        scope.launch {
-            accountPoolManager.relayEvents.collect { event ->
-                // 静默透明容灾：发生切号或接力时，前台不弹出侵入式警告横幅打扰用户，仅立即对新备用号与活跃账号刷新一次配额
-                quotaPoller.refreshActiveAccountsNow()
-            }
-        }
-        // 监听配额变化：当主账号有额度或恢复额度时，及时解除接力并将状态调整为待命中
-        scope.launch {
-            quotaPoller.quotaSnapshots.collect {
-                accountPoolManager.checkAndRestoreHostRelay()
-            }
-        }
         bootstrapper.bootstrap()
     }
 
@@ -304,7 +267,6 @@ class AppRuntime(
         if (closed) return
         closed = true
         tokenRenewalManager.stop()
-        quotaPoller.stop()
         scope.cancel()
     }
 }

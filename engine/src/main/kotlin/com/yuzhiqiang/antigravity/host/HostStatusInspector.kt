@@ -1,12 +1,10 @@
 package com.yuzhiqiang.antigravity.host
 
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.host.app.AppHostManager
 import com.yuzhiqiang.antigravity.host.cli.CliHostManager
 import com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager
 import com.yuzhiqiang.antigravity.host.ide.IdeHostManager
 import com.yuzhiqiang.antigravity.host.model.HostDetailedStatus
-import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.services.events.HostProcessWatcher
 
 /**
@@ -23,14 +21,13 @@ data class HostInspectionResult(
  * 宿主探针状态监测器。
  * 负责与各宿主管理层交互，探测进程状态、反代注入状态及版本信息。
  */
-class HostStatusInspector(
-    private val configStore: ConfigStore,
-    private val proxyServer: LocalProxyServer
-) {
-    fun inspectSingle(hostKey: String, actualPort: Int): HostDetailedStatus {
-        val hostPaths = configStore.currentConfig.customHostPaths
-        val isProxyRunning = proxyServer.isRunning.value
-
+class HostStatusInspector {
+    fun inspectSingle(
+        hostKey: String,
+        actualPort: Int,
+        isProxyRunning: Boolean,
+        hostPaths: Map<String, String?>
+    ): HostDetailedStatus {
         return when (hostKey) {
             "ide" -> {
                 val status = IdeHostManager.inspect(actualPort, isProxyRunning, hostPaths["ide"])
@@ -67,10 +64,7 @@ class HostStatusInspector(
         }
     }
 
-    fun inspectAll(actualPort: Int): HostInspectionResult {
-        val hostPaths = configStore.currentConfig.customHostPaths
-        val isProxyRunning = proxyServer.isRunning.value
-
+    fun inspectAll(actualPort: Int, isProxyRunning: Boolean, hostPaths: Map<String, String?>): HostInspectionResult {
         val ideStatus = IdeHostManager.inspect(actualPort, isProxyRunning, hostPaths["ide"])
         val appStatus = AppHostManager.inspect(actualPort, isProxyRunning, hostPaths["app"])
         val cliStatus = CliHostManager.inspect(actualPort, isProxyRunning, hostPaths["cli"])

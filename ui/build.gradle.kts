@@ -15,6 +15,7 @@ compose.resources {
 }
 
 dependencies {
+    implementation(project(":core:contracts"))
     implementation(project(":core:model"))
     implementation(project(":core:runtime"))
     implementation(project(":core:i18n"))
