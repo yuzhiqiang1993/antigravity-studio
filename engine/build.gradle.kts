@@ -13,7 +13,7 @@ dependencies {
     implementation(project(":core:runtime"))
     implementation(project(":core:network"))
     implementation(project(":core:i18n"))
-    implementation(project(":core:database"))
+    implementation(project(":data"))
 
     // Coroutines & Serialization
     implementation(libs.kotlinx.coroutines.core)

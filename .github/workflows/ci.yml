@@ -5,6 +5,7 @@ on:
     branches: [ main ]
     paths:
       - 'core/**'
+      - 'data/**'
       - 'engine/**'
       - 'ui/**'
       - 'desktopApp/**'
@@ -19,6 +20,7 @@ on:
     branches: [ main ]
     paths:
       - 'core/**'
+      - 'data/**'
       - 'engine/**'
       - 'ui/**'
       - 'desktopApp/**'

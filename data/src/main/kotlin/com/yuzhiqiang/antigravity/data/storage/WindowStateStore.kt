@@ -13,7 +13,7 @@ import java.nio.file.Files
 
 /**
  * 桌面窗口几何状态（尺寸、坐标、最大化）的独立持久化存储器。
- * 与全局 [ConfigStore] 完全剥离，窗口拖拽与尺寸调整不再触发业务配置刷新与模型表重算。
+ * 与全局 ConfigStore 完全剥离，窗口拖拽与尺寸调整不再触发业务配置刷新与模型表重算。
  */
 class WindowStateStore(
     private val customRootDir: File? = null,

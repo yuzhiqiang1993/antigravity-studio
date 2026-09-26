@@ -48,6 +48,22 @@ class ArchitectureRulesTest(unittest.TestCase):
         self.assertNotEqual(0, result.returncode, result.stdout)
         self.assertIn(diagnostic, result.stdout)
 
+    def test_data_cannot_depend_on_engine(self):
+        for configuration in ("implementation", "testImplementation", "runtimeOnly"):
+            with self.subTest(configuration=configuration):
+                result = self.run_gate("", module=":data", dependency_configuration=configuration)
+                self.assert_rejected(result, "Forbidden project dependency: :engine")
+
+    def test_data_cannot_import_orchestration_or_proxy_runtime(self):
+        for imported in ("com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator",
+                         "com.yuzhiqiang.antigravity.host.app.AppHostManager",
+                         "com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder",
+                         "com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer"):
+            with self.subTest(imported=imported):
+                result = self.run_gate("", "package com.yuzhiqiang.antigravity.data.storage\n"
+                                       f"import {imported}\n", package="data.storage", module=":data")
+                self.assert_rejected(result, imported)
+
     def test_network_cannot_depend_on_engine(self):
         for configuration in ("implementation", "testImplementation"):
             with self.subTest(configuration=configuration):
@@ -281,6 +297,7 @@ gradle.projectsEvaluated {
         ":core:model": ["runtimeClasspath"],
         ":core:contracts": ["runtimeClasspath"],
         ":core:network": ["runtimeClasspath"],
+        ":data": ["runtimeClasspath"],
         ":engine": ["runtimeClasspath", "testRuntimeClasspath"],
         ":ui": ["compileClasspath"],
         ":desktopApp": ["runtimeClasspath"]
@@ -334,7 +351,7 @@ gradle.projectsEvaluated {
         components = self.classpaths[":ui:compileClasspath"]
         self.assertIn("project :engine", components)
         self.assertEqual([], [item for item in components if item.startswith(
-            ("project :core:database", "androidx.room:", "androidx.sqlite:"))])
+            ("project :data", "androidx.room:", "androidx.sqlite:"))])
 
     def test_contracts_only_expose_model_and_coroutine_libraries(self):
         components = self.classpaths[":core:contracts:runtimeClasspath"]
@@ -354,6 +371,13 @@ gradle.projectsEvaluated {
         self.assertEqual(["project :core:model", "project :core:network"], projects)
         forbidden = ("androidx.room:", "io.ktor:ktor-server-", "io.insert-koin:", "androidx.compose.")
         self.assertEqual([], [item for item in components if item.startswith(forbidden)])
+
+    def test_data_only_depends_on_foundations(self):
+        components = self.classpaths[":data:runtimeClasspath"]
+        projects = [item for item in components if item.startswith("project ")]
+        self.assertEqual(["project :core:model", "project :core:runtime", "project :data"], projects)
+        self.assertFalse(any(item.startswith(("io.ktor:ktor-server-", "androidx.compose."))
+                             for item in components))
 
     def test_engine_production_does_not_pull_ui_or_test_only_clients(self):
         components = self.classpaths[":engine:runtimeClasspath"]
