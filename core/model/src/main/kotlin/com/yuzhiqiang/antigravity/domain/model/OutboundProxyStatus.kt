@@ -25,3 +25,10 @@ data class OutboundProxyTestResult(
     val fellBackToDirect: Boolean = false,
     val error: String? = null
 )
+
+data class ProviderConnectionTestResult(
+    val success: Boolean,
+    val latencyMs: Long = 0,
+    val statusCode: Int = 0,
+    val error: String? = null
+)

@@ -1,10 +1,11 @@
 package com.yuzhiqiang.antigravity.services.account
 
+import com.yuzhiqiang.antigravity.contracts.port.ClaudeScreeningPort
+import com.yuzhiqiang.antigravity.contracts.port.ClaudeTestExecutor
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
 import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
-import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
@@ -24,16 +25,28 @@ class ClaudeScreeningServiceTest {
     private fun createService(
         store: AccountStore,
         testExecutor: ClaudeTestExecutor? = null,
-        officialModelsFlow: kotlinx.coroutines.flow.StateFlow<List<OfficialCatalogModel>> = OfficialCatalogProbe.officialModelsFlow,
+        officialModelsFlow: kotlinx.coroutines.flow.StateFlow<List<OfficialCatalogModel>> = MutableStateFlow(testClaudeModels.map {
+            OfficialCatalogModel(catalogModelId = it.id, displayName = it.displayName, providerVendor = "MODEL_PROVIDER_ANTHROPIC")
+        }),
         catalogFetch: suspend (AccountInfo) -> Result<List<OfficialCatalogModel>> =
             { error("Test must not fetch the live official catalog") },
         dispatcher: CoroutineDispatcher = Dispatchers.IO
-    ): ClaudeScreeningService = ClaudeScreeningService(
-        store, googleAuthService = auth, testExecutor = testExecutor, officialModelsFlow = officialModelsFlow,
-        projectIdResolver = { _, _ -> "test-project" },
-        fetchCatalog = catalogFetch,
-        dispatcher = dispatcher
-    ).also { services += it }
+    ): ClaudeScreeningService {
+        val fakePort = object : ClaudeScreeningPort {
+            override val officialModelsFlow = officialModelsFlow
+            override val lastParsedModels: List<OfficialCatalogModel> get() = officialModelsFlow.value
+            override val testExecutor: ClaudeTestExecutor = testExecutor ?: ClaudeTestExecutor { _, _, _, _, _, _ -> Result.success(Unit) }
+            override suspend fun fetchOfficialModels(account: AccountInfo, tokenRefreshCallback: suspend (String) -> Result<String>): Result<List<OfficialCatalogModel>> =
+                catalogFetch(account)
+            override suspend fun resolveProjectId(account: AccountInfo, token: String): String = "test-project"
+        }
+        return ClaudeScreeningService(
+            accountStore = store,
+            googleAuthService = auth,
+            screeningPort = fakePort,
+            dispatcher = dispatcher
+        ).also { services += it }
+    }
 
     private val testClaudeModels = listOf(
         ClaudeModelOption(
@@ -78,34 +91,17 @@ class ClaudeScreeningServiceTest {
         accountStore.upsertAccount(account2)
         accountStore.upsertAccount(account3)
 
-        val catalogJson = """
-        {
-          "response": {
-            "models": {
-              "claude-3-5-sonnet": {
-                "model": "claude-sonnet-4-6",
-                "displayName": "Claude 3.5 Sonnet",
-                "modelProvider": "MODEL_PROVIDER_ANTHROPIC"
-              },
-              "claude-3-7-sonnet": {
-                "model": "claude-sonnet-4-6",
-                "displayName": "Claude 3.7 Sonnet",
-                "modelProvider": "MODEL_PROVIDER_ANTHROPIC"
-              }
-            }
-          }
-        }
-        """.trimIndent()
-        OfficialCatalogProbe.setRawOfficialCatalog(catalogJson)
-
-        service = createService(accountStore)
+        val defaultModels = listOf(
+            OfficialCatalogModel(catalogModelId = "claude-3-5-sonnet", displayName = "Claude 3.5 Sonnet", providerVendor = "MODEL_PROVIDER_ANTHROPIC"),
+            OfficialCatalogModel(catalogModelId = "claude-3-7-sonnet", displayName = "Claude 3.7 Sonnet", providerVendor = "MODEL_PROVIDER_ANTHROPIC")
+        )
+        service = createService(accountStore, officialModelsFlow = MutableStateFlow(defaultModels))
     }
 
     @After
     fun tearDown() = runBlocking {
         services.forEach { it.closeAndJoin() }
         auth.close()
-        OfficialCatalogProbe.clearRawOfficialCatalog()
         tempDir.deleteRecursively()
         Unit
     }
@@ -505,13 +501,6 @@ class ClaudeScreeningServiceTest {
     }
 
     @Test
-    fun testEndpointPriorityPrioritizesDaily() {
-        val endpoints = ClaudeScreeningService.getEndpoints()
-        assertTrue(endpoints.isNotEmpty())
-        assertTrue(endpoints.first().contains("daily-cloudcode-pa.googleapis.com"))
-    }
-
-    @Test
     fun testDynamicOfficialModelsFlowBinding() {
         val flow = MutableStateFlow<List<OfficialCatalogModel>>(emptyList())
         val dynamicService = createService(accountStore, officialModelsFlow = flow)
@@ -555,101 +544,6 @@ class ClaudeScreeningServiceTest {
         )
         assertTrue(res.isFailure)
         assertTrue(res.exceptionOrNull()?.message?.contains("未从官方模型探针获取到 Claude 族模型") == true)
-    }
-
-    @Test
-    fun testIsValidClaudeResponse() {
-        // 1. 标准 JSON Array
-        val validJsonArray = """[{"candidates":[{"content":{"parts":[{"text":"Hello from Claude"}]}}]}]"""
-        assertTrue(service.isValidClaudeResponse(validJsonArray))
-
-        // 2. 标准 JSON Object
-        val validJsonObject = """{"candidates":[{"content":{"parts":[{"text":"Hi"}]}}]}"""
-        assertTrue(service.isValidClaudeResponse(validJsonObject))
-
-        // 3. SSE 流式协议格式
-        val validSse = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Stream chunk\"}]}}]}\n\ndata: [DONE]\n"
-        assertTrue(service.isValidClaudeResponse(validSse))
-
-        // 4. 空候选集或空内容
-        val emptyCandidates = """{"candidates":[]}"""
-        assertFalse(service.isValidClaudeResponse(emptyCandidates))
-
-        val emptyParts = """{"candidates":[{"content":{"parts":[{"text":""}]}}]}"""
-        assertFalse(service.isValidClaudeResponse(emptyParts))
-
-        // 5. 纯错误响应
-        val errorResponse = """{"error":{"code":403,"message":"Permission Denied"}}"""
-        assertFalse(service.isValidClaudeResponse(errorResponse))
-
-        // 6. 空白文本
-        assertFalse(service.isValidClaudeResponse(""))
-        assertFalse(service.isValidClaudeResponse("   "))
-
-        // 7. 官方 CloudCode PA 真实嵌套格式：外层包含 response 容器与 Thinking 模型的空 text 首包
-        val officialThinkingResponse = """
-            [
-              {
-                "response": {
-                  "candidates": [
-                    {
-                      "content": {
-                        "role": "model",
-                        "parts": [
-                          {
-                            "text": ""
-                          }
-                        ]
-                      }
-                    }
-                  ],
-                  "usageMetadata": {
-                    "promptTokenCount": 8,
-                    "candidatesTokenCount": 2,
-                    "totalTokenCount": 10
-                  }
-                }
-              },
-              {
-                "response": {
-                  "candidates": [
-                    {
-                      "content": {
-                        "role": "model",
-                        "parts": [
-                          {
-                            "text": "Pong!"
-                          }
-                        ]
-                      }
-                    }
-                  ]
-                }
-              }
-            ]
-        """.trimIndent()
-        assertTrue(service.isValidClaudeResponse(officialThinkingResponse))
-
-        // 8. 官方流式纯 usageMetadata 或含有 thought 字段
-        val officialThoughtResponse = """
-            {
-              "response": {
-                "candidates": [
-                  {
-                    "content": {
-                      "role": "model",
-                      "parts": [
-                        {
-                          "thought": "Thinking about response..."
-                        }
-                      ]
-                    }
-                  }
-                ]
-              }
-            }
-        """.trimIndent()
-        assertTrue(service.isValidClaudeResponse(officialThoughtResponse))
     }
 
     @Test

@@ -1,35 +1,29 @@
 package com.yuzhiqiang.antigravity.doctor.engine
 
 import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
-import kotlinx.coroutines.CancellationException
 import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
+import com.yuzhiqiang.antigravity.contracts.port.DoctorNetworkPort
+import com.yuzhiqiang.antigravity.contracts.port.DoctorProxyPort
+import com.yuzhiqiang.antigravity.contracts.port.HostOperations
+import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
 import com.yuzhiqiang.antigravity.doctor.model.*
 import com.yuzhiqiang.antigravity.domain.model.CompressionPolicyTargetType
 import com.yuzhiqiang.antigravity.domain.model.Provider
 import com.yuzhiqiang.antigravity.domain.model.ProviderModelBinding
-import com.yuzhiqiang.antigravity.host.app.AppHostManager
-import com.yuzhiqiang.antigravity.host.cli.CliHostManager
-import com.yuzhiqiang.antigravity.host.ide.IdeHostManager
-import com.yuzhiqiang.antigravity.network.ConnectionTester
-import com.yuzhiqiang.antigravity.proxy.adapters.AdapterFactory
-import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
-import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.withContext
-import java.net.InetSocketAddress
-import java.net.Socket
+import com.yuzhiqiang.antigravity.host.model.*
+import kotlinx.coroutines.*
 
 class DoctorEngine(
     private val configStore: ConfigRepository,
-    private val proxyServer: LocalProxyServer
+    private val hostOperations: HostOperations,
+    private val proxyPort: DoctorProxyPort,
+    private val networkPort: DoctorNetworkPort
 ) : DoctorService {
     override suspend fun diagnose(): DoctorReport = withContext(Dispatchers.IO) {
         val s = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
         val config = configStore.currentConfig
-        val actualPort = if (proxyServer.isRunning.value) proxyServer.actualPort.value else config.proxyPort
-        val isProxyRunning = proxyServer.isRunning.value
+        val isProxyRunning = proxyPort.isRunning.value
+        val actualPort = if (isProxyRunning) proxyPort.actualPort.value else config.proxyPort
 
         coroutineScope {
             val proxyDeferred = async { runCatchingCancellable { checkProxy(s, actualPort, isProxyRunning) }.getOrElse { emptyList() } }
@@ -39,7 +33,6 @@ class DoctorEngine(
 
             val items = proxyDeferred.await() + networkDeferred.await() + providerDeferred.await() + hostDeferred.await()
 
-            // 计算总体健康度
             val overallStatus = when {
                 items.any { it.status == DoctorCheckStatus.FAILED } -> DoctorCheckStatus.FAILED
                 items.any { it.status == DoctorCheckStatus.WARNING } -> DoctorCheckStatus.WARNING
@@ -73,15 +66,7 @@ class DoctorEngine(
                 )
             )
         } else {
-            // 测试 TCP 端口连通性
-            val isTcpConnectable = try {
-                Socket().use { socket ->
-                    socket.connect(InetSocketAddress("127.0.0.1", actualPort), 1500)
-                    true
-                }
-            } catch (_: Exception) {
-                false
-            }
+            val isTcpConnectable = proxyPort.isTcpConnectable(actualPort)
 
             if (isTcpConnectable) {
                 items.add(
@@ -117,8 +102,8 @@ class DoctorEngine(
     ): List<DoctorCheckItem> {
         val items = mutableListOf<DoctorCheckItem>()
         val outboundConfig = config.outboundProxy
-        val inspection = com.yuzhiqiang.antigravity.network.PlatformNetworkConfig.inspectOutboundProxy(outboundConfig, uri = java.net.URI("https://daily-cloudcode-pa.googleapis.com"))
-        val networkResult = ConnectionTester.testOutboundProxy(outboundConfig)
+        val inspection = networkPort.inspectOutboundProxy(outboundConfig)
+        val networkResult = networkPort.testOutboundProxy(outboundConfig)
 
         val modeLabel = when (outboundConfig.mode) {
             com.yuzhiqiang.antigravity.domain.model.OutboundProxyMode.AUTO -> s.settingsOutboundAuto
@@ -250,12 +235,7 @@ class DoctorEngine(
         isProxyRunning: Boolean
     ): List<DoctorCheckItem> {
         val items = mutableListOf<DoctorCheckItem>()
-        // (1) IDE 诊断
-        val ideStatus = IdeHostManager.inspect(
-            proxyPort = actualPort,
-            isProxyRunning = isProxyRunning,
-            customInstallation = config.customHostPaths["ide"]
-        )
+        val ideStatus = hostOperations.inspect("ide", actualPort, isProxyRunning, config.customHostPaths)
         if (ideStatus.isInstalled) {
             when {
                 ideStatus.needsUpdate -> {
@@ -305,12 +285,7 @@ class DoctorEngine(
             }
         }
 
-        // (2) App 诊断
-        val appStatus = AppHostManager.inspect(
-            proxyPort = actualPort,
-            isProxyRunning = isProxyRunning,
-            customInstallation = config.customHostPaths["app"]
-        )
+        val appStatus = hostOperations.inspect("app", actualPort, isProxyRunning, config.customHostPaths)
         if (appStatus.isInstalled) {
             when {
                 appStatus.needsUpdate -> {
@@ -360,12 +335,7 @@ class DoctorEngine(
             }
         }
 
-        // (3) CLI 诊断
-        val cliStatus = CliHostManager.inspect(
-            proxyPort = actualPort,
-            isProxyRunning = isProxyRunning,
-            customInstallation = config.customHostPaths["cli"]
-        )
+        val cliStatus = hostOperations.inspect("cli", actualPort, isProxyRunning, config.customHostPaths)
         if (cliStatus.isInstalled) {
             when {
                 cliStatus.needsUpdate -> {
@@ -412,12 +382,7 @@ class DoctorEngine(
             }
         }
 
-        // (4) IDE 扩展插件诊断
-        val extensionStatus = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.inspect(
-            proxyPort = actualPort,
-            isProxyRunning = isProxyRunning,
-            customInstallation = config.customHostPaths["extension"]
-        )
+        val extensionStatus = hostOperations.inspect("extension", actualPort, isProxyRunning, config.customHostPaths)
         if (extensionStatus.isInstalled) {
             when {
                 extensionStatus.needsUpdate -> {
@@ -471,8 +436,7 @@ class DoctorEngine(
         items: MutableList<DoctorCheckItem>,
         s: com.yuzhiqiang.antigravity.i18n.Strings
     ) {
-        val adapter = AdapterFactory.getAdapter(provider.protocol)
-        val catalogIds = adapter.fetchModels(provider)
+        val catalogIds = networkPort.fetchProviderModels(provider)
             .map(::normalizeModelReference)
             .toSet()
         if (catalogIds.isNotEmpty()) {
@@ -502,7 +466,7 @@ class DoctorEngine(
             return
         }
 
-        val connection = ConnectionTester.testProvider(provider)
+        val connection = networkPort.testProvider(provider)
         if (connection.success) {
             items += DoctorCheckItem(
                 id = "provider.${provider.id}.catalog_unavailable",
@@ -559,79 +523,77 @@ class DoctorEngine(
     }
 
     override suspend fun autoFix(action: DoctorFixAction): Boolean = withContext(Dispatchers.IO) {
-        val port = if (proxyServer.isRunning.value) {
-            proxyServer.actualPort.value
+        val port = if (proxyPort.isRunning.value) {
+            proxyPort.actualPort.value
         } else {
             configStore.currentConfig.proxyPort
         }
         try {
             when (action) {
                 is DoctorFixAction.StartProxy -> {
-                    proxyServer.start(configStore.currentConfig.proxyPort).isSuccess
+                    proxyPort.start(configStore.currentConfig.proxyPort).isSuccess
                 }
 
                 is DoctorFixAction.RepairIdeSettings -> {
-                    IdeHostManager.enable(port)
+                    hostOperations.setIntegration("ide", true, port, configStore.currentConfig.customHostPaths["ide"]).isSuccess
                 }
 
                 is DoctorFixAction.RepairAppEnvironment -> {
-                    AppHostManager.enable(port, configStore.currentConfig.customHostPaths["app"])
+                    hostOperations.setIntegration("app", true, port, configStore.currentConfig.customHostPaths["app"]).isSuccess
                 }
 
                 is DoctorFixAction.UpdateIdeSettings -> {
-                    val ok = IdeHostManager.enable(port)
-                    if (ok && IdeHostManager.isRunning()) {
-                        IdeHostManager.restart(configStore.currentConfig.customHostPaths["ide"])
+                    val ok = hostOperations.setIntegration("ide", true, port, configStore.currentConfig.customHostPaths["ide"]).isSuccess
+                    if (ok && hostOperations.isRunning("ide", configStore.currentConfig.customHostPaths["ide"])) {
+                        hostOperations.process("ide", HostProcessAction.RESTART, port, configStore.currentConfig.customHostPaths["ide"])
                     }
                     ok
                 }
 
                 is DoctorFixAction.UpdateAppEnvironment -> {
-                    AppHostManager.enable(port, configStore.currentConfig.customHostPaths["app"])
+                    hostOperations.setIntegration("app", true, port, configStore.currentConfig.customHostPaths["app"]).isSuccess
                 }
 
                 is DoctorFixAction.UpdateCliConfig -> {
-                    CliHostManager.enable(port)
+                    hostOperations.setIntegration("cli", true, port, configStore.currentConfig.customHostPaths["cli"]).isSuccess
                 }
 
                 is DoctorFixAction.ResetIdeHostToOfficial -> {
-                    val ok = IdeHostManager.forceReset()
-                    if (ok && IdeHostManager.isRunning()) {
-                        IdeHostManager.restart(configStore.currentConfig.customHostPaths["ide"])
+                    val ok = hostOperations.setIntegration("ide", false, port, configStore.currentConfig.customHostPaths["ide"]).isSuccess
+                    if (ok && hostOperations.isRunning("ide", configStore.currentConfig.customHostPaths["ide"])) {
+                        hostOperations.process("ide", HostProcessAction.RESTART, port, configStore.currentConfig.customHostPaths["ide"])
                     }
                     ok
                 }
 
                 is DoctorFixAction.ResetAppHostToOfficial -> {
-                    AppHostManager.forceReset(configStore.currentConfig.customHostPaths["app"])
+                    hostOperations.setIntegration("app", false, port, configStore.currentConfig.customHostPaths["app"]).isSuccess
                 }
 
                 is DoctorFixAction.ResetCliHostToOfficial -> {
-                    CliHostManager.forceReset()
+                    hostOperations.setIntegration("cli", false, port, configStore.currentConfig.customHostPaths["cli"]).isSuccess
                 }
 
                 is DoctorFixAction.RepairExtensionSettings -> {
-                    com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.enable(port)
+                    hostOperations.setIntegration("extension", true, port, configStore.currentConfig.customHostPaths["extension"]).isSuccess
                 }
 
                 is DoctorFixAction.UpdateExtensionSettings -> {
-                    com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.enable(port)
+                    hostOperations.setIntegration("extension", true, port, configStore.currentConfig.customHostPaths["extension"]).isSuccess
                 }
 
                 is DoctorFixAction.ResetExtensionHostToOfficial -> {
-                    com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.forceReset()
+                    hostOperations.setIntegration("extension", false, port, configStore.currentConfig.customHostPaths["extension"]).isSuccess
                 }
 
                 is DoctorFixAction.RestartIdeHost -> {
-                    IdeHostManager.restart(configStore.currentConfig.customHostPaths["ide"])
+                    hostOperations.process("ide", HostProcessAction.RESTART, port, configStore.currentConfig.customHostPaths["ide"])
                 }
 
                 is DoctorFixAction.RestartAppHost -> {
-                    val configured = com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore
-                        .configuredLaunchEndpoint(com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore.EnvironmentOwner.APP)
-                        .getOrThrow()
-                    if (configured != null && !proxyServer.isRunning.value) false
-                    else AppHostManager.restart(configStore.currentConfig.customHostPaths["app"], port)
+                    val configured = hostOperations.configuredAppLaunchEndpoint().getOrThrow()
+                    if (configured != null && !proxyPort.isRunning.value) false
+                    else hostOperations.process("app", HostProcessAction.RESTART, port, configStore.currentConfig.customHostPaths["app"])
                 }
 
                 is DoctorFixAction.PruneInvalidModels -> {
@@ -639,7 +601,7 @@ class DoctorEngine(
                 }
 
                 is DoctorFixAction.RetestNetwork -> {
-                    ConnectionTester.testOfficialService().success
+                    networkPort.testOfficialService()
                 }
 
                 else -> false

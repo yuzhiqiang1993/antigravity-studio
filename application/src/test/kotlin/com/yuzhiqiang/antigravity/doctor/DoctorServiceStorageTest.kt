@@ -1,11 +1,13 @@
 package com.yuzhiqiang.antigravity.doctor
 
 import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
+import com.yuzhiqiang.antigravity.contracts.port.FakeDoctorNetworkPort
+import com.yuzhiqiang.antigravity.contracts.port.FakeDoctorProxyPort
+import com.yuzhiqiang.antigravity.contracts.port.FakeHostOperations
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.doctor.engine.DoctorEngine
 import com.yuzhiqiang.antigravity.doctor.model.DoctorFixAction
 import com.yuzhiqiang.antigravity.domain.model.*
-import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import kotlinx.coroutines.*
 import java.nio.file.Files
 import kotlin.test.*
@@ -15,7 +17,7 @@ class DoctorServiceStorageTest {
         val root = Files.createTempDirectory("doctor-storage-").toFile()
         val store = ConfigStore(root)
         // Only PruneInvalidModels is exercised. Never diagnose or start the proxy.
-        val service: DoctorService = DoctorEngine(store, LocalProxyServer(store, modelRegistryPort = com.yuzhiqiang.antigravity.contracts.port.FakeModelRegistry()))
+        val service: DoctorService = DoctorEngine(store, FakeHostOperations(), FakeDoctorProxyPort(), FakeDoctorNetworkPort())
         try {
             test(store, service)
         } finally {

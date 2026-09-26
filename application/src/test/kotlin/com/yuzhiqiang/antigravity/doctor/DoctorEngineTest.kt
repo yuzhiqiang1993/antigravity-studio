@@ -1,10 +1,12 @@
 package com.yuzhiqiang.antigravity.doctor
 
+import com.yuzhiqiang.antigravity.contracts.port.FakeDoctorNetworkPort
+import com.yuzhiqiang.antigravity.contracts.port.FakeDoctorProxyPort
+import com.yuzhiqiang.antigravity.contracts.port.FakeHostOperations
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.doctor.engine.DoctorEngine
 import com.yuzhiqiang.antigravity.doctor.model.DoctorCheckCategory
 import com.yuzhiqiang.antigravity.host.HostTestEnvironment
-import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import kotlinx.coroutines.runBlocking
 import kotlin.test.assertEquals
 import kotlin.test.Test
@@ -27,8 +29,7 @@ class DoctorEngineTest {
                     else environment.root.resolve("empty-$it").apply { mkdirs() }.absolutePath
                 })
             }
-            val proxyServer = LocalProxyServer(configStore, modelRegistryPort = com.yuzhiqiang.antigravity.contracts.port.FakeModelRegistry())
-            val doctorEngine = DoctorEngine(configStore, proxyServer)
+            val doctorEngine = DoctorEngine(configStore, FakeHostOperations(), FakeDoctorProxyPort(), FakeDoctorNetworkPort())
 
             val report = doctorEngine.diagnose()
             assertNotNull(report)
@@ -59,8 +60,7 @@ class DoctorEngineTest {
                     providerModelBindings = emptyList()
                 )
             }
-            val proxyServer = LocalProxyServer(configStore, modelRegistryPort = com.yuzhiqiang.antigravity.contracts.port.FakeModelRegistry())
-            val doctorEngine = DoctorEngine(configStore, proxyServer)
+            val doctorEngine = DoctorEngine(configStore, FakeHostOperations(), FakeDoctorProxyPort(), FakeDoctorNetworkPort())
 
             val report = doctorEngine.diagnose()
             val noModelsItem = report.items.find { it.id == "provider.custom_openai.no_models" }

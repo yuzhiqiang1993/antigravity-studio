@@ -227,9 +227,17 @@ val applicationModule = module {
             }
         )
     }
+    single<com.yuzhiqiang.antigravity.contracts.port.ClaudeScreeningPort> {
+        com.yuzhiqiang.antigravity.proxy.screening.DefaultClaudeScreeningPort(
+            clientProvider = com.yuzhiqiang.antigravity.network.AccountHttpClientRegistry::getApiClient
+        )
+    }
     single<com.yuzhiqiang.antigravity.contracts.app.account.ClaudeScreening> {
         com.yuzhiqiang.antigravity.services.account.ClaudeScreeningService(
-            accountStore = get(), googleAuthService = get(), dispatcher = get<AppDispatchers>().io
+            accountStore = get(),
+            googleAuthService = get(),
+            screeningPort = get(),
+            dispatcher = get<AppDispatchers>().io
         ).also { service ->
             AppLifecycle.register(AppCloseable.of("ClaudeScreening", priority = 84) {
                 service.closeAndJoin()
@@ -389,7 +397,20 @@ val applicationModule = module {
             )
         }
     }
-    single { DoctorEngine(get(), get()) }
+    single<com.yuzhiqiang.antigravity.contracts.port.DoctorProxyPort> {
+        com.yuzhiqiang.antigravity.proxy.doctor.DefaultDoctorProxyPort(get())
+    }
+    single<com.yuzhiqiang.antigravity.contracts.port.DoctorNetworkPort> {
+        com.yuzhiqiang.antigravity.proxy.doctor.DefaultDoctorNetworkPort()
+    }
+    single {
+        DoctorEngine(
+            configStore = get(),
+            hostOperations = get(),
+            proxyPort = get(),
+            networkPort = get()
+        )
+    }
     single<DoctorService> { get<DoctorEngine>() }
     single {
         com.yuzhiqiang.antigravity.session.domain.service.title.SessionAiTitleService(
