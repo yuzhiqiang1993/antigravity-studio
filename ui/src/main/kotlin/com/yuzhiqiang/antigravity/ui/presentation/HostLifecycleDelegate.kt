@@ -142,7 +142,6 @@ class HostLifecycleDelegate(
 
     fun refreshHostStatus(actualPort: Int, forceVersionCheck: Boolean = false) {
         scope.launch(Dispatchers.IO) {
-            val isProxyRunning = proxyServer.isRunning.value
             val result = inspector.inspectAll(actualPort)
 
             // 原子化统一提交，消除多重异步时差导致的 UI 频繁重组与动画闪烁
@@ -150,30 +149,6 @@ class HostLifecycleDelegate(
             _appDetailedStatus.value = result.appStatus
             _cliDetailedStatus.value = result.cliStatus
             _extensionDetailedStatus.value = result.extensionStatus
-
-            if (result.appStatus.isRunning && isProxyRunning && result.appStatus.isProxyActive) {
-                val targetEndpoint = "http://127.0.0.1:$actualPort"
-                scope.launch(Dispatchers.IO) {
-                    runCatching {
-                        com.yuzhiqiang.antigravity.host.ipc.LanguageServerRpcNotifier.broadcastCloudCodeUrl(
-                            targetEndpoint,
-                            HostType.APP
-                        )
-                    }
-                }
-            }
-
-            if (result.extensionStatus.isRunning && isProxyRunning && result.extensionStatus.isProxyActive) {
-                val targetEndpoint = "http://127.0.0.1:$actualPort"
-                scope.launch(Dispatchers.IO) {
-                    runCatching {
-                        com.yuzhiqiang.antigravity.host.ipc.LanguageServerRpcNotifier.broadcastCloudCodeUrl(
-                            targetEndpoint,
-                            HostType.EXTENSION
-                        )
-                    }
-                }
-            }
 
             try {
                 val versions = mapOf(

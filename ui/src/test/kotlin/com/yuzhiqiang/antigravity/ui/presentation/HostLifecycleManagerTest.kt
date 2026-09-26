@@ -12,6 +12,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.cancel
+import javax.swing.SwingUtilities
 import java.nio.file.Files
 import kotlin.test.*
 
@@ -25,7 +27,7 @@ class HostLifecycleManagerTest {
         ) -> Unit
     ) = runBlocking {
         val root = Files.createTempDirectory("host-lifecycle-mgr-test-").toFile()
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val configStore = ConfigStore(root)
         val proxyServer = LocalProxyServer(configStore)
         val operations = HostProcessOperations(configStore)
@@ -44,6 +46,7 @@ class HostLifecycleManagerTest {
         try {
             test(manager, operatingKeys, refreshedPorts)
         } finally {
+            scope.cancel()
             root.deleteRecursively()
         }
     }
@@ -54,9 +57,10 @@ class HostLifecycleManagerTest {
         var capturedOperatingKeys: Set<String>? = null
 
         manager.launchHostAction("ide", actualPort = 8321) {
+            assertFalse(SwingUtilities.isEventDispatchThread(), "Blocking host operations must leave the EDT")
             capturedOperatingKeys = operatingKeys.value
             actionExecuted = true
-        }
+        }.join()
 
         assertTrue(actionExecuted)
         assertEquals(setOf("ide"), capturedOperatingKeys)
@@ -76,7 +80,7 @@ class HostLifecycleManagerTest {
         ) {
             executed = true
             true
-        }
+        }.join()
 
         assertTrue(executed)
         assertEquals(listOf(8321), refreshedPorts)

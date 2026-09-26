@@ -10,8 +10,10 @@ import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 宿主生命周期通用调度器：
@@ -38,19 +40,17 @@ class HostLifecycleManager(
         hostKey: String,
         actualPort: Int,
         action: suspend () -> Unit
-    ) {
-        scope.launch {
-            operatingHostKeys.value = operatingHostKeys.value + hostKey
-            try {
-                action()
-                refreshCallback(actualPort)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (e: Exception) {
-                AppLog.w("HostLifecycleManager", e) { "宿主 $hostKey 操作执行失败: ${e.message}" }
-            } finally {
-                operatingHostKeys.value = operatingHostKeys.value - hostKey
-            }
+    ): Job = scope.launch {
+        operatingHostKeys.value = operatingHostKeys.value + hostKey
+        try {
+            withContext(Dispatchers.IO) { action() }
+            refreshCallback(actualPort)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            AppLog.w("HostLifecycleManager", e) { "宿主 $hostKey 操作执行失败: ${e.message}" }
+        } finally {
+            operatingHostKeys.value = operatingHostKeys.value - hostKey
         }
     }
 
@@ -63,16 +63,14 @@ class HostLifecycleManager(
         actualPort: Int,
         actionType: ProcessActionType,
         action: suspend () -> Boolean
-    ) {
-        launchHostAction(hostKey, actualPort) {
-            val ok = action()
-            val noticeMessage = when (actionType) {
-                ProcessActionType.RESTART -> if (ok) s.hostRestartSuccess(hostTitle) else s.hostRestartFailed(hostTitle)
-                ProcessActionType.LAUNCH -> if (ok) s.hostLaunchSuccess(hostTitle) else s.hostLaunchFailed(hostTitle)
-                ProcessActionType.KILL -> if (ok) s.hostKillSuccess(hostTitle) else s.hostKillFailed(hostTitle)
-            }
-            showNotice(noticeMessage, if (ok) NoticeKind.SUCCESS else NoticeKind.ERROR)
+    ): Job = launchHostAction(hostKey, actualPort) {
+        val ok = action()
+        val noticeMessage = when (actionType) {
+            ProcessActionType.RESTART -> if (ok) s.hostRestartSuccess(hostTitle) else s.hostRestartFailed(hostTitle)
+            ProcessActionType.LAUNCH -> if (ok) s.hostLaunchSuccess(hostTitle) else s.hostLaunchFailed(hostTitle)
+            ProcessActionType.KILL -> if (ok) s.hostKillSuccess(hostTitle) else s.hostKillFailed(hostTitle)
         }
+        showNotice(noticeMessage, if (ok) NoticeKind.SUCCESS else NoticeKind.ERROR)
     }
 
     /**
