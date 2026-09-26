@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.activity
 
+import com.yuzhiqiang.antigravity.contracts.port.LiveActivityBuffer
 import com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistryHolder
 import com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason
 import com.yuzhiqiang.antigravity.proxy.tokenizer.PerformanceTextBuffer
@@ -24,14 +25,14 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-object ActivityRecorder {
+object ActivityRecorder : LiveActivityBuffer {
     @Volatile private var persistenceSink: ((ActivityLog) -> Unit)? = null
 
-    internal fun setPersistenceSink(sink: (ActivityLog) -> Unit) {
+    override fun setPersistenceSink(sink: (ActivityLog) -> Unit) {
         persistenceSink = sink
     }
 
-    internal fun clearPersistenceSink(sink: (ActivityLog) -> Unit) {
+    override fun clearPersistenceSink(sink: (ActivityLog) -> Unit) {
         if (persistenceSink === sink) persistenceSink = null
     }
 
@@ -39,8 +40,9 @@ object ActivityRecorder {
         persistenceSink?.invoke(log)
     }
     const val MAX_LOGS = 50
+    override val capacity: Int get() = MAX_LOGS
     private val _logs = MutableStateFlow<List<ActivityLog>>(emptyList())
-    val logs: StateFlow<List<ActivityLog>> = _logs.asStateFlow()
+    override val logs: StateFlow<List<ActivityLog>> = _logs.asStateFlow()
 
     // ── 活跃服务账号追踪（per-request 级别，精确追踪请求生命周期） ──
     // logId -> (accountId?, sessionId?, parentSessionId?), 仅在请求 in-flight 期间存在条目
@@ -719,6 +721,10 @@ object ActivityRecorder {
 
 
     fun preloadLogs(historicalLogs: List<ActivityLog>) {
+        preload(historicalLogs)
+    }
+
+    override fun preload(historicalLogs: List<ActivityLog>) {
         if (historicalLogs.isEmpty()) return
         _logs.update { current ->
             if (current.isEmpty()) {
@@ -746,7 +752,7 @@ object ActivityRecorder {
         }
     }
 
-    fun clear() {
+    override fun clear() {
         _logs.value = emptyList()
         synchronized(trackingLock) {
             accountGraceJobs.values.forEach { it.cancel() }

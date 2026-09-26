@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.session.data.source
 
+import com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.CancellationException
 import java.io.File
@@ -10,7 +11,7 @@ import java.util.concurrent.ConcurrentHashMap
  * 会话父子层级关系解析器：
  * 负责高效识别子代理（Subagent）与其派生宿主主会话（Parent Session）的绑定关系。
  */
-object ParentSessionResolver {
+object ParentSessionResolver : ParentSessionQuery {
     private const val TAG = "ParentSessionResolver"
     private const val NO_PARENT_SENTINEL = ""
 

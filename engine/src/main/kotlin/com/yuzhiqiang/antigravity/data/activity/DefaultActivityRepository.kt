@@ -1,10 +1,10 @@
 package com.yuzhiqiang.antigravity.data.activity
 
+import com.yuzhiqiang.antigravity.contracts.port.LiveActivityBuffer
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ProxySummaryMetrics
 import com.yuzhiqiang.antigravity.domain.model.calculateProxySummaryMetrics
 import com.yuzhiqiang.antigravity.logging.AppLog
-import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -18,7 +18,7 @@ import java.io.File
  */
 class DefaultActivityRepository(
     scope: CoroutineScope? = null,
-    private val activityRecorder: ActivityRecorder = ActivityRecorder,
+    private val liveActivityBuffer: LiveActivityBuffer = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder,
     private val databaseManager: ActivityDatabaseManager = ActivityDatabaseManager,
     private val dataDir: File? = null,
     private val pruneIntervalMs: Long = 60 * 60 * 1000L
@@ -36,18 +36,18 @@ class DefaultActivityRepository(
     private val _isPrivacyMode = MutableStateFlow(false)
     override val isPrivacyMode: StateFlow<Boolean> = _isPrivacyMode.asStateFlow()
 
-    override val liveLogs: StateFlow<List<ActivityLog>> = activityRecorder.logs
+    override val liveLogs: StateFlow<List<ActivityLog>> = liveActivityBuffer.logs
 
     override val totalCount: Flow<Int> = databaseManager.observeTotalCount()
 
     @OptIn(FlowPreview::class)
-    override val proxySummaryMetrics: StateFlow<ProxySummaryMetrics> = activityRecorder.logs
+    override val proxySummaryMetrics: StateFlow<ProxySummaryMetrics> = liveActivityBuffer.logs
         .debounce(300L)
         .map { logs -> calculateProxySummaryMetrics(logs) }
         .stateIn(
             scope = repositoryScope,
             started = SharingStarted.Eagerly,
-            initialValue = calculateProxySummaryMetrics(activityRecorder.logs.value)
+            initialValue = calculateProxySummaryMetrics(liveActivityBuffer.logs.value)
         )
 
     override fun togglePrivacyMode() {
@@ -66,7 +66,7 @@ class DefaultActivityRepository(
         withContext(Dispatchers.IO) {
             databaseManager.flush()
             databaseManager.clearAll()
-            activityRecorder.clear()
+            liveActivityBuffer.clear()
         }
     }
 
@@ -94,7 +94,7 @@ class DefaultActivityRepository(
         if (directory != null) databaseManager.initialize(directory, this.retentionDays)
         else databaseManager.initialize(retentionDays = this.retentionDays)
         initialized = true
-        activityRecorder.setPersistenceSink(persistenceSink)
+        liveActivityBuffer.setPersistenceSink(persistenceSink)
         repositoryScope.launch(Dispatchers.IO) {
             while (isActive) {
                 delay(pruneIntervalMs)
@@ -125,7 +125,7 @@ class DefaultActivityRepository(
 
     override suspend fun preloadInitialLogs(pageSize: Int) {
         val preloaded = getLogsPage(1, pageSize)
-        activityRecorder.preloadLogs(preloaded)
+        liveActivityBuffer.preload(preloaded)
     }
 
     override fun recordLog(log: ActivityLog) {
@@ -138,7 +138,7 @@ class DefaultActivityRepository(
         persistenceMutex.withLock {
             synchronized(writeLock) {
                 persistenceEnabled = false
-                activityRecorder.clearPersistenceSink(persistenceSink)
+                liveActivityBuffer.clearPersistenceSink(persistenceSink)
             }
             repositoryJob.cancelAndJoin()
             if (initialized) {
