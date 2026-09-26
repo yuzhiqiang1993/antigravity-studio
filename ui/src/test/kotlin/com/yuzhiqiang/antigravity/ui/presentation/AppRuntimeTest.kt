@@ -3,7 +3,6 @@ package com.yuzhiqiang.antigravity.ui.presentation
 import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
-import com.yuzhiqiang.antigravity.data.usage.UsageRepository
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
@@ -48,6 +47,10 @@ class AppRuntimeTest {
             restoreHostRelay = pool::checkAndRestoreHostRelay,
             activeAccountsProvider = accounts::currentAccounts
         )
+        val usageRuntime = com.yuzhiqiang.antigravity.services.usage.UsageRuntime(
+            prepareUsage = { fail("UI wiring tests must not prepare usage") },
+            refreshUsage = { fail("UI wiring tests must not scan usage") }
+        )
         val runtime = AppRuntime(
             configStore = config,
             accountStore = accounts,
@@ -57,7 +60,8 @@ class AppRuntimeTest {
             quotaPoller = quotaPoller,
             accountQuotaRuntime = quotaRuntime,
             hostActiveState = hostActiveState,
-            usageRepository = UsageRepository(customRootDir = root, refreshPricingCatalog = false),
+            usageService = FakeUsageService(),
+            usageRuntime = usageRuntime,
             sessionRepository = SessionRepositoryImpl(DefaultAppDispatchers(), customUserHome = root),
             activityRepository = activityRepo,
             activityService = com.yuzhiqiang.antigravity.services.activity.DefaultActivityService(
@@ -72,6 +76,7 @@ class AppRuntimeTest {
         } finally {
             runtime.closeAndJoin()
             quotaRuntime.closeAndJoin()
+            usageRuntime.closeAndJoin()
             pool.closeAndJoin()
             quotaPoller.stop()
             pollerScope.cancel()
@@ -88,7 +93,7 @@ class AppRuntimeTest {
             val account = AccountViewModel(runtime)
             val host = HostViewModel(runtime)
             val models = ModelViewModel(runtime)
-            val usage = UsageViewModel(runtime)
+            val usage = UsageViewModel(runtime.usageDelegate)
             val activity = ActivityViewModel(runtime.activityService, runtime.scope, runtime.activityDelegate)
             val sessions = SessionViewModel(
                 com.yuzhiqiang.antigravity.services.session.DefaultSessionService(

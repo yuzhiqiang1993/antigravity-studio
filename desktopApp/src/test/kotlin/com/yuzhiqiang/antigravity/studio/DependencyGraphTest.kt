@@ -17,6 +17,8 @@ import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
 import com.yuzhiqiang.antigravity.contracts.app.settings.SettingsService
+import com.yuzhiqiang.antigravity.contracts.app.usage.UsageService
+import com.yuzhiqiang.antigravity.services.usage.UsageRuntime
 import com.yuzhiqiang.antigravity.contracts.app.update.UpdateService
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.*
@@ -48,7 +50,13 @@ class DependencyGraphTest {
             val settings = app.koin.get<SettingsViewModel>()
             pages += settings
             pages += app.koin.get<AppShellViewModel>()
-            pages += app.koin.get<UsageViewModel>()
+            val usage = app.koin.get<UsageViewModel>()
+            pages += usage
+            assertSame(runtime.usageDelegate, usage.delegate)
+            assertSame(runtime.usageRuntime, app.koin.get<UsageRuntime>())
+            assertSame(runtime.usageService, app.koin.get<UsageService>())
+            assertSame(app.koin.get<UsageRepository>().usageStats, usage.usageStats)
+            assertSame(runtime.usageRuntime.autoRefreshInterval, usage.autoRefreshInterval)
             val activity = app.koin.get<ActivityViewModel>()
             pages += activity
             pages += app.koin.get<UpdateViewModel>()

@@ -3,7 +3,6 @@ package com.yuzhiqiang.antigravity.ui.presentation
 import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
-import com.yuzhiqiang.antigravity.data.usage.UsageRepository
 import com.yuzhiqiang.antigravity.doctor.engine.DoctorEngine
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
@@ -49,6 +48,10 @@ class AppShellViewModelTest {
             restoreHostRelay = pool::checkAndRestoreHostRelay,
             activeAccountsProvider = accounts::currentAccounts
         )
+        val usageRuntime = com.yuzhiqiang.antigravity.services.usage.UsageRuntime(
+            prepareUsage = { fail("UI wiring tests must not prepare usage") },
+            refreshUsage = { fail("UI wiring tests must not scan usage") }
+        )
         val runtime = AppRuntime(
             configStore = config,
             accountStore = accounts,
@@ -58,7 +61,8 @@ class AppShellViewModelTest {
             quotaPoller = quotaPoller,
             accountQuotaRuntime = quotaRuntime,
             hostActiveState = hostActiveState,
-            usageRepository = UsageRepository(customRootDir = root, refreshPricingCatalog = false),
+            usageService = FakeUsageService(),
+            usageRuntime = usageRuntime,
             sessionRepository = SessionRepositoryImpl(DefaultAppDispatchers(), customUserHome = root),
             activityRepository = activityRepo,
             activityService = com.yuzhiqiang.antigravity.services.activity.DefaultActivityService(
@@ -77,6 +81,7 @@ class AppShellViewModelTest {
         } finally {
             runtime.closeAndJoin()
             quotaRuntime.closeAndJoin()
+            usageRuntime.closeAndJoin()
             pool.closeAndJoin()
             quotaPoller.stop()
             pollerScope.cancel()

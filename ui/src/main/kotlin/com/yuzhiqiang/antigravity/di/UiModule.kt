@@ -26,7 +26,8 @@ val uiModule = module {
             quotaPoller = get(),
             accountQuotaRuntime = get(),
             hostActiveState = get(),
-            usageRepository = get(),
+            usageService = get(),
+            usageRuntime = get(),
             sessionRepository = get(),
             activityRepository = get(),
             activityService = get(),
@@ -57,7 +58,7 @@ val uiModule = module {
         )
     }
     viewModel {
-        UsageViewModel(runtime = get())
+        UsageViewModel(delegate = get<AppRuntime>().usageDelegate)
     }
     viewModel {
         val runtime: AppRuntime = get()

@@ -155,6 +155,17 @@ class ArchitectureRulesTest(unittest.TestCase):
                                "import java.io.File\n", package="update.model", module=":core:model")
         self.assert_rejected(result, "java.io.File")
 
+    def test_usage_presentation_cannot_own_storage_or_runtime(self):
+        for imported in ("com.yuzhiqiang.antigravity.data.usage.UsageRepository",
+                         "com.yuzhiqiang.antigravity.data.storage.ConfigStore",
+                         "com.yuzhiqiang.antigravity.services.usage.UsageRuntime",
+                         "com.yuzhiqiang.antigravity.ui.presentation.AppRuntime"):
+            with self.subTest(imported=imported):
+                result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.presentation\n"
+                                       f"import {imported}\n", package="ui.presentation", module=":ui",
+                                       task="checkUsagePresentationArchitecture")
+                self.assert_rejected(result, imported)
+
 
 class ResolvedClasspathTest(unittest.TestCase):
     @classmethod

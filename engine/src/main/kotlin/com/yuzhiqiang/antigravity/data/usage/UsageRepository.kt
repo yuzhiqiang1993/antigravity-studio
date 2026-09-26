@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.data.usage
 
+import com.yuzhiqiang.antigravity.contracts.app.usage.UsageRepository as UsageRepositoryContract
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.core.platform.AppDataPaths
 import com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistryHolder
@@ -48,7 +49,7 @@ class UsageRepository(
     private val refreshPricingCatalog: Boolean = true,
     private val clock: Clock = Clock.systemUTC(),
     private val zoneIdProvider: () -> ZoneId = { ZoneId.systemDefault() }
-) {
+) : UsageRepositoryContract {
     val exchangeRateService = exchangeRateService ?: ExchangeRateService(customRootDir = customRootDir)
     private val scanner = scanner ?: UsageLogScanner(customRootDir)
 
@@ -74,22 +75,22 @@ class UsageRepository(
     private var maxEntryTimestamp = -1L
 
     private val _usageStats = MutableStateFlow(DeepUsageStats())
-    val usageStats: StateFlow<DeepUsageStats> = _usageStats.asStateFlow()
+    override val usageStats: StateFlow<DeepUsageStats> = _usageStats.asStateFlow()
 
     private val _isRefreshing = MutableStateFlow(false)
-    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+    override val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
     private val _isInitialLoading = MutableStateFlow(true)
-    val isInitialLoading: StateFlow<Boolean> = _isInitialLoading.asStateFlow()
+    override val isInitialLoading: StateFlow<Boolean> = _isInitialLoading.asStateFlow()
 
     private val _selectedTimeRange = MutableStateFlow(UsageTimeRange.CALENDAR_TODAY)
-    val selectedTimeRange: StateFlow<UsageTimeRange> = _selectedTimeRange.asStateFlow()
+    override val selectedTimeRange: StateFlow<UsageTimeRange> = _selectedTimeRange.asStateFlow()
 
     private val _customDateRange = MutableStateFlow<CustomDateRange?>(null)
-    val customDateRange: StateFlow<CustomDateRange?> = _customDateRange.asStateFlow()
+    override val customDateRange: StateFlow<CustomDateRange?> = _customDateRange.asStateFlow()
 
     private val _selectedSources = MutableStateFlow<Set<String>>(setOf("all"))
-    val selectedSources: StateFlow<Set<String>> = _selectedSources.asStateFlow()
+    override val selectedSources: StateFlow<Set<String>> = _selectedSources.asStateFlow()
     private val aggregationRevision = java.util.concurrent.atomic.AtomicLong(0L)
     private val dataRevision = java.util.concurrent.atomic.AtomicLong(0L)
 
@@ -118,7 +119,7 @@ class UsageRepository(
     private var lastAggregationAt = -1L
 
     private val _selectedModel = MutableStateFlow<String?>("all")
-    val selectedModel: StateFlow<String?> = _selectedModel.asStateFlow()
+    override val selectedModel: StateFlow<String?> = _selectedModel.asStateFlow()
 
     init {
         loadDiskCache()
@@ -127,7 +128,7 @@ class UsageRepository(
     /**
      * 切换时间范围：顶部选中状态立即生效，底部数据在后台异步极速聚合后顺滑刷新。
      */
-    suspend fun setTimeRange(timeRange: UsageTimeRange, customRange: CustomDateRange? = null) {
+    override suspend fun setTimeRange(timeRange: UsageTimeRange, customRange: CustomDateRange?) {
         val (rev, request) = aggregationMutex.withLock {
             _selectedTimeRange.value = timeRange
             _customDateRange.value = customRange
@@ -145,7 +146,7 @@ class UsageRepository(
     /**
      * 切换数据来源筛选：顶部选中状态立即生效，底部数据在后台异步极速聚合后顺滑刷新。
      */
-    suspend fun setSelectedSources(sources: Set<String>) {
+    override suspend fun setSelectedSources(sources: Set<String>) {
         val nextSources = if (sources.isEmpty()) setOf("all") else sources.toSet()
         val (rev, request) = aggregationMutex.withLock {
             _selectedSources.value = nextSources
@@ -163,7 +164,7 @@ class UsageRepository(
     /**
      * 切换模型筛选：顶部选中状态立即生效，底部数据在后台异步极速聚合后顺滑刷新。
      */
-    suspend fun setSelectedModel(model: String?) {
+    override suspend fun setSelectedModel(model: String?) {
         val nextModel = if (model.isNullOrBlank() || model == "all") "all" else model
         val (rev, request) = aggregationMutex.withLock {
             _selectedModel.value = nextModel
@@ -178,7 +179,7 @@ class UsageRepository(
         AppLog.i("Usage/Repository") { "模型筛选切换完成: $nextModel, 当前总Token=${_usageStats.value.totalTokens}, 调用=${_usageStats.value.totalCalls}" }
     }
 
-    suspend fun refresh(force: Boolean = false): Result<DeepUsageStats> = scanMutex.withLock {
+    override suspend fun refresh(force: Boolean): Result<DeepUsageStats> = scanMutex.withLock {
         withContext(Dispatchers.IO) {
             val startMs = System.currentTimeMillis()
             AppLog.i("Usage/Repository") { "开始刷新用量统计 (force=$force, 当前已缓存会话=${_conversations.value.size})" }
@@ -291,7 +292,7 @@ class UsageRepository(
         }
     }
 
-    suspend fun recomputeStats() {
+    override suspend fun recomputeStats() {
         val (rev, request) = aggregationMutex.withLock {
             aggregationRevision.incrementAndGet() to captureAggregationRequest()
         }

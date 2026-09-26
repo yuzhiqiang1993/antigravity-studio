@@ -282,6 +282,7 @@ subprojects {
                 "$applicationPackage.services.session",
                 "$applicationPackage.services.settings",
                 "$applicationPackage.services.update",
+                "$applicationPackage.services.usage.DefaultUsageService",
                 "$applicationPackage.update.engine",
                 "$applicationPackage.session.domain.repository",
                 "com.yuzhiqiang.antigravity.proxy.activity.db", "androidx.room",
@@ -361,6 +362,21 @@ subprojects {
             ))
         }
         moduleCheck.configure { dependsOn(updateCheck) }
+        val usageCheck = tasks.register<CheckModuleArchitecture>("checkUsagePresentationArchitecture") {
+            group = "verification"
+            sources.from(fileTree("src/main/kotlin") {
+                include("**/UsageDelegate.kt", "**/UsageViewModel.kt", "**/UsageScreen.kt")
+            })
+            allowedPackages.set(listOf("$applicationPackage.ui.presentation", "$applicationPackage.ui.screens"))
+            allowedProjects.set(emptyList())
+            actualProjects.set(emptyList())
+            forbiddenImports.set(listOf(
+                "$applicationPackage.data", "$applicationPackage.services", "$applicationPackage.proxy",
+                "$applicationPackage.network", "$applicationPackage.host", "$applicationPackage.contracts.port",
+                "$applicationPackage.ui.presentation.AppRuntime"
+            ))
+        }
+        moduleCheck.configure { dependsOn(usageCheck) }
     }
 }
 

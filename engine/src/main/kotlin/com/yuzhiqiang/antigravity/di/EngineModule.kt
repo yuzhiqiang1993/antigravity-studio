@@ -34,6 +34,9 @@ import com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
 import com.yuzhiqiang.antigravity.services.session.DefaultSessionService
+import com.yuzhiqiang.antigravity.contracts.app.usage.UsageService
+import com.yuzhiqiang.antigravity.services.usage.DefaultUsageService
+import com.yuzhiqiang.antigravity.services.usage.UsageRuntime
 import com.yuzhiqiang.antigravity.contracts.app.update.UpdateService
 import com.yuzhiqiang.antigravity.services.update.DefaultUpdateService
 import com.yuzhiqiang.antigravity.contracts.app.settings.SettingsService
@@ -60,6 +63,28 @@ val engineModule = module {
     }
     single { AccountStore() }
     single { UsageRepository() }
+    single {
+        val repository = get<UsageRepository>()
+        val config = get<ConfigStore>()
+        UsageRuntime(
+            prepareUsage = {
+                config.currentConfig.customPricingPath?.takeIf { it.isNotBlank() }?.let {
+                    repository.pricingService.setCustomPricingSource(it)
+                }
+                repository.recomputeStats()
+            },
+            refreshUsage = repository::refresh,
+            dispatcher = get<AppDispatchers>().io
+        ).also { runtime ->
+            AppLifecycle.register(AppCloseable.of("UsageRuntime", priority = 78) {
+                runtime.closeAndJoin()
+            })
+        }
+    }
+    single<UsageService> {
+        val settings = get<SettingsService>()
+        DefaultUsageService(get<UsageRepository>(), get(), settings::updateCustomPricingPath)
+    }
     single<ActivityService> {
         DefaultActivityService(get(), get(), OfficialCatalogProbe.officialModelsFlow)
     }

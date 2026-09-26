@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
-import com.yuzhiqiang.antigravity.data.usage.UsageRepository
+import com.yuzhiqiang.antigravity.contracts.app.usage.UsageService
 import com.yuzhiqiang.antigravity.domain.model.usage.CustomDateRange
 import com.yuzhiqiang.antigravity.domain.model.usage.DeepUsageStats
 import com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange
@@ -15,71 +15,37 @@ import kotlinx.coroutines.launch
  */
 class UsageDelegate(
     private val scope: CoroutineScope,
-    private val usageRepository: UsageRepository
+    private val usageService: UsageService
 ) {
     private fun showNotice(message: String, kind: NoticeKind) = UiEventBus.showNotice(message, kind)
 
-    val usageStats: StateFlow<DeepUsageStats> = usageRepository.usageStats
-    val isRefreshing: StateFlow<Boolean> = usageRepository.isRefreshing
-    val isInitialLoading: StateFlow<Boolean> = usageRepository.isInitialLoading
-    val selectedTimeRange: StateFlow<UsageTimeRange> = usageRepository.selectedTimeRange
-    val customDateRange: StateFlow<CustomDateRange?> = usageRepository.customDateRange
-    val selectedSources: StateFlow<Set<String>> = usageRepository.selectedSources
-    val selectedModel: StateFlow<String?> = usageRepository.selectedModel
+    val usageStats: StateFlow<DeepUsageStats> = usageService.usageStats
+    val isRefreshing: StateFlow<Boolean> = usageService.isRefreshing
+    val isInitialLoading: StateFlow<Boolean> = usageService.isInitialLoading
+    val selectedTimeRange: StateFlow<UsageTimeRange> = usageService.selectedTimeRange
+    val customDateRange: StateFlow<CustomDateRange?> = usageService.customDateRange
+    val selectedSources: StateFlow<Set<String>> = usageService.selectedSources
+    val selectedModel: StateFlow<String?> = usageService.selectedModel
 
-    companion object {
-        const val DEFAULT_AUTO_REFRESH_INTERVAL_SECONDS = 60
+    val autoRefreshInterval = usageService.autoRefreshInterval
+
+    fun setAutoRefreshInterval(seconds: Int) = usageService.setAutoRefreshInterval(seconds)
+
+    private val settingCommands = SettingCommandRunner(scope) { error ->
+        showNotice(error.message ?: currentStrings().commonUnknown, NoticeKind.ERROR)
     }
 
-   private val _autoRefreshInterval = kotlinx.coroutines.flow.MutableStateFlow(DEFAULT_AUTO_REFRESH_INTERVAL_SECONDS)
-    val autoRefreshInterval: StateFlow<Int> = _autoRefreshInterval
-
-    private var initialRefreshStarted = false
-    private var autoRefreshJob: kotlinx.coroutines.Job? = null
-
-    init {
-        setAutoRefreshInterval(DEFAULT_AUTO_REFRESH_INTERVAL_SECONDS)
-    }
-
-    /** 在价格配置完成后启动首次扫描，避免首次聚合使用默认费率。 */
-    fun startInitialRefresh() {
-        if (initialRefreshStarted) return
-        initialRefreshStarted = true
-        com.yuzhiqiang.antigravity.logging.AppLog.i("Usage/Delegate") { "启动用量统计首次扫描 (force=false)" }
-        scope.launch {
-            usageRepository.refresh(force = false)
-        }
-    }
-
-    /**
-     * 设置定时自动刷新间隔（0 表示关闭，正数表示秒数）
-     */
-    fun setAutoRefreshInterval(seconds: Int) {
-        val safeSeconds = seconds.coerceAtLeast(0)
-        _autoRefreshInterval.value = safeSeconds
-        autoRefreshJob?.cancel()
-        if (safeSeconds > 0) {
-            com.yuzhiqiang.antigravity.logging.AppLog.i("Usage/Delegate") { "启动用量统计定时自动刷新 (间隔=${safeSeconds}s)" }
-            autoRefreshJob = scope.launch {
-                while (true) {
-                    kotlinx.coroutines.delay(safeSeconds * 1000L)
-                    com.yuzhiqiang.antigravity.logging.AppLog.d("Usage/Delegate") { "触发定时静默刷新用量 (interval=${safeSeconds}s)" }
-                    usageRepository.refresh(force = false)
-                }
-            }
-        } else {
-            com.yuzhiqiang.antigravity.logging.AppLog.i("Usage/Delegate") { "已关闭用量统计定时自动刷新" }
-        }
+    fun updateCustomPricingPath(path: String?) = settingCommands.submit {
+        usageService.updateCustomPricingPath(path)
     }
 
     /**
      * 手动触发刷新用量统计
      */
     fun refresh(force: Boolean = true) {
-        initialRefreshStarted = true
         com.yuzhiqiang.antigravity.logging.AppLog.i("Usage/Delegate") { "用户手动触发刷新用量统计 (force=$force)" }
         scope.launch {
-            val result = usageRepository.refresh(force = force)
+            val result = usageService.refresh(force = force)
             val s = currentStrings()
             result.onSuccess { stats ->
                 com.yuzhiqiang.antigravity.logging.AppLog.i("Usage/Delegate") { "用量统计刷新成功: 会话总数=${stats.totalConversations}, 总Token=${stats.totalTokens}" }
@@ -99,7 +65,7 @@ class UsageDelegate(
     fun setTimeRange(timeRange: UsageTimeRange, customRange: CustomDateRange? = null) {
         filterJob?.cancel()
         filterJob = scope.launch {
-            usageRepository.setTimeRange(timeRange, customRange)
+            usageService.setTimeRange(timeRange, customRange)
         }
     }
 
@@ -109,7 +75,7 @@ class UsageDelegate(
     fun setSelectedModel(model: String?) {
         filterJob?.cancel()
         filterJob = scope.launch {
-            usageRepository.setSelectedModel(model)
+            usageService.setSelectedModel(model)
         }
     }
 
@@ -131,17 +97,8 @@ class UsageDelegate(
                 }
                 if (withoutAll.isEmpty()) setOf("all") else withoutAll
             }
-            usageRepository.setSelectedSources(next)
+            usageService.setSelectedSources(next)
         }
     }
 
-    /**
-     * 重新计算统计数据
-     */
-    fun recompute() {
-        filterJob?.cancel()
-        filterJob = scope.launch {
-            usageRepository.recomputeStats()
-        }
-    }
 }

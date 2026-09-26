@@ -4,7 +4,8 @@ import com.yuzhiqiang.antigravity.contracts.app.update.UpdateService
 import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
-import com.yuzhiqiang.antigravity.data.usage.UsageRepository
+import com.yuzhiqiang.antigravity.contracts.app.usage.UsageService
+import com.yuzhiqiang.antigravity.services.usage.UsageRuntime
 import com.yuzhiqiang.antigravity.domain.model.*
 import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
@@ -38,7 +39,8 @@ class AppRuntime(
     val quotaPoller: QuotaPoller,
     val accountQuotaRuntime: AccountQuotaRuntime,
     val hostActiveState: HostActiveStateHolder,
-    val usageRepository: UsageRepository,
+    val usageService: UsageService,
+    val usageRuntime: UsageRuntime,
     val sessionRepository: SessionRepository,
     val activityRepository: com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository,
     val activityService: com.yuzhiqiang.antigravity.contracts.app.activity.ActivityService,
@@ -117,7 +119,7 @@ class AppRuntime(
     val usageDelegate by lazy {
         UsageDelegate(
             scope = scope,
-            usageRepository = usageRepository
+            usageService = usageService
         )
     }
 
@@ -165,13 +167,7 @@ class AppRuntime(
                 startProxy = { proxyServer.start(configStore.currentConfig.proxyPort).getOrThrow() },
                 refreshHostStatus = { hostDelegate.refreshHostStatus(actualProxyPort.value) },
                 fetchOfficialModels = { providerModelDelegate.fetchOfficialModels().join() },
-                warmUsage = {
-                    configStore.currentConfig.customPricingPath?.takeIf { it.isNotBlank() }?.let {
-                        usageRepository.pricingService.setCustomPricingSource(it)
-                    }
-                    usageDelegate.recompute()
-                    usageDelegate.startInitialRefresh()
-                },
+                warmUsage = usageRuntime::start,
                 refreshSessions = { sessionDelegate.onIntent(SessionIntent.Refresh()) }
             ),
             onCheckForUpdates = onCheckForUpdates,
