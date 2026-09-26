@@ -2,7 +2,7 @@ package com.yuzhiqiang.antigravity.doctor.engine
 
 import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
 import kotlinx.coroutines.CancellationException
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.doctor.model.*
 import com.yuzhiqiang.antigravity.domain.model.CompressionPolicyTargetType
 import com.yuzhiqiang.antigravity.domain.model.Provider
@@ -22,7 +22,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 
 class DoctorEngine(
-    private val configStore: ConfigStore,
+    private val configStore: ConfigRepository,
     private val proxyServer: LocalProxyServer
 ) : DoctorService {
     override suspend fun diagnose(): DoctorReport = withContext(Dispatchers.IO) {

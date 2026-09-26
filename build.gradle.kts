@@ -316,7 +316,11 @@ subprojects {
                 "$applicationPackage.ui", "$applicationPackage.i18n", "$applicationPackage.engine",
                 "androidx.room", "org.koin"
             )
-            ":core:i18n", ":core:runtime", ":application" -> noUi
+            ":application" -> noUi + listOf(
+                "org.koin", "io.ktor.server", "com.sun.jna", "java.sql",
+                "$applicationPackage.data.storage.AccountStore", "$applicationPackage.data.storage.ConfigStore"
+            )
+            ":core:i18n", ":core:runtime" -> noUi
             ":ui" -> listOf(
                 "$applicationPackage.host.credentials",
                 "$applicationPackage.host.app", "$applicationPackage.host.cli",

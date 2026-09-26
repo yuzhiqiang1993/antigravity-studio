@@ -11,6 +11,16 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 class ArchitectureRulesTest(unittest.TestCase):
+    def test_application_cannot_reintroduce_composition_or_concrete_stores(self):
+        for imported in ("org.koin.dsl.module", "io.ktor.server.engine.embeddedServer",
+                         "com.sun.jna.Native", "java.sql.DriverManager",
+                         "com.yuzhiqiang.antigravity.data.storage.AccountStore",
+                         "com.yuzhiqiang.antigravity.data.storage.ConfigStore"):
+            with self.subTest(imported=imported):
+                result = self.run_gate("", "package com.yuzhiqiang.antigravity.services\nimport " + imported,
+                                       package="services", module=":application")
+                self.assert_rejected(result, imported)
+
     def test_contracts_reject_stateful_implementations(self):
         for declaration in ("class MutableRegistry", "object Registry", "interface Registry { companion object { var current: Int = 0 } }"):
             with self.subTest(declaration=declaration):
