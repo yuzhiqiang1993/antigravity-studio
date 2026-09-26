@@ -129,6 +129,20 @@ val engineModule = module {
             )
         }
     }
+    single<com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService> {
+        val auth = get<GoogleAuthService>()
+        val credentials = com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore()
+        com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager(
+            accountStore = get(),
+            refreshTokens = auth::refreshAccessToken,
+            readExternalAccount = credentials::importAccount,
+            dispatcher = get<AppDispatchers>().io
+        ).also { service ->
+            AppLifecycle.register(AppCloseable.of("TokenRenewal", priority = 83) {
+                service.closeAndJoin()
+            })
+        }
+    }
     single<com.yuzhiqiang.antigravity.contracts.app.account.AccountSwitchService> {
         val config = get<ConfigStore>()
         val proxy = get<LocalProxyServer>()

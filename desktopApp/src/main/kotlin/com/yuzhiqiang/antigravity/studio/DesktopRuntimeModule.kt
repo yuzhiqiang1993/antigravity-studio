@@ -15,6 +15,7 @@ val desktopRuntimeModule = module {
             accountStore = get(),
             googleAuthService = get(),
             hotSwitchCoordinator = get(),
+            tokenRenewalManager = get(),
             accountPoolManager = get(),
             proxyServer = get(),
             quotaPoller = get(),

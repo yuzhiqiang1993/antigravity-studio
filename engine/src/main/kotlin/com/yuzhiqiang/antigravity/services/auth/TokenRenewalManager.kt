@@ -2,12 +2,10 @@ package com.yuzhiqiang.antigravity.services.auth
 
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.logging.AppLog
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
+import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
+import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -17,13 +15,15 @@ import kotlinx.coroutines.sync.withLock
  */
 class TokenRenewalManager(
     private val accountStore: AccountStore,
-    private val googleAuthService: GoogleAuthService,
-    private val coroutineScope: CoroutineScope = CoroutineScope(Dispatchers.IO)
-) {
-    private val officialCredentialsStore = com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore()
+    private val refreshTokens: suspend (String) -> Result<OAuthTokens>,
+    private val readExternalAccount: () -> AccountInfo?,
+    dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val waitForNext: suspend (Long) -> Unit = { delay(it) }
+) : TokenRenewalService {
+    private val runtimeJob = SupervisorJob()
+    private val coroutineScope = CoroutineScope(runtimeJob + dispatcher)
     private val mutex = Mutex()
     private var renewalJob: Job? = null
-    private var isRunning = false
 
     companion object {
         private const val TAG = "TokenRenewalManager"
@@ -32,50 +32,70 @@ class TokenRenewalManager(
     }
 
     private suspend fun tryRecoverFromExternalCredentials(email: String, currentRefreshToken: String): Boolean {
-        val externalAccount = runCatching { officialCredentialsStore.importAccount() }
+        currentCoroutineContext().ensureActive()
+        val externalAccount = runCatching { readExternalAccount() }
+            .onFailure { if (it is CancellationException) throw it }
             .onFailure { AppLog.d(TAG) { "尝试从外部凭证恢复失败: ${it.message}" } }
             .getOrNull() ?: return false
         if (externalAccount.email.equals(email, ignoreCase = true) &&
             externalAccount.tokens.refreshToken.isNotBlank() &&
             externalAccount.tokens.refreshToken != currentRefreshToken
         ) {
-            accountStore.updateTokens(email, externalAccount.tokens)
-            return true
+            currentCoroutineContext().ensureActive()
+            return accountStore.updateTokens(email, externalAccount.tokens).isSuccess
         }
         return false
     }
 
-    fun start() {
-        if (isRunning) return
-        isRunning = true
+    @Synchronized
+    override fun start() {
+        if (!runtimeJob.isActive || renewalJob?.isActive == true) return
         renewalJob = coroutineScope.launch {
             while (isActive) {
                 try {
                     checkAndRenewTokens()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     AppLog.w(TAG, e) { "Token 自动巡检异常: ${e.message}" }
                 }
-                delay(CHECK_INTERVAL_MS)
+                waitForNext(CHECK_INTERVAL_MS)
             }
         }
     }
 
-    fun stop() {
-        isRunning = false
-        renewalJob?.cancel()
-        renewalJob = null
+    suspend fun closeAndJoin() {
+        synchronized(this) { runtimeJob.cancel() }
+        runtimeJob.join()
+    }
+
+    private suspend fun <T> serializedRefresh(block: suspend () -> T): T {
+        currentCoroutineContext().ensureActive()
+        val task = coroutineScope.async { mutex.withLock { block() } }
+        try {
+            return task.await()
+        } finally {
+            task.cancel()
+        }
+    }
+
+    private suspend fun requestTokens(refreshToken: String): Result<OAuthTokens> {
+        val result = refreshTokens(refreshToken)
+        currentCoroutineContext().ensureActive()
+        (result.exceptionOrNull() as? CancellationException)?.let { throw it }
+        return result
     }
 
     /**
      * 手动触发对指定或所有账号的 Token 检查与续期
      */
-    suspend fun refreshAllNow(): Result<Int> = mutex.withLock {
+    override suspend fun refreshAllNow(): Result<Int> = serializedRefresh {
         var refreshedCount = 0
         val accounts = accountStore.currentAccounts()
         for (account in accounts) {
             if (account.tokens.refreshToken.isBlank()) continue
             try {
-                val newTokensResult = googleAuthService.refreshAccessToken(account.tokens.refreshToken)
+                val newTokensResult = requestTokens(account.tokens.refreshToken)
                 if (newTokensResult.isSuccess) {
                     val newTokens = newTokensResult.getOrThrow()
                     accountStore.updateTokens(account.email, newTokens)
@@ -89,6 +109,7 @@ class TokenRenewalManager(
                     }
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 if (tryRecoverFromExternalCredentials(account.email, account.tokens.refreshToken)) {
                     refreshedCount++
                 } else {
@@ -102,16 +123,16 @@ class TokenRenewalManager(
     /**
      * 刷新单个指定账号
      */
-    suspend fun refreshAccount(email: String): Result<Unit> = mutex.withLock {
+    override suspend fun refreshAccount(email: String): Result<Unit> = serializedRefresh {
         val account = accountStore.currentAccounts().firstOrNull { it.email.equals(email, ignoreCase = true) }
-            ?: return Result.failure(IllegalArgumentException("未找到账号: $email"))
+            ?: return@serializedRefresh Result.failure(IllegalArgumentException("未找到账号: $email"))
 
         if (account.tokens.refreshToken.isBlank()) {
-            return Result.failure(IllegalArgumentException("账号暂无可用 Refresh Token: $email"))
+            return@serializedRefresh Result.failure(IllegalArgumentException("账号暂无可用 Refresh Token: $email"))
         }
 
         try {
-            val newTokensResult = googleAuthService.refreshAccessToken(account.tokens.refreshToken)
+            val newTokensResult = requestTokens(account.tokens.refreshToken)
             if (newTokensResult.isSuccess) {
                 val newTokens = newTokensResult.getOrThrow()
                 accountStore.updateTokens(account.email, newTokens)
@@ -126,6 +147,7 @@ class TokenRenewalManager(
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             if (tryRecoverFromExternalCredentials(account.email, account.tokens.refreshToken)) {
                 Result.success(Unit)
             } else {
@@ -140,13 +162,14 @@ class TokenRenewalManager(
         for (account in accounts) {
             if (account.tokens.refreshToken.isNotBlank() && account.tokens.isExpiringSoon(EXPIRY_BUFFER_SECONDS)) {
                 try {
-                    val newTokensResult = googleAuthService.refreshAccessToken(account.tokens.refreshToken)
+                    val newTokensResult = requestTokens(account.tokens.refreshToken)
                     if (newTokensResult.isSuccess) {
                         accountStore.updateTokens(account.email, newTokensResult.getOrThrow())
                     } else if (!tryRecoverFromExternalCredentials(account.email, account.tokens.refreshToken)) {
                         accountStore.markAccountError(account.email, newTokensResult.exceptionOrNull()?.message ?: "自动续期失败")
                     }
                 } catch (e: Exception) {
+                    if (e is CancellationException) throw e
                     if (!tryRecoverFromExternalCredentials(account.email, account.tokens.refreshToken)) {
                         accountStore.markAccountError(account.email, e.message ?: "自动续期异常")
                     }

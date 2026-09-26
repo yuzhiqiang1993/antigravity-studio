@@ -58,6 +58,7 @@ class AppRuntimeTest {
             googleAuthService = auth,
             accountPoolManager = pool,
             hotSwitchCoordinator = FakeAccountSwitchService(),
+            tokenRenewalManager = FakeTokenRenewalService(),
             proxyServer = LocalProxyServer(config),
             quotaPoller = quotaPoller,
             accountQuotaRuntime = quotaRuntime,
@@ -93,6 +94,17 @@ class AppRuntimeTest {
             auth.close()
             UiEventBus.dismissNotice()
             root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun accountPageRefreshesTokenThroughSharedContract() = runBlocking {
+        withRuntime { runtime ->
+            val service = runtime.tokenRenewalManager as FakeTokenRenewalService
+            val page = AccountViewModel(runtime)
+            assertSame(service, page.tokenRenewalManager)
+            page.refreshAccountTokens("test@example.com")
+            assertEquals("test@example.com", withTimeout(5000) { service.requestedEmail.await() })
         }
     }
 

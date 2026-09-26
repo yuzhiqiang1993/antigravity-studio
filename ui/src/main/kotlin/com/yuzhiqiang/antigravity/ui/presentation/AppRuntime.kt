@@ -16,7 +16,7 @@ import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService
 import com.yuzhiqiang.antigravity.contracts.app.account.AccountSwitchService
-import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
+import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import com.yuzhiqiang.antigravity.services.quota.AccountQuotaRuntime
 import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
@@ -33,6 +33,7 @@ class AppRuntime(
     val accountStore: AccountStore,
     val googleAuthService: GoogleAuthService,
     val hotSwitchCoordinator: AccountSwitchService,
+    val tokenRenewalManager: TokenRenewalService,
     val accountPoolManager: AccountPoolManager,
     val proxyServer: LocalProxyServer,
     val quotaPoller: QuotaPoller,
@@ -57,8 +58,6 @@ class AppRuntime(
     private val s get() = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
     val config = configStore.configState
     val actualProxyPort = proxyServer.actualPort
-
-    val tokenRenewalManager = TokenRenewalManager(accountStore, googleAuthService, scope)
 
     val activityDelegate = ActivityDelegate(scope, activityService)
     val updateDelegate = UpdateDelegate(scope, updateService)
@@ -221,7 +220,6 @@ class AppRuntime(
     override fun close() {
         if (closed) return
         closed = true
-        tokenRenewalManager.stop()
         scope.cancel()
     }
 }

@@ -11,7 +11,7 @@ import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.contracts.app.account.AccountSwitchService
 import com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService
 import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
-import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
+import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
@@ -34,7 +34,7 @@ class AccountDelegate(
     private val accountStore: AccountStore,
     private val googleAuthService: GoogleAuthService,
     private val hotSwitchCoordinator: AccountSwitchService,
-    private val tokenRenewalManager: TokenRenewalManager,
+    private val tokenRenewalManager: TokenRenewalService,
     val quotaPoller: QuotaPoller,
     val hostAccountService: HostAccountService,
     private val hostObservationService: HostObservationService,

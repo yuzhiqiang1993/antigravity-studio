@@ -77,6 +77,8 @@ class DependencyGraphTest {
             assertSame(runtime.hostPathDialogState, host.hostPathDialogState)
             val accounts = app.koin.get<AccountViewModel>()
             pages += accounts
+            assertSame(app.koin.get<com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService>(), runtime.tokenRenewalManager)
+            assertSame(runtime.tokenRenewalManager, accounts.tokenRenewalManager)
             assertSame(app.koin.get<com.yuzhiqiang.antigravity.contracts.app.account.AccountSwitchService>(), runtime.hotSwitchCoordinator)
             assertSame(runtime.hotSwitchCoordinator, accounts.hotSwitchCoordinator)
             assertSame(runtime.claudeScreeningService, accounts.claudeScreeningService)

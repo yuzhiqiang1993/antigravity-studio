@@ -11,7 +11,7 @@ import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.contracts.app.account.ClaudeScreening
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.contracts.app.account.AccountSwitchService
-import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
+import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
 import com.yuzhiqiang.antigravity.services.quota.QuotaFetchService
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
@@ -33,7 +33,7 @@ class AccountViewModel(
     val googleAuthService: GoogleAuthService,
     val accountPoolManager: AccountPoolManager,
     val hotSwitchCoordinator: AccountSwitchService,
-    val tokenRenewalManager: TokenRenewalManager,
+    val tokenRenewalManager: TokenRenewalService,
     val quotaPoller: QuotaPoller,
     val accountDelegate: AccountDelegate,
     val sessionRepository: SessionRepository,
