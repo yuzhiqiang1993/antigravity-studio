@@ -28,6 +28,7 @@ abstract class CheckUnusedTask : DefaultTask() {
             File(projectDir, "core/network"),
             File(projectDir, "core/i18n"),
             File(projectDir, "data"),
+            File(projectDir, "proxy"),
             File(projectDir, "engine"),
             File(projectDir, "host"),
             File(projectDir, "ui"),
@@ -240,9 +241,10 @@ val architectureDependencies = mapOf(
     ":core:i18n" to listOf(":core:model"),
     ":data" to listOf(":core:model", ":core:runtime", ":core:contracts"),
     ":host" to listOf(":core:model", ":core:runtime", ":core:contracts"),
-    ":engine" to listOf(":host", ":core:network", ":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":data"),
+    ":proxy" to listOf(":core:model", ":core:runtime", ":core:contracts", ":core:network"),
+    ":engine" to listOf(":host", ":proxy", ":core:network", ":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":data"),
     ":ui" to listOf(":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":engine"),
-    ":desktopApp" to listOf(":host", ":core:network", ":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":data", ":engine", ":ui")
+    ":desktopApp" to listOf(":host", ":proxy", ":core:network", ":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":data", ":engine", ":ui")
 )
 val applicationPackage = "com.yuzhiqiang.antigravity"
 val corePackageOwnership = mapOf(
@@ -252,7 +254,8 @@ val corePackageOwnership = mapOf(
     ":core:network" to listOf("network"),
     ":core:i18n" to listOf("i18n"),
     ":data" to listOf("proxy.activity.db", "data"),
-    ":host" to listOf("host", "services.events")
+    ":host" to listOf("host", "services.events"),
+    ":proxy" to listOf("proxy")
 )
 val checkArchitecture = tasks.register("checkArchitecture") { group = "verification" }
 subprojects {
@@ -300,6 +303,11 @@ subprojects {
                 "$applicationPackage.data", "$applicationPackage.proxy", "$applicationPackage.di",
                 "$applicationPackage.services.auth", "$applicationPackage.services.host",
                 "$applicationPackage.update.engine", "io.ktor.server", "androidx.room", "org.koin"
+            )
+            ":proxy" -> noUi + listOf(
+                "$applicationPackage.host", "$applicationPackage.data", "$applicationPackage.services",
+                "$applicationPackage.ui", "$applicationPackage.i18n", "$applicationPackage.engine",
+                "androidx.room", "org.koin"
             )
             ":core:i18n", ":core:runtime", ":engine" -> noUi
             ":ui" -> listOf(

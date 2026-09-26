@@ -65,7 +65,8 @@ class EngineKoinGraphResolutionTest {
         val accountPoolManager = koin.get<AccountPoolManager>()
         assertNotNull(accountPoolManager)
         assertSame(quotaPoller.quotaSnapshots, accountPoolManager.quotaSnapshots)
-        assertSame(hostActiveState, accountPoolManager.hostActiveState)
+        assertNotNull(koin.get<com.yuzhiqiang.antigravity.contracts.port.PoolAccountOperations>())
+        assertNotNull(koin.get<com.yuzhiqiang.antigravity.contracts.port.ProxyMessageFormatter>())
 
         // 验证单例引用一致性与装配正常
         val secondPoolManager = koin.get<AccountPoolManager>()

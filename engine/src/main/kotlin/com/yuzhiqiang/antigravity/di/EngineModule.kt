@@ -276,18 +276,30 @@ val engineModule = module {
         poller
     }
     single<com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery> {
-        com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery {
+        val query = com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery {
             com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveCached(it)
         }
+        com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.parentSessionQuery = query
+        com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.vsCodeSessionChecker = {
+            com.yuzhiqiang.antigravity.session.data.source.IdeSessionStorageHelper
+                .loadVsCodeExtensionSessionIds()
+                .contains(it)
+        }
+        query
+    }
+    single<com.yuzhiqiang.antigravity.contracts.port.PoolAccountOperations> {
+        com.yuzhiqiang.antigravity.services.account.DefaultPoolAccountOperations(
+            accountStore = get(),
+            googleAuthService = get(),
+            hostActiveState = get()
+        )
     }
     single {
         val poller = get<QuotaPoller>()
         val manager = AccountPoolManager(
-            accountStore = get(),
-            configStore = get(),
-            googleAuthService = get(),
+            accountOperations = get(),
+            configRepository = get<ConfigStore>(),
             quotaSnapshots = poller.quotaSnapshots,
-            hostActiveState = get(),
             dispatcher = get<AppDispatchers>().io,
             parentSessionQuery = get()
         )
@@ -303,9 +315,10 @@ val engineModule = module {
         val poller = get<QuotaPoller>()
         val accounts = get<AccountStore>()
         val config = get<ConfigStore>()
+        val hostActiveState = get<HostActiveStateHolder>()
         val activeAccounts = {
             selectActiveQuotaAccounts(
-                hosts = pool.hostActiveState.resolveActiveHostAccounts(accounts),
+                hosts = hostActiveState.resolveActiveHostAccounts(accounts),
                 accounts = accounts.currentAccounts(),
                 servingIds = pool.hostServingAccounts.value.values.toSet() +
                     pool.sessionServingAccounts.value.values.toSet() + ActivityRecorder.activeServingAccountIds.value,
@@ -327,8 +340,19 @@ val engineModule = module {
             })
         }
     }
+    single<com.yuzhiqiang.antigravity.contracts.port.ProxyMessageFormatter> {
+        com.yuzhiqiang.antigravity.services.proxy.I18nProxyMessageFormatter()
+    }
     single {
-        LocalProxyServer(get(), get()).also { server ->
+        LocalProxyServer(
+            configRepository = get<ConfigStore>(),
+            accountPoolManager = get(),
+            messageFormatter = get(),
+            externalFallbackEmailProvider = {
+                com.yuzhiqiang.antigravity.host.credentials.HostAccountDetector.detectSharedExternalProfile()?.email
+            },
+            gatewayClientProvider = com.yuzhiqiang.antigravity.network.AccountHttpClientRegistry::getGatewayClient
+        ).also { server ->
             AppLifecycle.register(
                 AppCloseable.of("LocalProxyServer", priority = 80, timeoutMs = 2000L) {
                     server.stop()

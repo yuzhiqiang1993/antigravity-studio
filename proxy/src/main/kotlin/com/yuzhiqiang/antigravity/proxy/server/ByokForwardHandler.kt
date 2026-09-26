@@ -1,0 +1,542 @@
+package com.yuzhiqiang.antigravity.proxy.server
+
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
+import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
+import com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason
+import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
+import com.yuzhiqiang.antigravity.proxy.activity.ContextCompressionDetector
+import com.yuzhiqiang.antigravity.proxy.adapters.AdapterFactory
+import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
+import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
+import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
+import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
+import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
+import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
+import com.yuzhiqiang.antigravity.proxy.routing.ResolvedRoute
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.response.respondText
+import io.ktor.server.response.respondTextWriter
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.flow.toList
+
+class ByokForwardHandler(
+    private val configRepository: ConfigRepository
+) {
+
+    suspend fun forwardToByok(
+        call: ApplicationCall,
+        path: String,
+        timing: RequestTiming,
+        route: ResolvedRoute,
+        rawBody: String? = null
+    ) {
+        val cloudCode = path.contains("/v1internal")
+        val stream = route.request.stream
+        val isDebug = configRepository.currentConfig.isDebugMode
+        val reqHeaders = if (isDebug) extractRequestHeaders(call) else null
+        val identity = route.modelExecutionIdentity
+        val activityIdentity = ActivityModelIdentity(
+            requestedModelId = identity.requestedModelId,
+            variantId = identity.variantId,
+            catalogModelId = identity.catalogModelId,
+            runtimeModelId = identity.runtimeModelId,
+            bindingId = identity.bindingId,
+            providerConfigId = identity.providerConfigId,
+            providerModelId = identity.providerModelId,
+            canonicalModelId = identity.canonicalModelId,
+            baseModelId = identity.baseModelId,
+            providerVendor = identity.providerVendor,
+            displayName = identity.displayName,
+            reasoningProfile = identity.reasoningProfile,
+            identityResolution = identity.identityResolution
+        )
+
+        val compressionDetection = ContextCompressionDetector.detect(rawBody, path)
+        val sessionId = extractSessionId(call, null as CharSequence?) ?: compressionDetection.extractedSessionId
+
+        val logId = ActivityRecorder.startActivity(
+            method = "POST",
+            path = path,
+            modelIdentity = activityIdentity,
+            clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call, sessionId),
+            providerName = route.provider.name,
+            isOfficialPassthrough = false,
+            timestamp = timing.wallTimeMs,
+            sessionId = sessionId,
+            compressionState = compressionDetection.state,
+            checkpointIndex = compressionDetection.checkpointIndex,
+            requestHeaders = reqHeaders,
+            requestBody = if (isDebug) rawBody else null
+        )
+
+        val remotePort = runCatching { call.request.local.remotePort }.getOrNull()
+        if (remotePort != null && remotePort > 0) {
+            val localPort = runCatching { call.request.local.localPort }.getOrNull()
+            com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.registerAsyncPortResolution(
+                remotePort = remotePort,
+                sessionId = sessionId,
+                logId = logId,
+                proxyPort = localPort ?: configRepository.currentConfig.proxyPort
+            )
+        }
+
+        if (!stream) {
+            try {
+                forwardNonStreaming(call, route, cloudCode, timing, logId, isDebug)
+            } catch (error: Throwable) {
+                ActivityRecorder.finishActivity(
+                    id = logId,
+                    statusCode = if (error is kotlinx.coroutines.CancellationException ||
+                        error is DownstreamWriteException) 499 else 502,
+                    durationMs = timing.elapsedMs(),
+                    providerName = route.provider.name,
+                    errorMessage = error.message ?: "请求交付失败",
+                    errorSource = StreamErrorSource.STUDIO_PROXY.name
+                )
+                throw error
+            }
+            return
+        }
+
+        forwardTransactionalStream(call, route, cloudCode, timing, logId, isDebug)
+    }
+
+    private suspend fun forwardNonStreaming(
+        call: ApplicationCall,
+        route: ResolvedRoute,
+        cloudCode: Boolean,
+        timing: RequestTiming,
+        logId: String,
+        isDebug: Boolean = false
+    ) {
+
+        val maxRetries = maxOf(0, route.provider.maxRetries)
+        val baseDelayMs = maxOf(100L, route.provider.retryDelayMs)
+        var attempt = 0
+        var collected: List<NeutralStreamChunk> = emptyList()
+        var encoded: Result<String> = Result.success("")
+        var errorChunk: NeutralStreamChunk.Error? = null
+        var emptyResponseRetries = 0
+
+        while (attempt <= maxRetries) {
+            attempt++
+            if (attempt > 1) {
+                ActivityRecorder.updateRetryCount(logId, attempt - 1)
+            }
+            collected = try {
+                collectProviderChunks(route, timing)
+            } catch (error: Throwable) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                listOf(
+                    NeutralStreamChunk.Error(
+                        error.message ?: "上游请求失败",
+                        ProviderAdapter.upstreamFailureStatus(error),
+                        source = StreamErrorSource.UPSTREAM_TRANSPORT
+                    )
+                )
+            }
+            encoded = ResponseEncoder.encodeChunksToGeminiJsonResult(
+                collected, route.request.targetUpstreamModelId, cloudCode
+            )
+            errorChunk = collected.filterIsInstance<NeutralStreamChunk.Error>().firstOrNull()
+                ?: encoded.exceptionOrNull()?.let { error ->
+                    (error as? ResponseEncoder.ResponseValidationException)?.error
+                        ?: NeutralStreamChunk.Error(
+                            error.message ?: "Failed to encode provider response",
+                            502,
+                            source = StreamErrorSource.STUDIO_ADAPTER
+                        )
+                }
+            errorChunk = errorChunk?.let(::classifyErrorSource)?.let(::toUserFacingError)
+            val failure = errorChunk ?: break
+            if (!canRetryAttempt(failure, false, attempt, maxRetries, emptyResponseRetries)) break
+            if (isEmptyResponse(failure)) emptyResponseRetries++
+            delay(calculateBackoff(attempt, baseDelayMs))
+        }
+
+        val retryCount = attempt - 1
+        val status = errorChunk?.statusCode ?: 200
+        val usage = collected.filterIsInstance<NeutralStreamChunk.Completed>()
+            .lastOrNull { it.usage != null }
+            ?.usage
+        val responseModelId = collected.filterIsInstance<NeutralStreamChunk.ResponseMetadata>()
+            .lastOrNull()
+            ?.responseModelId
+        val body = errorChunk?.let { ResponseEncoder.encodeErrorToGeminiJson(it.message, it.statusCode, cloudCode) }
+            ?: encoded.getOrThrow()
+        try {
+            call.respondText(body, ContentType.Application.Json, HttpStatusCode.fromValue(status))
+        } catch (error: Throwable) {
+            throw DownstreamWriteException(error)
+        }
+        ActivityRecorder.finishActivity(
+            id = logId,
+            statusCode = status,
+            durationMs = timing.elapsedMs(),
+            providerName = route.provider.name,
+            errorMessage = errorChunk?.message,
+            errorSource = errorChunk?.source?.name,
+            usage = usage,
+            responseModelId = responseModelId,
+            retryCount = retryCount,
+            responseBody = if (isDebug) body else null
+        )
+    }
+
+    private suspend fun forwardTransactionalStream(
+        call: ApplicationCall,
+        route: ResolvedRoute,
+        cloudCode: Boolean,
+        timing: RequestTiming,
+        logId: String,
+        isDebug: Boolean = false
+    ) {
+        var status = 200
+        var errorMessage: String? = null
+        var errorSource: StreamErrorSource? = null
+        var latestUsage: NeutralUsage? = null
+        var latestResponseModelId: String? = null
+        var attempt = 0
+        val sseBuffer = if (isDebug) BoundedDebugTextBuffer() else null
+        var timingTracker = StreamTimingTracker(timing.startTimeMs)
+        var finalResult: StreamAttemptResult? = null
+
+        val maxRetries = maxOf(0, route.provider.maxRetries)
+        val baseDelayMs = maxOf(100L, route.provider.retryDelayMs)
+        val idleTimeoutMs = if (route.provider.streamIdleTimeoutMs > 0) {
+            route.provider.streamIdleTimeoutMs.coerceAtLeast(5_000L)
+        } else {
+            60_000L
+        }
+
+        try {
+            call.response.headers.append("Cache-Control", "no-cache")
+            call.response.headers.append("X-Accel-Buffering", "no")
+            call.respondTextWriter(ContentType.Text.EventStream) {
+                suspend fun writeFrames(frames: List<String>) {
+                    if (frames.isEmpty()) return
+                    try {
+                        frames.forEach { frame ->
+                            sseBuffer?.append(frame)
+                            write(frame)
+                        }
+                        flush()
+                    } catch (error: Throwable) {
+                        throw DownstreamWriteException(error)
+                    }
+                }
+
+                suspend fun writeHeartbeat() {
+                    try {
+                        flush()
+                    } catch (error: Throwable) {
+                        throw DownstreamWriteException(error)
+                    }
+                }
+
+                // 先提交 HTTP 200 与响应头，但不向下游发送任何破坏严格 JSON 解析器的非业务注释帧
+                try {
+                    flush()
+                } catch (error: Throwable) {
+                    throw DownstreamWriteException(error)
+                }
+
+                var emptyResponseRetries = 0
+                while (attempt <= maxRetries) {
+                    attempt++
+                    if (attempt > 1) {
+                        ActivityRecorder.updateRetryCount(logId, attempt - 1)
+                    }
+
+                    timingTracker = StreamTimingTracker(timing.startTimeMs)
+                    latestUsage = null
+                    latestResponseModelId = null
+                    val streamEncoder = ResponseEncoder.newStreamEncoder(
+                        cloudCode,
+                        route.request.targetUpstreamModelId
+                    )
+                    var attemptCommitted = false
+
+                    val attemptResult = try {
+                        val channel = openProviderStream(route, timing)
+                        try {
+                            streamProviderAttempt(
+                                channel = channel,
+                                encoder = streamEncoder,
+                                requestStartTimeMs = timing.startTimeMs,
+                                clockMs = timing::nowMs,
+                                idleTimeoutMs = idleTimeoutMs,
+                                timingTracker = timingTracker,
+                                mapError = { error ->
+                                    toUserFacingError(classifyErrorSource(error))
+                                },
+                                onFrames = { frames ->
+                                    writeFrames(frames)
+                                    if (frames.isNotEmpty()) attemptCommitted = true
+                                },
+                                onFirstToken = { elapsedMs ->
+                                    ActivityRecorder.updateFirstToken(logId, elapsedMs)
+                                },
+                                onToolCall = { toolName ->
+                                    ActivityRecorder.updateToolCallName(logId, toolName)
+                                },
+                                onHeartbeat = ::writeHeartbeat
+                            )
+                        } finally {
+                            channel.cancel()
+                        }
+                    } catch (error: Throwable) {
+                        if (error is kotlinx.coroutines.CancellationException || error is DownstreamWriteException) {
+                            throw error
+                        }
+                        val failure = NeutralStreamChunk.Error(
+                            error.message ?: "Studio 流式处理失败",
+                            502,
+                            source = StreamErrorSource.STUDIO_PROXY
+                        )
+                        if (attemptCommitted) {
+                            val errorEncoder = ResponseEncoder.newStreamEncoder(
+                                cloudCode, route.request.targetUpstreamModelId
+                            )
+                            writeFrames(errorEncoder.encode(failure))
+                        }
+                        StreamAttemptResult(
+                            error = failure,
+                            usage = null,
+                            committed = attemptCommitted,
+                            completed = false
+                        )
+                    }
+
+                    finalResult = attemptResult
+                    latestUsage = attemptResult.usage
+                    latestResponseModelId = attemptResult.responseModelId
+                    if (attemptResult.isSuccessful || attemptResult.committed) break
+
+                    val retryError = attemptResult.error ?: NeutralStreamChunk.Error(
+                        "上游流在完成信令前关闭",
+                        502,
+                        source = StreamErrorSource.UPSTREAM_TRANSPORT
+                    )
+                    if (!canRetryAttempt(
+                            retryError, attemptResult.committed, attempt, maxRetries, emptyResponseRetries
+                        )) break
+                    if (isEmptyResponse(retryError)) emptyResponseRetries++
+
+                    delay(calculateBackoff(attempt, baseDelayMs))
+                    writeHeartbeat()
+                }
+
+                val outcome = finalResult
+                if (outcome == null || !outcome.isSuccessful) {
+                    val finalError = outcome?.error ?: NeutralStreamChunk.Error(
+                        "服务商未能提供有效响应",
+                        502,
+                        source = StreamErrorSource.UPSTREAM_TRANSPORT
+                    )
+                    status = finalError.statusCode
+                    errorMessage = finalError.message
+                    errorSource = finalError.source
+                    if (outcome?.committed != true) {
+                        val encoder = ResponseEncoder.newStreamEncoder(
+                            cloudCode,
+                            route.request.targetUpstreamModelId
+                        )
+                        writeFrames(outcome?.errorFrames?.takeIf { it.isNotEmpty() }
+                            ?: encoder.encode(finalError))
+                    }
+                }
+            }
+        } catch (error: Throwable) {
+            val isClientCancellation = error is kotlinx.coroutines.CancellationException ||
+                    error is DownstreamWriteException ||
+                    error.message?.contains("Cannot write to channel", ignoreCase = true) == true ||
+                    error.message?.contains("ClosedWriteChannelException", ignoreCase = true) == true ||
+                    error.message?.contains("Connection reset", ignoreCase = true) == true ||
+                    error.message?.contains("Broken pipe", ignoreCase = true) == true
+            if (isClientCancellation) {
+                status = 499
+                errorMessage = "客户端主动中断或关闭连接 (Client Closed Request)"
+            } else {
+                status = 502
+                errorMessage = error.message ?: "Provider stream failed"
+            }
+            errorSource = StreamErrorSource.STUDIO_PROXY
+        }
+
+        val snapshot = timingTracker.deliveredSnapshot()
+        val responseDurationMs = finalResult?.durationMs ?: timing.elapsedMs()
+        ActivityRecorder.finishActivity(
+            id = logId,
+            statusCode = status,
+            durationMs = responseDurationMs,
+            providerName = route.provider.name,
+            errorMessage = errorMessage,
+            errorSource = errorSource?.name,
+            usage = latestUsage,
+            responseModelId = latestResponseModelId,
+            firstTokenMs = snapshot.firstTokenMs,
+            lastTokenMs = snapshot.lastTokenMs,
+            maxChunkGapMs = snapshot.maxChunkGapMs,
+            stallCount = snapshot.stallCount,
+            stallDurationMs = snapshot.stallDurationMs,
+            meaningfulChunkCount = snapshot.meaningfulEventCount,
+            speedUnmeasurableReason = finalResult?.speedUnmeasurableReason
+                ?: SpeedUnmeasurableReason.STATISTICS_PENDING,
+            isStreaming = true,
+            retryCount = attempt - 1,
+            toolCallName = finalResult?.toolCallName,
+            responseBody = if (isDebug) sseBuffer?.toString() else null
+        )
+        finalResult?.takeIf { it.speedUnmeasurableReason == null }?.performanceText?.let { text ->
+            ActivityRecorder.completePerformanceAsync(logId, text, finalResult?.firstChunkText, snapshot.meaningfulEventCount)
+        }
+    }
+
+
+    private class DownstreamWriteException(cause: Throwable) : RuntimeException(cause)
+
+    private suspend fun collectProviderChunks(route: ResolvedRoute, timing: RequestTiming): List<NeutralStreamChunk> {
+        val adapter = AdapterFactory.getAdapter(route.provider.protocol)
+        val chunks = mutableListOf<NeutralStreamChunk>()
+        adapter.sendStream(route.provider, route.request, timing::nowMs).map { it.chunk }.toList(chunks)
+        return chunks
+    }
+
+    private suspend fun openProviderStream(route: ResolvedRoute, timing: RequestTiming): ReceiveChannel<ObservedChunk> {
+        val adapter = AdapterFactory.getAdapter(route.provider.protocol)
+        val streamFlow = adapter.sendStream(route.provider, route.request, timing::nowMs)
+        return streamFlow.produceIn(CoroutineScope(currentCoroutineContext()))
+    }
+
+    companion object {
+        internal fun toUserFacingError(
+            error: NeutralStreamChunk.Error,
+            includeSystemProxyGuidance: Boolean = false
+        ): NeutralStreamChunk.Error {
+            if (error.source != StreamErrorSource.UPSTREAM_TRANSPORT) return error
+            val message = error.message.trim()
+            val normalized = message.lowercase()
+            val guidance = when {
+                normalized.contains("failed to connect") ||
+                        normalized.contains("connection refused") ||
+                        normalized.contains("connectexception") ||
+                        normalized.contains("no route to host") ||
+                        normalized.contains("network is unreachable") -> if (includeSystemProxyGuidance) {
+                    "上游服务连接异常，请检查上游服务或系统网络代理是否正常运行，并确认地址与端口配置正确"
+                } else {
+                    "上游服务连接异常，请检查上游服务是否正常运行，并确认服务地址与端口配置正确"
+                }
+
+                normalized.contains("timed out") || normalized.contains("timeout") -> if (includeSystemProxyGuidance) {
+                    "上游服务连接超时，请检查上游服务状态、网络连接与系统网络代理"
+                } else {
+                    "上游服务连接超时，请检查上游服务状态与网络连接"
+                }
+
+                else -> if (includeSystemProxyGuidance) {
+                    "上游服务连接异常，请检查上游服务状态、网络连接与系统网络代理"
+                } else {
+                    "上游服务连接异常，请检查上游服务状态与网络连接"
+                }
+            }
+            if (message.startsWith(guidance)) return error
+            return error.copy(message = "$guidance（原始错误：$message）")
+        }
+
+        internal fun classifyErrorSource(error: NeutralStreamChunk.Error): NeutralStreamChunk.Error {
+            if (error.source == StreamErrorSource.UPSTREAM_RESPONSE ||
+                error.source == StreamErrorSource.UPSTREAM_TRANSPORT
+            ) {
+                return error
+            }
+            val message = error.message.lowercase()
+            val hasExplicitUpstreamErrorShape = message.contains("api error") ||
+                    message.contains("upstream error") ||
+                    message.contains("stream error:")
+            if (error.source == StreamErrorSource.STUDIO_ADAPTER && !hasExplicitUpstreamErrorShape) {
+                return error
+            }
+            val source = when {
+                hasExplicitUpstreamErrorShape -> StreamErrorSource.UPSTREAM_RESPONSE
+
+                message.contains("request failed") ||
+                        message.contains("failed to read") ||
+                        message.contains("stream ended before completion") ||
+                        message.contains("stream disconnected") ||
+                        message.contains("closed before") ||
+                        message.contains("connection") ||
+                        message.contains("socket") ||
+                        message.contains("timeout") ||
+                        message.contains("timed out") ||
+                        message.contains("eof") ||
+                        message.contains("tls") -> StreamErrorSource.UPSTREAM_TRANSPORT
+
+                message.contains("invalid") ||
+                        message.contains("parse") ||
+                        message.contains("解析") -> StreamErrorSource.STUDIO_ADAPTER
+
+                else -> StreamErrorSource.STUDIO_PROXY
+            }
+            return error.copy(source = source)
+        }
+
+        internal fun isEmptyResponse(error: NeutralStreamChunk.Error): Boolean =
+            error.source == StreamErrorSource.UPSTREAM_RESPONSE &&
+                    error.message.startsWith("empty_upstream_response:")
+
+        internal fun canRetryAttempt(
+            error: NeutralStreamChunk.Error,
+            committed: Boolean,
+            attempt: Int,
+            maxRetries: Int,
+            emptyResponseRetries: Int
+        ): Boolean = !committed && attempt <= maxRetries &&
+                error.source != StreamErrorSource.STUDIO_PROXY &&
+                (!isEmptyResponse(error) || emptyResponseRetries == 0) && isRetryableError(error)
+
+        fun isRetryableError(statusCode: Int): Boolean {
+            return (statusCode in 500..599 && statusCode != 501) ||
+                    statusCode == 429 ||
+                    statusCode == 408 ||
+                    statusCode == 499
+        }
+
+        fun isRetryableError(error: NeutralStreamChunk.Error): Boolean {
+            if (error.source == StreamErrorSource.STUDIO_ADAPTER) return false
+            if (isRetryableError(error.statusCode)) return true
+            if (error.statusCode in 400..499) return false
+            if (!error.responseStarted) return true
+            val message = error.message.lowercase()
+            return message.contains("tls handshake") ||
+                    message.contains("handshake") ||
+                    message.contains("eof") ||
+                    message.contains("connection reset") ||
+                    message.contains("connection refused") ||
+                    message.contains("broken pipe") ||
+                    message.contains("socket") ||
+                    message.contains("timed out") ||
+                    message.contains("timeout") ||
+                    message.contains("stream disconnected") ||
+                    message.contains("closed before") ||
+                    message.contains("overloaded") ||
+                    message.contains("rate limit") ||
+                    message.contains("cancel") ||
+                    message.contains("reset")
+        }
+
+        fun calculateBackoff(attempt: Int, baseDelayMs: Long, maxDelayMs: Long = 5_000L): Long {
+            val factor = 1L shl minOf(attempt - 1, 5)
+            val rawDelay = minOf(baseDelayMs * factor, maxDelayMs)
+            val jitter = (rawDelay * 0.2 * kotlin.random.Random.nextDouble(-1.0, 1.0)).toLong()
+            return maxOf(50L, rawDelay + jitter)
+        }
+    }
+}

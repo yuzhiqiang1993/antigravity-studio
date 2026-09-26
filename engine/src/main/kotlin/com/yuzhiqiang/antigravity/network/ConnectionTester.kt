@@ -11,6 +11,7 @@ import com.yuzhiqiang.antigravity.domain.model.ReasoningMappingSupport
 import java.net.HttpURLConnection
 import java.net.Proxy
 import java.net.URI
+import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
 
 /**
  * 代理连接测试器，对标 agy-byok 的 test_connection 命令。
@@ -264,7 +265,7 @@ object ConnectionTester {
                 }
             } else {
                 // 纯服务商连通性探测 (GET /v1/models)
-                val endpoint = UrlUtils.appendCpaCatalogVersion(
+                val endpoint = ProviderAdapter.appendCpaCatalogVersion(
                     provider.modelsEndpoint?.takeIf { it.isNotBlank() }
                         ?: appendPath(baseUrl, "/models")
                 )

@@ -32,11 +32,13 @@ class AppRuntimeTest {
             customRootDir = root
         )
         val pool = AccountPoolManager(
-            accountStore = accounts,
-            configStore = config,
-            googleAuthService = auth,
+            accountOperations = com.yuzhiqiang.antigravity.services.account.DefaultPoolAccountOperations(
+                accountStore = accounts,
+                googleAuthService = auth,
+                hostActiveState = hostActiveState
+            ),
+            configRepository = config,
             quotaSnapshots = quotaPoller.quotaSnapshots,
-            hostActiveState = hostActiveState,
             parentSessionQuery = { null }
         )
         val activityRepo = com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository(scope, liveActivityBuffer = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder)

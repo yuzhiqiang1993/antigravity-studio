@@ -20,6 +20,7 @@ dependencies {
     implementation(project(":core:network"))
     implementation(project(":core:i18n"))
     implementation(project(":data"))
+    implementation(project(":proxy"))
     implementation(project(":engine"))
     implementation(project(":ui"))
 

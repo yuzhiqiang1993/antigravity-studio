@@ -1,0 +1,716 @@
+package com.yuzhiqiang.antigravity.proxy.server
+
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
+import com.yuzhiqiang.antigravity.contracts.port.ModelRegistryPort
+import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
+import com.yuzhiqiang.antigravity.domain.service.ModelObservation
+import com.yuzhiqiang.antigravity.domain.service.resolveActivityIdentity
+import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
+import com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector
+import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
+import com.yuzhiqiang.antigravity.proxy.parser.AntigravityRequestParser
+import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
+import com.yuzhiqiang.antigravity.proxy.routing.RouteResolutionException
+import com.yuzhiqiang.antigravity.proxy.routing.RouteResolver
+import io.ktor.http.*
+import io.ktor.server.application.*
+import io.ktor.server.request.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.io.ByteArrayOutputStream
+
+/**
+ * 代理路由注册表：
+ * 专职负责 Ktor 路由树声明、OPTIONS 处理、POST 路径规范化分发与并发限流 Semaphore 调度。
+ */
+class ProxyRouteRegistry(
+    private val configRepository: ConfigRepository,
+    private val actualPortProvider: () -> Int,
+    accountPoolManager: AccountPoolManager? = null,
+    messageFormatter: com.yuzhiqiang.antigravity.contracts.port.ProxyMessageFormatter = com.yuzhiqiang.antigravity.contracts.port.ProxyMessageFormatter.Default,
+    externalFallbackEmailProvider: () -> String? = { null },
+    private val modelRegistryPort: ModelRegistryPort = ModelRegistryPort.defaultInstance,
+    private val gatewayClientProvider: (com.yuzhiqiang.antigravity.domain.model.account.AccountInfo?) -> io.ktor.client.HttpClient = { com.yuzhiqiang.antigravity.network.StudioHttpClientFactory.gatewayClient }
+) {
+    private val generationSemaphore = Semaphore(64)
+    private val controlPlaneSemaphore = Semaphore(32)
+
+    private val officialForwarder = OfficialPassthroughForwarder(
+        configRepository = configRepository,
+        actualPortProvider = actualPortProvider,
+        accountPoolManager = accountPoolManager,
+        messageFormatter = messageFormatter,
+        externalFallbackEmailProvider = externalFallbackEmailProvider,
+        modelRegistryPort = modelRegistryPort,
+        gatewayClientProvider = gatewayClientProvider
+    )
+    private val officialCatalogHandler = OfficialPassthroughCatalogHandler(
+        configRepository = configRepository,
+        actualPortProvider = actualPortProvider,
+        modelRegistryPort = modelRegistryPort
+    )
+    private val byokHandler = ByokForwardHandler(configRepository)
+
+    fun registerRoutes(routing: Routing, port: Int) {
+        with(routing) {
+            options("/{...}") {
+                ProxySecurityInterceptor.applyCorsHeaders(call)
+                call.respond(HttpStatusCode.OK)
+            }
+
+            post("/{...}") {
+                val normalizedPath = normalizeProxyPath(call.request.path())
+                val timing = RequestTiming()
+                when {
+                    isFixedGetPath(normalizedPath) -> respondMethodNotAllowed(call)
+                    isOfficialCatalogFetchPath(normalizedPath) -> {
+                        controlPlaneSemaphore.withPermit {
+                            handleChatRequest(
+                                call = call,
+                                timing = timing
+                            )
+                        }
+                    }
+
+                    isGenerationPath(normalizedPath) -> {
+                        val acquired = withTimeoutOrNull(120_000L) {
+                            generationSemaphore.acquire()
+                            true
+                        } ?: false
+                        if (!acquired) {
+                            respondFailure(
+                                call = call,
+                                path = normalizedPath,
+                                modelId = null,
+                                timing = timing,
+                                status = 504,
+                                message = "生成请求并发通道繁忙，排队等待超时 (120s)，请稍后重试"
+                            )
+                        } else {
+                            try {
+                                handleChatRequest(
+                                    call = call,
+                                    timing = timing
+                                )
+                            } finally {
+                                generationSemaphore.release()
+                            }
+                        }
+                    }
+
+                    else -> controlPlaneSemaphore.withPermit {
+                        handlePassthroughRequest(
+                            call = call,
+                            timing = timing
+                        )
+                    }
+                }
+            }
+
+            get("/{...}") {
+                val timing = RequestTiming()
+                val requestPath = call.request.path()
+                if (requestPath == "/" || requestPath == "/health" || requestPath == "/healthz") {
+                    if (requestPath == "/health" || requestPath == "/") {
+                        call.respondText(
+                            """{"status":"ok","product":"antigravity-studio","port":$port,"capabilities":{"models":true,"generate":true,"stream":true}}""",
+                            ContentType.Application.Json
+                        )
+                    } else {
+                        call.respondText(
+                            """{"status":"ok","product":"antigravity-studio","port":$port}""",
+                            ContentType.Application.Json
+                        )
+                    }
+                    return@get
+                }
+                val normalizedPath = normalizeProxyPath(call.request.path())
+                when (normalizedPath) {
+                    "/v1/models", "/v1beta/models" -> {
+                        controlPlaneSemaphore.withPermit {
+                            respondModelCatalog(call, timing)
+                        }
+                    }
+
+                    "/antigravity/official-catalog" -> {
+                        controlPlaneSemaphore.withPermit { respondPureOfficialCatalog(call) }
+                    }
+
+                    else -> if (isGenerationPath(normalizedPath)) {
+                        respondMethodNotAllowed(call)
+                    } else {
+                        controlPlaneSemaphore.withPermit {
+                            handlePassthroughRequest(call, timing)
+                        }
+                    }
+                }
+            }
+
+            delete("/{...}") {
+                val timing = RequestTiming()
+                controlPlaneSemaphore.withPermit {
+                    handlePassthroughRequest(call, timing)
+                }
+            }
+
+            put("/{...}") {
+                val timing = RequestTiming()
+                controlPlaneSemaphore.withPermit {
+                    handlePassthroughRequest(call, timing)
+                }
+            }
+
+            patch("/{...}") {
+                val timing = RequestTiming()
+                controlPlaneSemaphore.withPermit {
+                    handlePassthroughRequest(call, timing)
+                }
+            }
+
+            head("/{...}") {
+                val timing = RequestTiming()
+                val requestPath = call.request.path()
+                if (requestPath == "/" || requestPath == "/health" || requestPath == "/healthz") {
+                    call.respond(HttpStatusCode.OK)
+                    return@head
+                }
+                controlPlaneSemaphore.withPermit {
+                    handlePassthroughRequest(call, timing)
+                }
+            }
+        }
+    }
+
+    private suspend fun handleChatRequest(
+        call: ApplicationCall,
+        timing: RequestTiming
+    ) {
+        val path = normalizeProxyPath(call.request.path())
+        val clientSource = ClientSourceDetector.detect(call)
+        val config = configRepository.currentConfig
+        val isDebug = config.isDebugMode
+        val reqHeaders = if (isDebug) extractRequestHeaders(call) else null
+
+        val rawBytes = readRequestBodyBytes(call).getOrElse { error ->
+            val isPayloadTooLarge = error is PayloadTooLargeException || error.cause is PayloadTooLargeException
+            val status = if (isPayloadTooLarge) HttpStatusCode.PayloadTooLarge else HttpStatusCode.BadRequest
+            val message = error.message ?: "Failed to read request body"
+            respondFailure(
+                call,
+                path = path,
+                modelId = null,
+                timing = timing,
+                status = status.value,
+                message = message,
+                clientSource = clientSource,
+                requestHeaders = reqHeaders,
+                responseBody = if (isDebug) message else null
+            )
+            return
+        }
+        val pathModelId = extractPathModelId(path)
+        val sniffedModelId = if (rawBytes.size > 4096) {
+            val head = rawBytes.decodeToString(0, 4096)
+            val headId = fastSniffModelId(head)
+            if (headId != null) {
+                headId
+            } else {
+                val tail = rawBytes.decodeToString(rawBytes.size - 4096, rawBytes.size)
+                fastSniffModelId(tail)
+            }
+        } else {
+            fastSniffModelId(rawBytes.decodeToString())
+        }
+        val initialModelId = sniffedModelId ?: pathModelId
+
+        // Fast-path 1: 双向快速嗅探命中官方模型，直接秒级透传，彻底跳过全量字符串解码与 JSON 解析
+        if (!isOfficialCatalogFetchPath(path) && !initialModelId.isNullOrBlank() && !RouteResolver.isPotentialCustomModelId(config, initialModelId)) {
+            officialForwarder.forwardOfficial(
+                call = call,
+                path = path,
+                rawBody = rawBytes,
+                modelId = initialModelId,
+                timing = timing
+            )
+            return
+        }
+
+        val rawBody = rawBytes.toString(Charsets.UTF_8)
+
+        if (isOfficialCatalogFetchPath(path)) {
+            officialCatalogHandler.forwardOfficialCatalog(call, path, rawBody, timing)
+            return
+        }
+
+        val requestRoot = AntigravityRequestParser.parseObject(rawBody).getOrElse { error ->
+            val message = error.message ?: "Invalid request body"
+            respondFailure(
+                call,
+                path,
+                pathModelId,
+                timing,
+                400,
+                message,
+                clientSource = clientSource,
+                requestHeaders = reqHeaders,
+                requestBody = if (isDebug) rawBody else null,
+                responseBody = if (isDebug) message else null
+            )
+            return
+        }
+        val bodyModelResult = AntigravityRequestParser.extractModelId(requestRoot)
+        val requestedModelId = bodyModelResult.getOrNull() ?: pathModelId
+
+        if (requestedModelId.isNullOrBlank()) {
+            respondFailure(
+                call,
+                path,
+                null,
+                timing,
+                400,
+                "Missing model ID in request",
+                clientSource = clientSource,
+                requestHeaders = reqHeaders,
+                requestBody = if (isDebug) rawBody else null,
+                responseBody = if (isDebug) "Missing model ID in request" else null
+            )
+            return
+        }
+
+        if (RouteResolver.isPotentialCustomModelId(config, requestedModelId)) {
+            val parsedRequest = AntigravityRequestParser.parse(
+                root = requestRoot,
+                fallbackOriginalModelId = requestedModelId
+            )
+            if (parsedRequest.isFailure) {
+                val message = parsedRequest.exceptionOrNull()?.message ?: "Invalid request"
+                respondFailure(
+                    call,
+                    path,
+                    requestedModelId,
+                    timing,
+                    400,
+                    message,
+                    clientSource = clientSource,
+                    requestHeaders = reqHeaders,
+                    requestBody = if (isDebug) rawBody else null,
+                    responseBody = if (isDebug) message else null
+                )
+                return
+            }
+            val request = parsedRequest.getOrThrow().copy(
+                stream = isStreamRoute(path, rawBody, parsedRequest.getOrThrow().stream)
+            )
+            val routeResult = RouteResolver.resolve(config, request)
+            if (routeResult.isFailure) {
+                val error = routeResult.exceptionOrNull()
+                val status = (error as? RouteResolutionException)?.statusCode ?: 404
+                val message = error?.message ?: "Unable to resolve configured model"
+                respondFailure(
+                    call,
+                    path,
+                    requestedModelId,
+                    timing,
+                    status,
+                    message,
+                    clientSource = clientSource,
+                    requestHeaders = reqHeaders,
+                    requestBody = if (isDebug) rawBody else null,
+                    responseBody = if (isDebug) message else null
+                )
+                return
+            }
+            byokHandler.forwardToByok(
+                call,
+                path,
+                timing,
+                routeResult.getOrThrow(),
+                rawBody
+            )
+            return
+        }
+
+        officialForwarder.forwardOfficial(
+            call,
+            path,
+            rawBytes,
+            requestedModelId,
+            timing
+        )
+    }
+
+    private suspend fun handlePassthroughRequest(
+        call: ApplicationCall,
+        timing: RequestTiming
+    ) {
+        val path = normalizeProxyPath(call.request.path())
+        val clientSource = ClientSourceDetector.detect(call)
+        val isDebug = configRepository.currentConfig.isDebugMode
+        val reqHeaders = if (isDebug) extractRequestHeaders(call) else null
+
+        val rawBody = if (call.request.httpMethod == HttpMethod.Head) {
+            ByteArray(0)
+        } else {
+            val body = readRequestBodyBytes(call).getOrElse { error ->
+                val isPayloadTooLarge = error is PayloadTooLargeException || error.cause is PayloadTooLargeException
+                val status = if (isPayloadTooLarge) HttpStatusCode.PayloadTooLarge else HttpStatusCode.BadRequest
+                val message = error.message ?: "Failed to read request body"
+                respondFailure(
+                    call,
+                    path = path,
+                    modelId = null,
+                    timing = timing,
+                    status = status.value,
+                    message = message,
+                    method = call.request.httpMethod.value,
+                    clientSource = clientSource,
+                    requestHeaders = reqHeaders,
+                    responseBody = if (isDebug) message else null
+                )
+                return
+            }
+            body
+        }
+
+        officialForwarder.forwardOfficial(
+            call = call,
+            path = path,
+            rawBody = rawBody,
+            modelId = null,
+            timing = timing
+        )
+    }
+
+    suspend fun respondMethodNotAllowed(call: ApplicationCall) {
+        respondError(call, HttpStatusCode.MethodNotAllowed, "Method not allowed for this route", "method_not_allowed")
+    }
+
+    suspend fun respondError(
+        call: ApplicationCall,
+        status: HttpStatusCode,
+        message: String,
+        category: String = errorCategory(status.value, message)
+    ) {
+        call.respondText(
+            buildJsonObject {
+                put("error", buildJsonObject {
+                    put("code", status.value)
+                    put("category", category)
+                    put("message", message)
+                })
+            }.toString(),
+            ContentType.Application.Json,
+            status
+        )
+    }
+
+    private fun errorCategory(statusCode: Int, message: String): String {
+        return when {
+            message.contains("stream", ignoreCase = true) || message.contains("SSE", ignoreCase = true) ||
+                    message.contains(
+                        "tool arguments",
+                        ignoreCase = true
+                    ) || message.contains("流") -> "stream_interrupted"
+
+            message.contains("unsupported", ignoreCase = true) || message.contains("不支持") -> "unsupported_feature"
+            statusCode == 400 -> "invalid_request"
+            statusCode == 401 || statusCode == 403 -> "authentication"
+            statusCode == 404 -> "model_not_found"
+            statusCode == 408 || statusCode == 504 -> "timeout"
+            statusCode == 413 -> "payload_too_large"
+            statusCode == 422 -> "unsupported_feature"
+            statusCode == 429 -> "rate_limit"
+            statusCode in 500..599 -> "upstream_server_error"
+            else -> "internal"
+        }
+    }
+
+    private suspend fun respondModelCatalog(
+        call: ApplicationCall,
+        timing: RequestTiming
+    ) {
+        val path = call.request.path().ifBlank { "/v1beta/models" }
+        val config = configRepository.currentConfig
+        val localCatalog = buildJsonObject { put("models", JsonArray(emptyList())) }
+        val responseJson = CatalogInjector.injectCustomModels(
+            CatalogInjector.applyOfficialCompressionPolicies(localCatalog, config.compressionPolicyAssignments),
+            config,
+            includeTiered = false
+        )
+        var responseError: Throwable? = null
+        try {
+            call.respondText(responseJson.toString(), ContentType.Application.Json, HttpStatusCode.OK)
+        } catch (error: Throwable) {
+            responseError = error
+            throw error
+        } finally {
+            if (config.collectNonChatLogs) {
+                val isDebug = config.isDebugMode
+                ActivityRecorder.record(
+                    method = "GET",
+                    path = path,
+                    modelIdentity = null,
+                    clientSource = ClientSourceDetector.detect(call),
+                    providerName = "Studio Local Catalog",
+                    statusCode = if (responseError == null) 200 else 500,
+                    durationMs = timing.elapsedMs(),
+                    isOfficialPassthrough = false,
+                    timestamp = timing.wallTimeMs,
+                    errorMessage = responseError?.let { "响应交付失败：${it.message ?: it::class.simpleName}" },
+                    requestHeaders = if (isDebug) extractRequestHeaders(call) else null,
+                    responseBody = if (isDebug) responseJson.toString() else null
+                )
+            }
+        }
+    }
+
+    private suspend fun respondPureOfficialCatalog(call: ApplicationCall) {
+        val cached = OfficialCatalogProbe.rawOfficialCatalogBody
+        if (!cached.isNullOrBlank()) {
+            call.respondText(cached, ContentType.Application.Json, HttpStatusCode.OK)
+            return
+        }
+        respondError(
+            call,
+            HttpStatusCode.BadGateway,
+            "未获取到官方原始模型目录（请先启动 Antigravity IDE 或 App）",
+            "native_forwarding_failed"
+        )
+    }
+
+    private suspend fun readRequestBodyBytes(call: ApplicationCall): Result<ByteArray> {
+        return runCatchingCancellable {
+            val contentLength = call.request.headers[HttpHeaders.ContentLength]?.toLongOrNull()
+            if (contentLength != null && contentLength > MAX_REQUEST_BODY_BYTES) {
+                throw PayloadTooLargeException("Request body exceeds 32 MiB limit (Content-Length: $contentLength)")
+            }
+            val channel = call.receiveChannel()
+            if (contentLength != null && contentLength in 0L..MAX_PREALLOCATE_BYTES) {
+                val total = contentLength.toInt()
+                val target = ByteArray(total)
+                var offset = 0
+                while (offset < total && !channel.isClosedForRead) {
+                    val read = channel.readAvailable(target, offset, total - offset)
+                    if (read <= 0) break
+                    offset += read
+                }
+                if (offset == total) target else target.copyOf(offset)
+            } else {
+                val initialCapacity = 65536
+                val output = ByteArrayOutputStream(initialCapacity)
+                val buffer = ByteArray(8192)
+                var totalBytes = 0L
+                while (!channel.isClosedForRead) {
+                    val read = channel.readAvailable(buffer, 0, buffer.size)
+                    if (read <= 0) break
+                    totalBytes += read
+                    if (totalBytes > MAX_REQUEST_BODY_BYTES) {
+                        throw PayloadTooLargeException("Request body exceeds 32 MiB limit")
+                    }
+                    output.write(buffer, 0, read)
+                }
+                output.toByteArray()
+            }
+        }
+    }
+
+    fun isOfficialCatalogFetchPath(path: String): Boolean {
+        val lower = path.lowercase()
+        return lower.contains("fetchavailablemodels") ||
+                lower.contains("getavailablemodels") ||
+                lower.contains("listavailablemodels")
+    }
+
+    fun isGenerationPath(path: String): Boolean {
+        val lower = path.lowercase()
+        return lower.contains("generatecontent") ||
+                lower.contains("streamgeneratecontent") ||
+                lower.contains("/chat/completions") ||
+                lower.contains("/messages") ||
+                lower.contains("/responses") ||
+                lower.contains("/completions")
+    }
+
+    fun isFixedGetPath(path: String): Boolean {
+        return when (path) {
+            "/", "/health", "/healthz", "/v1/models", "/v1beta/models", "/antigravity/official-catalog" -> true
+            else -> false
+        }
+    }
+
+    fun extractPathModelId(path: String): String? {
+        return path.substringAfter("/models/", "")
+            .substringBefore(":")
+            .takeIf { it.isNotBlank() }
+            ?.removePrefix("models/")
+    }
+
+    fun normalizeProxyPath(path: String): String {
+        var normalized = path
+        val paddingIndex = normalized.indexOf("/dummy_path_padding")
+        if (paddingIndex >= 0) {
+            val afterPadding = normalized.substring(paddingIndex + "/dummy_path_padding".length)
+            normalized = afterPadding.ifBlank { "/" }
+        }
+        if (normalized.startsWith("/v1internal/")) {
+            val rest = normalized.removePrefix("/v1internal/")
+            val slashIndex = rest.indexOf('/')
+            if (slashIndex > 0) {
+                val segment = rest.substring(0, slashIndex)
+                if (segment.all { it == 'x' || it.isLetterOrDigit() || it == '_' || it == '-' }) {
+                    normalized = rest.substring(slashIndex)
+                }
+            } else {
+                normalized = "/"
+            }
+        }
+        return normalized.ifBlank { "/" }
+    }
+
+    private fun isStreamRoute(path: String, rawBody: String, bodyStream: Boolean): Boolean {
+        return when {
+            path.contains("streamGenerateContent") -> true
+            path.contains("generateContent") -> false
+            (path.contains("/chat/completions") || path.contains("/messages") || path.contains("/responses")) &&
+                    !rawBody.contains("\"stream\"") -> false
+
+            else -> bodyStream
+        }
+    }
+
+    suspend fun respondFailure(
+        call: ApplicationCall,
+        path: String,
+        modelId: String?,
+        timing: RequestTiming,
+        status: Int,
+        message: String,
+        method: String = "POST",
+        clientSource: String? = null,
+        requestHeaders: Map<String, String>? = null,
+        requestBody: String? = null,
+        responseHeaders: Map<String, String>? = null,
+        responseBody: String? = null
+    ) {
+        var responseError: Throwable? = null
+        try {
+            respondError(call, HttpStatusCode.fromValue(status), message)
+        } catch (error: Throwable) {
+            responseError = error
+            throw error
+        } finally {
+            ActivityRecorder.record(
+                method = method,
+                path = path,
+                modelIdentity = modelId?.let {
+                    ModelObservation(requestedModelId = it, catalogModelId = it).resolveActivityIdentity(modelRegistryPort.snapshot())
+                },
+                clientSource = clientSource,
+                providerName = null,
+                statusCode = status,
+                durationMs = timing.elapsedMs(),
+                isOfficialPassthrough = false,
+                timestamp = timing.wallTimeMs,
+                errorMessage = responseError?.let { "$message；响应交付失败：${it.message ?: it::class.simpleName}" } ?: message,
+                requestHeaders = requestHeaders,
+                requestBody = requestBody,
+                responseHeaders = responseHeaders,
+                responseBody = responseBody
+            )
+        }
+    }
+
+    companion object {
+        const val MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024L // 32 MiB
+        const val MAX_PREALLOCATE_BYTES = 1024 * 1024L // 1 MiB 预分配安全阈值
+        private val FAST_MODEL_REGEX = Regex("""["'](?:model|requestedModel|requested_model|planModel|plan_model|modelId|model_id)["']\s*:\s*["']([^"']+)["']""")
+
+        fun fastSniffModelId(rawBody: String): String? {
+            if (rawBody.isEmpty()) return null
+            val headScope = if (rawBody.length > 4096) rawBody.subSequence(0, 4096) else rawBody
+            for (match in FAST_MODEL_REGEX.findAll(headScope)) {
+                if (isHeadRootLevel(headScope, match.range.first)) {
+                    return match.groupValues[1].trim().removePrefix("models/")
+                }
+            }
+
+            // 头部未命中且长度超过 4096 时，快速嗅探尾部 4096 字符（覆盖 contents/prompt 在前的大报文）
+            if (rawBody.length > 4096) {
+                val tailScope = rawBody.subSequence(rawBody.length - 4096, rawBody.length)
+                for (match in FAST_MODEL_REGEX.findAll(tailScope)) {
+                    if (isTailRootLevel(tailScope, match.range.last + 1)) {
+                        return match.groupValues[1].trim().removePrefix("models/")
+                    }
+                }
+            }
+            return null
+        }
+
+        private fun isHeadRootLevel(scope: CharSequence, targetIndex: Int): Boolean {
+            var braceDepth = 0
+            var bracketDepth = 0
+            var inString = false
+            var escape = false
+            for (i in 0 until targetIndex) {
+                val c = scope[i]
+                if (escape) {
+                    escape = false
+                    continue
+                }
+                if (c == '\\') {
+                    escape = true
+                    continue
+                }
+                if (c == '"') {
+                    inString = !inString
+                    continue
+                }
+                if (inString) continue
+                when (c) {
+                    '{' -> braceDepth++
+                    '}' -> if (braceDepth > 0) braceDepth--
+                    '[' -> bracketDepth++
+                    ']' -> if (bracketDepth > 0) bracketDepth--
+                }
+            }
+            return braceDepth == 1 && bracketDepth == 0
+        }
+
+        private fun isTailRootLevel(scope: CharSequence, afterIndex: Int): Boolean {
+            var braceDepth = 0
+            var bracketDepth = 0
+            var inString = false
+            var escape = false
+            for (i in afterIndex until scope.length) {
+                val c = scope[i]
+                if (escape) {
+                    escape = false
+                    continue
+                }
+                if (c == '\\') {
+                    escape = true
+                    continue
+                }
+                if (c == '"') {
+                    inString = !inString
+                    continue
+                }
+                if (inString) continue
+                when (c) {
+                    '{' -> braceDepth++
+                    '}' -> braceDepth--
+                    '[' -> bracketDepth++
+                    ']' -> bracketDepth--
+                }
+            }
+            return braceDepth == -1 && bracketDepth == 0
+        }
+    }
+}
