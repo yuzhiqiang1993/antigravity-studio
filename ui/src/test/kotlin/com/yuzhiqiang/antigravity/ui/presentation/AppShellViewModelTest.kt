@@ -72,6 +72,7 @@ class AppShellViewModelTest {
                 activityRepo, config, kotlinx.coroutines.flow.MutableStateFlow(emptyList())
             ),
             updateService = FakeUpdateService(),
+            modelService = FakeModelService(),
             scope = scope
         )
         runtime.close() // Close runtime background jobs for unit testing

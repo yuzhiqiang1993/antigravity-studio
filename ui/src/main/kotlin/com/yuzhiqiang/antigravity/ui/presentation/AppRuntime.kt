@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
+import com.yuzhiqiang.antigravity.contracts.app.models.ModelService
 import com.yuzhiqiang.antigravity.contracts.app.update.UpdateService
 import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
@@ -21,7 +22,6 @@ import com.yuzhiqiang.antigravity.services.events.HostEventHub
 import com.yuzhiqiang.antigravity.services.events.HostFileWatcher
 import com.yuzhiqiang.antigravity.services.events.HostProcessWatcher
 import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
-import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionDelegate
@@ -46,6 +46,7 @@ class AppRuntime(
     val activityRepository: com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository,
     val activityService: com.yuzhiqiang.antigravity.contracts.app.activity.ActivityService,
     val updateService: UpdateService,
+    val modelService: ModelService,
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 ) : AutoCloseable {
 
@@ -93,10 +94,7 @@ class AppRuntime(
 
     val providerModelDelegate = ProviderModelDelegate(
         scope = scope,
-        configStore = configStore,
-        accountStore = accountStore,
-        googleAuthService = googleAuthService,
-        configFlow = config
+        service = modelService
     )
 
     val hostDelegate = HostLifecycleDelegate(
@@ -190,11 +188,6 @@ class AppRuntime(
                     is HostEvent.FileModified -> accountDelegate.syncHostAccounts()
                     is HostEvent.ProcessExited -> hostDelegate.refreshHostStatus(actualProxyPort.value)
                 }
-            }
-        }
-        scope.launch(Dispatchers.IO) {
-            OfficialCatalogProbe.officialModelsFlow.collect { models ->
-                if (models.isNotEmpty()) providerModelDelegate.updateOfficialModels(models)
             }
         }
     }

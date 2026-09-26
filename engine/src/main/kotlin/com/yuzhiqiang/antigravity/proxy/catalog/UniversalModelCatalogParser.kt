@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.catalog
 
+import com.yuzhiqiang.antigravity.domain.model.DiscoveredModelInfo
 import com.yuzhiqiang.antigravity.domain.model.ModelModality
 import com.yuzhiqiang.antigravity.domain.model.ModelRole
 import com.yuzhiqiang.antigravity.domain.model.ModelCompressionPolicy
@@ -9,34 +10,6 @@ import com.yuzhiqiang.antigravity.domain.model.ReasoningMapping
 import com.yuzhiqiang.antigravity.domain.model.TokenLimitSource
 import com.yuzhiqiang.antigravity.domain.model.ProviderProtocol
 import kotlinx.serialization.json.*
-
-/**
- * 远端模型发现与元数据中立模型
- */
-data class DiscoveredModelInfo(
-    val id: String,
-    val displayName: String? = null,
-    val vendor: String? = null,
-    val inputTokenLimit: Long? = null,
-    val inputTokenLimitSource: TokenLimitSource = TokenLimitSource.UNKNOWN,
-    val outputTokenLimit: Long? = null,
-    val outputTokenLimitSource: TokenLimitSource = TokenLimitSource.UNKNOWN,
-    val supportsVision: Boolean = false,
-    val supportsTools: Boolean = true,
-    val supportsReasoning: Boolean = false,
-    val defaultReasoningLevel: String? = null,
-    val supportedReasoningLevels: Set<String> = emptySet(),
-    val thinkingBudget: Long? = null,
-    val minThinkingBudget: Long? = null,
-    val inputModalities: Set<ModelModality> = emptySet(),
-    val outputModalities: Set<ModelModality> = emptySet(),
-    val inputMimeTypes: List<String> = emptyList(),
-    val roles: Set<ModelRole> = emptySet(),
-    val isImageGeneration: Boolean = false,
-    val compressionPolicy: ModelCompressionPolicy? = null,
-    val reasoningMappings: Map<ReasoningLevel, ReasoningMapping> = emptyMap(),
-    val rawExtra: Map<String, String> = emptyMap()
-)
 
 /**
  * 通用多厂商模型列表探测与元数据解析引擎

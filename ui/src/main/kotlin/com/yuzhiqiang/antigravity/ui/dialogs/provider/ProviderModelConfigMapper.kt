@@ -1,7 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.dialogs.provider
 
 import com.yuzhiqiang.antigravity.domain.model.*
-import com.yuzhiqiang.antigravity.proxy.catalog.DiscoveredModelInfo
 import com.yuzhiqiang.antigravity.ui.dialogs.ReasoningConfigDraft
 import java.util.UUID
 

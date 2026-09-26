@@ -14,7 +14,7 @@ import com.yuzhiqiang.antigravity.domain.model.*
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.i18n.strings
-import com.yuzhiqiang.antigravity.proxy.adapters.AdapterFactory
+import com.yuzhiqiang.antigravity.contracts.app.models.ModelService
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
 import com.yuzhiqiang.antigravity.ui.dialogs.provider.*
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
@@ -24,6 +24,7 @@ import java.util.UUID
 
 @Composable
 fun ProviderEditorDialog(
+    modelService: ModelService,
     initialProvider: Provider? = null,
     initialModels: List<ProviderModelBinding> = emptyList(),
     editingSingleModel: ProviderModelBinding? = null,
@@ -177,8 +178,7 @@ fun ProviderEditorDialog(
             fetchError = null
             try {
                 val tempProvider = currentProvider()
-                val adapter = AdapterFactory.getAdapter(protocol)
-                val catalogResult = adapter.fetchModelCatalog(tempProvider)
+                val catalogResult = modelService.fetchProviderCatalog(tempProvider)
                 val discoveredList = catalogResult.models
                 val catalogErrorMessage = catalogResult.errorMessage
                 if (catalogErrorMessage != null) {
@@ -208,7 +208,7 @@ fun ProviderEditorDialog(
         scope.launch {
             isDebugFetching = true
             try {
-                val result = AdapterFactory.getAdapter(protocol).fetchModelCatalog(currentProvider())
+                val result = modelService.fetchProviderCatalog(currentProvider())
                 val rawBody = result.rawBody?.takeIf { it.isNotBlank() }
                 onViewModelCatalog(
                     rawBody ?: s.providerModelsResponseUnavailable(result.errorMessage ?: s.commonUnknown)
@@ -390,6 +390,7 @@ fun ProviderEditorDialog(
 
                             ProviderEditStep.SELECT_MODELS -> {
                                 ProviderModelSelectionStep(
+                                    testModel = modelService::testModel,
                                     fetchedModelConfigs = fetchedModelConfigs,
                                     selectedModelIds = selectedModelIds,
                                     onSelectedModelIdsChange = {

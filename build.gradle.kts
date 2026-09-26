@@ -281,6 +281,7 @@ subprojects {
                 "$applicationPackage.services.activity",
                 "$applicationPackage.services.session",
                 "$applicationPackage.services.settings",
+                "$applicationPackage.services.models",
                 "$applicationPackage.services.update",
                 "$applicationPackage.services.usage.DefaultUsageService",
                 "$applicationPackage.update.engine",
@@ -362,6 +363,23 @@ subprojects {
             ))
         }
         moduleCheck.configure { dependsOn(updateCheck) }
+        val modelCheck = tasks.register<CheckModuleArchitecture>("checkModelPresentationArchitecture") {
+            group = "verification"
+            sources.from(fileTree("src/main/kotlin") {
+                include("**/ModelViewModel.kt", "**/ProviderModelDelegate.kt", "**/ModelsScreen.kt",
+                    "**/ui/screens/models/**/*.kt", "**/ProviderEditorDialog.kt", "**/ui/dialogs/provider/**/*.kt")
+            })
+            allowedPackages.set(listOf("$applicationPackage.ui"))
+            allowedProjects.set(emptyList())
+            actualProjects.set(emptyList())
+            forbiddenImports.set(listOf(
+                "$applicationPackage.data.storage", "$applicationPackage.data.usage", "$applicationPackage.data.activity",
+                "$applicationPackage.proxy", "$applicationPackage.host", "$applicationPackage.services",
+                "$applicationPackage.network", "$applicationPackage.di", "$applicationPackage.domain.service",
+                "$applicationPackage.contracts.port", "$applicationPackage.ui.presentation.AppRuntime"
+            ))
+        }
+        moduleCheck.configure { dependsOn(modelCheck) }
         val usageCheck = tasks.register<CheckModuleArchitecture>("checkUsagePresentationArchitecture") {
             group = "verification"
             sources.from(fileTree("src/main/kotlin") {

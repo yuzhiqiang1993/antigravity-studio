@@ -71,6 +71,7 @@ class AppRuntimeTest {
                 activityRepo, config, kotlinx.coroutines.flow.MutableStateFlow(emptyList())
             ),
             updateService = FakeUpdateService(),
+            modelService = FakeModelService(),
             scope = scope
         )
         try {
@@ -95,7 +96,7 @@ class AppRuntimeTest {
         withRuntime { runtime ->
             val account = AccountViewModel(runtime)
             val host = HostViewModel(runtime)
-            val models = ModelViewModel(runtime)
+            val models = ModelViewModel(runtime.providerModelDelegate)
             val usage = UsageViewModel(runtime.usageDelegate)
             val activity = ActivityViewModel(runtime.activityService, runtime.scope, runtime.activityDelegate)
             val sessions = SessionViewModel(

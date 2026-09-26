@@ -1,48 +1,24 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.*
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
-import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * 模型管理 ViewModel —— 从 AppViewModel 拆分。
+ * 模型管理页面状态与操作入口，共享 Delegate 由组合根注入。
  *
  * 负责官方模型目录获取、自定义服务商 CRUD、模型启停和连通性测试。
  */
 class ModelViewModel(
-    val configStore: ConfigStore,
-    val accountStore: AccountStore,
-    val googleAuthService: GoogleAuthService,
-    delegate: ProviderModelDelegate? = null,
-    runtime: AppRuntime? = null
+    val providerModelDelegate: ProviderModelDelegate
 ) : ViewModel() {
-
-    constructor(runtime: AppRuntime) : this(
-        configStore = runtime.configStore,
-        accountStore = runtime.accountStore,
-        googleAuthService = runtime.googleAuthService,
-        delegate = runtime.providerModelDelegate,
-        runtime = runtime
-    )
-
-    val config: StateFlow<AppConfig> = configStore.configState
-    val accounts: StateFlow<List<AccountInfo>> = accountStore.accountsState
-
-    private val providerModelDelegate = delegate ?: ProviderModelDelegate(
-        scope = viewModelScope,
-        configStore = configStore,
-        accountStore = accountStore,
-        googleAuthService = googleAuthService,
-        configFlow = config
-    )
+    val config: StateFlow<AppConfig> = providerModelDelegate.config
+    val accounts: StateFlow<List<AccountInfo>> = providerModelDelegate.accounts
+    val modelService get() = providerModelDelegate.service
 
     private val _openProviderEditorRequest = MutableStateFlow(false)
     val openProviderEditorRequest: StateFlow<Boolean> = _openProviderEditorRequest.asStateFlow()

@@ -59,6 +59,6 @@ val uiModule = module {
         AccountViewModel(runtime = get())
     }
     viewModel {
-        ModelViewModel(runtime = get())
+        ModelViewModel(providerModelDelegate = get<AppRuntime>().providerModelDelegate)
     }
 }

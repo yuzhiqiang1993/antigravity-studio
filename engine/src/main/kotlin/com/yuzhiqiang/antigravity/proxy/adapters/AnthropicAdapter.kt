@@ -225,7 +225,7 @@ class AnthropicAdapter : ProviderAdapter {
         return fetchDiscoveredModels(provider).map { it.id }
     }
 
-    override suspend fun fetchDiscoveredModels(provider: Provider): List<com.yuzhiqiang.antigravity.proxy.catalog.DiscoveredModelInfo> {
+    override suspend fun fetchDiscoveredModels(provider: Provider): List<com.yuzhiqiang.antigravity.domain.model.DiscoveredModelInfo> {
         return fetchModelCatalog(provider).models
     }
 

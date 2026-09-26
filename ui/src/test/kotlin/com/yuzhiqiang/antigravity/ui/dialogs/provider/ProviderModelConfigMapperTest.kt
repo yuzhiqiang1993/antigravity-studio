@@ -11,7 +11,7 @@ import com.yuzhiqiang.antigravity.domain.model.ReasoningMapping
 import com.yuzhiqiang.antigravity.domain.model.ReasoningMappingSupport
 import com.yuzhiqiang.antigravity.domain.model.TokenLimitSource
 import com.yuzhiqiang.antigravity.domain.model.ProviderModelBinding
-import com.yuzhiqiang.antigravity.proxy.catalog.DiscoveredModelInfo
+import com.yuzhiqiang.antigravity.domain.model.DiscoveredModelInfo
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.UUID
 import kotlin.test.Test

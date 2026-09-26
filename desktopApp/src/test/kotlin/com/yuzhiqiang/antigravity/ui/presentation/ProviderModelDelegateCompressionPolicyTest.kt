@@ -9,7 +9,6 @@ import com.yuzhiqiang.antigravity.domain.model.ModelCompressionPolicyAssignment
 import com.yuzhiqiang.antigravity.domain.model.Provider
 import com.yuzhiqiang.antigravity.domain.model.ProviderModelBinding
 import com.yuzhiqiang.antigravity.domain.model.ProviderProtocol
-import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,10 +37,7 @@ class ProviderModelDelegateCompressionPolicyTest {
         val accountStore = AccountStore(customRootDir = tempDir.toFile())
         delegate = ProviderModelDelegate(
             scope = scope,
-            configStore = configStore,
-            accountStore = accountStore,
-            googleAuthService = GoogleAuthService(),
-            configFlow = configStore.configState
+            service = isolatedModelService(configStore, accountStore)
         )
     }
 

@@ -4,7 +4,7 @@ import com.yuzhiqiang.antigravity.domain.model.ParameterOverrides
 import com.yuzhiqiang.antigravity.domain.model.Provider
 import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 import com.yuzhiqiang.antigravity.network.UrlUtils
-import com.yuzhiqiang.antigravity.proxy.catalog.DiscoveredModelInfo
+import com.yuzhiqiang.antigravity.domain.model.DiscoveredModelInfo
 import com.yuzhiqiang.antigravity.proxy.model.NeutralChatRequest
 import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
 import com.yuzhiqiang.antigravity.proxy.server.monotonicTimeMs

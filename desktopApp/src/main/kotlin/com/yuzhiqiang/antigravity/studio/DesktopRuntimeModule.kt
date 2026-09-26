@@ -25,7 +25,8 @@ val desktopRuntimeModule = module {
             startSessionRefresh = sessionRefreshRuntime::start,
             activityRepository = get(),
             activityService = get(),
-            updateService = get()
+            updateService = get(),
+            modelService = get()
         ).also { runtime ->
             AppLifecycle.register(
                 AppCloseable.of("AppRuntime", priority = 100) {

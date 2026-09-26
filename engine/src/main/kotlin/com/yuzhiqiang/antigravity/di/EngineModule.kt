@@ -33,6 +33,11 @@ import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
+import com.yuzhiqiang.antigravity.contracts.app.models.ModelService
+import com.yuzhiqiang.antigravity.domain.model.ModelConnectionResult
+import com.yuzhiqiang.antigravity.domain.model.ProviderCatalogResult
+import com.yuzhiqiang.antigravity.services.models.DefaultModelService
+import com.yuzhiqiang.antigravity.proxy.adapters.AdapterFactory
 import com.yuzhiqiang.antigravity.services.session.SessionRefreshRuntime
 import com.yuzhiqiang.antigravity.services.session.DefaultSessionService
 import com.yuzhiqiang.antigravity.contracts.app.usage.UsageService
@@ -250,6 +255,31 @@ val engineModule = module {
                 runtime.closeAndJoin()
             })
         }
+    }
+    single<ModelService> {
+        val accounts = get<AccountStore>()
+        val auth = get<GoogleAuthService>()
+        DefaultModelService(
+            configStore = get(),
+            accounts = accounts.accountsState,
+            catalogUpdates = OfficialCatalogProbe.officialModelsFlow,
+            activeAccount = accounts::currentActiveAccount,
+            fetchCatalog = { account, excluded ->
+                OfficialCatalogProbe.fetchOfficialModels(
+                    account,
+                    tokenRefreshCallback = { token -> auth.refreshAccessToken(token).map { it.accessToken } },
+                    excludedModelIds = excluded
+                )
+            },
+            discoverModels = { provider ->
+                val result = AdapterFactory.getAdapter(provider.protocol).fetchModelCatalog(provider)
+                ProviderCatalogResult(result.models, result.rawBody, result.errorMessage)
+            },
+            probeModel = { provider, id, imageOnly ->
+                val result = ConnectionTester.testProvider(provider, id, imageOnly)
+                ModelConnectionResult(result.success, result.latencyMs, result.statusCode, result.error)
+            }
+        )
     }
     single<SessionService> {
         DefaultSessionService(get(), get(), get(), get<AccountStore>().accountsState, OfficialCatalogProbe.officialModelsFlow)

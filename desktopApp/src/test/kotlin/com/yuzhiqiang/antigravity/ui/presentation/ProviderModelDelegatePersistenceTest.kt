@@ -7,7 +7,6 @@ import com.yuzhiqiang.antigravity.domain.model.ModelCompressionPolicy
 import com.yuzhiqiang.antigravity.domain.model.Provider
 import com.yuzhiqiang.antigravity.domain.model.ProviderModelBinding
 import com.yuzhiqiang.antigravity.domain.model.ProviderProtocol
-import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -44,7 +43,7 @@ class ProviderModelDelegatePersistenceTest {
     }
 
     private fun newDelegate() = ProviderModelDelegate(
-        scope, store, AccountStore(root), GoogleAuthService(), store.configState
+        scope, isolatedModelService(store, AccountStore(root))
     )
 
     private fun provider(id: String) = Provider(

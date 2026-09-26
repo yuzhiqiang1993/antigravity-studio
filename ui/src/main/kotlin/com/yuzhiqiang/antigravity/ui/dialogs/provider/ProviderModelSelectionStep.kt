@@ -31,7 +31,7 @@ import com.yuzhiqiang.antigravity.domain.model.ModelModality
 import com.yuzhiqiang.antigravity.domain.model.Provider
 import com.yuzhiqiang.antigravity.domain.model.ReasoningLevel
 import com.yuzhiqiang.antigravity.domain.model.TokenLimitSource
-import com.yuzhiqiang.antigravity.network.ConnectionTester
+import com.yuzhiqiang.antigravity.domain.model.ModelConnectionResult
 import com.yuzhiqiang.antigravity.ui.components.StudioSearchField
 import com.yuzhiqiang.antigravity.ui.dialogs.ReasoningConfigDraft
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
@@ -41,6 +41,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun ProviderModelSelectionStep(
+    testModel: suspend (Provider, String, Boolean) -> ModelConnectionResult,
     fetchedModelConfigs: List<CatalogModelConfig>,
     selectedModelIds: Set<String>,
     onSelectedModelIdsChange: (Set<String>) -> Unit,
@@ -539,10 +540,10 @@ fun ProviderModelSelectionStep(
                                     )
                                 )
                                 val tempProvider = currentProvider()
-                                val result = ConnectionTester.testProvider(
+                                val result = testModel(
                                     tempProvider,
                                     modelConfig.id,
-                                    imageOnly = modelConfig.isImageGeneration
+                                    modelConfig.isImageGeneration
                                 )
                                 onUpdateModelConfig(
                                     modelConfig.copy(

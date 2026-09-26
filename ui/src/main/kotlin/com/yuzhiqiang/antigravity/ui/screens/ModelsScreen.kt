@@ -391,6 +391,7 @@ fun ModelsScreen(
         }.orEmpty()
 
         ProviderEditorDialog(
+            modelService = modelViewModel.modelService,
             initialProvider = editingProvider,
             initialModels = currentModels,
             editingSingleModel = editingSingleModel,

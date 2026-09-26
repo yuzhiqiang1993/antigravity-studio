@@ -156,6 +156,19 @@ class ArchitectureRulesTest(unittest.TestCase):
                                "import java.io.File\n", package="update.model", module=":core:model")
         self.assert_rejected(result, "java.io.File")
 
+    def test_model_presentation_cannot_own_storage_or_transport(self):
+        for imported in ("com.yuzhiqiang.antigravity.data.storage.ConfigStore",
+                         "com.yuzhiqiang.antigravity.services.models.DefaultModelService",
+                         "com.yuzhiqiang.antigravity.proxy.adapters.AdapterFactory",
+                         "com.yuzhiqiang.antigravity.network.ConnectionTester",
+                         "com.yuzhiqiang.antigravity.domain.service.ProviderModelSynchronizer",
+                         "com.yuzhiqiang.antigravity.ui.presentation.AppRuntime"):
+            with self.subTest(imported=imported):
+                result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.dialogs.provider\n"
+                                       f"import {imported}\n", package="ui.dialogs.provider", module=":ui",
+                                       task="checkModelPresentationArchitecture")
+                self.assert_rejected(result, imported)
+
     def test_usage_presentation_cannot_own_storage_or_runtime(self):
         for imported in ("com.yuzhiqiang.antigravity.data.usage.UsageRepository",
                          "com.yuzhiqiang.antigravity.data.storage.ConfigStore",

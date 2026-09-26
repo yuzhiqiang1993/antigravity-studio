@@ -64,7 +64,13 @@ class DependencyGraphTest {
             pages += sessions
             pages += app.koin.get<HostViewModel>()
             pages += app.koin.get<AccountViewModel>()
-            pages += app.koin.get<ModelViewModel>()
+            val models = app.koin.get<ModelViewModel>()
+            pages += models
+            assertSame(runtime.providerModelDelegate, models.providerModelDelegate)
+            assertSame(runtime.modelService, models.modelService)
+            assertSame(app.koin.get<com.yuzhiqiang.antigravity.contracts.app.models.ModelService>(), models.modelService)
+            assertSame(runtime.config, models.config)
+            assertSame(runtime.accountStore.accountsState, models.accounts)
             assertSame(runtime, app.koin.get<AppRuntime>())
             assertSame(runtime.accountQuotaRuntime, app.koin.get<com.yuzhiqiang.antigravity.services.quota.AccountQuotaRuntime>())
             assertSame(runtime.activityRepository, app.koin.get<ActivityRepository>())
