@@ -19,7 +19,6 @@ import com.yuzhiqiang.antigravity.contracts.app.account.AccountSwitchService
 import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import com.yuzhiqiang.antigravity.services.quota.AccountQuotaRuntime
-import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionDelegate
@@ -45,6 +44,7 @@ class AppRuntime(
     val usageRuntime: UsageRuntime,
     val sessionService: SessionService,
     private val startSessionRefresh: () -> Unit,
+    private val configureNetwork: () -> Unit,
     val activityRepository: com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository,
     val activityService: com.yuzhiqiang.antigravity.contracts.app.activity.ActivityService,
     val updateService: UpdateService,
@@ -137,7 +137,7 @@ class AppRuntime(
             configStore = configStore,
             accountStore = accountStore,
             actions = BootstrapActions(
-                configureNetwork = { PlatformNetworkConfig.applyOutboundProxy(configStore.currentConfig.outboundProxy) },
+                configureNetwork = configureNetwork,
                 startWatchers = ::startSystemWatchers,
                 syncAccounts = {
                     accountDelegate.syncHostAccounts().join()

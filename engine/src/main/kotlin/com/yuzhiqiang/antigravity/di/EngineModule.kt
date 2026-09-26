@@ -346,7 +346,7 @@ val engineModule = module {
             startProxy = server::start,
             applyOutboundProxy = { PlatformNetworkConfig.applyOutboundProxy(it) },
             testProxy = { ConnectionTester.testOutboundProxy(it) },
-            inspectProxy = { PlatformNetworkConfig.inspectOutboundProxy(it) },
+            inspectProxy = { PlatformNetworkConfig.inspectOutboundProxy(it, uri = java.net.URI("https://daily-cloudcode-pa.googleapis.com")) },
             applyPricingSource = { pricing.setCustomPricingSource(it) }
         )
     }

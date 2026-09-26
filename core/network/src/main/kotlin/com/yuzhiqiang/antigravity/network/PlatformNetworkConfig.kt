@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 object PlatformNetworkConfig {
     private val activeOutboundProxy = AtomicReference(OutboundProxyConfig())
-    private val inspectionUri = URI("https://daily-cloudcode-pa.googleapis.com")
+    private val inspectionUri = URI("https://example.com")
 
     init {
         applySystemProperties()
@@ -35,7 +35,7 @@ object PlatformNetworkConfig {
 
     fun currentOutboundProxy(): OutboundProxyConfig = activeOutboundProxy.get()
 
-    internal fun awaitSystemProxyPrewarm(timeoutMs: Long = 2_000L): Boolean {
+    fun awaitSystemProxyPrewarm(timeoutMs: Long = 2_000L): Boolean {
         return MacSystemProxyDetector.awaitInitialSnapshot(timeoutMs)
     }
 
@@ -97,7 +97,7 @@ object PlatformNetworkConfig {
         )
     }
 
-    internal fun selectProxies(
+    fun selectProxies(
         config: OutboundProxyConfig,
         uri: URI,
         defaultSelector: ProxySelector? = ProxySelector.getDefault(),

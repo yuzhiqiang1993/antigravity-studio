@@ -25,6 +25,7 @@ abstract class CheckUnusedTask : DefaultTask() {
             File(projectDir, "core/model"),
             File(projectDir, "core/contracts"),
             File(projectDir, "core/runtime"),
+            File(projectDir, "core/network"),
             File(projectDir, "core/i18n"),
             File(projectDir, "core/database"),
             File(projectDir, "engine"),
@@ -234,17 +235,19 @@ val architectureDependencies = mapOf(
     ":core:model" to emptyList(),
     ":core:contracts" to listOf(":core:model"),
     ":core:runtime" to listOf(":core:model"),
+    ":core:network" to listOf(":core:model", ":core:runtime"),
     ":core:i18n" to listOf(":core:model"),
     ":core:database" to listOf(":core:model", ":core:runtime"),
-    ":engine" to listOf(":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":core:database"),
+    ":engine" to listOf(":core:network", ":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":core:database"),
     ":ui" to listOf(":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":engine"),
-    ":desktopApp" to listOf(":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":core:database", ":engine", ":ui")
+    ":desktopApp" to listOf(":core:network", ":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":core:database", ":engine", ":ui")
 )
 val applicationPackage = "com.yuzhiqiang.antigravity"
 val corePackageOwnership = mapOf(
     ":core:contracts" to listOf("contracts"),
     ":core:model" to listOf("domain", "doctor.model", "host.model", "proxy.model", "session.domain.model", "update.model", "core.util"),
     ":core:runtime" to listOf("core", "logging"),
+    ":core:network" to listOf("network"),
     ":core:i18n" to listOf("i18n"),
     ":core:database" to listOf("proxy.activity.db")
 )
@@ -275,8 +278,16 @@ subprojects {
                 "$applicationPackage.logging", "$applicationPackage.i18n", "$applicationPackage.core.platform",
                 "$applicationPackage.core.file", "$applicationPackage.core.lifecycle", "$applicationPackage.core.concurrency"
             )
+            ":core:network" -> noUi + listOf(
+                "$applicationPackage.data", "$applicationPackage.services", "$applicationPackage.proxy",
+                "$applicationPackage.host", "$applicationPackage.di", "$applicationPackage.i18n",
+                "$applicationPackage.domain.model.account", "$applicationPackage.domain.model.Provider",
+                "$applicationPackage.domain.model.AppConfig", "io.ktor.server", "androidx.room", "org.koin"
+            )
             ":core:i18n", ":core:runtime", ":core:database", ":engine" -> noUi
             ":ui" -> listOf(
+                "$applicationPackage.network.PlatformNetworkConfig",
+                "$applicationPackage.network.StudioHttpClientFactory",
                 "$applicationPackage.contracts.port",
                 "$applicationPackage.services.activity",
                 "$applicationPackage.services.session",

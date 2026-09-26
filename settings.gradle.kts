@@ -35,6 +35,7 @@ plugins {
 include(":core:model")
 include(":core:contracts")
 include(":core:runtime")
+include(":core:network")
 include(":core:i18n")
 include(":core:database")
 include(":engine")

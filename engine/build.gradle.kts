@@ -11,6 +11,7 @@ dependencies {
     implementation(project(":core:contracts"))
     implementation(project(":core:model"))
     implementation(project(":core:runtime"))
+    implementation(project(":core:network"))
     implementation(project(":core:i18n"))
     implementation(project(":core:database"))
 

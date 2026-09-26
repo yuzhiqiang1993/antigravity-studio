@@ -17,6 +17,12 @@ import kotlin.test.assertTrue
 
 class AccountProxyAndCpaTest {
 
+    @org.junit.After
+    fun closeClients() {
+        AccountHttpClientRegistry.closeAll()
+        StudioHttpClientFactory.closeAll()
+    }
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Test

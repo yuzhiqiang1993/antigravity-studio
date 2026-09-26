@@ -10,8 +10,9 @@ import org.koin.dsl.module
 val desktopRuntimeModule = module {
     single {
         val sessionRefreshRuntime = get<SessionRefreshRuntime>()
+        val config = get<com.yuzhiqiang.antigravity.data.storage.ConfigStore>()
         AppRuntime(
-            configStore = get(),
+            configStore = config,
             accountStore = get(),
             authenticationService = get(),
             hotSwitchCoordinator = get(),
@@ -27,6 +28,7 @@ val desktopRuntimeModule = module {
             usageRuntime = get(),
             sessionService = get(),
             startSessionRefresh = sessionRefreshRuntime::start,
+            configureNetwork = { com.yuzhiqiang.antigravity.network.PlatformNetworkConfig.applyOutboundProxy(config.currentConfig.outboundProxy) },
             activityRepository = get(),
             activityService = get(),
             updateService = get(),

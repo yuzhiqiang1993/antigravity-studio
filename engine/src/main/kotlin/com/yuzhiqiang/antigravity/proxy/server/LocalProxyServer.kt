@@ -66,7 +66,7 @@ class LocalProxyServer(
                 _actualPort.value = candidatePort
                 PortHostTracker.currentProxyPort = candidatePort
                 // 启动成功后异步预热底层官方网关 HTTP/2 连接池，消除首包冷启动 TLS 延迟
-                StudioHttpClientFactory.prewarmGatewayConnection()
+                StudioHttpClientFactory.prewarmGatewayConnection("https://daily-cloudcode-pa.googleapis.com")
                 return Result.success(candidatePort)
             } catch (error: Exception) {
                 lastError = error

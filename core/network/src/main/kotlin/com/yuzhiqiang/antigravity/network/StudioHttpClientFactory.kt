@@ -134,13 +134,13 @@ object StudioHttpClientFactory {
     }
 
     /**
-     * 官方网关连接快速预热。在后台协程中轻量发起 TLS 握手，使底层 OkHttp 连接池中
+     * 网关连接快速预热。在后台协程中轻量发起 TLS 握手，使底层 OkHttp 连接池中
      * 提前保活优质的 HTTP/2 活跃长连接，消除首个会话请求冷启动的 DNS/TLS 握手延迟。
      */
-    fun prewarmGatewayConnection() {
+    fun prewarmGatewayConnection(url: String) {
         backgroundScope.launch {
             runCatching {
-                gatewayClient.prepareRequest("https://daily-cloudcode-pa.googleapis.com") {
+                gatewayClient.prepareRequest(url) {
                     method = io.ktor.http.HttpMethod.Head
                 }.execute { /* 仅完成 TLS 协商即返回，长连接自动留存于 sharedConnectionPool 中复用 */ }
             }

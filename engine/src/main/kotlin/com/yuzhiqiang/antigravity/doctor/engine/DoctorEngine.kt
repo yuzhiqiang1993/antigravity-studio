@@ -117,7 +117,7 @@ class DoctorEngine(
     ): List<DoctorCheckItem> {
         val items = mutableListOf<DoctorCheckItem>()
         val outboundConfig = config.outboundProxy
-        val inspection = com.yuzhiqiang.antigravity.network.PlatformNetworkConfig.inspectOutboundProxy(outboundConfig)
+        val inspection = com.yuzhiqiang.antigravity.network.PlatformNetworkConfig.inspectOutboundProxy(outboundConfig, uri = java.net.URI("https://daily-cloudcode-pa.googleapis.com"))
         val networkResult = ConnectionTester.testOutboundProxy(outboundConfig)
 
         val modeLabel = when (outboundConfig.mode) {

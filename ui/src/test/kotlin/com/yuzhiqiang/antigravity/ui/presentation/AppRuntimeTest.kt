@@ -70,6 +70,7 @@ class AppRuntimeTest {
             sessionService = com.yuzhiqiang.antigravity.session.SessionServiceStub(
                 SessionRepositoryImpl(DefaultAppDispatchers(), customUserHome = root)
             ),
+            configureNetwork = { fail("UI wiring tests must not configure network") },
             startSessionRefresh = { fail("UI wiring tests must not start session scanning") },
             activityRepository = activityRepo,
             activityService = com.yuzhiqiang.antigravity.services.activity.DefaultActivityService(

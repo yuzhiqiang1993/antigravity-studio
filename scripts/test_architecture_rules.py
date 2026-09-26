@@ -48,6 +48,22 @@ class ArchitectureRulesTest(unittest.TestCase):
         self.assertNotEqual(0, result.returncode, result.stdout)
         self.assertIn(diagnostic, result.stdout)
 
+    def test_network_cannot_depend_on_engine(self):
+        for configuration in ("implementation", "testImplementation"):
+            with self.subTest(configuration=configuration):
+                result = self.run_gate("", module=":core:network", dependency_configuration=configuration)
+                self.assert_rejected(result, "Forbidden project dependency: :engine")
+
+    def test_network_cannot_import_business_implementations(self):
+        for imported in ("com.yuzhiqiang.antigravity.data.storage.AccountStore",
+                         "com.yuzhiqiang.antigravity.domain.model.account.AccountInfo",
+                         "com.yuzhiqiang.antigravity.services.auth.GoogleAuthService",
+                         "io.ktor.server.application.Application"):
+            with self.subTest(imported=imported):
+                result = self.run_gate("", "package com.yuzhiqiang.antigravity.network\n"
+                                       f"import {imported}\n", package="network", module=":core:network")
+                self.assert_rejected(result, imported)
+
     def test_valid_domain_package(self):
         result = self.run_gate("", "package com.yuzhiqiang.antigravity.domain.model\nclass Fixture\n")
         self.assertEqual(0, result.returncode, result.stdout)
@@ -258,6 +274,7 @@ gradle.projectsEvaluated {
     def targets = [
         ":core:model": ["runtimeClasspath"],
         ":core:contracts": ["runtimeClasspath"],
+        ":core:network": ["runtimeClasspath"],
         ":engine": ["runtimeClasspath", "testRuntimeClasspath"],
         ":ui": ["compileClasspath"],
         ":desktopApp": ["runtimeClasspath"]
@@ -321,6 +338,16 @@ gradle.projectsEvaluated {
                    "org.jetbrains:annotations:", "org.jetbrains.kotlinx:kotlinx-serialization-",
                    "org.jetbrains.kotlinx:kotlinx-coroutines-")
         self.assertEqual([], [item for item in components if not item.startswith(allowed)])
+
+    def test_ui_cannot_compile_against_network_module(self):
+        self.assertNotIn("project :core:network", self.classpaths[":ui:compileClasspath"])
+
+    def test_network_has_no_business_or_server_dependencies(self):
+        components = self.classpaths[":core:network:runtimeClasspath"]
+        projects = [item for item in components if item.startswith("project ")]
+        self.assertEqual(["project :core:model", "project :core:network"], projects)
+        forbidden = ("androidx.room:", "io.ktor:ktor-server-", "io.insert-koin:", "androidx.compose.")
+        self.assertEqual([], [item for item in components if item.startswith(forbidden)])
 
     def test_engine_production_does_not_pull_ui_or_test_only_clients(self):
         components = self.classpaths[":engine:runtimeClasspath"]
