@@ -94,9 +94,7 @@ class HostLifecycleDelegate(
 
     private val lifecycleManager = HostLifecycleManager(
         scope = scope,
-        configStore = configStore,
-        proxyServer = proxyServer,
-        operations = operations,
+        isProxyRunning = proxyServer.isRunning,
         operatingHostKeys = _operatingHostKeys,
         refreshCallback = { refreshHostStatus(it) }
     )

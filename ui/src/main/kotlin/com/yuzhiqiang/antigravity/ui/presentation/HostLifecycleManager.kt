@@ -1,17 +1,18 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
-import com.yuzhiqiang.antigravity.host.HostProcessOperations
 import com.yuzhiqiang.antigravity.host.model.HostDetailedStatus
 import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.logging.AppLog
-import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -22,9 +23,7 @@ import kotlinx.coroutines.withContext
  */
 class HostLifecycleManager(
     private val scope: CoroutineScope,
-    private val configStore: ConfigStore,
-    private val proxyServer: LocalProxyServer,
-    private val operations: HostProcessOperations,
+    private val isProxyRunning: StateFlow<Boolean>,
     private val operatingHostKeys: MutableStateFlow<Set<String>>,
     private val refreshCallback: (actualPort: Int) -> Unit
 ) {
@@ -41,7 +40,11 @@ class HostLifecycleManager(
         actualPort: Int,
         action: suspend () -> Unit
     ): Job = scope.launch {
-        operatingHostKeys.value = operatingHostKeys.value + hostKey
+        while (true) {
+            val current = operatingHostKeys.value
+            if (hostKey in current) return@launch
+            if (operatingHostKeys.compareAndSet(current, current + hostKey)) break
+        }
         try {
             withContext(Dispatchers.IO) { action() }
             refreshCallback(actualPort)
@@ -50,7 +53,7 @@ class HostLifecycleManager(
         } catch (e: Exception) {
             AppLog.w("HostLifecycleManager", e) { "宿主 $hostKey 操作执行失败: ${e.message}" }
         } finally {
-            operatingHostKeys.value = operatingHostKeys.value - hostKey
+            operatingHostKeys.update { it - hostKey }
         }
     }
 
@@ -65,6 +68,7 @@ class HostLifecycleManager(
         action: suspend () -> Boolean
     ): Job = launchHostAction(hostKey, actualPort) {
         val ok = action()
+        currentCoroutineContext().ensureActive()
         val noticeMessage = when (actionType) {
             ProcessActionType.RESTART -> if (ok) s.hostRestartSuccess(hostTitle) else s.hostRestartFailed(hostTitle)
             ProcessActionType.LAUNCH -> if (ok) s.hostLaunchSuccess(hostTitle) else s.hostLaunchFailed(hostTitle)
@@ -122,7 +126,7 @@ class HostLifecycleManager(
         }
 
         val shouldBeActive = !status.isProxyActive
-        if (shouldBeActive && !proxyServer.isRunning.value) {
+        if (shouldBeActive && !isProxyRunning.value) {
             showNotice(s.hostStartProxyFirstNotice(hostTitle), NoticeKind.ERROR)
             return
         }

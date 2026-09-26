@@ -1,53 +1,44 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
-import com.yuzhiqiang.antigravity.host.HostProcessOperations
 import com.yuzhiqiang.antigravity.host.model.ClientConfigurationState
 import com.yuzhiqiang.antigravity.host.model.ClientIntegrationState
 import com.yuzhiqiang.antigravity.host.model.HostDetailedStatus
 import com.yuzhiqiang.antigravity.host.model.HostType
-import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.cancel
 import javax.swing.SwingUtilities
-import java.nio.file.Files
 import kotlin.test.*
 
 class HostLifecycleManagerTest {
 
     private fun withManager(
+        isProxyRunning: MutableStateFlow<Boolean> = MutableStateFlow(false),
         test: suspend (
             manager: HostLifecycleManager,
             operatingKeys: MutableStateFlow<Set<String>>,
             refreshedPorts: MutableList<Int>
         ) -> Unit
     ) = runBlocking {
-        val root = Files.createTempDirectory("host-lifecycle-mgr-test-").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-        val configStore = ConfigStore(root)
-        val proxyServer = LocalProxyServer(configStore)
-        val operations = HostProcessOperations(configStore)
         val operatingKeys = MutableStateFlow<Set<String>>(emptySet())
         val refreshedPorts = mutableListOf<Int>()
 
         val manager = HostLifecycleManager(
             scope = scope,
-            configStore = configStore,
-            proxyServer = proxyServer,
-            operations = operations,
+            isProxyRunning = isProxyRunning,
             operatingHostKeys = operatingKeys,
             refreshCallback = { refreshedPorts.add(it) }
         )
 
+        UiEventBus.dismissNotice()
+        UiEventBus.dismissConfirmDialog()
         try {
-            test(manager, operatingKeys, refreshedPorts)
+            withTimeout(5_000) { test(manager, operatingKeys, refreshedPorts) }
         } finally {
-            scope.cancel()
-            root.deleteRecursively()
+            scope.coroutineContext[Job]!!.cancelAndJoin()
+            UiEventBus.dismissNotice()
+            UiEventBus.dismissConfirmDialog()
         }
     }
 
@@ -116,5 +107,94 @@ class HostLifecycleManagerTest {
         )
 
         assertFalse(enableCalled)
+        assertNull(UiEventBus.confirmDialog.value)
+    }
+
+    @Test
+    fun duplicateHostActionDoesNotExecuteOrReleaseTheCurrentOperation() = withManager { manager, keys, ports ->
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val first = manager.launchHostAction("ide", 8321) { entered.complete(Unit); release.await() }
+        entered.await()
+        manager.launchHostAction("ide", 9000) { fail("Duplicate operation executed") }.join()
+        assertEquals(setOf("ide"), keys.value)
+        assertTrue(ports.isEmpty())
+        release.complete(Unit)
+        first.join()
+        assertTrue(keys.value.isEmpty())
+        assertEquals(listOf(8321), ports)
+    }
+
+    @Test
+    fun cancellingOneHostPreservesTheOtherHostsBusyState() = withManager { manager, keys, ports ->
+        val ideEntered = CompletableDeferred<Unit>()
+        val appEntered = CompletableDeferred<Unit>()
+        val appRelease = CompletableDeferred<Unit>()
+        val ide = manager.launchHostAction("ide", 8321) { ideEntered.complete(Unit); awaitCancellation() }
+        val app = manager.launchHostAction("app", 9000) { appEntered.complete(Unit); appRelease.await() }
+        ideEntered.await()
+        appEntered.await()
+        assertEquals(setOf("ide", "app"), keys.value)
+        ide.cancelAndJoin()
+        assertEquals(setOf("app"), keys.value)
+        assertTrue(ports.isEmpty())
+        appRelease.complete(Unit)
+        app.join()
+        assertEquals(listOf(9000), ports)
+        assertTrue(keys.value.isEmpty())
+    }
+
+    @Test
+    fun cancelledProcessActionDoesNotPublishItsLateResult() = withManager { manager, keys, ports ->
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val action = manager.executeProcessAction("ide", "IDE", 8321, HostLifecycleManager.ProcessActionType.LAUNCH) {
+            withContext(NonCancellable) { entered.complete(Unit); release.await() }
+            true
+        }
+        entered.await()
+        action.cancel()
+        release.complete(Unit)
+        action.join()
+        assertNull(UiEventBus.notice.value)
+        assertTrue(ports.isEmpty())
+        assertTrue(keys.value.isEmpty())
+    }
+
+    @Test
+    fun failedActionReleasesHostForRetryWithoutRefreshing() = withManager { manager, keys, ports ->
+        manager.launchHostAction("ide", 8321) { error("failed") }.join()
+        assertTrue(keys.value.isEmpty())
+        assertTrue(ports.isEmpty())
+        manager.launchHostAction("ide", 9000) {}.join()
+        assertEquals(listOf(9000), ports)
+    }
+
+    @Test
+    fun toggleReadsCurrentProxyStateAndWaitsForConfirmation() {
+        val running = MutableStateFlow(false)
+        withManager(running) { manager, _, _ ->
+            var enables = 0
+            fun request() = manager.requestToggleHost(
+                hostKey = "app", hostTitle = "App",
+                status = HostDetailedStatus(HostType.APP, isInstalled = true, isRunning = false,
+                    integrationState = ClientIntegrationState.UNAVAILABLE,
+                    configurationState = ClientConfigurationState.UNAVAILABLE),
+                actualPort = 8321, updateConfirmTitle = "Update", updateConfirmMessage = { _, _ -> "Update" },
+                enableConfirmTitle = "Enable", enableConfirmMessageRunning = "Running", enableConfirmMessageStopped = "Stopped",
+                disableConfirmTitle = "Disable", disableConfirmMessageRunning = "Running", disableConfirmMessageStopped = "Stopped",
+                onEnable = { _, _ -> enables++ }, onDisable = { fail("Unexpected disable") }
+            )
+            request()
+            assertNull(UiEventBus.confirmDialog.value)
+            assertEquals(NoticeKind.ERROR, UiEventBus.notice.value?.kind)
+            running.value = true
+            request()
+            assertEquals(0, enables)
+            val confirmation = assertNotNull(UiEventBus.confirmDialog.value)
+            assertEquals("Stopped", confirmation.message)
+            confirmation.onConfirm()
+            assertEquals(1, enables)
+        }
     }
 }

@@ -379,6 +379,21 @@ subprojects {
             ))
         }
         moduleCheck.configure { dependsOn(doctorCheck) }
+        val hostPresentationCheck = tasks.register<CheckModuleArchitecture>("checkHostPresentationArchitecture") {
+            group = "verification"
+            sources.from(fileTree("src/main/kotlin") { include("**/HostLifecycleManager.kt") })
+            allowedPackages.set(listOf("$applicationPackage.ui.presentation"))
+            allowedProjects.set(emptyList())
+            actualProjects.set(emptyList())
+            forbiddenImports.set(listOf(
+                "$applicationPackage.data", "$applicationPackage.proxy", "$applicationPackage.services",
+                "$applicationPackage.network", "$applicationPackage.di", "$applicationPackage.contracts.port",
+                "$applicationPackage.host.HostProcessOperations", "$applicationPackage.host.HostStatusInspector",
+                "$applicationPackage.host.app", "$applicationPackage.host.cli", "$applicationPackage.host.ide",
+                "$applicationPackage.host.extension", "$applicationPackage.host.ownership", "$applicationPackage.host.version"
+            ))
+        }
+        moduleCheck.configure { dependsOn(hostPresentationCheck) }
         val modelCheck = tasks.register<CheckModuleArchitecture>("checkModelPresentationArchitecture") {
             group = "verification"
             sources.from(fileTree("src/main/kotlin") {
