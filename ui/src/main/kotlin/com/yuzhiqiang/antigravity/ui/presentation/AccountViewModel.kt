@@ -9,7 +9,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.contracts.app.account.ClaudeScreening
-import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
+import com.yuzhiqiang.antigravity.contracts.app.account.AccountAuthenticationService
 import com.yuzhiqiang.antigravity.contracts.app.account.AccountSwitchService
 import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
 import com.yuzhiqiang.antigravity.services.quota.QuotaFetchService
@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
 class AccountViewModel(
     val configStore: ConfigStore,
     val accountStore: AccountStore,
-    val googleAuthService: GoogleAuthService,
+    val authenticationService: AccountAuthenticationService,
     val accountPoolManager: AccountPoolManager,
     val hotSwitchCoordinator: AccountSwitchService,
     val tokenRenewalManager: TokenRenewalService,
@@ -44,7 +44,7 @@ class AccountViewModel(
     constructor(runtime: AppRuntime) : this(
         configStore = runtime.configStore,
         accountStore = runtime.accountStore,
-        googleAuthService = runtime.googleAuthService,
+        authenticationService = runtime.authenticationService,
         accountPoolManager = runtime.accountPoolManager,
         hotSwitchCoordinator = runtime.hotSwitchCoordinator,
         tokenRenewalManager = runtime.tokenRenewalManager,

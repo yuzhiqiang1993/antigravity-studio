@@ -2,7 +2,6 @@ package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
-import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +42,6 @@ class AccountHostContractTest {
     fun hostSyncAndActiveStateAreProvidedByService() = runBlocking {
         val configStore = ConfigStore(tempDir)
         val accountStore = AccountStore(tempDir)
-        val googleAuthService = GoogleAuthService()
         val hotSwitchCoordinator = FakeAccountSwitchService()
         val tokenRenewalManager = FakeTokenRenewalService()
         val quotaPoller = QuotaPoller(coroutineScope = testScope)
@@ -52,15 +50,13 @@ class AccountHostContractTest {
             scope = testScope,
             configStore = configStore,
             accountStore = accountStore,
-            googleAuthService = googleAuthService,
+            authenticationService = FakeAccountAuthenticationService(),
             hotSwitchCoordinator = hotSwitchCoordinator,
             tokenRenewalManager = tokenRenewalManager,
             quotaPoller = quotaPoller,
             hostAccountService = service,
             hostObservationService = observation,
             isAccountSwitchingFlow = MutableStateFlow(false),
-            isOAuthAuthorizingFlow = MutableStateFlow(false),
-            oauthAuthUrlFlow = MutableStateFlow(null),
             onRefreshHostStatus = {},
             onFetchOfficialModels = { testScope.launch {} },
             activeAccountsProvider = { service.currentHostActiveAccounts() }

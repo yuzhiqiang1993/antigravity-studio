@@ -13,7 +13,7 @@ val desktopRuntimeModule = module {
         AppRuntime(
             configStore = get(),
             accountStore = get(),
-            googleAuthService = get(),
+            authenticationService = get(),
             hotSwitchCoordinator = get(),
             tokenRenewalManager = get(),
             accountPoolManager = get(),

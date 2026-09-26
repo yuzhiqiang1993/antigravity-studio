@@ -54,7 +54,7 @@ class AppShellViewModelTest {
         val runtime = AppRuntime(
             configStore = config,
             accountStore = accounts,
-            googleAuthService = auth,
+            authenticationService = FakeAccountAuthenticationService(),
             accountPoolManager = pool,
             hotSwitchCoordinator = FakeAccountSwitchService(),
             tokenRenewalManager = FakeTokenRenewalService(),

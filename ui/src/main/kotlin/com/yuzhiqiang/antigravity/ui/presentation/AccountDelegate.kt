@@ -7,7 +7,7 @@ import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 
 import com.yuzhiqiang.antigravity.domain.model.account.*
-import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
+import com.yuzhiqiang.antigravity.contracts.app.account.AccountAuthenticationService
 import com.yuzhiqiang.antigravity.contracts.app.account.AccountSwitchService
 import com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService
 import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
@@ -32,19 +32,19 @@ class AccountDelegate(
     private val scope: CoroutineScope,
     private val configStore: ConfigStore,
     private val accountStore: AccountStore,
-    private val googleAuthService: GoogleAuthService,
+    private val authenticationService: AccountAuthenticationService,
     private val hotSwitchCoordinator: AccountSwitchService,
     private val tokenRenewalManager: TokenRenewalService,
     val quotaPoller: QuotaPoller,
     val hostAccountService: HostAccountService,
     private val hostObservationService: HostObservationService,
     val isAccountSwitchingFlow: MutableStateFlow<Boolean>,
-    val isOAuthAuthorizingFlow: MutableStateFlow<Boolean>,
-    val oauthAuthUrlFlow: MutableStateFlow<String?>,
     private val onRefreshHostStatus: () -> Unit,
     private val onFetchOfficialModels: () -> Job,
     private val activeAccountsProvider: () -> List<AccountInfo>
 ) {
+    val isOAuthAuthorizingFlow get() = authenticationService.isAuthorizing
+    val oauthAuthUrlFlow get() = authenticationService.authUrl
     val appCliActiveEmailFlow: StateFlow<String?> get() = hostAccountService.appCliActiveEmail
     val ideActiveEmailFlow: StateFlow<String?> get() = hostAccountService.ideActiveEmail
 
@@ -58,13 +58,11 @@ class AccountDelegate(
     fun onWindowFocusGained() { hostObservationService.onWindowFocusGained() }
 
     fun submitManualOAuthCallback(callbackUrl: String): Boolean {
-        return googleAuthService.submitManualCallback(callbackUrl)
+        return authenticationService.submitManualCallback(callbackUrl)
     }
 
     fun cancelOAuthFlow() {
-        googleAuthService.cancelOAuthFlow()
-        isOAuthAuthorizingFlow.value = false
-        oauthAuthUrlFlow.value = null
+        authenticationService.cancelAuthorization()
     }
 
     fun startGoogleOAuthFlow(
@@ -75,30 +73,20 @@ class AccountDelegate(
             val url = oauthAuthUrlFlow.value
             if (!url.isNullOrBlank()) {
                 if (openBrowserDirectly) {
-                    googleAuthService.openBrowser(url)
+                    com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService.openBrowser(url)
                 } else if (copyToClipboard(url)) {
                     showNotice(s.noticeAuthLinkCopied, NoticeKind.SUCCESS)
                 }
             }
             return
         }
-        isOAuthAuthorizingFlow.value = true
-        oauthAuthUrlFlow.value = null
 
-        scope.launch(Dispatchers.IO) {
-            val result = googleAuthService.startOAuthFlow(openBrowserDirectly = openBrowserDirectly) { authUrl ->
-                oauthAuthUrlFlow.value = authUrl
+        scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            val saved = authenticationService.authorize(openBrowserDirectly = openBrowserDirectly) { authUrl ->
                 if (!openBrowserDirectly && copyToClipboard(authUrl)) {
                     showNotice(s.noticeAuthLinkCopiedBrowser, NoticeKind.SUCCESS)
                 }
             }
-            isOAuthAuthorizingFlow.value = false
-            oauthAuthUrlFlow.value = null
-
-            val saved = result.fold(
-                onSuccess = { account -> accountStore.importAuthenticatedAccount(account) },
-                onFailure = { Result.failure(it) }
-            )
             saved.fold(
                 onSuccess = {
                     showNotice(s.accountsAuthSuccess, NoticeKind.SUCCESS)
@@ -114,11 +102,7 @@ class AccountDelegate(
 
     fun importAccountViaRefreshToken(token: String, onFinished: ((Boolean) -> Unit)? = null) {
         scope.launch(Dispatchers.IO) {
-            val result = googleAuthService.importViaRefreshToken(token)
-            val saved = result.fold(
-                onSuccess = { account -> accountStore.importAuthenticatedAccount(account) },
-                onFailure = { Result.failure(it) }
-            )
+            val saved = authenticationService.importRefreshToken(token)
             saved.fold(
                 onSuccess = {
                     showNotice(s.accountsAuthSuccess, NoticeKind.SUCCESS)
@@ -291,19 +275,7 @@ class AccountDelegate(
 
     fun importAccountsBatch(rawText: String, onFinished: ((successCount: Int, failedCount: Int) -> Unit)? = null) {
         scope.launch(Dispatchers.IO) {
-            val results = googleAuthService.importBatch(rawText)
-            var successCount = 0
-            var failedCount = 0
-            for (res in results) {
-                res.fold(
-                    onSuccess = { acc ->
-                        if (accountStore.importAuthenticatedAccount(acc).isSuccess) successCount++ else failedCount++
-                    },
-                    onFailure = {
-                        failedCount++
-                    }
-                )
-            }
+            val (successCount, failedCount) = authenticationService.importBatch(rawText)
             if (successCount > 0 && failedCount == 0) {
                 showNotice(s.noticeBatchImportSuccess(successCount), NoticeKind.SUCCESS)
                 quotaPoller.refreshAllNow(accountStore.currentAccounts(), currentActiveAccounts())

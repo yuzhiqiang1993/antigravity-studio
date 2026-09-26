@@ -286,6 +286,8 @@ subprojects {
                 "$applicationPackage.services.account",
                 "$applicationPackage.services.auth.HotSwitchCoordinator",
                 "$applicationPackage.services.auth.TokenRenewalManager",
+                "$applicationPackage.services.auth.GoogleAuthService",
+                "$applicationPackage.services.auth.DefaultAccountAuthenticationService",
                 "$applicationPackage.services.events",
                 "$applicationPackage.services.auth.DefaultHostAccountService",
                 "$applicationPackage.services.auth.HostAccountDetector",

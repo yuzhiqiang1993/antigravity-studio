@@ -5,7 +5,6 @@ import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
-import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.*
@@ -41,7 +40,6 @@ class AccountDelegateQuotaNoticeTest {
     fun testRefreshSingleAccountQuotaSilencesNoticeWhenNotManual() = runBlocking {
         val configStore = ConfigStore(tempDir)
         val accountStore = AccountStore(tempDir)
-        val googleAuthService = GoogleAuthService()
         val hotSwitchCoordinator = FakeAccountSwitchService()
         val tokenRenewalManager = FakeTokenRenewalService()
         val quotaPoller = QuotaPoller(coroutineScope = testScope)
@@ -58,15 +56,13 @@ class AccountDelegateQuotaNoticeTest {
             scope = testScope,
             configStore = configStore,
             accountStore = accountStore,
-            googleAuthService = googleAuthService,
+            authenticationService = FakeAccountAuthenticationService(),
             hotSwitchCoordinator = hotSwitchCoordinator,
             tokenRenewalManager = tokenRenewalManager,
             quotaPoller = quotaPoller,
             hostAccountService = FakeHostAccountService(),
             hostObservationService = FakeHostObservationService(),
             isAccountSwitchingFlow = MutableStateFlow(false),
-            isOAuthAuthorizingFlow = MutableStateFlow(false),
-            oauthAuthUrlFlow = MutableStateFlow(null),
             onRefreshHostStatus = {},
             onFetchOfficialModels = { testScope.launch {} },
             activeAccountsProvider = accountStore::currentAccounts
@@ -94,7 +90,6 @@ class AccountDelegateQuotaNoticeTest {
     fun testRefreshAllQuotasSilencesNoticeWhenNotManual() = runBlocking {
         val configStore = ConfigStore(tempDir)
         val accountStore = AccountStore(tempDir)
-        val googleAuthService = GoogleAuthService()
         val hotSwitchCoordinator = FakeAccountSwitchService()
         val tokenRenewalManager = FakeTokenRenewalService()
         val quotaPoller = QuotaPoller(coroutineScope = testScope)
@@ -103,15 +98,13 @@ class AccountDelegateQuotaNoticeTest {
             scope = testScope,
             configStore = configStore,
             accountStore = accountStore,
-            googleAuthService = googleAuthService,
+            authenticationService = FakeAccountAuthenticationService(),
             hotSwitchCoordinator = hotSwitchCoordinator,
             tokenRenewalManager = tokenRenewalManager,
             quotaPoller = quotaPoller,
             hostAccountService = FakeHostAccountService(),
             hostObservationService = FakeHostObservationService(),
             isAccountSwitchingFlow = MutableStateFlow(false),
-            isOAuthAuthorizingFlow = MutableStateFlow(false),
-            oauthAuthUrlFlow = MutableStateFlow(null),
             onRefreshHostStatus = {},
             onFetchOfficialModels = { testScope.launch {} },
             activeAccountsProvider = accountStore::currentAccounts

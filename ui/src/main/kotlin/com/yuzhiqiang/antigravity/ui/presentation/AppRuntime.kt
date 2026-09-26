@@ -13,7 +13,7 @@ import com.yuzhiqiang.antigravity.domain.model.*
 import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
-import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
+import com.yuzhiqiang.antigravity.contracts.app.account.AccountAuthenticationService
 import com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService
 import com.yuzhiqiang.antigravity.contracts.app.account.AccountSwitchService
 import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
@@ -31,7 +31,7 @@ import kotlinx.coroutines.flow.*
 class AppRuntime(
     val configStore: ConfigStore,
     val accountStore: AccountStore,
-    val googleAuthService: GoogleAuthService,
+    val authenticationService: AccountAuthenticationService,
     val hotSwitchCoordinator: AccountSwitchService,
     val tokenRenewalManager: TokenRenewalService,
     val accountPoolManager: AccountPoolManager,
@@ -73,14 +73,8 @@ class AppRuntime(
     private val _isAccountSwitching = MutableStateFlow(false)
     val isAccountSwitching: StateFlow<Boolean> = _isAccountSwitching.asStateFlow()
 
-    private val _isOAuthAuthorizing = MutableStateFlow(false)
-
-    val isOAuthAuthorizing: StateFlow<Boolean> = _isOAuthAuthorizing.asStateFlow()
-
-
-    private val _oauthAuthUrl = MutableStateFlow<String?>(null)
-    val oauthAuthUrl: StateFlow<String?> = _oauthAuthUrl.asStateFlow()
-
+    val isOAuthAuthorizing get() = authenticationService.isAuthorizing
+    val oauthAuthUrl get() = authenticationService.authUrl
 
     val providerModelDelegate = ProviderModelDelegate(
         scope = scope,
@@ -116,15 +110,13 @@ class AppRuntime(
         scope = scope,
         configStore = configStore,
         accountStore = accountStore,
-        googleAuthService = googleAuthService,
+        authenticationService = authenticationService,
         hotSwitchCoordinator = hotSwitchCoordinator,
         tokenRenewalManager = tokenRenewalManager,
         quotaPoller = quotaPoller,
         hostAccountService = hostAccountService,
         hostObservationService = hostObservationService,
         isAccountSwitchingFlow = _isAccountSwitching,
-        isOAuthAuthorizingFlow = _isOAuthAuthorizing,
-        oauthAuthUrlFlow = _oauthAuthUrl,
         onRefreshHostStatus = { hostDelegate.refreshHostStatus(actualProxyPort.value) },
         onFetchOfficialModels = providerModelDelegate::fetchOfficialModels,
         activeAccountsProvider = accountQuotaRuntime::currentActiveAccounts

@@ -55,7 +55,7 @@ class AppRuntimeTest {
         val runtime = AppRuntime(
             configStore = config,
             accountStore = accounts,
-            googleAuthService = auth,
+            authenticationService = FakeAccountAuthenticationService(),
             accountPoolManager = pool,
             hotSwitchCoordinator = FakeAccountSwitchService(),
             tokenRenewalManager = FakeTokenRenewalService(),
@@ -94,6 +94,25 @@ class AppRuntimeTest {
             auth.close()
             UiEventBus.dismissNotice()
             root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun accountPageUsesAuthenticationStateAndReportsStorageFailure() = runBlocking {
+        withRuntime { runtime ->
+            val service = runtime.authenticationService as FakeAccountAuthenticationService
+            val page = AccountViewModel(runtime)
+            assertSame(service.isAuthorizing, page.isOAuthAuthorizing)
+            assertSame(service.authUrl, page.oauthAuthUrl)
+            service.importResult = Result.failure(IllegalStateException("storage failure"))
+            val finished = CompletableDeferred<Boolean>()
+            page.importAccountViaRefreshToken("test-token") { finished.complete(it) }
+            assertFalse(withTimeout(5000) { finished.await() })
+            assertEquals("test-token", service.importedToken)
+            assertTrue(page.submitManualOAuthCallback("test-callback"))
+            assertEquals("test-callback", service.manualCallback)
+            page.cancelOAuthFlow()
+            assertEquals(1, service.cancellationCount)
         }
     }
 

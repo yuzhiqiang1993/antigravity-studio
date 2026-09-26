@@ -121,6 +121,14 @@ class ArchitectureRulesTest(unittest.TestCase):
                                f"import {imported}\n", package="ui.presentation", module=":ui")
         self.assert_rejected(result, imported)
 
+    def test_ui_cannot_import_authentication_implementations(self):
+        for name in ("GoogleAuthService", "DefaultAccountAuthenticationService"):
+            imported = f"com.yuzhiqiang.antigravity.services.auth.{name}"
+            with self.subTest(imported=imported):
+                result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.presentation\n"
+                                       f"import {imported}\n", package="ui.presentation", module=":ui")
+                self.assert_rejected(result, imported)
+
     def test_ui_cannot_own_host_observers(self):
         for name in ("services.events.HostFileWatcher", "services.events.HostEventHub",
                      "services.host.HostObservationRuntime"):

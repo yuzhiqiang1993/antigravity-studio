@@ -129,6 +129,23 @@ val engineModule = module {
             )
         }
     }
+    single<com.yuzhiqiang.antigravity.contracts.app.account.AccountAuthenticationService> {
+        val auth = get<GoogleAuthService>()
+        val accounts = get<AccountStore>()
+        com.yuzhiqiang.antigravity.services.auth.DefaultAccountAuthenticationService(
+            authenticate = { openBrowser, onUrl -> auth.startOAuthFlow(openBrowser, onUrl) },
+            importToken = { auth.importViaRefreshToken(it) },
+            importAccounts = auth::importBatch,
+            saveAccount = accounts::importAuthenticatedAccount,
+            submitCallback = auth::submitManualCallback,
+            cancelAuthentication = auth::cancelOAuthFlow,
+            dispatcher = get<AppDispatchers>().io
+        ).also { service ->
+            AppLifecycle.register(AppCloseable.of("AccountAuthentication", priority = 82) {
+                service.closeAndJoin()
+            })
+        }
+    }
     single<com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService> {
         val auth = get<GoogleAuthService>()
         val credentials = com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore()

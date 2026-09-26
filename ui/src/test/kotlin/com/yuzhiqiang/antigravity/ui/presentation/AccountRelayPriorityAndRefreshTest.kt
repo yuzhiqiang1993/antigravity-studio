@@ -5,7 +5,6 @@ import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
-import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -79,15 +78,13 @@ class AccountRelayPriorityAndRefreshTest {
             scope = CoroutineScope(Dispatchers.Unconfined),
             configStore = configStore,
             accountStore = accountStore,
-            googleAuthService = GoogleAuthService(),
+            authenticationService = FakeAccountAuthenticationService(),
             hotSwitchCoordinator = FakeAccountSwitchService(),
             tokenRenewalManager = FakeTokenRenewalService(),
             quotaPoller = QuotaPoller(),
             hostAccountService = FakeHostAccountService(),
             hostObservationService = FakeHostObservationService(),
             isAccountSwitchingFlow = MutableStateFlow(false),
-            isOAuthAuthorizingFlow = MutableStateFlow(false),
-            oauthAuthUrlFlow = MutableStateFlow(null),
             onRefreshHostStatus = {},
             onFetchOfficialModels = { Job() },
             activeAccountsProvider = { activeAccounts }
