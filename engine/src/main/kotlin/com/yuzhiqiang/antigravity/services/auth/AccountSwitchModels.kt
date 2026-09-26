@@ -12,7 +12,7 @@ internal data class OriginalState(
     val appDbSnapshot: StateDbInjector.Snapshot?,
     val sharedCredentialsSnapshot: OfficialCredentialsStore.Snapshot?,
     val jetskiTokenSnapshot: FileSnapshot?,
-    val systemCredentialSnapshot: SystemCredentialSnapshot? = null
+    val systemCredentialSnapshot: AutoCloseable? = null
 ) : AutoCloseable {
     override fun close() {
         sharedCredentialsSnapshot?.close()

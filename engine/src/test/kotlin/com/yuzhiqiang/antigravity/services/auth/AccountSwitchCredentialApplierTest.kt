@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.contracts.port.NoOpSystemCredentialOperations
+import com.yuzhiqiang.antigravity.contracts.port.SystemCredentialOperations
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
@@ -54,7 +56,7 @@ class AccountSwitchCredentialApplierTest {
                     )
                 )
             },
-            systemCredentialStore = NoOpSystemCredentialStore
+            systemCredentialStore = NoOpSystemCredentialOperations
         )
 
         val prepared = applier.prepareTargetAccount(request(target))
@@ -72,9 +74,9 @@ class AccountSwitchCredentialApplierTest {
     fun keychainStoreIsInvokedDuringCaptureAndApply() = runBlocking {
         var captureCalled = false
         var injectedAccount: AccountInfo? = null
-        val expectedSnapshot = SystemCredentialSnapshot.Absent(SystemCredentialBackend.MACOS_KEYCHAIN)
-        val mockSystemStore = object : SystemCredentialStore {
-            override fun capture(): Result<SystemCredentialSnapshot> {
+        val expectedSnapshot = AutoCloseable {}
+        val mockSystemStore = object : SystemCredentialOperations {
+            override fun capture(): Result<AutoCloseable> {
                 captureCalled = true
                 return Result.success(expectedSnapshot)
             }
@@ -84,7 +86,7 @@ class AccountSwitchCredentialApplierTest {
                 return Result.success(Unit)
             }
 
-            override fun restore(snapshot: SystemCredentialSnapshot): Result<Unit> = Result.success(Unit)
+            override fun restore(snapshot: AutoCloseable): Result<Unit> = Result.success(Unit)
         }
 
         val target = account("target", "target@example.com", "refresh")

@@ -1,11 +1,13 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.contracts.port.SystemCredentialOperations
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchOverallStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchReport
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.host.app.AppHostManager
 import com.yuzhiqiang.antigravity.host.ide.IdeHostManager
+import com.yuzhiqiang.antigravity.host.credentials.SystemCredentialInjector
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -17,7 +19,7 @@ internal class AccountSwitchSession(
     private val accountStore: AccountStore,
     private val officialCredentialsStore: com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore,
     private val googleAuthService: GoogleAuthService = GoogleAuthService(),
-    private val systemCredentialStore: SystemCredentialStore = SystemCredentialInjector
+    private val systemCredentialStore: SystemCredentialOperations = SystemCredentialInjector
 ) {
     private val credentialApplier = AccountSwitchCredentialApplier(
         accountStore,

@@ -1,31 +1,17 @@
 package com.yuzhiqiang.antigravity.services.auth
 
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
 import java.io.File
-import kotlin.test.assertFalse
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertTrue
 
-class SystemCredentialSnapshotTest {
-
+class OriginalStateSnapshotTest {
     @Test
-    fun presentSnapshotRedactsAndClearsSecret() {
-        val original = "sensitive-secret".toByteArray()
-        val snapshot = SystemCredentialSnapshot.Present(
-            backend = SystemCredentialBackend.MACOS_KEYCHAIN,
-            secret = original.copyOf()
-        )
-
-        assertFalse(snapshot.toString().contains("sensitive-secret"))
-        snapshot.close()
-        assertContentEquals(ByteArray(original.size), snapshot.secret)
-    }
-
-    @Test
-    fun originalStateClearsAllSensitiveByteSnapshots() {
+    fun originalStateClosesAllSnapshots() {
+        var systemClosed = false
         val sharedBytes = "shared-secret".toByteArray()
         val jetskiBytes = "jetski-secret".toByteArray()
-        val systemBytes = "system-secret".toByteArray()
         val state = OriginalState(
             ideSnapshot = null,
             appDbSnapshot = null,
@@ -43,16 +29,13 @@ class SystemCredentialSnapshotTest {
                 existed = true,
                 originalBytes = jetskiBytes
             ),
-            systemCredentialSnapshot = SystemCredentialSnapshot.Present(
-                backend = SystemCredentialBackend.MACOS_KEYCHAIN,
-                secret = systemBytes
-            )
+            systemCredentialSnapshot = AutoCloseable { systemClosed = true }
         )
 
         state.close()
 
+        assertTrue(systemClosed)
         assertContentEquals(ByteArray(sharedBytes.size), sharedBytes)
         assertContentEquals(ByteArray(jetskiBytes.size), jetskiBytes)
-        assertContentEquals(ByteArray(systemBytes.size), systemBytes)
     }
 }

@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.contracts.port.SystemCredentialOperations
 import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
@@ -42,7 +43,7 @@ class AccountSwitchRollbackHandlerTest {
             file.writeText("replacement")
             val handler = AccountSwitchRollbackHandler(credentials, FakeSystemCredentialStore())
             val errors = handler.rollbackNonCancellable(
-                request(), originalState(SystemCredentialSnapshot.NoOp).copy(sharedCredentialsSnapshot = snapshot),
+                request(), originalState(AutoCloseable {}).copy(sharedCredentialsSnapshot = snapshot),
                 false, false, AppliedChanges(sharedCredentialsWriteAttempted = true)
             )
             assertTrue(errors.isEmpty())
@@ -57,7 +58,7 @@ class AccountSwitchRollbackHandlerTest {
     fun missingSharedSnapshotReportsIncompleteRollback() = runBlocking {
         val handler = AccountSwitchRollbackHandler(credentials, FakeSystemCredentialStore())
         val errors = handler.rollbackNonCancellable(
-            request(), originalState(SystemCredentialSnapshot.NoOp),
+            request(), originalState(AutoCloseable {}),
             false, false, AppliedChanges(sharedCredentialsWriteAttempted = true)
         )
         assertEquals(listOf("App & CLI 共享凭据恢复失败"), errors)
@@ -65,7 +66,7 @@ class AccountSwitchRollbackHandlerTest {
 
     @Test
     fun restoresSystemCredentialAfterMutationAttempt() = runBlocking {
-        val snapshot = SystemCredentialSnapshot.Absent(SystemCredentialBackend.MACOS_KEYCHAIN)
+        val snapshot = AutoCloseable {}
         val store = FakeSystemCredentialStore()
         val handler = AccountSwitchRollbackHandler(credentials, store)
 
@@ -83,7 +84,7 @@ class AccountSwitchRollbackHandlerTest {
 
     @Test
     fun reportsSystemCredentialRestoreFailureWithoutStoppingOtherRollback() = runBlocking {
-        val snapshot = SystemCredentialSnapshot.Absent(SystemCredentialBackend.MACOS_KEYCHAIN)
+        val snapshot = AutoCloseable {}
         val store = FakeSystemCredentialStore(restoreFailure = IllegalStateException("restore failed"))
         val handler = AccountSwitchRollbackHandler(credentials, store)
 
@@ -99,7 +100,7 @@ class AccountSwitchRollbackHandlerTest {
         assertSame(snapshot, store.restoredSnapshot)
     }
 
-    private fun originalState(snapshot: SystemCredentialSnapshot): OriginalState {
+    private fun originalState(snapshot: AutoCloseable): OriginalState {
         return OriginalState(
             ideSnapshot = null,
             appDbSnapshot = null,
@@ -129,18 +130,18 @@ class AccountSwitchRollbackHandlerTest {
 
     private class FakeSystemCredentialStore(
         private val restoreFailure: Throwable? = null
-    ) : SystemCredentialStore {
-        var restoredSnapshot: SystemCredentialSnapshot? = null
+    ) : SystemCredentialOperations {
+        var restoredSnapshot: AutoCloseable? = null
 
-        override fun capture(): Result<SystemCredentialSnapshot> {
-            return Result.success(SystemCredentialSnapshot.NoOp)
+        override fun capture(): Result<AutoCloseable> {
+            return Result.success(AutoCloseable {})
         }
 
         override fun inject(account: AccountInfo): Result<Unit> {
             return Result.success(Unit)
         }
 
-        override fun restore(snapshot: SystemCredentialSnapshot): Result<Unit> {
+        override fun restore(snapshot: AutoCloseable): Result<Unit> {
             restoredSnapshot = snapshot
             return restoreFailure?.let(Result.Companion::failure) ?: Result.success(Unit)
         }

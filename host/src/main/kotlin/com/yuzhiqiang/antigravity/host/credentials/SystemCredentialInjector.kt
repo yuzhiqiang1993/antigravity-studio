@@ -1,4 +1,4 @@
-package com.yuzhiqiang.antigravity.services.auth
+package com.yuzhiqiang.antigravity.host.credentials
 
 import com.sun.jna.Library
 import com.sun.jna.Memory
@@ -7,6 +7,7 @@ import com.sun.jna.Pointer
 import com.sun.jna.Structure
 import com.sun.jna.WString
 import com.sun.jna.ptr.PointerByReference
+import com.yuzhiqiang.antigravity.contracts.port.SystemCredentialOperations
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.serialization.json.buildJsonObject
@@ -22,13 +23,13 @@ import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-internal enum class SystemCredentialBackend {
+enum class SystemCredentialBackend {
     MACOS_KEYCHAIN,
     WINDOWS_CREDENTIAL_MANAGER,
     NONE
 }
 
-internal sealed interface SystemCredentialSnapshot : AutoCloseable {
+sealed interface SystemCredentialSnapshot : AutoCloseable {
     val backend: SystemCredentialBackend
 
     data object NoOp : SystemCredentialSnapshot {
@@ -84,25 +85,13 @@ internal sealed interface SystemCredentialSnapshot : AutoCloseable {
     }
 }
 
-internal interface SystemCredentialStore {
-    fun capture(): Result<SystemCredentialSnapshot>
-    fun inject(account: AccountInfo): Result<Unit>
-    fun restore(snapshot: SystemCredentialSnapshot): Result<Unit>
-}
-
-internal object NoOpSystemCredentialStore : SystemCredentialStore {
-    override fun capture(): Result<SystemCredentialSnapshot> = Result.success(SystemCredentialSnapshot.NoOp)
-    override fun inject(account: AccountInfo): Result<Unit> = Result.success(Unit)
-    override fun restore(snapshot: SystemCredentialSnapshot): Result<Unit> = Result.success(Unit)
-}
-
 /**
  * App language server 使用的系统级安全凭据存储。
  *
  * macOS 对应 Keychain generic password；Windows 对应 Credential Manager generic credential；
  * 其他平台不需要独立系统凭据。所有错误只暴露操作和退出码，不携带 secret 或命令输出。
  */
-internal object SystemCredentialInjector : SystemCredentialStore {
+object SystemCredentialInjector : SystemCredentialOperations {
 
     private const val TAG = "Auth/Keychain"
     private const val CREDENTIAL_SERVICE = "gemini"
@@ -116,7 +105,7 @@ internal object SystemCredentialInjector : SystemCredentialStore {
     private val isMac = osName.contains("mac") || osName.contains("darwin")
     private val isWindows = !isMac && osName.contains("win")
 
-    override fun capture(): Result<SystemCredentialSnapshot> {
+    override fun capture(): Result<AutoCloseable> {
         return runCatching {
             when {
                 isMac -> captureMacKeychain(CREDENTIAL_ACCOUNT)
@@ -150,10 +139,14 @@ internal object SystemCredentialInjector : SystemCredentialStore {
         }
     }
 
-    override fun restore(snapshot: SystemCredentialSnapshot): Result<Unit> {
+    override fun restore(snapshot: AutoCloseable): Result<Unit> {
         return runCatching {
-            restoreSnapshotInternal(snapshot)
-            AppLog.i(TAG) { "已恢复系统凭据: backend=${snapshot.backend}" }
+            if (snapshot is SystemCredentialSnapshot) {
+                restoreSnapshotInternal(snapshot)
+                AppLog.i(TAG) { "已恢复系统凭据: backend=${snapshot.backend}" }
+            } else {
+                snapshot.close()
+            }
         }
     }
 

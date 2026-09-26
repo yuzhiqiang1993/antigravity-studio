@@ -43,6 +43,7 @@ dependencies {
     implementation(libs.jtokkit)
 
     testImplementation(libs.bundles.jvm.test)
+    testImplementation(testFixtures(project(":core:contracts")))
     testImplementation(testFixtures(project(":host")))
     testImplementation(libs.ktor.client.cio)
 }

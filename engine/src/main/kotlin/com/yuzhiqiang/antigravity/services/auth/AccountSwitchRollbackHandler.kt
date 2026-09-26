@@ -1,7 +1,9 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.contracts.port.SystemCredentialOperations
 import com.yuzhiqiang.antigravity.host.credentials.StateDbInjector
 import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
+import com.yuzhiqiang.antigravity.host.credentials.SystemCredentialInjector
 import com.yuzhiqiang.antigravity.host.app.AppHostManager
 import com.yuzhiqiang.antigravity.host.ide.IdeHostManager
 import kotlinx.coroutines.NonCancellable
@@ -13,7 +15,7 @@ import kotlinx.coroutines.withContext
  */
 internal class AccountSwitchRollbackHandler(
     private val officialCredentialsStore: OfficialCredentialsStore,
-    private val systemCredentialStore: SystemCredentialStore = SystemCredentialInjector
+    private val systemCredentialStore: SystemCredentialOperations = SystemCredentialInjector
 ) {
     suspend fun rollbackNonCancellable(
         request: AccountSwitchSession.Request,

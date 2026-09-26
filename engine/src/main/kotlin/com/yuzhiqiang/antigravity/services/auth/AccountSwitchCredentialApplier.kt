@@ -21,11 +21,14 @@ import java.util.TimeZone
 /**
  * 负责账号切换过程中的凭据快照捕获、Token 刷新、系统钥匙串及各宿主凭据写入。
  */
+import com.yuzhiqiang.antigravity.contracts.port.SystemCredentialOperations
+import com.yuzhiqiang.antigravity.host.credentials.SystemCredentialInjector
+
 internal class AccountSwitchCredentialApplier(
     private val accountStore: AccountStore,
     private val officialCredentialsStore: OfficialCredentialsStore,
     private val tokenRefresher: suspend (String) -> Result<OAuthTokens>,
-    private val systemCredentialStore: SystemCredentialStore = SystemCredentialInjector
+    private val systemCredentialStore: SystemCredentialOperations = SystemCredentialInjector
 ) {
     private fun log(stage: String, message: String) {
         AppLog.i("Auth/Switch") { "[$stage] $message" }
@@ -45,7 +48,7 @@ internal class AccountSwitchCredentialApplier(
 
         var sharedCredentialsSnapshot: OfficialCredentialsStore.Snapshot? = null
         var jetskiTokenSnapshot: FileSnapshot? = null
-        var systemCredentialSnapshot: SystemCredentialSnapshot? = null
+        var systemCredentialSnapshot: AutoCloseable? = null
         return try {
             if (request.applyToAppCli) {
                 sharedCredentialsSnapshot = officialCredentialsStore.captureSnapshot().getOrThrow()
