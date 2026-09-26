@@ -7,13 +7,12 @@ import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
-import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
+import com.yuzhiqiang.antigravity.contracts.app.account.AccountPoolService
 import com.yuzhiqiang.antigravity.contracts.app.account.ClaudeScreening
 import com.yuzhiqiang.antigravity.contracts.app.account.AccountAuthenticationService
 import com.yuzhiqiang.antigravity.contracts.app.account.AccountSwitchService
 import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
-import com.yuzhiqiang.antigravity.services.quota.QuotaFetchService
-import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
+import com.yuzhiqiang.antigravity.contracts.app.account.QuotaService
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.Dispatchers
@@ -31,44 +30,38 @@ class AccountViewModel(
     val configStore: ConfigRepository,
     val accountStore: AccountRepository,
     val authenticationService: AccountAuthenticationService,
-    val accountPoolManager: AccountPoolManager,
+    val accountPoolService: AccountPoolService,
     val hotSwitchCoordinator: AccountSwitchService,
     val tokenRenewalManager: TokenRenewalService,
-    val quotaPoller: QuotaPoller,
+    val quotaService: QuotaService,
     val accountDelegate: AccountDelegate,
     val sessionRepository: SessionRepository,
     val claudeScreeningService: ClaudeScreening,
-    val parentSessionQuery: com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery =
-        com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.parentSessionQuery,
-    private val runtime: AppRuntime? = null
+    val settingsService: com.yuzhiqiang.antigravity.contracts.app.settings.SettingsService? = null
 ) : ViewModel() {
 
-    fun resolveParentSessionId(sessionId: String?): String? =
-        parentSessionQuery.resolveParentSessionId(sessionId)
+    val accountPoolManager: AccountPoolService get() = accountPoolService
 
-    constructor(runtime: AppRuntime) : this(
-        configStore = runtime.configStore,
-        accountStore = runtime.accountStore,
-        authenticationService = runtime.authenticationService,
-        accountPoolManager = runtime.accountPoolManager,
-        hotSwitchCoordinator = runtime.hotSwitchCoordinator,
-        tokenRenewalManager = runtime.tokenRenewalManager,
-        quotaPoller = runtime.quotaPoller,
-        accountDelegate = runtime.accountDelegate,
-        sessionRepository = runtime.sessionService,
-        claudeScreeningService = runtime.claudeScreeningService,
-        runtime = runtime
-    )
+    val quotaPoller: QuotaService get() = quotaService
+
+    fun resolveParentSessionId(sessionId: String?): String? =
+        accountPoolService.resolveParentSessionId(sessionId)
+
+    suspend fun testOutboundProxy(config: com.yuzhiqiang.antigravity.domain.model.OutboundProxyConfig): com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult =
+        settingsService?.testOutboundProxy(config) ?: com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult(
+            success = false,
+            latencyMs = 0L,
+            error = "Settings service not available"
+        )
 
     val config = configStore.configState
-    val actualProxyPort = runtime?.actualProxyPort ?: configStore.configState
-    val appCliActiveEmail: StateFlow<String?> = runtime?.appCliActiveEmail ?: accountDelegate.appCliActiveEmailFlow
+    val appCliActiveEmail: StateFlow<String?> = accountDelegate.appCliActiveEmailFlow
     val appActiveEmail: StateFlow<String?> get() = appCliActiveEmail
     val cliActiveEmail: StateFlow<String?> get() = appCliActiveEmail
-    val ideActiveEmail: StateFlow<String?> = runtime?.ideActiveEmail ?: accountDelegate.ideActiveEmailFlow
-    val isAccountSwitching: StateFlow<Boolean> = runtime?.isAccountSwitching ?: accountDelegate.isAccountSwitchingFlow
-    val isOAuthAuthorizing: StateFlow<Boolean> = runtime?.isOAuthAuthorizing ?: accountDelegate.isOAuthAuthorizingFlow
-    val oauthAuthUrl: StateFlow<String?> = runtime?.oauthAuthUrl ?: accountDelegate.oauthAuthUrlFlow
+    val ideActiveEmail: StateFlow<String?> = accountDelegate.ideActiveEmailFlow
+    val isAccountSwitching: StateFlow<Boolean> = accountDelegate.isAccountSwitchingFlow
+    val isOAuthAuthorizing: StateFlow<Boolean> = accountDelegate.isOAuthAuthorizingFlow
+    val oauthAuthUrl: StateFlow<String?> = accountDelegate.oauthAuthUrlFlow
     val accounts = accountStore.accountsState
     val accountLoadError = accountStore.loadError
     val activeAccount = accountStore.activeAccountState
@@ -124,7 +117,10 @@ class AccountViewModel(
     fun currentHostActiveAccounts(): List<AccountInfo> = accountDelegate.currentHostActiveAccounts()
 
     fun getTopRelayBackupAccounts(hostAccountId: String? = null, modelId: String = "gemini"): List<AccountInfo> =
-        accountPoolManager.getTopRelayBackupAccounts(hostAccountId, modelId)
+        accountPoolService.getTopRelayBackupAccounts(hostAccountId, modelId)
+
+    fun isAccountRateLimited(accountId: String, family: String? = null): Boolean =
+        accountPoolService.isAccountRateLimited(accountId, family)
 
     // --- 配额方法 ---
     fun refreshAllQuotas(isManual: Boolean = true) = accountDelegate.refreshAllQuotas(isManual = isManual)
@@ -133,35 +129,43 @@ class AccountViewModel(
 
     // --- 接力方法 ---
     fun saveAccountPoolRelayConfig(relayConfig: AccountPoolRelayConfig): Job {
-        return if (runtime != null) {
-            runtime.saveRelayConfig { relayConfig }
-        } else {
-            viewModelScope.launch(Dispatchers.IO) {
-                configStore.updateConfig { it.copy(accountPoolRelayConfig = relayConfig) }
-            }
+        return viewModelScope.launch(Dispatchers.IO) {
+            configStore.updateConfig { it.copy(accountPoolRelayConfig = relayConfig) }
+            UiEventBus.showNotice(com.yuzhiqiang.antigravity.i18n.I18nManager.strings.accountsRelayConfigSaved, NoticeKind.SUCCESS)
         }
     }
 
     fun toggleAccountPoolRelay(enabled: Boolean): Job {
-        return if (runtime != null) {
-            runtime.saveRelayConfig { it.copy(enabled = enabled) }
-        } else {
-            viewModelScope.launch(Dispatchers.IO) {
+        return viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val wasEnabled = configStore.currentConfig.accountPoolRelayConfig.enabled
                 configStore.updateConfig { current ->
                     current.copy(accountPoolRelayConfig = current.accountPoolRelayConfig.copy(enabled = enabled))
                 }
+                val s = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
+                val notice = if (!wasEnabled && enabled) s.accountsRelayEnabledNotice else s.accountsRelayDisabledNotice
+                UiEventBus.showNotice(notice, NoticeKind.SUCCESS)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                com.yuzhiqiang.antigravity.logging.AppLog.w("Settings/Save", error) { "保存接力配置失败" }
+                UiEventBus.showNotice(error.message ?: com.yuzhiqiang.antigravity.i18n.I18nManager.strings.commonUnknown, NoticeKind.ERROR)
             }
         }
     }
 
     fun updateRelayStrategy(strategy: AccountPoolRelayStrategy): Job {
-        return if (runtime != null) {
-            runtime.saveRelayConfig { it.copy(strategy = strategy) }
-        } else {
-            viewModelScope.launch(Dispatchers.IO) {
+        return viewModelScope.launch(Dispatchers.IO) {
+            try {
                 configStore.updateConfig { current ->
                     current.copy(accountPoolRelayConfig = current.accountPoolRelayConfig.copy(strategy = strategy))
                 }
+                UiEventBus.showNotice(com.yuzhiqiang.antigravity.i18n.I18nManager.strings.accountsRelayConfigSaved, NoticeKind.SUCCESS)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                com.yuzhiqiang.antigravity.logging.AppLog.w("Settings/Save", error) { "保存接力策略失败" }
+                UiEventBus.showNotice(error.message ?: com.yuzhiqiang.antigravity.i18n.I18nManager.strings.commonUnknown, NoticeKind.ERROR)
             }
         }
     }

@@ -81,7 +81,7 @@ class AccountRelayPriorityAndRefreshTest {
             authenticationService = FakeAccountAuthenticationService(),
             hotSwitchCoordinator = FakeAccountSwitchService(),
             tokenRenewalManager = FakeTokenRenewalService(),
-            quotaPoller = QuotaPoller(),
+            quotaService = QuotaPoller(),
             hostAccountService = FakeHostAccountService(),
             hostObservationService = FakeHostObservationService(),
             isAccountSwitchingFlow = MutableStateFlow(false),

@@ -19,7 +19,6 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:runtime"))
     implementation(project(":core:i18n"))
-    implementation(project(":engine"))
 
     implementation(libs.compose.runtime)
     implementation(libs.compose.foundation)

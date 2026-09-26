@@ -67,10 +67,10 @@ import kotlinx.coroutines.launch
 import org.koin.dsl.module
 
 /**
- * 引擎领域核心服务 Koin DI 模块。
+ * 应用领域核心服务 Koin DI 模块。
  * 纯净模块定义，不含任何静态注册副作用。
  */
-val engineModule = module {
+val applicationModule = module {
     single<AppDispatchers> { DefaultAppDispatchers() }
     single { ConfigStore(onConfigChanged = com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistryHolder::updateConfig) }
     single<com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository> { get<ConfigStore>() }
@@ -455,3 +455,5 @@ fun registerEngineCloseables() {
 }
 
 fun registerDefaultAppCloseables() = registerEngineCloseables()
+
+val engineModule = applicationModule

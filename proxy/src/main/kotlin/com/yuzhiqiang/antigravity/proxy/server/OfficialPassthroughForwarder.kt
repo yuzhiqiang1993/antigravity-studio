@@ -24,6 +24,7 @@ import io.ktor.server.request.queryString
 import io.ktor.server.response.respondTextWriter
 import kotlinx.coroutines.delay
 import com.yuzhiqiang.antigravity.logging.AppLog
+import com.yuzhiqiang.antigravity.proxy.model.RelayReason
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 
 internal class OfficialPassthroughForwarder(
@@ -355,7 +356,7 @@ internal class OfficialPassthroughForwarder(
                                 val nextAccount = accountPoolManager.handle429AndSelectNext(
                                     failedAccountId = account.id,
                                     hostAccountId = hostAccount?.id,
-                                    reason = com.yuzhiqiang.antigravity.proxy.pool.RelayReason.AuthFailed,
+                                    reason = RelayReason.AuthFailed,
                                     modelId = resolvedModelId,
                                     sessionId = sessionId
                                 )
@@ -392,7 +393,7 @@ internal class OfficialPassthroughForwarder(
                                 accountPoolManager.handle429AndSelectNext(
                                     failedAccountId = failedId,
                                     hostAccountId = hostAccount?.id,
-                                    reason = com.yuzhiqiang.antigravity.proxy.pool.RelayReason.Forbidden,
+                                    reason = RelayReason.Forbidden,
                                     modelId = resolvedModelId,
                                     sessionId = sessionId
                                 )

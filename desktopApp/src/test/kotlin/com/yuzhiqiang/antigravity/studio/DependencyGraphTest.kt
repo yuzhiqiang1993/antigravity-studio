@@ -9,7 +9,7 @@ import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityService
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.data.usage.UsageRepository
-import com.yuzhiqiang.antigravity.di.engineModule
+import com.yuzhiqiang.antigravity.di.applicationModule
 import com.yuzhiqiang.antigravity.di.uiModule
 import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
 import com.yuzhiqiang.antigravity.proxy.activity.db.coreDatabaseModule
@@ -35,7 +35,7 @@ class DependencyGraphTest {
         val root = Files.createTempDirectory("studio-di-").toFile()
         AppLifecycle.resetForTesting()
         val app = koinApplication {
-            modules(coreDatabaseModule, engineModule, desktopRuntimeModule, uiModule, module {
+            modules(coreDatabaseModule, applicationModule, desktopRuntimeModule, uiModule, module {
                 single { ConfigStore(root) }
                 single { AccountStore(root) }
                 single { UsageRepository(customRootDir = root, refreshPricingCatalog = false) }

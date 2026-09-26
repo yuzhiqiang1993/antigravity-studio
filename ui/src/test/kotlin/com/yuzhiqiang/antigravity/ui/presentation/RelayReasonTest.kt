@@ -2,7 +2,7 @@ package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.i18n.StringsEn
 import com.yuzhiqiang.antigravity.i18n.StringsZh
-import com.yuzhiqiang.antigravity.proxy.pool.RelayReason
+import com.yuzhiqiang.antigravity.proxy.model.RelayReason
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

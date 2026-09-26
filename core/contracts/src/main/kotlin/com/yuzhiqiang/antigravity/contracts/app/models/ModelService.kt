@@ -19,4 +19,6 @@ interface ModelService {
     suspend fun deleteSingleModel(bindingId: String): String?
     suspend fun updateSingleModel(binding: ProviderModelBinding)
     suspend fun saveCompressionPolicy(targetType: CompressionPolicyTargetType, targetId: String, policy: ModelCompressionPolicy?)
+    fun getFormattedRawJson(): String = ""
+    fun getFormattedModifiedJson(config: AppConfig, proxyPort: Int): String = ""
 }

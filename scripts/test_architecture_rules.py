@@ -30,7 +30,7 @@ class ArchitectureRulesTest(unittest.TestCase):
             ) if unknown_module else ""
             dependency = (
                 f'  rootProject.project("{module}").dependencies.add("{dependency_configuration}", '
-                'rootProject.project(":engine"))\n'
+                'rootProject.project(":application"))\n'
             ) if dependency_configuration else ""
             script.write_text(
                 settings + 'gradle.projectsEvaluated {\n' + dependency +
@@ -67,11 +67,11 @@ class ArchitectureRulesTest(unittest.TestCase):
                 self.assertNotIn(relative, owners, f"Duplicate main source: {relative}: {owners.get(relative)} and {module}")
                 owners[relative] = module
 
-    def test_host_cannot_depend_on_engine(self):
+    def test_host_cannot_depend_on_application(self):
         for configuration in ("implementation", "testImplementation", "runtimeOnly"):
             with self.subTest(configuration=configuration):
                 result = self.run_gate("", module=":host", dependency_configuration=configuration)
-                self.assert_rejected(result, "Forbidden project dependency: :engine")
+                self.assert_rejected(result, "Forbidden project dependency: :application")
 
     def test_host_cannot_import_application_or_persistence(self):
         for imported in ("com.yuzhiqiang.antigravity.data.storage.AccountStore",
@@ -82,11 +82,11 @@ class ArchitectureRulesTest(unittest.TestCase):
                                        f"import {imported}\n", package="host", module=":host")
                 self.assert_rejected(result, imported)
 
-    def test_data_cannot_depend_on_engine(self):
+    def test_data_cannot_depend_on_application(self):
         for configuration in ("implementation", "testImplementation", "runtimeOnly"):
             with self.subTest(configuration=configuration):
                 result = self.run_gate("", module=":data", dependency_configuration=configuration)
-                self.assert_rejected(result, "Forbidden project dependency: :engine")
+                self.assert_rejected(result, "Forbidden project dependency: :application")
 
     def test_data_cannot_import_orchestration_or_proxy_runtime(self):
         for imported in ("com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore",
@@ -99,11 +99,11 @@ class ArchitectureRulesTest(unittest.TestCase):
                                        f"import {imported}\n", package="data.storage", module=":data")
                 self.assert_rejected(result, imported)
 
-    def test_network_cannot_depend_on_engine(self):
+    def test_network_cannot_depend_on_application(self):
         for configuration in ("implementation", "testImplementation"):
             with self.subTest(configuration=configuration):
                 result = self.run_gate("", module=":core:network", dependency_configuration=configuration)
-                self.assert_rejected(result, "Forbidden project dependency: :engine")
+                self.assert_rejected(result, "Forbidden project dependency: :application")
 
     def test_network_cannot_import_business_implementations(self):
         for imported in ("com.yuzhiqiang.antigravity.data.storage.AccountStore",
@@ -121,11 +121,11 @@ class ArchitectureRulesTest(unittest.TestCase):
 
     def test_reverse_project_dependency(self):
         result = self.run_gate("", dependency_configuration="implementation")
-        self.assert_rejected(result, "Forbidden project dependency: :engine")
+        self.assert_rejected(result, "Forbidden project dependency: :application")
 
     def test_test_dependency_cannot_bypass_layering(self):
         result = self.run_gate("", dependency_configuration="testImplementation")
-        self.assert_rejected(result, "Forbidden project dependency: :engine")
+        self.assert_rejected(result, "Forbidden project dependency: :application")
 
     def test_new_module_requires_an_explicit_boundary(self):
         result = self.run_gate("", unknown_module=True)
@@ -150,11 +150,11 @@ class ArchitectureRulesTest(unittest.TestCase):
                                        f"import com.yuzhiqiang.antigravity.data.activity.{name}\n", module=":ui")
                 self.assert_rejected(result, f"com.yuzhiqiang.antigravity.data.activity.{name}")
 
-    def test_contracts_cannot_depend_on_engine_even_in_tests(self):
+    def test_contracts_cannot_depend_on_application_even_in_tests(self):
         for configuration in ("implementation", "testImplementation", "runtimeOnly"):
             with self.subTest(configuration=configuration):
                 result = self.run_gate("", dependency_configuration=configuration, module=":core:contracts")
-                self.assert_rejected(result, "Forbidden project dependency: :engine")
+                self.assert_rejected(result, "Forbidden project dependency: :application")
 
     def test_contracts_cannot_import_technical_or_global_state_types(self):
         for imported in ("io.ktor.client.HttpClient", "java.io.File",
@@ -346,7 +346,7 @@ gradle.projectsEvaluated {
         ":core:network": ["runtimeClasspath"],
         ":data": ["runtimeClasspath"],
         ":host": ["runtimeClasspath"],
-        ":engine": ["runtimeClasspath", "testRuntimeClasspath"],
+        ":application": ["runtimeClasspath", "testRuntimeClasspath"],
         ":ui": ["compileClasspath", "testCompileClasspath"],
         ":desktopApp": ["runtimeClasspath"]
     ]
@@ -397,7 +397,7 @@ gradle.projectsEvaluated {
 
     def test_ui_cannot_compile_against_database_implementation(self):
         components = self.classpaths[":ui:compileClasspath"]
-        self.assertIn("project :engine", components)
+        self.assertNotIn("project :application", components)
         self.assertEqual([], [item for item in components if item.startswith(
             ("project :data", "androidx.room:", "androidx.sqlite:"))])
 
@@ -447,16 +447,16 @@ gradle.projectsEvaluated {
         self.assertTrue(any(item.startswith("io.ktor:ktor-client-okhttp-jvm:")
                             for item in self.classpaths[":data:runtimeClasspath"]))
 
-    def test_engine_production_does_not_pull_ui_or_test_only_clients(self):
-        components = self.classpaths[":engine:runtimeClasspath"]
+    def test_application_production_does_not_pull_ui_or_test_only_clients(self):
+        components = self.classpaths[":application:runtimeClasspath"]
         forbidden = ("project :ui", "project :desktopApp", "org.jetbrains.compose.", "androidx.compose.",
                      "io.ktor:ktor-client-cio", "io.ktor:ktor-client-logging",
                      "io.ktor:ktor-server-cors", "io.ktor:ktor-server-content-negotiation")
         self.assertEqual([], [item for item in components if item.startswith(forbidden)])
 
-    def test_engine_tests_retain_cio_client(self):
+    def test_application_tests_retain_cio_client(self):
         self.assertTrue(any(item.startswith("io.ktor:ktor-client-cio-jvm:")
-                            for item in self.classpaths[":engine:testRuntimeClasspath"]))
+                            for item in self.classpaths[":application:testRuntimeClasspath"]))
 
     def test_desktop_retains_runtime_logging_backend(self):
         self.assertTrue(any(item.startswith("org.slf4j:slf4j-nop:")

@@ -20,8 +20,9 @@ dependencies {
     implementation(project(":core:network"))
     implementation(project(":core:i18n"))
     implementation(project(":data"))
+    implementation(project(":host"))
     implementation(project(":proxy"))
-    implementation(project(":engine"))
+    implementation(project(":application"))
     implementation(project(":ui"))
 
     implementation(compose.desktop.currentOs)
@@ -29,6 +30,8 @@ dependencies {
     implementation(libs.kotlinx.datetime)
     implementation(libs.compose.components.uiToolingPreview)
     implementation(libs.koin.core)
+    implementation(libs.koin.compose)
+    implementation(libs.koin.compose.viewmodel)
     runtimeOnly(libs.slf4j.nop)
 
     testImplementation(libs.bundles.jvm.test)

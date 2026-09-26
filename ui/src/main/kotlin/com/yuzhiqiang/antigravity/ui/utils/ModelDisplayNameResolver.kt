@@ -4,7 +4,6 @@ import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.ModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
 import com.yuzhiqiang.antigravity.domain.model.ReasoningLevel
-import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
 
 object ModelDisplayNameResolver {
 
@@ -39,8 +38,7 @@ object ModelDisplayNameResolver {
         if (trimmed.isBlank()) return ""
 
         // 1. 查找官方模型列表
-        val effectiveOfficial = officialModels?.takeIf { it.isNotEmpty() }
-            ?: OfficialCatalogProbe.lastParsedModels
+        val effectiveOfficial = officialModels ?: emptyList()
         val exactOfficial = effectiveOfficial.firstOrNull { model ->
             model.catalogModelId.equals(trimmed, ignoreCase = true) ||
                     model.runtimeModelId?.equals(trimmed, ignoreCase = true) == true ||

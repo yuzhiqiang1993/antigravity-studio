@@ -1,4 +1,4 @@
-package com.yuzhiqiang.antigravity.proxy.pool
+package com.yuzhiqiang.antigravity.proxy.model
 
 /**
  * 纯领域接力与换号原因密封类型（解耦 UI 与 i18n 多语言层）。

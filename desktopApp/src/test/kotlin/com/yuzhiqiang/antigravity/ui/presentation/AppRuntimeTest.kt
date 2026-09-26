@@ -14,6 +14,8 @@ import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.*
 import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
+import com.yuzhiqiang.antigravity.studio.AppRuntime
+import com.yuzhiqiang.antigravity.studio.AccountViewModel
 import java.nio.file.Files
 import kotlin.test.*
 
@@ -198,7 +200,7 @@ class AppRuntimeTest {
             assertSame(runtime.accountDelegate, account.accountDelegate)
             assertSame(runtime.quotaPoller.quotaSnapshots, account.accountQuotas)
             assertSame(account.accountQuotas.value, runtime.accountPoolManager.quotaSnapshots.value)
-            assertSame(runtime.proxyServer.actualPort, account.actualProxyPort)
+            assertSame(runtime.proxyServer.actualPort, runtime.actualProxyPort)
             assertSame(runtime.hostDelegate, host.hostDelegate)
             assertSame(runtime.hostDelegate.isInitialDetecting, host.isInitialHostDetecting)
             assertSame(runtime.providerModelDelegate.officialModels, models.officialModels)
@@ -251,11 +253,7 @@ class AppRuntimeTest {
     fun shellAndPagesUseTheSameRuntimeEvenAfterRuntimeWasClosed() = runBlocking {
         withRuntime { runtime ->
             runtime.close() // 构造 Shell 时阻止真实启动链；测试只检查接线。
-            val shell = AppShellViewModel(
-                runtime.configStore,
-                FakeDoctorService(),
-                runtime
-            )
+            val shell = runtime.createAppShellViewModel(FakeDoctorService())
             assertSame(HostViewModel(runtime.hostService, runtime.hostDelegate, runtime.activityRepository).hostPathDialogState, shell.hostPathDialogState)
             assertSame(runtime.hostPathDialogState, shell.hostPathDialogState)
             assertFalse(runtime.scope.isActive)

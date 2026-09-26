@@ -53,7 +53,7 @@ class AccountHostContractTest {
             authenticationService = FakeAccountAuthenticationService(),
             hotSwitchCoordinator = hotSwitchCoordinator,
             tokenRenewalManager = tokenRenewalManager,
-            quotaPoller = quotaPoller,
+            quotaService = quotaPoller,
             hostAccountService = service,
             hostObservationService = observation,
             isAccountSwitchingFlow = MutableStateFlow(false),

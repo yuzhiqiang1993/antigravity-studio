@@ -115,6 +115,10 @@ class ActivityPresentationContractTest {
         override val totalCount = MutableStateFlow(0)
         override val proxySummaryMetrics = MutableStateFlow(ProxySummaryMetrics())
         override val isPrivacyMode = MutableStateFlow(false)
+        override val activeServingAccountIds = MutableStateFlow<Set<String>>(emptySet())
+        override val activeSessionIds = MutableStateFlow<Set<String>>(emptySet())
+        override val accountLastActiveTime = MutableStateFlow<Map<String, Long>>(emptyMap())
+        override val activeAccountStartTimes = MutableStateFlow<Map<String, Long>>(emptyMap())
         var history: List<ActivityLog> = emptyList()
         val writes = mutableListOf<Boolean>()
         var beforeWrite: suspend (Boolean) -> Unit = {}

@@ -68,7 +68,8 @@ fun AccountPoolDashboard(
     boundAccountCounts: Map<String, Int> = emptyMap(),
     sessionServingAccounts: Map<String, String> = emptyMap(),
     sessions: List<SessionSummary> = emptyList(),
-    resolveParentSessionId: (String?) -> String? = { com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.parentSessionQuery.resolveParentSessionId(it) },
+    activeSessionIds: Set<String> = emptySet(),
+    resolveParentSessionId: (String?) -> String? = { null },
     modifier: Modifier = Modifier,
     wrapInCard: Boolean = true
 ) {
@@ -118,6 +119,7 @@ fun AccountPoolDashboard(
                             sessionServingAccounts = sessionServingAccounts,
                             sessions = sessions,
                             snapshots = quotas.values.toList(),
+                            activeSessionIds = activeSessionIds,
                             resolveParentSessionId = resolveParentSessionId
                         )
                         PoolSettingsButton(onOpenSettings = onOpenSettings)
@@ -156,6 +158,7 @@ fun AccountPoolDashboard(
                             sessionServingAccounts = sessionServingAccounts,
                             sessions = sessions,
                             snapshots = quotas.values.toList(),
+                            activeSessionIds = activeSessionIds,
                             resolveParentSessionId = resolveParentSessionId
                         )
                         PoolSettingsButton(onOpenSettings = onOpenSettings)
@@ -394,7 +397,8 @@ private fun PoolStatus(
     sessionServingAccounts: Map<String, String> = emptyMap(),
     sessions: List<SessionSummary> = emptyList(),
     snapshots: List<AccountQuotaSnapshot> = emptyList(),
-    resolveParentSessionId: (String?) -> String? = { com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.parentSessionQuery.resolveParentSessionId(it) },
+    activeSessionIds: Set<String> = emptySet(),
+    resolveParentSessionId: (String?) -> String? = { null },
     modifier: Modifier = Modifier
 ) {
     val s = strings()
@@ -523,9 +527,6 @@ private fun PoolStatus(
             }
             else -> {
                 var showBindings by remember { mutableStateOf(false) }
-
-                // 当前有活跃请求的会话 ID 集合
-                val activeSessionIds by com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.activeSessionIds.collectAsState()
 
                 // 解析已分配会话列表（仅保留活跃会话，过滤子代理）
                 val assignedSessions = remember(sessionServingAccounts, accounts, sessions, activeSessionIds) {

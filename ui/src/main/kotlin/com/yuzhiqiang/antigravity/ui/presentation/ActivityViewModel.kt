@@ -30,6 +30,11 @@ class ActivityViewModel(
     val proxySummaryMetrics get() = effectiveDelegate.proxySummaryMetrics
     val isPrivacyMode get() = effectiveDelegate.isPrivacyMode
 
+    val activeServingAccountIds get() = activityService.activeServingAccountIds
+    val activeSessionIds get() = activityService.activeSessionIds
+    val accountLastActiveTime get() = activityService.accountLastActiveTime
+    val activeAccountStartTimes get() = activityService.activeAccountStartTimes
+
     val config: StateFlow<AppConfig> get() = activityService.config
     val officialModels: StateFlow<List<OfficialCatalogModel>> get() = activityService.officialModels
 

@@ -26,10 +26,10 @@ import androidx.compose.ui.window.Dialog
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyConfig
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyMode
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyProtocol
+import com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProxyConfig
 import com.yuzhiqiang.antigravity.i18n.strings
-import com.yuzhiqiang.antigravity.network.ConnectionTester
 import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenu
 import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
@@ -40,7 +40,8 @@ import kotlinx.coroutines.launch
 fun AccountProxyConfigDialog(
     account: AccountInfo,
     onDismiss: () -> Unit,
-    onSave: (AccountProxyConfig?) -> Unit
+    onSave: (AccountProxyConfig?) -> Unit,
+    onTestProxy: (suspend (OutboundProxyConfig) -> OutboundProxyTestResult)? = null
 ) {
     val s = strings()
     val statusColors = AppStatusColors
@@ -72,7 +73,11 @@ fun AccountProxyConfigDialog(
                 host = host.trim(),
                 port = port
             )
-            val result = ConnectionTester.testOutboundProxy(testConfig)
+            val result = onTestProxy?.invoke(testConfig) ?: OutboundProxyTestResult(
+                success = false,
+                latencyMs = 0L,
+                error = "Test runner not available"
+            )
             isTesting = false
             isTestSuccess = result.success
             testResultText = if (result.success) {

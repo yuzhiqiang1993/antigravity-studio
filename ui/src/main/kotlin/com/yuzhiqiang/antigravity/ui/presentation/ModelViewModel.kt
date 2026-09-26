@@ -68,4 +68,9 @@ class ModelViewModel(
         providerModelDelegate.testSingleModel(binding, provider)
 
     fun testProviderModels(providerId: String) = providerModelDelegate.testProviderModels(providerId)
+
+    fun getFormattedRawJson(): String = modelService.getFormattedRawJson()
+
+    fun getFormattedModifiedJson(config: AppConfig, proxyPort: Int): String =
+        modelService.getFormattedModifiedJson(config, proxyPort)
 }

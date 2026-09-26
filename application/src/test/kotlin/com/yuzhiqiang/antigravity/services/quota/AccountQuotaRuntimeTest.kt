@@ -5,7 +5,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.proxy.pool.AccountRelayEvent
-import com.yuzhiqiang.antigravity.proxy.pool.RelayReason
+import com.yuzhiqiang.antigravity.proxy.model.RelayReason
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow

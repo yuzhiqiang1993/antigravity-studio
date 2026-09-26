@@ -57,21 +57,21 @@ object ActivityRecorder : LiveActivityBuffer {
     private val requestServingMap = ConcurrentHashMap<String, ActiveRequest>()
     private val _activeServingAccountIds = MutableStateFlow<Set<String>>(emptySet())
     /** 当前有 pending 请求正在使用额度的账号 ID 集合（请求结束自动移除） */
-    val activeServingAccountIds: StateFlow<Set<String>> = _activeServingAccountIds.asStateFlow()
+    override val activeServingAccountIds: StateFlow<Set<String>> = _activeServingAccountIds.asStateFlow()
     private val _activeSessionIds = MutableStateFlow<Set<String>>(emptySet())
     /** 当前有 pending 请求的会话 ID 集合（请求结束自动移除） */
-    val activeSessionIds: StateFlow<Set<String>> = _activeSessionIds.asStateFlow()
+    override val activeSessionIds: StateFlow<Set<String>> = _activeSessionIds.asStateFlow()
 
     // ── 账号最近活跃时间戳（持久记录账号最后一次处理请求的时间，排序稳定不回跳） ──
     private val _accountLastActiveTime = MutableStateFlow<Map<String, Long>>(emptyMap())
     /** 账号最后活跃（被请求命中）的时间戳映射 accountId -> epochMillis */
-    val accountLastActiveTime: StateFlow<Map<String, Long>> = _accountLastActiveTime.asStateFlow()
+    override val accountLastActiveTime: StateFlow<Map<String, Long>> = _accountLastActiveTime.asStateFlow()
 
     // ── 记录当前处于活跃中的账号开始活跃的时间戳（用于活跃账号内部先来后到排序） ──
     private val accountActiveStartTime = ConcurrentHashMap<String, Long>()
     private val _activeAccountStartTimes = MutableStateFlow<Map<String, Long>>(emptyMap())
     /** 当前活跃账号进入活跃的时间戳映射 accountId -> epochMillis */
-    val activeAccountStartTimes: StateFlow<Map<String, Long>> = _activeAccountStartTimes.asStateFlow()
+    override val activeAccountStartTimes: StateFlow<Map<String, Long>> = _activeAccountStartTimes.asStateFlow()
 
     // ── 会话保活缓冲（Grace Period Hysteresis，避免本地 Tool Call 间隙动画闪烁） ──
     internal var activeGracePeriodMs: Long = 3500L

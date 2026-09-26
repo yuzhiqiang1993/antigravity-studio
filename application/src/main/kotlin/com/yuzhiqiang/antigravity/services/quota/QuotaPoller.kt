@@ -44,7 +44,7 @@ class QuotaPoller(
     private val coroutineScope: CoroutineScope = CoroutineScope(Dispatchers.IO),
     private val customRootDir: File? = null,
     private val onAccountSnapshotUpdated: ((snapshot: AccountQuotaSnapshot) -> Unit)? = null
-) {
+) : com.yuzhiqiang.antigravity.contracts.app.account.QuotaService {
     private val concurrencySemaphore = Semaphore(permits = 8)
     private val json = Json {
         prettyPrint = false
@@ -62,13 +62,13 @@ class QuotaPoller(
     private var isRunning = false
 
     private val _quotaSnapshots = MutableStateFlow<Map<String, AccountQuotaSnapshot>>(emptyMap())
-    val quotaSnapshots: StateFlow<Map<String, AccountQuotaSnapshot>> = _quotaSnapshots.asStateFlow()
+    override val quotaSnapshots: StateFlow<Map<String, AccountQuotaSnapshot>> = _quotaSnapshots.asStateFlow()
 
     private val _isRefreshing = MutableStateFlow(false)
-    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+    override val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
     private val _refreshingAccountIds = MutableStateFlow<Set<String>>(emptySet())
-    val refreshingAccountIds: StateFlow<Set<String>> = _refreshingAccountIds.asStateFlow()
+    override val refreshingAccountIds: StateFlow<Set<String>> = _refreshingAccountIds.asStateFlow()
 
     init {
         loadCachedSnapshots()
@@ -197,7 +197,7 @@ class QuotaPoller(
     /**
      * 立即重置轮询器并按照最新配置或活跃账号集合重新启动
      */
-    fun restart() {
+    override fun restart() {
         val accs = currentAccountsProvider ?: return
         val actives = currentActiveAccountsProvider ?: return
         val cfg = currentConfigProvider
@@ -208,7 +208,7 @@ class QuotaPoller(
     /**
      * 立即对所有当前活跃账号触发一次刷新
      */
-    fun refreshActiveAccountsNow() {
+    override fun refreshActiveAccountsNow() {
         val activeAccounts = currentActiveAccountsProvider?.invoke()?.distinctBy { it.id }.orEmpty()
         if (activeAccounts.isNotEmpty()) {
             coroutineScope.launch {
@@ -228,9 +228,9 @@ class QuotaPoller(
     /**
      * 手动触发全量动态自适应并发极速刷新
      */
-    suspend fun refreshAllNow(
+    override suspend fun refreshAllNow(
         accounts: List<AccountInfo>,
-        activeAccounts: List<AccountInfo> = emptyList()
+        activeAccounts: List<AccountInfo>
     ): Result<Unit> {
         if (accounts.isEmpty()) {
             return Result.success(Unit)
@@ -261,7 +261,7 @@ class QuotaPoller(
     /**
      * 刷新单个账号配额（支持多卡片同时并发点击触发）
      */
-    suspend fun refreshSingle(account: AccountInfo, isActive: Boolean): Result<AccountQuotaSnapshot> {
+    override suspend fun refreshSingle(account: AccountInfo, isActive: Boolean): Result<AccountQuotaSnapshot> {
         return refreshSingleInternal(account, isActive)
     }
 

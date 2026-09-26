@@ -10,6 +10,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.logging.AppLog
+import com.yuzhiqiang.antigravity.proxy.model.RelayReason
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,7 +61,7 @@ class AccountPoolManager(
     val quotaSnapshots: StateFlow<Map<String, AccountQuotaSnapshot>>,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val parentSessionQuery: ParentSessionQuery = ParentSessionQuery { null }
-) {
+) : com.yuzhiqiang.antigravity.contracts.app.account.AccountPoolService {
     private val logTag = "Proxy/AccountPool"
 
     // 接力事件广播流
@@ -148,13 +149,13 @@ class AccountPoolManager(
     )
 
     // 记录各宿主主账号独立的接力服务映射 (hostAccountId -> servingAccountId)
-    val hostServingAccounts: StateFlow<Map<String, String>> get() = failoverRelaySelector.hostServingAccounts
+    override val hostServingAccounts: StateFlow<Map<String, String>> get() = failoverRelaySelector.hostServingAccounts
 
     // 记录所有当前正在承载接力服务的账号 ID 集合（支持多模型族分别接力的全息展示）
-    val allServingAccountIds: StateFlow<Set<String>> get() = failoverRelaySelector.allServingAccountIds
+    override val allServingAccountIds: StateFlow<Set<String>> get() = failoverRelaySelector.allServingAccountIds
 
     // 记录会话隔离模式下各会话绑定的账号 ("sessionKey:family" -> servingAccountId)
-    val sessionServingAccounts: StateFlow<Map<String, String>> get() = stickySessionSelector.sessionServingAccounts
+    override val sessionServingAccounts: StateFlow<Map<String, String>> get() = stickySessionSelector.sessionServingAccounts
 
     // 兼容单出口摘要；作为 hostServingAccounts 的衍生状态保持单一真实源 (SSOT)
     @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
@@ -222,8 +223,12 @@ class AccountPoolManager(
         return effectiveHost
     }
 
-    fun isAccountRateLimited(accountId: String, family: String?): Boolean {
+    override fun isAccountRateLimited(accountId: String, family: String?): Boolean {
         return cooldownTracker.isAccountRateLimited(accountId, family, effectiveCooldownMs)
+    }
+
+    override fun resolveParentSessionId(sessionId: String?): String? {
+        return parentSessionQuery.resolveParentSessionId(sessionId)
     }
 
     fun resolveRelayReason(accountId: String, family: String?, modelId: String? = null): RelayReason {
@@ -654,9 +659,9 @@ class AccountPoolManager(
      * 返回指定模型的备用候选预览，不承诺负载均衡的下一次轮询结果。
      * 页面与后台待命刷新显式传入 Gemini，实际请求仍按各自模型隔离。
      */
-    fun getTopRelayBackupAccounts(
-        hostAccountId: String? = null,
-        modelId: String? = null
+    override fun getTopRelayBackupAccounts(
+        hostAccountId: String?,
+        modelId: String?
     ): List<AccountInfo> {
         val config = configRepository.currentConfig.accountPoolRelayConfig
         if (!config.enabled) return emptyList()
@@ -716,7 +721,7 @@ class AccountPoolManager(
         }
     }
 
-    fun resetToHostActive() {
+    override fun resetToHostActive() {
         cooldownTracker.clear()
         failoverRelaySelector.clear()
         stickySessionSelector.clear()

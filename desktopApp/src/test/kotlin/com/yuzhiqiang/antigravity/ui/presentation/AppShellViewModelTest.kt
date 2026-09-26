@@ -10,6 +10,7 @@ import com.yuzhiqiang.antigravity.services.quota.QuotaFetchService
 import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
+import com.yuzhiqiang.antigravity.studio.AppRuntime
 import kotlinx.coroutines.*
 import java.nio.file.Files
 import kotlin.test.*
@@ -87,7 +88,7 @@ class AppShellViewModelTest {
         runtime.close() // Close runtime background jobs for unit testing
 
         val doctorService = FakeDoctorService()
-        val viewModel = AppShellViewModel(config, doctorService, runtime)
+        val viewModel = runtime.createAppShellViewModel(doctorService)
 
         try {
             test(viewModel, runtime)

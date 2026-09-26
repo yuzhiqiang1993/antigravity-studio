@@ -236,4 +236,10 @@ class DefaultModelService(
         CompressionPolicyTargetType.PROVIDER_MODEL_BINDING -> targetId in bindingIds
         CompressionPolicyTargetType.MODEL_ROUTE_VARIANT -> targetId in variantIds
     }
+
+    override fun getFormattedRawJson(): String =
+        com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe.getFormattedRawJson()
+
+    override fun getFormattedModifiedJson(config: AppConfig, proxyPort: Int): String =
+        com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe.getFormattedModifiedJson(config, proxyPort)
 }

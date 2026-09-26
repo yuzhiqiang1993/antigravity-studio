@@ -269,16 +269,14 @@ fun ModelsScreen(
                     onRefresh = { modelViewModel.fetchOfficialModels() },
                     onViewRawJson = {
                         debugDialogTitle = s.modelsRawJsonTitle
-                        debugDialogJson =
-                            com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe.getFormattedRawJson()
+                        debugDialogJson = modelViewModel.getFormattedRawJson()
                     },
                     onViewModifiedJson = {
                         debugDialogTitle = s.modelsModifiedJsonTitle
-                        debugDialogJson =
-                            com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe.getFormattedModifiedJson(
-                                config = config,
-                                proxyPort = hostViewModel.actualProxyPort.value
-                            )
+                        debugDialogJson = modelViewModel.getFormattedModifiedJson(
+                            config = config,
+                            proxyPort = hostViewModel.actualProxyPort.value
+                        )
                     },
                     onToggleGroup = { group ->
                         val allIds = group.variants.map { it.model.catalogModelId }.toSet()

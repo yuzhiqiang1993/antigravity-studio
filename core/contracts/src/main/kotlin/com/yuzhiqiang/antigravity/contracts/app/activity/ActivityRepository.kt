@@ -14,6 +14,18 @@ interface ActivityRepository {
     /** 响应式内存活跃日志流 */
     val liveLogs: StateFlow<List<ActivityLog>>
 
+    /** 当前处于服务中的账号 ID 集合流 */
+    val activeServingAccountIds: StateFlow<Set<String>>
+
+    /** 当前处于活跃请求中的会话 ID 集合流 */
+    val activeSessionIds: StateFlow<Set<String>>
+
+    /** 账号最后活跃时间戳映射流 */
+    val accountLastActiveTime: StateFlow<Map<String, Long>>
+
+    /** 账号进入活跃状态的时间戳映射流 */
+    val activeAccountStartTimes: StateFlow<Map<String, Long>>
+
     /** 响应式数据库总记录数流 */
     val totalCount: Flow<Int>
 

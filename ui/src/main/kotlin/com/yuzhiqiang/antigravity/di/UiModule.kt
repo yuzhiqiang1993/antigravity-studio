@@ -1,65 +1,17 @@
 package com.yuzhiqiang.antigravity.di
 
-import com.yuzhiqiang.antigravity.ui.presentation.*
-import org.koin.core.module.dsl.viewModel
+import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
+import com.yuzhiqiang.antigravity.ui.presentation.UiNotificationCenter
 import org.koin.dsl.module
 
 /**
- * UI 表现层与 ViewModel Koin DI 模块。
- * 纯净模块定义，不含任何静态注册副作用，对底层持久化数据库零感知。
+ * UI 表现层专用 Koin DI 模块。
+ * 纯净 UI 领域定义，对应用引擎与底层架构依赖零感知。
  */
 val uiModule = module {
     single {
         UiNotificationCenter().also { center ->
             UiEventBus.initialize(center)
         }
-    }
-    viewModel {
-        val runtime: AppRuntime = get()
-        AppShellViewModel(
-            configStore = get(),
-            doctorService = get(),
-            runtime = runtime,
-            updateDelegate = runtime.updateDelegate
-        )
-    }
-    viewModel {
-        val runtime: AppRuntime = get()
-        SettingsViewModel(
-            settingsService = get(),
-            notificationCenter = get(),
-            updateDelegate = runtime.updateDelegate
-        )
-    }
-    viewModel {
-        UsageViewModel(delegate = get<AppRuntime>().usageDelegate)
-    }
-    viewModel {
-        val runtime: AppRuntime = get()
-        ActivityViewModel(
-            activityService = get(),
-            scope = runtime.scope,
-            delegate = runtime.activityDelegate
-        )
-    }
-    viewModel {
-        val runtime: AppRuntime = get()
-        UpdateViewModel(delegate = runtime.updateDelegate)
-    }
-    viewModel {
-        com.yuzhiqiang.antigravity.session.ui.presentation.SessionViewModel(
-            sessionService = get(),
-            delegate = get<AppRuntime>().sessionDelegate
-        )
-    }
-    viewModel {
-        val runtime = get<AppRuntime>()
-        HostViewModel(get(), runtime.hostDelegate, get())
-    }
-    viewModel {
-        AccountViewModel(runtime = get())
-    }
-    viewModel {
-        ModelViewModel(providerModelDelegate = get<AppRuntime>().providerModelDelegate)
     }
 }

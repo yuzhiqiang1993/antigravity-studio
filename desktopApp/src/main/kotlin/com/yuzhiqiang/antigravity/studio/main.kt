@@ -17,7 +17,7 @@ import androidx.compose.ui.window.rememberWindowState
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.data.storage.WindowStateStore
-import com.yuzhiqiang.antigravity.di.engineModule
+import com.yuzhiqiang.antigravity.di.applicationModule
 import com.yuzhiqiang.antigravity.di.uiModule
 import com.yuzhiqiang.antigravity.proxy.activity.db.coreDatabaseModule
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
@@ -150,7 +150,7 @@ fun main() {
     configureDesktopSystemProperties()
 
     startKoin {
-        modules(coreDatabaseModule, engineModule, desktopRuntimeModule, uiModule)
+        modules(coreDatabaseModule, applicationModule, desktopRuntimeModule, uiModule)
     }
     com.yuzhiqiang.antigravity.di.registerDefaultAppCloseables()
 

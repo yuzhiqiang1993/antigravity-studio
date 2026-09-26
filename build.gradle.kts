@@ -29,7 +29,7 @@ abstract class CheckUnusedTask : DefaultTask() {
             File(projectDir, "core/i18n"),
             File(projectDir, "data"),
             File(projectDir, "proxy"),
-            File(projectDir, "engine"),
+            File(projectDir, "application"),
             File(projectDir, "host"),
             File(projectDir, "ui"),
             File(projectDir, "desktopApp")
@@ -93,9 +93,9 @@ abstract class CheckUnusedTask : DefaultTask() {
             "ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/components/ModelQuotaBar.kt",
             "ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/components/DetailedQuotaPoolBlock.kt",
             "ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageActivityHeatmap.kt",
-            "engine/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/ProxyAccessTokenStore.kt",
-            "engine/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/ProxyEndpoint.kt",
-            "engine/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/checkpoint/Checkpointer.kt",
+            "proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/ProxyAccessTokenStore.kt",
+            "proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/ProxyEndpoint.kt",
+            "proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/checkpoint/Checkpointer.kt",
             "host/src/main/kotlin/com/yuzhiqiang/antigravity/host/process/ProcessDetector.kt"
         )
         val orphanFiles = mutableListOf<File>()
@@ -120,7 +120,6 @@ abstract class CheckUnusedTask : DefaultTask() {
         val deadFunctions = mutableListOf<String>()
         val deadCodeSignatures = listOf(
             Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/theme/StudioThemeColors.kt", "claudeStatusBadge", "未使用的 Claude 状态徽章计算方法"),
-            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/network/ConnectionTester.kt", "testUpstream", "废弃的上游连通性检测方法"),
             Triple("core/network/src/main/kotlin/com/yuzhiqiang/antigravity/network/AccountHttpClientRegistry.kt", "invalidate", "未使用的代理失效清理方法"),
             Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/model/NeutralTypes.kt", "NeutralToolCall", "未使用的冗余中立 ToolCall 数据模型"),
             Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/usage/UsageModels.kt", "WeekdayUsageBucket", "未使用的星期分布聚合桶模型"),
@@ -131,8 +130,8 @@ abstract class CheckUnusedTask : DefaultTask() {
             Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/ModelCompressionPolicy.kt", "preset200k", "废弃的 Checkpointer 压缩预设工厂方法"),
             Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/ModelIdentity.kt", "configuredModelDisplayName", "废弃的模型展示名称方法（已由 ModelDisplayNameResolver 替代）"),
             Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/ModelIdentity.kt", "reasoningLabel", "未使用的私有推理等级展示方法"),
-            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/GoogleAuthService.kt", "clearOAuthFlow", "未使用的私有 OAuth 清理方法"),
-            Triple("engine/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/GoogleAuthService.kt", "GoogleTokenResponse", "未使用的 Google 响应反序列化类（已由手动提取替代）"),
+            Triple("application/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/GoogleAuthService.kt", "clearOAuthFlow", "未使用的私有 OAuth 清理方法"),
+            Triple("application/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/GoogleAuthService.kt", "GoogleTokenResponse", "未使用的 Google 响应反序列化类（已由手动提取替代）"),
             Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/credentials/HostAccountDetector.kt", "isMacOs", "未使用的私有操作系统探测方法"),
             Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/credentials/HostAccountDetector.kt", "detectIdeActiveEmail", "未使用的废弃 IDE 邮箱探测方法"),
             Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/credentials/HostAccountDetector.kt", "resolveSharedExternalCredentialsFile", "废弃的共享凭据文件定位方法"),
@@ -242,9 +241,9 @@ val architectureDependencies = mapOf(
     ":data" to listOf(":core:model", ":core:runtime", ":core:contracts"),
     ":host" to listOf(":core:model", ":core:runtime", ":core:contracts"),
     ":proxy" to listOf(":core:model", ":core:runtime", ":core:contracts", ":core:network"),
-    ":engine" to listOf(":host", ":proxy", ":core:network", ":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":data"),
-    ":ui" to listOf(":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":engine"),
-    ":desktopApp" to listOf(":host", ":proxy", ":core:network", ":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":data", ":engine", ":ui")
+    ":application" to listOf(":host", ":proxy", ":core:network", ":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":data"),
+    ":ui" to listOf(":core:model", ":core:contracts", ":core:runtime", ":core:i18n"),
+    ":desktopApp" to listOf(":host", ":proxy", ":core:network", ":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":data", ":application", ":ui")
 )
 val applicationPackage = "com.yuzhiqiang.antigravity"
 val corePackageOwnership = mapOf(
@@ -309,7 +308,7 @@ subprojects {
                 "$applicationPackage.ui", "$applicationPackage.i18n", "$applicationPackage.engine",
                 "androidx.room", "org.koin"
             )
-            ":core:i18n", ":core:runtime", ":engine" -> noUi
+            ":core:i18n", ":core:runtime", ":application" -> noUi
             ":ui" -> listOf(
                 "$applicationPackage.host.credentials",
                 "$applicationPackage.host.app", "$applicationPackage.host.cli",

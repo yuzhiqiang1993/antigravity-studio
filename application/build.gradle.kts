@@ -15,7 +15,7 @@ dependencies {
     implementation(project(":core:i18n"))
     implementation(project(":data"))
     implementation(project(":host"))
-    api(project(":proxy"))
+    implementation(project(":proxy"))
 
     // Coroutines & Serialization
     implementation(libs.kotlinx.coroutines.core)

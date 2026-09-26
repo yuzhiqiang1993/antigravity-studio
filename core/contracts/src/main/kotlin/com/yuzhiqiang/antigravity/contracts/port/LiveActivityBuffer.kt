@@ -10,6 +10,11 @@ import kotlinx.coroutines.flow.StateFlow
 interface LiveActivityBuffer {
     val logs: StateFlow<List<ActivityLog>>
     val capacity: Int
+    val activeServingAccountIds: StateFlow<Set<String>>
+    val activeSessionIds: StateFlow<Set<String>>
+    val accountLastActiveTime: StateFlow<Map<String, Long>>
+    val activeAccountStartTimes: StateFlow<Map<String, Long>>
+
     fun preload(historicalLogs: List<ActivityLog>)
     fun clear()
     fun setPersistenceSink(sink: (ActivityLog) -> Unit)

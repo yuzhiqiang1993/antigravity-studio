@@ -5,9 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
+import com.yuzhiqiang.antigravity.contracts.app.host.HostService
 import com.yuzhiqiang.antigravity.doctor.model.DoctorFixAction
 import com.yuzhiqiang.antigravity.doctor.model.DoctorReport
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
+import com.yuzhiqiang.antigravity.session.ui.presentation.SessionDelegate
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
 import com.yuzhiqiang.antigravity.update.model.AppUpdateDownloadState
 import com.yuzhiqiang.antigravity.update.model.AppVersion
@@ -22,13 +24,18 @@ import kotlinx.coroutines.launch
 /**
  * 顶层应用外壳 ViewModel (AppShellViewModel)：
  * 专职负责顶层导航 Tab 切换、侧边栏折叠/展开、Doctor 诊断弹窗状态、Onboarding 引导蒙层与更新检查。
- * 彻底淘汰 10 参数上帝构造器与中间胶水层。
+ * 消费契约与专用委托，不耦合具体的 AppRuntime 上帝类。
  */
 class AppShellViewModel(
     val configStore: ConfigRepository,
     val doctorService: DoctorService,
-    val runtime: AppRuntime,
-    updateDelegate: UpdateDelegate? = null
+    val hostService: HostService,
+    val hostLifecycleDelegate: HostLifecycleDelegate,
+    val updateDelegate: UpdateDelegate,
+    val sessionDelegate: SessionDelegate? = null,
+    val accountDelegate: AccountDelegate? = null,
+    val proxyPortProvider: () -> Int = { configStore.currentConfig.proxyPort },
+    onStart: ((onCheckForUpdates: suspend () -> Unit, onShowOnboarding: () -> Unit) -> Unit)? = null
 ) : ViewModel() {
 
     val config: StateFlow<AppConfig> = configStore.configState
@@ -51,10 +58,7 @@ class AppShellViewModel(
     private val _showOnboardingDialog = MutableStateFlow(false)
     val showOnboardingDialog: StateFlow<Boolean> = _showOnboardingDialog.asStateFlow()
 
-    val hostService get() = runtime.hostService
-    val hostPathDialogState: StateFlow<HostLifecycleDelegate.HostPathDialogState?> = runtime.hostPathDialogState
-
-    val updateDelegate: UpdateDelegate = updateDelegate ?: runtime.updateDelegate
+    val hostPathDialogState: StateFlow<HostLifecycleDelegate.HostPathDialogState?> = hostLifecycleDelegate.hostPathDialogState
 
     val showUpdateDialog: StateFlow<Boolean> get() = updateDelegate.showUpdateDialog
     val showUpdateRestrictedDialog: StateFlow<Boolean> get() = updateDelegate.showUpdateRestrictedDialog
@@ -77,28 +81,28 @@ class AppShellViewModel(
                 openNetworkSettings()
             },
             onRefreshHostStatus = {
-                runtime.hostDelegate.refreshHostStatus(runtime.actualProxyPort.value)
+                hostLifecycleDelegate.refreshHostStatus(proxyPortProvider())
             }
         )
     }
 
     init {
-        runtime.start(
-            onCheckForUpdates = { this.updateDelegate.checkForUpdates(isManual = false) },
-            onShowOnboarding = { _showOnboardingDialog.value = true }
+        onStart?.invoke(
+            { this.updateDelegate.checkForUpdates(isManual = false) },
+            { _showOnboardingDialog.value = true }
         )
     }
 
     fun selectTab(tab: NavTab) {
         _currentTab.value = tab
-        if (tab == NavTab.SESSIONS && runtime.sessionDelegate.uiState.value.sessions.isEmpty()) {
-            runtime.sessionDelegate.onIntent(SessionIntent.Refresh())
+        if (tab == NavTab.SESSIONS && sessionDelegate?.uiState?.value?.sessions?.isEmpty() == true) {
+            sessionDelegate.onIntent(SessionIntent.Refresh())
         }
     }
 
     fun navigateToSession(sessionId: String) {
         selectTab(NavTab.SESSIONS)
-        runtime.sessionDelegate.onIntent(SessionIntent.SelectSession(sessionId))
+        sessionDelegate?.onIntent(SessionIntent.SelectSession(sessionId))
     }
 
     fun toggleSidebar() {
@@ -124,12 +128,12 @@ class AppShellViewModel(
     }
 
     fun openHostPathDialog(hostKey: String, hostTitle: String) =
-        runtime.openHostPathDialog(hostKey, hostTitle)
+        hostLifecycleDelegate.openHostPathDialog(hostKey, hostTitle)
 
-    fun closeHostPathDialog() = runtime.closeHostPathDialog()
+    fun closeHostPathDialog() = hostLifecycleDelegate.closeHostPathDialog()
 
     fun saveCustomHostPath(hostKey: String, path: String?) =
-        runtime.saveCustomHostPath(hostKey, path)
+        hostLifecycleDelegate.saveCustomHostPath(hostKey, path)
 
     fun openOnboardingDialog() {
         _showOnboardingDialog.value = true
@@ -145,7 +149,7 @@ class AppShellViewModel(
     }
 
     fun onWindowFocusGained() {
-        runtime.accountDelegate.onWindowFocusGained()
+        accountDelegate?.onWindowFocusGained()
     }
 
     fun startDownloadUpdate(release: ReleaseInfo) = updateDelegate.startDownloadUpdate(release)

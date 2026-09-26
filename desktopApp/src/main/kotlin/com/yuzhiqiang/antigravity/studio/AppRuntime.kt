@@ -1,30 +1,54 @@
-package com.yuzhiqiang.antigravity.ui.presentation
+package com.yuzhiqiang.antigravity.studio
 
-import com.yuzhiqiang.antigravity.contracts.app.host.HostService
-import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
-import com.yuzhiqiang.antigravity.contracts.app.models.ModelService
-import com.yuzhiqiang.antigravity.contracts.app.update.UpdateService
-import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
+import com.yuzhiqiang.antigravity.contracts.app.account.AccountAuthenticationService
 import com.yuzhiqiang.antigravity.contracts.app.account.AccountRepository
+import com.yuzhiqiang.antigravity.contracts.app.account.AccountSwitchService
+import com.yuzhiqiang.antigravity.contracts.app.account.ClaudeScreening
+import com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService
+import com.yuzhiqiang.antigravity.contracts.app.account.QuotaService
+import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
+import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository
+import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityService
+import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
+import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
+import com.yuzhiqiang.antigravity.contracts.app.host.HostService
+import com.yuzhiqiang.antigravity.contracts.app.models.ModelService
+import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
 import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.contracts.app.usage.UsageService
-import com.yuzhiqiang.antigravity.services.usage.UsageRuntime
-import com.yuzhiqiang.antigravity.domain.model.*
-import com.yuzhiqiang.antigravity.domain.model.account.*
+import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
+import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
-import com.yuzhiqiang.antigravity.contracts.app.account.AccountAuthenticationService
-import com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService
-import com.yuzhiqiang.antigravity.contracts.app.account.AccountSwitchService
-import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
-import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import com.yuzhiqiang.antigravity.services.quota.AccountQuotaRuntime
-import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
-import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
+import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
+import com.yuzhiqiang.antigravity.services.usage.UsageRuntime
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionDelegate
+import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.*
+import com.yuzhiqiang.antigravity.ui.presentation.AccountDelegate
+import com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.ActivityDelegate
+import com.yuzhiqiang.antigravity.ui.presentation.AppBootstrapper
+import com.yuzhiqiang.antigravity.ui.presentation.AppShellViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.BootstrapActions
+import com.yuzhiqiang.antigravity.ui.presentation.HostLifecycleDelegate
+import com.yuzhiqiang.antigravity.ui.presentation.ProviderModelDelegate
+import com.yuzhiqiang.antigravity.ui.presentation.SettingCommandRunner
+import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
+import com.yuzhiqiang.antigravity.ui.presentation.UpdateDelegate
+import com.yuzhiqiang.antigravity.ui.presentation.UsageDelegate
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 应用运行期间唯一的领域状态与后台任务持有者，页面只借用，不负责关闭。 */
 class AppRuntime(
@@ -39,15 +63,15 @@ class AppRuntime(
     val accountQuotaRuntime: AccountQuotaRuntime,
     val hostAccountService: HostAccountService,
     val hostObservationService: HostObservationService,
-    val claudeScreeningService: com.yuzhiqiang.antigravity.contracts.app.account.ClaudeScreening,
+    val claudeScreeningService: ClaudeScreening,
     val usageService: UsageService,
     val usageRuntime: UsageRuntime,
     val sessionService: SessionService,
     private val startSessionRefresh: () -> Unit,
     private val configureNetwork: () -> Unit,
-    val activityRepository: com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository,
-    val activityService: com.yuzhiqiang.antigravity.contracts.app.activity.ActivityService,
-    val updateService: UpdateService,
+    val activityRepository: ActivityRepository,
+    val activityService: ActivityService,
+    val updateService: com.yuzhiqiang.antigravity.contracts.app.update.UpdateService,
     val modelService: ModelService,
     val hostService: HostService,
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -105,7 +129,6 @@ class AppRuntime(
         )
     }
 
-
     val accountDelegate = AccountDelegate(
         scope = scope,
         configStore = configStore,
@@ -113,7 +136,7 @@ class AppRuntime(
         authenticationService = authenticationService,
         hotSwitchCoordinator = hotSwitchCoordinator,
         tokenRenewalManager = tokenRenewalManager,
-        quotaPoller = quotaPoller,
+        quotaService = quotaPoller,
         hostAccountService = hostAccountService,
         hostObservationService = hostObservationService,
         isAccountSwitchingFlow = _isAccountSwitching,
@@ -126,6 +149,32 @@ class AppRuntime(
         scope = scope,
         sessionService = sessionService,
         dispatchers = DefaultAppDispatchers()
+    )
+
+    fun createAppShellViewModel(doctorService: DoctorService): AppShellViewModel = AppShellViewModel(
+        configStore = configStore,
+        doctorService = doctorService,
+        hostService = hostService,
+        hostLifecycleDelegate = hostDelegate,
+        updateDelegate = updateDelegate,
+        sessionDelegate = sessionDelegate,
+        accountDelegate = accountDelegate,
+        proxyPortProvider = { actualProxyPort.value },
+        onStart = ::start
+    )
+
+    fun createAccountViewModel(settingsService: com.yuzhiqiang.antigravity.contracts.app.settings.SettingsService? = null): AccountViewModel = AccountViewModel(
+        configStore = configStore,
+        accountStore = accountStore,
+        authenticationService = authenticationService,
+        accountPoolService = accountPoolManager,
+        hotSwitchCoordinator = hotSwitchCoordinator,
+        tokenRenewalManager = tokenRenewalManager,
+        quotaService = quotaPoller,
+        accountDelegate = accountDelegate,
+        sessionRepository = sessionService,
+        claudeScreeningService = claudeScreeningService,
+        settingsService = settingsService
     )
 
     @Synchronized
@@ -215,3 +264,8 @@ class AppRuntime(
         scope.cancel()
     }
 }
+
+fun AccountViewModel(runtime: AppRuntime): com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel =
+    runtime.createAccountViewModel()
+
+

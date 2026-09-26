@@ -3,7 +3,16 @@ package com.yuzhiqiang.antigravity.studio
 import com.yuzhiqiang.antigravity.core.lifecycle.AppCloseable
 import com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle
 import com.yuzhiqiang.antigravity.services.session.SessionRefreshRuntime
-import com.yuzhiqiang.antigravity.ui.presentation.AppRuntime
+import com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.ActivityViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.AppShellViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.HostViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.ModelViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.SettingsViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.UpdateViewModel
+import com.yuzhiqiang.antigravity.ui.presentation.UsageViewModel
+import com.yuzhiqiang.antigravity.session.ui.presentation.SessionViewModel
+import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 /** Desktop is the composition root for engine capabilities and shared presentation state. */
@@ -41,5 +50,65 @@ val desktopRuntimeModule = module {
                 }
             )
         }
+    }
+
+    viewModel {
+        val runtime: AppRuntime = get()
+        runtime.createAppShellViewModel(doctorService = get())
+    }
+
+    viewModel {
+        val runtime: AppRuntime = get()
+        SettingsViewModel(
+            settingsService = get(),
+            updateDelegate = runtime.updateDelegate,
+            notificationCenter = get()
+        )
+    }
+
+    viewModel {
+        val runtime: AppRuntime = get()
+        UsageViewModel(delegate = runtime.usageDelegate)
+    }
+
+    viewModel {
+        val runtime: AppRuntime = get()
+        ActivityViewModel(
+            activityService = get(),
+            scope = runtime.scope,
+            delegate = runtime.activityDelegate
+        )
+    }
+
+    viewModel {
+        val runtime: AppRuntime = get()
+        UpdateViewModel(delegate = runtime.updateDelegate)
+    }
+
+    viewModel {
+        val runtime: AppRuntime = get()
+        SessionViewModel(
+            sessionService = get(),
+            delegate = runtime.sessionDelegate
+        )
+    }
+
+    viewModel {
+        val runtime: AppRuntime = get()
+        HostViewModel(
+            service = get(),
+            hostDelegate = runtime.hostDelegate,
+            activityRepository = get()
+        )
+    }
+
+    viewModel {
+        val runtime: AppRuntime = get()
+        runtime.createAccountViewModel()
+    }
+
+    viewModel {
+        val runtime: AppRuntime = get()
+        ModelViewModel(providerModelDelegate = runtime.providerModelDelegate)
     }
 }

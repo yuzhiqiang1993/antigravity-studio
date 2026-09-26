@@ -12,7 +12,7 @@ import com.yuzhiqiang.antigravity.contracts.app.account.AccountSwitchService
 import com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService
 import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
 import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
-import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
+import com.yuzhiqiang.antigravity.contracts.app.account.QuotaService
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 import java.util.concurrent.atomic.AtomicBoolean
@@ -35,7 +35,7 @@ class AccountDelegate(
     private val authenticationService: AccountAuthenticationService,
     private val hotSwitchCoordinator: AccountSwitchService,
     private val tokenRenewalManager: TokenRenewalService,
-    val quotaPoller: QuotaPoller,
+    val quotaService: QuotaService,
     val hostAccountService: HostAccountService,
     private val hostObservationService: HostObservationService,
     val isAccountSwitchingFlow: MutableStateFlow<Boolean>,
@@ -43,6 +43,7 @@ class AccountDelegate(
     private val onFetchOfficialModels: () -> Job,
     private val activeAccountsProvider: () -> List<AccountInfo>
 ) {
+    val quotaPoller: QuotaService get() = quotaService
     val isOAuthAuthorizingFlow get() = authenticationService.isAuthorizing
     val oauthAuthUrlFlow get() = authenticationService.authUrl
     val appCliActiveEmailFlow: StateFlow<String?> get() = hostAccountService.appCliActiveEmail

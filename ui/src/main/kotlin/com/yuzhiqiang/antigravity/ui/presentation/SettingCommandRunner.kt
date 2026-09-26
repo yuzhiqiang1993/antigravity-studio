@@ -11,7 +11,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** 按 UI 提交顺序保存配置并执行后续动作，取消不作为保存失败上报。 */
-internal class SettingCommandRunner(
+class SettingCommandRunner(
     private val scope: CoroutineScope,
     private val onError: (Exception) -> Unit
 ) {

@@ -164,9 +164,9 @@ fun AccountsScreen(
     val hostServingAccounts by accountViewModel.hostServingAccounts.collectAsState()
     val allServingAccountIds by accountViewModel.allServingAccountIds.collectAsState()
     val sessionServingAccounts by accountViewModel.sessionServingAccounts.collectAsState()
-    val activeServingAccountIds by com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.activeServingAccountIds.collectAsState()
-    val accountLastActiveTime by com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.accountLastActiveTime.collectAsState()
-    val activeAccountStartTimes by com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.activeAccountStartTimes.collectAsState()
+    val activeServingAccountIds by activityViewModel.activeServingAccountIds.collectAsState()
+    val accountLastActiveTime by activityViewModel.accountLastActiveTime.collectAsState()
+    val activeAccountStartTimes by activityViewModel.activeAccountStartTimes.collectAsState()
     val sessions by accountViewModel.sessions.collectAsState(initial = emptyList())
     val lastSwitchApplyToIde = config.lastSwitchApplyToIde
     val lastSwitchApplyToAppCli = config.lastSwitchApplyToAppCli
@@ -233,7 +233,7 @@ fun AccountsScreen(
     val servingAccountIds = remember(isFailoverRelayStrategy, hostServingAccounts) {
         if (isFailoverRelayStrategy) hostServingAccounts.values.toSet() else emptySet()
     }
-    val activeSessionIds by com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.activeSessionIds.collectAsState()
+    val activeSessionIds by activityViewModel.activeSessionIds.collectAsState()
     val boundCounts = remember(sessionServingAccounts, activeSessionIds) {
         // 只统计有活跃请求的会话绑定（若主会话自身活跃，或其有子会话活跃，均计入）
         sessionServingAccounts.entries
@@ -427,6 +427,7 @@ fun AccountsScreen(
                             boundAccountCounts = boundCounts,
                             sessionServingAccounts = sessionServingAccounts,
                             sessions = sessions,
+                            activeSessionIds = activeSessionIds,
                             onOpenSettings = { showAccountPoolRelayConfigDialog = true },
                             onToggleEnabled = { accountViewModel.toggleAccountPoolRelay(it) },
                             onSelectStrategy = { accountViewModel.updateRelayStrategy(it) },
@@ -685,7 +686,8 @@ fun AccountsScreen(
             onSave = { newConfig ->
                 accountViewModel.updateAccountProxyConfig(acc.id, newConfig)
                 accountToConfigureProxy = null
-            }
+            },
+            onTestProxy = accountViewModel::testOutboundProxy
         )
     }
 }

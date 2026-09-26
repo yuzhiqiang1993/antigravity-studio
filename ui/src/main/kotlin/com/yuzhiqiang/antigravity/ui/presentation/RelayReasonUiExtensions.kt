@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.i18n.Strings
-import com.yuzhiqiang.antigravity.proxy.pool.RelayReason
+import com.yuzhiqiang.antigravity.proxy.model.RelayReason
 
 /**
  * 账号接力与调度原因的本地化文案扩展。
