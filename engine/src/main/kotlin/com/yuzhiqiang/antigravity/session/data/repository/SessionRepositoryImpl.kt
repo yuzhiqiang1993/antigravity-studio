@@ -11,6 +11,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
@@ -25,7 +29,8 @@ class SessionRepositoryImpl(
     customUserHome: File? = null,
     accountStore: AccountStore? = null,
     googleAuthService: GoogleAuthService? = null,
-    private val configStore: ConfigStore? = null
+    private val configStore: ConfigStore? = null,
+    private val scanSource: (SessionDataSource) -> List<SessionSummary> = SessionDataSource::scanSessions
 ) : SessionRepository {
 
     private val aiTitleService = SessionAiTitleService(accountStore, googleAuthService, configStore)
@@ -77,13 +82,22 @@ class SessionRepositoryImpl(
     override val sessionsFlow: Flow<List<SessionSummary>> = _sessionsFlow.asStateFlow()
 
     private val detailCache = SafeLruDetailCache(maxEntries = 10)
+    private val sessionMutex = Mutex()
 
-    override suspend fun syncSessions(force: Boolean): Result<Int> = withContext(dispatchers.io) {
-        try {
+    private suspend fun <T> withSessionLock(action: suspend () -> T): T = withContext(dispatchers.io) {
+        sessionMutex.withLock { action() }
+    }
+
+    override suspend fun syncSessions(force: Boolean): Result<Int> = withSessionLock {
+        scanSessionsLocked()
+    }
+
+    private suspend fun scanSessionsLocked(): Result<Int> {
+        return try {
             val allSummaries = mutableListOf<SessionSummary>()
             for (source in dataSources) {
                 if (source.isAvailable()) {
-                    allSummaries += source.scanSessions()
+                    allSummaries += scanSource(source)
                 }
             }
 
@@ -92,6 +106,7 @@ class SessionRepositoryImpl(
                     .thenByDescending { it.updatedAtEpochMillis }
             )
 
+            currentCoroutineContext().ensureActive()
             val oldMap = _sessionsFlow.value.associateBy { it.id }
             for (newSession in sorted) {
                 val old = oldMap[newSession.id]
@@ -118,20 +133,21 @@ class SessionRepositoryImpl(
             .sorted()
     }
 
-    override suspend fun getSessionDetail(sessionId: String): Result<SessionDetail> = withContext(dispatchers.io) {
+    override suspend fun getSessionDetail(sessionId: String): Result<SessionDetail> = withSessionLock {
         try {
             val cached = detailCache.get(sessionId)
             if (cached != null) {
-                return@withContext Result.success(cached)
+                return@withSessionLock Result.success(cached)
             }
 
             val summary = _sessionsFlow.value.find { it.id == sessionId }
-                ?: return@withContext Result.failure(NoSuchElementException("未找到会话 $sessionId"))
+                ?: return@withSessionLock Result.failure(NoSuchElementException("未找到会话 $sessionId"))
 
             val source = getDataSourceFor(summary.sourceType)
-                ?: return@withContext Result.failure(IllegalStateException("未找到数据源 ${summary.sourceType}"))
+                ?: return@withSessionLock Result.failure(IllegalStateException("未找到数据源 ${summary.sourceType}"))
 
             val detail = source.loadSessionDetail(summary, limit = 50)
+            currentCoroutineContext().ensureActive()
             detailCache.put(sessionId, detail)
 
             Result.success(detail)
@@ -186,15 +202,15 @@ class SessionRepositoryImpl(
         Result.success(matches)
     }
 
-    override suspend fun renameSession(sessionId: String, newTitle: String): Result<Unit> = withContext(dispatchers.io) {
+    override suspend fun renameSession(sessionId: String, newTitle: String): Result<Unit> = withSessionLock {
         try {
             val summary = _sessionsFlow.value.find { it.id == sessionId }
-                ?: return@withContext Result.failure(NoSuchElementException("未找到会话 $sessionId"))
+                ?: return@withSessionLock Result.failure(NoSuchElementException("未找到会话 $sessionId"))
             val source = getDataSourceFor(summary.sourceType)
-                ?: return@withContext Result.failure(IllegalStateException("未找到数据源"))
+                ?: return@withSessionLock Result.failure(IllegalStateException("未找到数据源"))
 
             val success = source.renameSession(sessionId, newTitle, summary.sourceType)
-            if (!success) return@withContext Result.failure(IllegalStateException("修改会话标题失败"))
+            if (!success) return@withSessionLock Result.failure(IllegalStateException("修改会话标题失败"))
 
             _sessionsFlow.update { current ->
                 current.map {
@@ -210,18 +226,18 @@ class SessionRepositoryImpl(
         }
     }
 
-    override suspend fun moveSessionWorkspace(sessionId: String, newWorkspacePath: String): Result<Unit> = withContext(dispatchers.io) {
+    override suspend fun moveSessionWorkspace(sessionId: String, newWorkspacePath: String): Result<Unit> = withSessionLock {
         try {
             val summary = _sessionsFlow.value.find { it.id == sessionId }
-                ?: return@withContext Result.failure(NoSuchElementException("未找到会话 $sessionId"))
+                ?: return@withSessionLock Result.failure(NoSuchElementException("未找到会话 $sessionId"))
             val source = getDataSourceFor(summary.sourceType)
-                ?: return@withContext Result.failure(IllegalStateException("未找到数据源"))
+                ?: return@withSessionLock Result.failure(IllegalStateException("未找到数据源"))
 
             val clean = WorkspacePathUtils.sanitizeWorkspacePath(newWorkspacePath)
-            if (clean.isBlank()) return@withContext Result.failure(IllegalArgumentException("目标工作区路径不能为空"))
+            if (clean.isBlank()) return@withSessionLock Result.failure(IllegalArgumentException("目标工作区路径不能为空"))
 
             val success = source.moveSessionWorkspace(sessionId, clean)
-            if (!success) return@withContext Result.failure(IllegalStateException("迁移工作区失败"))
+            if (!success) return@withSessionLock Result.failure(IllegalStateException("迁移工作区失败"))
 
             val newName = File(clean).name.ifBlank { clean }
             _sessionsFlow.update { current ->
@@ -286,15 +302,15 @@ class SessionRepositoryImpl(
         }
     }
 
-    override suspend fun togglePin(sessionId: String): Result<Unit> = withContext(dispatchers.io) {
+    override suspend fun togglePin(sessionId: String): Result<Unit> = withSessionLock {
         try {
             val summary = _sessionsFlow.value.find { it.id == sessionId }
-                ?: return@withContext Result.failure(NoSuchElementException("未找到会话 $sessionId"))
+                ?: return@withSessionLock Result.failure(NoSuchElementException("未找到会话 $sessionId"))
             val source = getDataSourceFor(summary.sourceType)
-                ?: return@withContext Result.failure(IllegalStateException("未找到数据源"))
+                ?: return@withSessionLock Result.failure(IllegalStateException("未找到数据源"))
 
             val success = source.togglePin(sessionId)
-            if (!success) return@withContext Result.failure(IllegalStateException("切换置顶失败"))
+            if (!success) return@withSessionLock Result.failure(IllegalStateException("切换置顶失败"))
 
             _sessionsFlow.update { current ->
                 current.map {
@@ -313,7 +329,7 @@ class SessionRepositoryImpl(
         }
     }
 
-    override suspend fun deleteSessions(sessionIds: List<String>): Result<List<String>> = withContext(dispatchers.io) {
+    override suspend fun deleteSessions(sessionIds: List<String>): Result<List<String>> = withSessionLock {
         val deleted = mutableListOf<String>()
         for (id in sessionIds) {
             val summary = _sessionsFlow.value.find { it.id == id }
@@ -341,12 +357,12 @@ class SessionRepositoryImpl(
         Result.success(deleted)
     }
 
-    override suspend fun fixBrokenSessions(): Result<Int> = withContext(dispatchers.io) {
+    override suspend fun fixBrokenSessions(): Result<Int> = withSessionLock {
         try {
             val abnormalSessions = _sessionsFlow.value.filter { it.isAbnormal }
             if (abnormalSessions.isEmpty()) {
-                syncSessions(force = true)
-                return@withContext Result.success(0)
+                scanSessionsLocked().getOrThrow()
+                return@withSessionLock Result.success(0)
             }
 
             var repairedCount = 0
@@ -370,7 +386,7 @@ class SessionRepositoryImpl(
                 }
             }
 
-            syncSessions(force = true)
+            scanSessionsLocked().getOrThrow()
             Result.success(repairedCount)
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
