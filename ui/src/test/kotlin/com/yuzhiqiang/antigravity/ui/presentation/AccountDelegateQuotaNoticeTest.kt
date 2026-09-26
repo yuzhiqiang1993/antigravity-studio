@@ -6,7 +6,6 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
-import com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator
 import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
@@ -44,7 +43,7 @@ class AccountDelegateQuotaNoticeTest {
         val configStore = ConfigStore(tempDir)
         val accountStore = AccountStore(tempDir)
         val googleAuthService = GoogleAuthService()
-        val hotSwitchCoordinator = HotSwitchCoordinator(accountStore = accountStore)
+        val hotSwitchCoordinator = FakeAccountSwitchService()
         val tokenRenewalManager = TokenRenewalManager(accountStore, googleAuthService, testScope)
         val quotaPoller = QuotaPoller(coroutineScope = testScope)
 
@@ -97,7 +96,7 @@ class AccountDelegateQuotaNoticeTest {
         val configStore = ConfigStore(tempDir)
         val accountStore = AccountStore(tempDir)
         val googleAuthService = GoogleAuthService()
-        val hotSwitchCoordinator = HotSwitchCoordinator(accountStore = accountStore)
+        val hotSwitchCoordinator = FakeAccountSwitchService()
         val tokenRenewalManager = TokenRenewalManager(accountStore, googleAuthService, testScope)
         val quotaPoller = QuotaPoller(coroutineScope = testScope)
 

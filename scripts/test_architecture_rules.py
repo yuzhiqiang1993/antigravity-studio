@@ -109,6 +109,12 @@ class ArchitectureRulesTest(unittest.TestCase):
                                f"import {imported}\n", package="ui.presentation", module=":ui")
         self.assert_rejected(result, imported)
 
+    def test_ui_cannot_import_switch_coordinator(self):
+        imported = "com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator"
+        result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.presentation\n"
+                               f"import {imported}\n", package="ui.presentation", module=":ui")
+        self.assert_rejected(result, imported)
+
     def test_ui_cannot_own_host_observers(self):
         for name in ("services.events.HostFileWatcher", "services.events.HostEventHub",
                      "services.host.HostObservationRuntime"):

@@ -1,5 +1,8 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchTargetStatus
+import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchTargetResult
+import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchReport
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.host.app.AppHostManager
@@ -26,11 +29,11 @@ internal class AccountSwitchVerifier(
         ideWasRunning: Boolean,
         appWasRunning: Boolean,
         changes: AppliedChanges
-    ): HotSwitchCoordinator.SwitchResultReport {
+    ): AccountSwitchReport {
         log("开始验证", "正在分别探测运行态账号与静态凭据配置...")
         var ideObservations = AccountObservations()
         var appObservations = AccountObservations()
-        var report: HotSwitchCoordinator.SwitchResultReport? = null
+        var report: AccountSwitchReport? = null
         val startTime = System.currentTimeMillis()
         val deadline = startTime + VERIFY_TIMEOUT_MS
 
@@ -70,14 +73,14 @@ internal class AccountSwitchVerifier(
 
             val now = System.currentTimeMillis()
             val isWarmupElapsed = (now - startTime) >= CONFIGURED_GRACE_TIMEOUT_MS
-            val ideConfiguredAndRunning = report.ide.status == HotSwitchCoordinator.TargetStatus.CONFIGURED && ideIsRunning
-            val appConfiguredAndRunning = (report.appCli.status == HotSwitchCoordinator.TargetStatus.CONFIGURED ||
-                    report.appCli.status == HotSwitchCoordinator.TargetStatus.PENDING_RESTART) && appIsRunning
+            val ideConfiguredAndRunning = report.ide.status == AccountSwitchTargetStatus.CONFIGURED && ideIsRunning
+            val appConfiguredAndRunning = (report.appCli.status == AccountSwitchTargetStatus.CONFIGURED ||
+                    report.appCli.status == AccountSwitchTargetStatus.PENDING_RESTART) && appIsRunning
 
             val ideDone = !request.applyToIde ||
                     !request.restartIde ||
                     report.ide.isConfirmed ||
-                    report.ide.status == HotSwitchCoordinator.TargetStatus.NOT_AVAILABLE ||
+                    report.ide.status == AccountSwitchTargetStatus.NOT_AVAILABLE ||
                     !ideIsRunning ||
                     (ideConfiguredAndRunning && isWarmupElapsed)
             val appInstalled = AppHostManager.isInstalled(request.appInstallationPath)
@@ -113,11 +116,11 @@ internal class AccountSwitchVerifier(
         appObservations: AccountObservations,
         sharedCredentialTokenMatches: Boolean,
         changes: AppliedChanges
-    ): HotSwitchCoordinator.SwitchResultReport {
+    ): AccountSwitchReport {
         val sharedCredentialsMatch = changes.sharedCredentialsWritten &&
                 appObservations.configuredEmail?.equals(request.targetAccount.email, ignoreCase = true) == true &&
                 sharedCredentialTokenMatches
-        return HotSwitchCoordinator.SwitchResultReport(
+        return AccountSwitchReport(
             targetEmail = request.targetAccount.email,
             appliedAccount = request.targetAccount,
             ide = AccountSwitchVerificationPolicy.ideResult(
@@ -145,9 +148,9 @@ internal class AccountSwitchVerifier(
         )
     }
 
-    fun buildVerificationError(report: HotSwitchCoordinator.SwitchResultReport): String {
+    fun buildVerificationError(report: AccountSwitchReport): String {
         return listOf(report.ide, report.appCli)
-            .filter { result -> result.status == HotSwitchCoordinator.TargetStatus.FAILED }
+            .filter { result -> result.status == AccountSwitchTargetStatus.FAILED }
             .mapNotNull { result -> result.message }
             .ifEmpty { listOf("目标应用未确认账号切换结果") }
             .joinToString("；")
@@ -210,22 +213,22 @@ internal object AccountSwitchVerificationPolicy {
         restartRequested: Boolean,
         isRunning: Boolean,
         isUnavailable: Boolean
-    ): HotSwitchCoordinator.TargetResult {
+    ): AccountSwitchTargetResult {
         if (!requested) {
-            return result(HotSwitchCoordinator.TargetStatus.NOT_REQUESTED)
+            return result(AccountSwitchTargetStatus.NOT_REQUESTED)
         }
 
         val actualEmail = observations.runtimeEmail ?: observations.configuredEmail
         if (matches(observations.runtimeEmail, targetEmail)) {
             return result(
-                HotSwitchCoordinator.TargetStatus.CONFIRMED,
+                AccountSwitchTargetStatus.CONFIRMED,
                 actualEmail,
                 "IDE 运行态已确认目标账号"
             )
         }
         if (isUnavailable) {
             return result(
-                HotSwitchCoordinator.TargetStatus.NOT_AVAILABLE,
+                AccountSwitchTargetStatus.NOT_AVAILABLE,
                 actualEmail,
                 "IDE 未安装或尚未初始化账号数据库"
             )
@@ -235,13 +238,13 @@ internal object AccountSwitchVerificationPolicy {
         if (wasRunning && !restartRequested) {
             return if (configured) {
                 result(
-                    HotSwitchCoordinator.TargetStatus.PENDING_RESTART,
+                    AccountSwitchTargetStatus.PENDING_RESTART,
                     actualEmail,
                     "IDE 账号数据库已配置，重启后加载目标账号"
                 )
             } else {
                 result(
-                    HotSwitchCoordinator.TargetStatus.FAILED,
+                    AccountSwitchTargetStatus.FAILED,
                     actualEmail,
                     "IDE 正在运行且账号数据库未写入目标账号"
                 )
@@ -249,27 +252,27 @@ internal object AccountSwitchVerificationPolicy {
         }
         if (restartRequested && !isRunning) {
             return result(
-                HotSwitchCoordinator.TargetStatus.FAILED,
+                AccountSwitchTargetStatus.FAILED,
                 actualEmail,
                 "IDE 未进入或未保持运行状态"
             )
         }
         if (observations.runtimeEmail != null) {
             return result(
-                HotSwitchCoordinator.TargetStatus.FAILED,
+                AccountSwitchTargetStatus.FAILED,
                 observations.runtimeEmail,
                 "IDE 运行态仍为其他账号"
             )
         }
         if (configured) {
             return result(
-                HotSwitchCoordinator.TargetStatus.CONFIGURED,
+                AccountSwitchTargetStatus.CONFIGURED,
                 observations.configuredEmail,
                 "IDE 账号数据库已配置，运行态尚未确认"
             )
         }
         return result(
-            HotSwitchCoordinator.TargetStatus.FAILED,
+            AccountSwitchTargetStatus.FAILED,
             actualEmail,
             "IDE 未确认目标账号"
         )
@@ -285,74 +288,74 @@ internal object AccountSwitchVerificationPolicy {
         isRunning: Boolean,
         isUnavailable: Boolean,
         extensionRestarted: Boolean = false
-    ): HotSwitchCoordinator.TargetResult {
+    ): AccountSwitchTargetResult {
         if (!requested) {
-            return result(HotSwitchCoordinator.TargetStatus.NOT_REQUESTED)
+            return result(AccountSwitchTargetStatus.NOT_REQUESTED)
         }
 
         val actualEmail = observations.runtimeEmail ?: observations.configuredEmail
         if (!credentialsMatchTarget) {
             return result(
-                HotSwitchCoordinator.TargetStatus.FAILED,
+                AccountSwitchTargetStatus.FAILED,
                 actualEmail,
                 "App & CLI 共享凭据文件未确认目标账号"
             )
         }
         if (matches(observations.runtimeEmail, targetEmail)) {
             return result(
-                HotSwitchCoordinator.TargetStatus.CONFIRMED,
+                AccountSwitchTargetStatus.CONFIRMED,
                 observations.runtimeEmail,
                 "App & CLI 共享凭据已写入，App 运行态已确认"
             )
         }
         if (wasRunning && !restartRequested) {
             return result(
-                HotSwitchCoordinator.TargetStatus.PENDING_RESTART,
+                AccountSwitchTargetStatus.PENDING_RESTART,
                 actualEmail,
                 "App & CLI 共享凭据已写入，App 重启后加载目标账号"
             )
         }
         if (isUnavailable) {
             return result(
-                HotSwitchCoordinator.TargetStatus.CONFIGURED,
+                AccountSwitchTargetStatus.CONFIGURED,
                 observations.configuredEmail,
                 "CLI 共享凭据已配置；未安装 App，无法进行运行态确认"
             )
         }
         if (restartRequested && wasRunning && !isRunning) {
             return result(
-                HotSwitchCoordinator.TargetStatus.FAILED,
+                AccountSwitchTargetStatus.FAILED,
                 actualEmail,
                 "App & CLI 共享凭据已写入，但 App 未能保持运行"
             )
         }
         if (observations.runtimeEmail != null) {
             return result(
-                HotSwitchCoordinator.TargetStatus.FAILED,
+                AccountSwitchTargetStatus.FAILED,
                 observations.runtimeEmail,
                 "App 运行态仍为其他账号"
             )
         }
         if (!wasRunning && !isRunning) {
             return result(
-                HotSwitchCoordinator.TargetStatus.CONFIRMED,
+                AccountSwitchTargetStatus.CONFIRMED,
                 observations.configuredEmail,
                 if (extensionRestarted) "App & CLI 共享凭据已配置，VS Code 扩展已就绪" else "App & CLI 共享凭据已配置并生效"
             )
         }
         return result(
-            HotSwitchCoordinator.TargetStatus.CONFIGURED,
+            AccountSwitchTargetStatus.CONFIGURED,
             observations.configuredEmail,
             "App & CLI 共享凭据已配置，App 运行态尚未确认"
         )
     }
 
     private fun result(
-        status: HotSwitchCoordinator.TargetStatus,
+        status: AccountSwitchTargetStatus,
         actualEmail: String? = null,
         message: String? = null
-    ): HotSwitchCoordinator.TargetResult {
-        return HotSwitchCoordinator.TargetResult(status, actualEmail, message)
+    ): AccountSwitchTargetResult {
+        return AccountSwitchTargetResult(status, actualEmail, message)
     }
 
     private fun matches(actualEmail: String?, targetEmail: String): Boolean {

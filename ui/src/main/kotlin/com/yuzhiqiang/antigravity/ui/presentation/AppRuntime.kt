@@ -15,7 +15,7 @@ import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService
-import com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator
+import com.yuzhiqiang.antigravity.contracts.app.account.AccountSwitchService
 import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import com.yuzhiqiang.antigravity.services.quota.AccountQuotaRuntime
@@ -32,6 +32,7 @@ class AppRuntime(
     val configStore: ConfigStore,
     val accountStore: AccountStore,
     val googleAuthService: GoogleAuthService,
+    val hotSwitchCoordinator: AccountSwitchService,
     val accountPoolManager: AccountPoolManager,
     val proxyServer: LocalProxyServer,
     val quotaPoller: QuotaPoller,
@@ -57,12 +58,6 @@ class AppRuntime(
     val config = configStore.configState
     val actualProxyPort = proxyServer.actualPort
 
-    val hotSwitchCoordinator = HotSwitchCoordinator(
-        accountStore = accountStore,
-        customHostPathsProvider = { configStore.currentConfig.customHostPaths },
-        proxyPortProvider = { actualProxyPort.value },
-        googleAuthService = googleAuthService
-    )
     val tokenRenewalManager = TokenRenewalManager(accountStore, googleAuthService, scope)
 
     val activityDelegate = ActivityDelegate(scope, activityService)

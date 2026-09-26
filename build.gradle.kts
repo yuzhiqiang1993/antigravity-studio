@@ -284,6 +284,7 @@ subprojects {
                 "$applicationPackage.services.models",
                 "$applicationPackage.services.host",
                 "$applicationPackage.services.account",
+                "$applicationPackage.services.auth.HotSwitchCoordinator",
                 "$applicationPackage.services.events",
                 "$applicationPackage.services.auth.DefaultHostAccountService",
                 "$applicationPackage.services.auth.HostAccountDetector",

@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchOverallStatus
+import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchReport
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.host.app.AppHostManager
@@ -40,7 +42,7 @@ internal class AccountSwitchSession(
         val progressCallback: ((phase: String) -> Unit)?
     )
 
-    suspend fun execute(request: Request): Result<HotSwitchCoordinator.SwitchResultReport> {
+    suspend fun execute(request: Request): Result<AccountSwitchReport> {
         if (!request.applyToIde && !request.applyToAppCli) {
             return Result.failure(IllegalArgumentException("至少选择一个账号生效目标"))
         }
@@ -81,7 +83,7 @@ internal class AccountSwitchSession(
             launchRequestedHosts(activeRequest, changes)
             activeRequest.progressCallback?.invoke("4/4 正在确认 IDE 与 App & CLI 共享账号...")
             val report = verifier.verifyTargets(activeRequest, ideWasRunning, appWasRunning, changes)
-            if (report.overallStatus == HotSwitchCoordinator.OverallStatus.ERROR) {
+            if (report.overallStatus == AccountSwitchOverallStatus.ERROR) {
                 throw IllegalStateException(verifier.buildVerificationError(report))
             }
             val appliedAccount = if (activeRequest.applyToAppCli) {

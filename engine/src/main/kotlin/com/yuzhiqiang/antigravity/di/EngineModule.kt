@@ -129,6 +129,16 @@ val engineModule = module {
             )
         }
     }
+    single<com.yuzhiqiang.antigravity.contracts.app.account.AccountSwitchService> {
+        val config = get<ConfigStore>()
+        val proxy = get<LocalProxyServer>()
+        com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator(
+            accountStore = get(),
+            customHostPathsProvider = { config.currentConfig.customHostPaths },
+            proxyPortProvider = { proxy.actualPort.value },
+            googleAuthService = get()
+        )
+    }
     single {
         val googleAuthService = get<GoogleAuthService>()
         val accountStore = get<AccountStore>()

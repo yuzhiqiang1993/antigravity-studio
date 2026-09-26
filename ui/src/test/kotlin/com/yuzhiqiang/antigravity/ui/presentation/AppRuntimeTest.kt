@@ -57,6 +57,7 @@ class AppRuntimeTest {
             accountStore = accounts,
             googleAuthService = auth,
             accountPoolManager = pool,
+            hotSwitchCoordinator = FakeAccountSwitchService(),
             proxyServer = LocalProxyServer(config),
             quotaPoller = quotaPoller,
             accountQuotaRuntime = quotaRuntime,
@@ -92,6 +93,25 @@ class AppRuntimeTest {
             auth.close()
             UiEventBus.dismissNotice()
             root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun accountPageForwardsSwitchTargetsThroughSharedContract() = runBlocking {
+        withRuntime { runtime ->
+            runtime.configStore.updateConfig { it.copy(desktopNotificationsEnabled = false) }
+            val switching = runtime.hotSwitchCoordinator as FakeAccountSwitchService
+            val page = AccountViewModel(runtime)
+            val account = AccountInfo("test", AccountProfile("test@example.com"),
+                OAuthTokens("test", "test", 9999999999L))
+            assertSame(switching.ideActiveAccount, page.ideActiveAccount)
+            page.switchAccount(account, applyToIde = false, applyToAppCli = true,
+                restartIde = false, restartApp = false)
+            assertEquals(listOf(account, false, true, false, false), withTimeout(5000) { switching.request.await() })
+            withTimeout(5000) {
+                while (page.isAccountSwitching.value) yield()
+            }
+            assertFalse(page.isAccountSwitching.value)
         }
     }
 

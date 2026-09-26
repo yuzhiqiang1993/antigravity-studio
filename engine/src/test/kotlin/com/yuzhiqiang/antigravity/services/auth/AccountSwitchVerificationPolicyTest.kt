@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchTargetStatus
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
@@ -25,7 +26,7 @@ class AccountSwitchVerificationPolicyTest {
             isUnavailable = false
         )
 
-        assertEquals(HotSwitchCoordinator.TargetStatus.CONFIRMED, result.status)
+        assertEquals(AccountSwitchTargetStatus.CONFIRMED, result.status)
     }
 
     @Test
@@ -40,7 +41,7 @@ class AccountSwitchVerificationPolicyTest {
             isUnavailable = false
         )
 
-        assertEquals(HotSwitchCoordinator.TargetStatus.CONFIGURED, result.status)
+        assertEquals(AccountSwitchTargetStatus.CONFIGURED, result.status)
     }
 
     @Test
@@ -58,7 +59,7 @@ class AccountSwitchVerificationPolicyTest {
             isUnavailable = false
         )
 
-        assertEquals(HotSwitchCoordinator.TargetStatus.PENDING_RESTART, result.status)
+        assertEquals(AccountSwitchTargetStatus.PENDING_RESTART, result.status)
     }
 
     @Test
@@ -73,7 +74,7 @@ class AccountSwitchVerificationPolicyTest {
             isUnavailable = false
         )
 
-        assertEquals(HotSwitchCoordinator.TargetStatus.FAILED, result.status)
+        assertEquals(AccountSwitchTargetStatus.FAILED, result.status)
     }
 
     @Test
@@ -91,7 +92,7 @@ class AccountSwitchVerificationPolicyTest {
             isUnavailable = false
         )
 
-        assertEquals(HotSwitchCoordinator.TargetStatus.FAILED, result.status)
+        assertEquals(AccountSwitchTargetStatus.FAILED, result.status)
     }
 
     @Test
@@ -107,7 +108,7 @@ class AccountSwitchVerificationPolicyTest {
             isUnavailable = false
         )
 
-        assertEquals(HotSwitchCoordinator.TargetStatus.CONFIRMED, result.status)
+        assertEquals(AccountSwitchTargetStatus.CONFIRMED, result.status)
     }
 
     @Test
@@ -126,7 +127,7 @@ class AccountSwitchVerificationPolicyTest {
             isUnavailable = false
         )
 
-        assertEquals(HotSwitchCoordinator.TargetStatus.PENDING_RESTART, result.status)
+        assertEquals(AccountSwitchTargetStatus.PENDING_RESTART, result.status)
     }
 
     @Test
@@ -142,7 +143,7 @@ class AccountSwitchVerificationPolicyTest {
             isUnavailable = true
         )
 
-        assertEquals(HotSwitchCoordinator.TargetStatus.CONFIGURED, result.status)
+        assertEquals(AccountSwitchTargetStatus.CONFIGURED, result.status)
     }
 
     @Test
@@ -159,7 +160,7 @@ class AccountSwitchVerificationPolicyTest {
             extensionRestarted = true
         )
 
-        assertEquals(HotSwitchCoordinator.TargetStatus.CONFIRMED, result.status)
+        assertEquals(AccountSwitchTargetStatus.CONFIRMED, result.status)
         assertEquals("App & CLI 共享凭据已配置，VS Code 扩展已就绪", result.message)
     }
 
@@ -179,7 +180,7 @@ class AccountSwitchVerificationPolicyTest {
             isUnavailable = false
         )
 
-        assertEquals(HotSwitchCoordinator.TargetStatus.FAILED, result.status)
+        assertEquals(AccountSwitchTargetStatus.FAILED, result.status)
     }
 
     @Test
@@ -236,7 +237,7 @@ class AccountSwitchVerificationPolicyTest {
             isUnavailable = false
         )
 
-        assertEquals(HotSwitchCoordinator.TargetStatus.FAILED, result.status)
+        assertEquals(AccountSwitchTargetStatus.FAILED, result.status)
     }
 
     private companion object {

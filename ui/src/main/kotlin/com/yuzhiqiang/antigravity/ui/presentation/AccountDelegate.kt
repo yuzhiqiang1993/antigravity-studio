@@ -1,11 +1,14 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
+import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchTargetStatus
+import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchOverallStatus
+import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchTargetResult
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 
 import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
-import com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator
+import com.yuzhiqiang.antigravity.contracts.app.account.AccountSwitchService
 import com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService
 import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
 import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
@@ -30,7 +33,7 @@ class AccountDelegate(
     private val configStore: ConfigStore,
     private val accountStore: AccountStore,
     private val googleAuthService: GoogleAuthService,
-    private val hotSwitchCoordinator: HotSwitchCoordinator,
+    private val hotSwitchCoordinator: AccountSwitchService,
     private val tokenRenewalManager: TokenRenewalManager,
     val quotaPoller: QuotaPoller,
     val hostAccountService: HostAccountService,
@@ -164,9 +167,9 @@ class AccountDelegate(
                         )
                         val summary = statuses.joinToString("，")
                         val noticeKind = when (report.overallStatus) {
-                            HotSwitchCoordinator.OverallStatus.SUCCESS -> NoticeKind.SUCCESS
-                            HotSwitchCoordinator.OverallStatus.WARNING -> NoticeKind.WARNING
-                            HotSwitchCoordinator.OverallStatus.ERROR -> NoticeKind.ERROR
+                            AccountSwitchOverallStatus.SUCCESS -> NoticeKind.SUCCESS
+                            AccountSwitchOverallStatus.WARNING -> NoticeKind.WARNING
+                            AccountSwitchOverallStatus.ERROR -> NoticeKind.ERROR
                         }
                         showNotice(s.noticeSwitchResult(summary), noticeKind)
                         if (configStore.currentConfig.desktopNotificationsEnabled) {
@@ -176,7 +179,7 @@ class AccountDelegate(
                             )
                         }
                         if (report.appCli.isApplied ||
-                            report.appCli.status == HotSwitchCoordinator.TargetStatus.PENDING_RESTART
+                            report.appCli.status == AccountSwitchTargetStatus.PENDING_RESTART
                         ) {
                             quotaPoller.refreshSingle(report.appliedAccount, true)
                             onFetchOfficialModels()
@@ -204,15 +207,15 @@ class AccountDelegate(
 
     private fun formatSwitchTarget(
         label: String,
-        result: HotSwitchCoordinator.TargetResult
+        result: AccountSwitchTargetResult
     ): String? {
         return when (result.status) {
-            HotSwitchCoordinator.TargetStatus.NOT_REQUESTED -> null
-            HotSwitchCoordinator.TargetStatus.NOT_AVAILABLE -> result.message ?: s.switchStatusNotAvailable(label)
-            HotSwitchCoordinator.TargetStatus.CONFIGURED -> result.message ?: s.switchStatusConfigured(label)
-            HotSwitchCoordinator.TargetStatus.CONFIRMED -> result.message ?: s.switchStatusConfirmed(label)
-            HotSwitchCoordinator.TargetStatus.PENDING_RESTART -> s.switchStatusPendingRestart(label)
-            HotSwitchCoordinator.TargetStatus.FAILED -> result.message ?: s.switchStatusFailed(label)
+            AccountSwitchTargetStatus.NOT_REQUESTED -> null
+            AccountSwitchTargetStatus.NOT_AVAILABLE -> result.message ?: s.switchStatusNotAvailable(label)
+            AccountSwitchTargetStatus.CONFIGURED -> result.message ?: s.switchStatusConfigured(label)
+            AccountSwitchTargetStatus.CONFIRMED -> result.message ?: s.switchStatusConfirmed(label)
+            AccountSwitchTargetStatus.PENDING_RESTART -> s.switchStatusPendingRestart(label)
+            AccountSwitchTargetStatus.FAILED -> result.message ?: s.switchStatusFailed(label)
         }
     }
 

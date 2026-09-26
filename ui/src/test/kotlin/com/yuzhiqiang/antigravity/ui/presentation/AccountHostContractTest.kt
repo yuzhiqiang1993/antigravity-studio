@@ -3,7 +3,6 @@ package com.yuzhiqiang.antigravity.ui.presentation
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
-import com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator
 import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import kotlinx.coroutines.CoroutineScope
@@ -46,7 +45,7 @@ class AccountHostContractTest {
         val configStore = ConfigStore(tempDir)
         val accountStore = AccountStore(tempDir)
         val googleAuthService = GoogleAuthService()
-        val hotSwitchCoordinator = HotSwitchCoordinator(accountStore = accountStore)
+        val hotSwitchCoordinator = FakeAccountSwitchService()
         val tokenRenewalManager = TokenRenewalManager(accountStore, googleAuthService, testScope)
         val quotaPoller = QuotaPoller(coroutineScope = testScope)
 

@@ -56,6 +56,7 @@ class AppShellViewModelTest {
             accountStore = accounts,
             googleAuthService = auth,
             accountPoolManager = pool,
+            hotSwitchCoordinator = FakeAccountSwitchService(),
             proxyServer = proxy,
             quotaPoller = quotaPoller,
             accountQuotaRuntime = quotaRuntime,
