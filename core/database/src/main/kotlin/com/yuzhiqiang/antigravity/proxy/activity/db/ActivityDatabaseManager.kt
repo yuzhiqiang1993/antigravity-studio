@@ -5,7 +5,6 @@ import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.*
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,28 +31,37 @@ object ActivityDatabaseManager {
     private const val BATCH_FLUSH_INTERVAL_MS = 500L
     private const val WRITE_QUEUE_CAPACITY = 2000
 
-    private sealed interface WriteCommand {
+    internal sealed interface WriteCommand {
         data class Log(val log: ActivityLog) : WriteCommand
         data class Flush(val completion: CompletableDeferred<Unit>) : WriteCommand
     }
 
+    @Volatile
     private var database: ActivityRoomDatabase? = null
+    @Volatile private var databaseFile: File? = null
     private val isInitializedState = MutableStateFlow(false)
     private var scope: CoroutineScope? = null
     private var workerJob: Job? = null
 
-    private fun createWriteChannel() = Channel<WriteCommand>(
+    internal fun createWriteChannel() = Channel<WriteCommand>(
         capacity = WRITE_QUEUE_CAPACITY,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
+        onUndeliveredElement = { command ->
+            if (command is WriteCommand.Flush) {
+                command.completion.completeExceptionally(IllegalStateException("日志写入队列已停止"))
+            }
+        }
     )
 
     private var writeChannel = createWriteChannel()
+    private val _droppedLogCount = java.util.concurrent.atomic.AtomicLong()
+    val droppedLogCount: Long get() = _droppedLogCount.get()
 
     private val json = Json { ignoreUnknownKeys = true }
 
     /**
      * 初始化数据库管理器，启动后台批量写入与启动期清理任务
      */
+    @Synchronized
     fun initialize(
         dataDir: File = getDefaultDataDir(),
         retentionDays: Int = 7
@@ -64,25 +72,21 @@ object ActivityDatabaseManager {
             dataDir.mkdirs()
             val dbFile = File(dataDir, DB_FILE_NAME)
             val db = createActivityRoomDatabase(dbFile)
-            database = db
-            isInitializedState.value = true
-
             writeChannel = createWriteChannel()
+            _droppedLogCount.set(0)
 
             val coroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob() + CoroutineName("ActivityDbWorker"))
             scope = coroutineScope
+            databaseFile = dbFile
+            database = db
 
-            // 1. 启动批量写入消费协程
-            workerJob = startBatchWriter(coroutineScope, db.activityLogDao())
-
-            // 2. 启动时执行一次过期日志清理
-            coroutineScope.launch {
-                pruneExpiredLogsInternal(retentionDays)
-            }
+            workerJob = startBatchWriter(coroutineScope, db.activityLogDao(), retentionDays)
+            isInitializedState.value = true
 
             AppLog.i(TAG) { "ActivityRoomDatabase 初始化完成: 路径=${dbFile.absolutePath}, 默认保留=${retentionDays}天" }
         } catch (e: Throwable) {
             AppLog.e(TAG, e) { "ActivityRoomDatabase 初始化失败" }
+            throw e
         }
     }
 
@@ -91,7 +95,9 @@ object ActivityDatabaseManager {
      */
     fun enqueue(log: ActivityLog) {
         if (database == null) return
-        writeChannel.trySend(WriteCommand.Log(log))
+        if (writeChannel.trySend(WriteCommand.Log(log)).isFailure) {
+            _droppedLogCount.incrementAndGet()
+        }
     }
 
     /**
@@ -103,8 +109,10 @@ object ActivityDatabaseManager {
         try {
             writeChannel.send(WriteCommand.Flush(completion))
             completion.await()
-        } catch (e: Throwable) {
-            AppLog.w(TAG, e) { "执行日志 Flush 失败" }
+        } catch (cancelled: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            // 写入器失败关闭队列不是调用方取消，必须向设置页报告存储故障。
+            throw IllegalStateException("日志写入队列已停止", cancelled)
         }
     }
 
@@ -113,15 +121,24 @@ object ActivityDatabaseManager {
      */
     suspend fun close() = withContext(Dispatchers.IO) {
         val db = database ?: return@withContext
-        flush()
-        writeChannel.close()
-        workerJob?.join()
-        workerJob = null
-        scope?.cancel()
-        scope = null
-        runCatching { db.close() }
-        database = null
-        isInitializedState.value = false
+        try {
+            flush()
+        } finally {
+            withContext(NonCancellable) {
+                writeChannel.close()
+                workerJob?.join()
+                workerJob = null
+                scope?.cancel()
+                scope = null
+                try {
+                    db.close()
+                } finally {
+                    database = null
+                    databaseFile = null
+                    isInitializedState.value = false
+                }
+            }
+        }
     }
 
     /**
@@ -145,7 +162,7 @@ object ActivityDatabaseManager {
             deletedCount
         } catch (e: Throwable) {
             AppLog.w(TAG, e) { "修剪过期日志失败" }
-            0
+            throw e
         }
     }
 
@@ -159,6 +176,7 @@ object ActivityDatabaseManager {
             AppLog.i(TAG) { "已清空所有本地持久化调用日志" }
         } catch (e: Throwable) {
             AppLog.e(TAG, e) { "清空调用日志数据库失败" }
+            throw e
         }
     }
 
@@ -226,7 +244,7 @@ object ActivityDatabaseManager {
      * 获取数据库文件当前占用的字节大小
      */
     fun getDatabaseFileSizeBytes(dataDir: File = getDefaultDataDir()): Long {
-        val file = File(dataDir, DB_FILE_NAME)
+        val file = databaseFile ?: File(dataDir, DB_FILE_NAME)
         return if (file.exists()) file.length() else 0L
     }
 
@@ -247,7 +265,7 @@ object ActivityDatabaseManager {
         }
     }
 
-    private fun startBatchWriter(coroutineScope: CoroutineScope, dao: ActivityLogDao): Job {
+    private fun startBatchWriter(coroutineScope: CoroutineScope, dao: ActivityLogDao, retentionDays: Int): Job {
         return coroutineScope.launch {
             val logBatch = ArrayList<ActivityLogEntity>(BATCH_SIZE)
             val payloadBatch = ArrayList<ActivityPayloadEntity>(BATCH_SIZE)
@@ -259,6 +277,7 @@ object ActivityDatabaseManager {
                         dao.insertLogBatch(logBatch, payloadBatch)
                     } catch (e: Throwable) {
                         AppLog.e(TAG, e) { "批量插入活动日志失败: 批大小=${logBatch.size}" }
+                        throw e
                     } finally {
                         logBatch.clear()
                         payloadBatch.clear()
@@ -268,13 +287,17 @@ object ActivityDatabaseManager {
             }
 
             try {
+                // 启动清理必须先于新日志消费，不能与首次写入/手动清理并发竞态。
+                try {
+                    pruneExpiredLogsInternal(retentionDays)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    AppLog.w(TAG, error) { "启动时清理日志失败" }
+                }
                 while (isActive) {
-                    val result = try {
-                        withTimeoutOrNull(BATCH_FLUSH_INTERVAL_MS) {
-                            writeChannel.receiveCatching()
-                        }
-                    } catch (_: CancellationException) {
-                        null
+                    val result = withTimeoutOrNull(BATCH_FLUSH_INTERVAL_MS) {
+                        writeChannel.receiveCatching()
                     }
 
                     if (result == null) {
@@ -304,16 +327,22 @@ object ActivityDatabaseManager {
                             }
                         }
                         is WriteCommand.Flush -> {
-                            doFlush()
-                            cmd.completion.complete(Unit)
+                            try {
+                                doFlush()
+                                cmd.completion.complete(Unit)
+                            } catch (error: Throwable) {
+                                cmd.completion.completeExceptionally(error)
+                                throw error
+                            }
                         }
                         null -> Unit
                     }
                 }
-            } finally {
-                withContext(NonCancellable) {
-                    doFlush()
-                }
+                doFlush()
+            } catch (error: Throwable) {
+                writeChannel.cancel(CancellationException("日志写入任务已停止", error))
+                if (error is CancellationException) throw error
+                AppLog.e(TAG, error) { "日志写入任务失败" }
             }
         }
     }
