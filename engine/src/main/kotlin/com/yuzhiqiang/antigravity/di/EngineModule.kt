@@ -112,10 +112,10 @@ val engineModule = module {
         DefaultUsageService(get<UsageRepository>(), get(), settings::updateCustomPricingPath)
     }
     single<ActivityService> {
-        DefaultActivityService(get(), get(), OfficialCatalogProbe.officialModelsFlow)
+        DefaultActivityService(get(), get(), OfficialCatalogProbe.officialModelsFlow, liveActivityBuffer = ActivityRecorder)
     }
     single<ActivityRepository> {
-        DefaultActivityRepository().also { repository ->
+        DefaultActivityRepository(liveActivityBuffer = ActivityRecorder).also { repository ->
             AppLifecycle.register(
                 AppCloseable.of("ActivityRepository", priority = 70, timeoutMs = 2000L) {
                     repository.close()
@@ -275,6 +275,11 @@ val engineModule = module {
 
         poller
     }
+    single<com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery> {
+        com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery {
+            com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveCached(it)
+        }
+    }
     single {
         val poller = get<QuotaPoller>()
         val manager = AccountPoolManager(
@@ -283,7 +288,8 @@ val engineModule = module {
             googleAuthService = get(),
             quotaSnapshots = poller.quotaSnapshots,
             hostActiveState = get(),
-            dispatcher = get<AppDispatchers>().io
+            dispatcher = get<AppDispatchers>().io,
+            parentSessionQuery = get()
         )
         AppLifecycle.register(
             AppCloseable.of("AccountPoolManager", priority = 76, timeoutMs = 2000L) {

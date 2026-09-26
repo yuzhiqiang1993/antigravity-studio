@@ -27,9 +27,9 @@ class ActivityViewModelTest {
         tempDir.mkdirs()
 
         configStore = ConfigStore(customRootDir = tempDir)
-        activityRepository = com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository(scope = testScope)
+        activityRepository = com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository(scope = testScope, liveActivityBuffer = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder)
         viewModel = ActivityViewModel(
-            activityService = DefaultActivityService(activityRepository, configStore, MutableStateFlow(emptyList())),
+            activityService = DefaultActivityService(activityRepository, configStore, MutableStateFlow(emptyList()), liveActivityBuffer = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder),
             scope = testScope
         )
     }
@@ -98,9 +98,9 @@ class ActivityViewModelTest {
 
     @Test
     fun testCrossViewModelPrivacyModeSynchronization() {
-        val repo = com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository(scope = testScope)
-        val vm1 = ActivityViewModel(activityService = DefaultActivityService(repo, configStore, MutableStateFlow(emptyList())), scope = testScope)
-        val vm2 = ActivityViewModel(activityService = DefaultActivityService(repo, configStore, MutableStateFlow(emptyList())), scope = testScope)
+        val repo = com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository(scope = testScope, liveActivityBuffer = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder)
+        val vm1 = ActivityViewModel(activityService = DefaultActivityService(repo, configStore, MutableStateFlow(emptyList()), liveActivityBuffer = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder), scope = testScope)
+        val vm2 = ActivityViewModel(activityService = DefaultActivityService(repo, configStore, MutableStateFlow(emptyList()), liveActivityBuffer = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder), scope = testScope)
 
         assertFalse(vm1.isPrivacyMode.value)
         assertFalse(vm2.isPrivacyMode.value)

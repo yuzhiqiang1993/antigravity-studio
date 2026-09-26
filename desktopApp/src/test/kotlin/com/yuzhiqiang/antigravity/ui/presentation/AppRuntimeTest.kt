@@ -36,9 +36,10 @@ class AppRuntimeTest {
             configStore = config,
             googleAuthService = auth,
             quotaSnapshots = quotaPoller.quotaSnapshots,
-            hostActiveState = hostActiveState
+            hostActiveState = hostActiveState,
+            parentSessionQuery = { null }
         )
-        val activityRepo = com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository(scope)
+        val activityRepo = com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository(scope, liveActivityBuffer = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder)
         val quotaRuntime = com.yuzhiqiang.antigravity.services.quota.AccountQuotaRuntime(
             relayEvents = pool.relayEvents,
             quotaSnapshots = quotaPoller.quotaSnapshots,
@@ -74,7 +75,8 @@ class AppRuntimeTest {
             startSessionRefresh = { fail("UI wiring tests must not start session scanning") },
             activityRepository = activityRepo,
             activityService = com.yuzhiqiang.antigravity.services.activity.DefaultActivityService(
-                activityRepo, config, kotlinx.coroutines.flow.MutableStateFlow(emptyList())
+                activityRepo, config, kotlinx.coroutines.flow.MutableStateFlow(emptyList()),
+                liveActivityBuffer = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
             ),
             updateService = FakeUpdateService(),
             modelService = FakeModelService(),

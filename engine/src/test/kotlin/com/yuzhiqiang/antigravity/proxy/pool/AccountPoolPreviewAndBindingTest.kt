@@ -61,7 +61,8 @@ class AccountPoolPreviewAndBindingTest {
             configStore = config,
             googleAuthService = GoogleAuthService(),
             quotaSnapshots = quotasFlow,
-            hostActiveState = hostActiveState
+            hostActiveState = hostActiveState,
+            parentSessionQuery = { com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveCached(it) }
         )
     }
 

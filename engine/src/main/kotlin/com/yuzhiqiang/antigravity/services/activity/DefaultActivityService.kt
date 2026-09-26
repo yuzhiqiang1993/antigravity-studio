@@ -14,7 +14,7 @@ class DefaultActivityService(
     repository: ActivityRepository,
     private val configStore: ConfigStore,
     override val officialModels: StateFlow<List<OfficialCatalogModel>>,
-    private val liveActivityBuffer: LiveActivityBuffer = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
+    private val liveActivityBuffer: LiveActivityBuffer
 ) : ActivityService, ActivityRepository by repository {
     override val config get() = configStore.configState
     override val liveLogCapacity get() = liveActivityBuffer.capacity

@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.pool
 
+import com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery
 import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
@@ -61,7 +62,8 @@ class AccountPoolManager(
     private val googleAuthService: GoogleAuthService = GoogleAuthService(),
     val quotaSnapshots: StateFlow<Map<String, AccountQuotaSnapshot>>,
     val hostActiveState: HostActiveStateHolder,
-    private val dispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val parentSessionQuery: ParentSessionQuery = ParentSessionQuery { null }
 ) {
     private val logTag = "Proxy/AccountPool"
 
@@ -137,8 +139,8 @@ class AccountPoolManager(
     val failoverRelaySelector = FailoverRelayAccountSelector(
         onRelayEvent = { _relayEvents.tryEmit(it) }
     )
-    val stickySessionSelector = StickySessionAccountSelector()
-    val roundRobinSelector = RoundRobinAccountSelector(stickySessionSelector)
+    val stickySessionSelector = StickySessionAccountSelector(parentSessionQuery = parentSessionQuery)
+    val roundRobinSelector = RoundRobinAccountSelector(stickySessionSelector, parentSessionQuery = parentSessionQuery)
     private var bindingStrategy = configStore.currentConfig.accountPoolRelayConfig.strategy
 
     private val strategyEngine = AccountSelectionStrategyEngine(
@@ -400,7 +402,7 @@ class AccountPoolManager(
     ): AccountSelectionContext {
         val activeHostIds = resolveActiveHostIds(effectiveHost)
         val parentSessionId = if (!sessionId.isNullOrBlank()) {
-            com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveCached(sessionId)
+            parentSessionQuery.resolveParentSessionId(sessionId)
         } else null
         return AccountSelectionContext(
             allAccounts = accountStore.currentAccounts(),

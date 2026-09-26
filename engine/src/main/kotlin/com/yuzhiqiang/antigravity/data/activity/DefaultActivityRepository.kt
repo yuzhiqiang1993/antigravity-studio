@@ -18,7 +18,7 @@ import java.io.File
  */
 class DefaultActivityRepository(
     scope: CoroutineScope? = null,
-    private val liveActivityBuffer: LiveActivityBuffer = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder,
+    private val liveActivityBuffer: LiveActivityBuffer,
     private val databaseManager: ActivityDatabaseManager = ActivityDatabaseManager,
     private val dataDir: File? = null,
     private val pruneIntervalMs: Long = 60 * 60 * 1000L

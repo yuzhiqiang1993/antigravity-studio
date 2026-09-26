@@ -52,7 +52,7 @@ class SettingsViewModelTest {
         configStore = ConfigStore(customRootDir = tempDir)
         notificationCenter = UiNotificationCenter()
         previousLanguage = I18nManager.currentLanguage
-        activityRepository = DefaultActivityRepository(scope = testScope)
+        activityRepository = DefaultActivityRepository(scope = testScope, liveActivityBuffer = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder)
         viewModel = SettingsViewModel(
             notificationCenter = notificationCenter,
             updateDelegate = UpdateDelegate(testScope, DefaultUpdateService(configStore)),

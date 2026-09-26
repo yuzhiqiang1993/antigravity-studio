@@ -27,7 +27,7 @@ class ActivityRepositoryTest {
         tempDir = Files.createTempDirectory("activity-repo-test-").toFile()
         val dbDir = File(tempDir, "db").apply { mkdirs() }
         ActivityRecorder.clear()
-        repository = DefaultActivityRepository(scope = scope, dataDir = dbDir)
+        repository = DefaultActivityRepository(scope = scope, dataDir = dbDir, liveActivityBuffer = ActivityRecorder)
         repository.initialize()
     }
 
@@ -78,7 +78,7 @@ class ActivityRepositoryTest {
     @Test
     fun periodicPruningAndCloseReleaseOnlyRepositoryJobs() = runBlocking {
         repository.close()
-        repository = DefaultActivityRepository(scope = scope, dataDir = File(tempDir, "periodic"), pruneIntervalMs = 25)
+        repository = DefaultActivityRepository(scope = scope, dataDir = File(tempDir, "periodic"), pruneIntervalMs = 25, liveActivityBuffer = ActivityRecorder)
         repository.configurePersistence(enabled = true, retentionDays = 1)
         repository.recordLog(ActivityLog(id = "expired", method = "GET", path = "/test",
             timestamp = System.currentTimeMillis() - 2 * 86_400_000L))

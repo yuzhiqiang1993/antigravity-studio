@@ -92,8 +92,9 @@ class RoundRobinAccountSelectorTest {
 
     @Test
     fun testSubagentFollowsParentSessionAccount() {
-        val stickySelector = StickySessionAccountSelector()
-        val selector = RoundRobinAccountSelector(stickySelector)
+        val query = com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery { com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveCached(it) }
+        val stickySelector = StickySessionAccountSelector(parentSessionQuery = query)
+        val selector = RoundRobinAccountSelector(stickySelector, parentSessionQuery = query)
 
         val host = createAccount("host", "host@example.com")
         val backup = createAccount("backup", "backup@example.com")

@@ -115,7 +115,7 @@ class StickySessionAccountSelectorTest {
 
     @Test
     fun testSubagentSessionInheritsParentSession() {
-        val selector = StickySessionAccountSelector()
+        val selector = StickySessionAccountSelector(parentSessionQuery = { com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveCached(it) })
         val accountA = createAccount("acc_a", "a@example.com")
         val accountB = createAccount("acc_b", "b@example.com")
         val allAccounts = listOf(accountA, accountB)

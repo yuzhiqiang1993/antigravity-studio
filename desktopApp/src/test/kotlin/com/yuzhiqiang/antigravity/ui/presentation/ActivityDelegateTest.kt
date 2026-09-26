@@ -45,9 +45,9 @@ class ActivityDelegateTest {
     @Test
     fun testPagingAndStateTransitions() = runBlocking {
         val store = ConfigStore(tempDir)
-        val repository = DefaultActivityRepository(scope = testScope)
+        val repository = DefaultActivityRepository(scope = testScope, liveActivityBuffer = ActivityRecorder)
         try {
-            val delegate = ActivityDelegate(testScope, DefaultActivityService(repository, store, MutableStateFlow(emptyList())))
+            val delegate = ActivityDelegate(testScope, DefaultActivityService(repository, store, MutableStateFlow(emptyList()), liveActivityBuffer = ActivityRecorder))
 
             // 默认状态
             assertEquals(1, delegate.currentPage.value)
@@ -87,9 +87,9 @@ class ActivityDelegateTest {
     fun rapidAutoScrollChangesKeepTheLastRequestedState() = runBlocking {
         val store = ConfigStore(tempDir)
         val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val repository = DefaultActivityRepository(scope = uiScope)
+        val repository = DefaultActivityRepository(scope = uiScope, liveActivityBuffer = ActivityRecorder)
         try {
-            val delegate = ActivityDelegate(uiScope, DefaultActivityService(repository, store, MutableStateFlow(emptyList())))
+            val delegate = ActivityDelegate(uiScope, DefaultActivityService(repository, store, MutableStateFlow(emptyList()), liveActivityBuffer = ActivityRecorder))
             val writes = (1..12).map { delegate.setAutoScroll(it % 2 == 1) }
             writes.forEach { it.join() }
             assertFalse(store.currentConfig.activityAutoScroll)
@@ -103,7 +103,7 @@ class ActivityDelegateTest {
     @Test
     fun testPaginationWhenPageSizeExceedsMaxLogs() = runBlocking {
         val dbDir = File(tempDir, "db").apply { mkdirs() }
-        val repository = DefaultActivityRepository(scope = testScope)
+        val repository = DefaultActivityRepository(scope = testScope, liveActivityBuffer = ActivityRecorder)
         repository.initialize(retentionDays = 7, dataDir = dbDir)
         ActivityRecorder.clear()
 
@@ -124,7 +124,7 @@ class ActivityDelegateTest {
             repository.flush()
 
             val store = ConfigStore(tempDir)
-            val delegate = ActivityDelegate(testScope, DefaultActivityService(repository, store, MutableStateFlow(emptyList())))
+            val delegate = ActivityDelegate(testScope, DefaultActivityService(repository, store, MutableStateFlow(emptyList()), liveActivityBuffer = ActivityRecorder))
 
             // 1. 设置 pageSize = 100 (> MAX_LOGS = 50)
             delegate.setPageSize(100)

@@ -1,10 +1,10 @@
 package com.yuzhiqiang.antigravity.proxy.pool
 
+import com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.logging.AppLog
-import com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -16,7 +16,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * 3. 429 故障转移：遇限流时快速切换至健康池内的下一个账号。
  */
 class RoundRobinAccountSelector(
-    private val stickySessionSelector: StickySessionAccountSelector? = null
+    private val stickySessionSelector: StickySessionAccountSelector? = null,
+    private val parentSessionQuery: ParentSessionQuery = ParentSessionQuery { null }
 ) : AccountSelector {
     override val strategy: AccountPoolRelayStrategy = AccountPoolRelayStrategy.ROUND_ROBIN
 
@@ -35,7 +36,7 @@ class RoundRobinAccountSelector(
         val routingPool = AccountSelectionStrategyEngine.getHealthyRoutingPool(context, tracker, evaluator)
 
         val parentSessionId = context.parentSessionId ?: (if (!context.sessionId.isNullOrBlank()) {
-            ParentSessionResolver.resolveCached(context.sessionId)
+            parentSessionQuery.resolveParentSessionId(context.sessionId)
         } else null)
         val effectiveSessionId = parentSessionId?.takeIf { it.isNotBlank() } ?: context.sessionId
         val isSubagentSession = !parentSessionId.isNullOrBlank()
@@ -91,7 +92,7 @@ class RoundRobinAccountSelector(
         }
 
         if (nextAccount != null && context.sessionId != null && stickySessionSelector != null) {
-            val parentId429 = context.parentSessionId ?: ParentSessionResolver.resolveCached(context.sessionId)
+            val parentId429 = context.parentSessionId ?: parentSessionQuery.resolveParentSessionId(context.sessionId)
             val effectiveSid = parentId429 ?: context.sessionId
             stickySessionSelector.bindSession("$effectiveSid:$targetFamily", nextAccount.id)
         }

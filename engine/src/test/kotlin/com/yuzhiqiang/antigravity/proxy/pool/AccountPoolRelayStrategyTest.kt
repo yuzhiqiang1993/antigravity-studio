@@ -80,7 +80,8 @@ class AccountPoolRelayStrategyTest {
                 configStore = configStore,
                 googleAuthService = GoogleAuthService(),
                 quotaSnapshots = quotaSnapshotsFlow,
-                hostActiveState = hostActiveState
+                hostActiveState = hostActiveState,
+                parentSessionQuery = { com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveCached(it) }
             )
         }
     }

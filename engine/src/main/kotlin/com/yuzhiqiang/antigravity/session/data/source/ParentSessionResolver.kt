@@ -47,11 +47,13 @@ object ParentSessionResolver : ParentSessionQuery {
         }
     }
 
+    override fun resolveParentSessionId(sessionId: String?): String? = resolveParentSessionId(sessionId, null)
+
     /**
      * 解析指定会话的父会话 ID（优先查缓存，未命中时查 SQLite 并缓存正负样本）。
      * 若该会话本身是顶级主会话或独立会话，则返回 null。
      */
-    fun resolveParentSessionId(sessionId: String?, userHomeDir: File? = null): String? {
+    fun resolveParentSessionId(sessionId: String?, userHomeDir: File?): String? {
         if (sessionId.isNullOrBlank()) return null
 
         // 1. 优先从内存缓存中获取 (命中正向或负向标记)

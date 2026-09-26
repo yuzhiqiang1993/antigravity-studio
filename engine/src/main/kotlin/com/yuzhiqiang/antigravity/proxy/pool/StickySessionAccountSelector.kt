@@ -1,10 +1,10 @@
 package com.yuzhiqiang.antigravity.proxy.pool
 
+import com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.logging.AppLog
-import com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,7 +23,8 @@ import java.util.LinkedHashMap
  */
 class StickySessionAccountSelector(
     private val maxCapacity: Int = DEFAULT_MAX_CAPACITY,
-    private val onBindingsChanged: ((Map<String, String>) -> Unit)? = null
+    private val onBindingsChanged: ((Map<String, String>) -> Unit)? = null,
+    private val parentSessionQuery: ParentSessionQuery = ParentSessionQuery { null }
 ) : AccountSelector {
     override val strategy: AccountPoolRelayStrategy = AccountPoolRelayStrategy.STICKY_SESSION
 
@@ -76,7 +77,7 @@ class StickySessionAccountSelector(
             val removedKeys = sessionServingAccountsMap.keys.filter { key ->
                 val rawId = key.substringBeforeLast(':').trim()
                 isInvalidSessionKey(rawId) ||
-                    ParentSessionResolver.resolveCached(rawId) != null
+                    parentSessionQuery.resolveParentSessionId(rawId) != null
             }
             if (removedKeys.isNotEmpty()) {
                 removedKeys.forEach { sessionServingAccountsMap.remove(it) }
@@ -104,7 +105,7 @@ class StickySessionAccountSelector(
         val routingPool = AccountSelectionStrategyEngine.getHealthyRoutingPool(context, tracker, evaluator)
 
         val parentSessionId = context.parentSessionId ?: (if (!context.sessionId.isNullOrBlank()) {
-            ParentSessionResolver.resolveCached(context.sessionId)
+            parentSessionQuery.resolveParentSessionId(context.sessionId)
         } else null)
         val effectiveSessionId = parentSessionId?.takeIf { it.isNotBlank() } ?: context.sessionId
         val isSubagentSession = !parentSessionId.isNullOrBlank()
@@ -232,7 +233,7 @@ class StickySessionAccountSelector(
         }
 
         if (nextAccount != null && context.sessionId != null) {
-            val parentId = context.parentSessionId ?: ParentSessionResolver.resolveCached(context.sessionId)
+            val parentId = context.parentSessionId ?: parentSessionQuery.resolveParentSessionId(context.sessionId)
             val effectiveSid = parentId ?: context.sessionId
             bindSession("$effectiveSid:$targetFamily", nextAccount.id)
         }
