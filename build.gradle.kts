@@ -286,6 +286,7 @@ subprojects {
                 "$applicationPackage.domain.model.AppConfig", "io.ktor.server", "androidx.room", "org.koin"
             )
             ":data" -> noUi + listOf(
+                "$applicationPackage.data.storage.OfficialCredentialsStore",
                 "$applicationPackage.domain.service.ModelIdentityRegistryHolder",
                 "$applicationPackage.services", "$applicationPackage.host.app",
                 "$applicationPackage.proxy.server", "$applicationPackage.proxy.pool",

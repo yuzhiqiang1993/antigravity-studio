@@ -63,7 +63,8 @@ class ArchitectureRulesTest(unittest.TestCase):
                 self.assert_rejected(result, "Forbidden project dependency: :engine")
 
     def test_data_cannot_import_orchestration_or_proxy_runtime(self):
-        for imported in ("com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator",
+        for imported in ("com.yuzhiqiang.antigravity.data.storage.OfficialCredentialsStore",
+                         "com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator",
                          "com.yuzhiqiang.antigravity.host.app.AppHostManager",
                          "com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder",
                          "com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer"):

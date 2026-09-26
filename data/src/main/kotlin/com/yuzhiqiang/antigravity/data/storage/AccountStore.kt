@@ -309,7 +309,7 @@ class AccountStore(
     /**
      * 在外部凭据与宿主验证全部成功后，一次性提交目标账号 Token 与活跃状态。
      */
-    internal suspend fun commitSwitchedAccount(account: AccountInfo): Result<AccountInfo> = mutex.withLock {
+    suspend fun commitSwitchedAccount(account: AccountInfo): Result<AccountInfo> = mutex.withLock {
         try {
             val current = _accountsState.value.toMutableList()
             val index = current.indexOfFirst { stored ->
