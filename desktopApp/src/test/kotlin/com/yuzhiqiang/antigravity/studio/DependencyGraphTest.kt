@@ -35,7 +35,7 @@ class DependencyGraphTest {
         val root = Files.createTempDirectory("studio-di-").toFile()
         AppLifecycle.resetForTesting()
         val app = koinApplication {
-            modules(coreDatabaseModule, engineModule, uiModule, module {
+            modules(coreDatabaseModule, engineModule, desktopRuntimeModule, uiModule, module {
                 single { ConfigStore(root) }
                 single { AccountStore(root) }
                 single { UsageRepository(customRootDir = root, refreshPricingCatalog = false) }
@@ -81,7 +81,10 @@ class DependencyGraphTest {
             assertSame(runtime.activityDelegate.activityLogs, activity.activityLogs)
             assertSame(runtime.config, activity.config)
             assertSame(app.koin.get<SessionService>(), sessions.sessionService)
-            assertSame(runtime.sessionRepository.sessionsFlow, sessions.sessionService.sessionsFlow)
+            assertSame(runtime.sessionService, sessions.sessionService)
+            val refreshRuntime = app.koin.get<com.yuzhiqiang.antigravity.services.session.SessionRefreshRuntime>()
+            assertSame(refreshRuntime.backgroundRefresh, sessions.sessionService.backgroundRefresh)
+            assertSame(runtime.sessionService.sessionsFlow, sessions.sessionService.sessionsFlow)
             assertSame(runtime.sessionDelegate.uiState, sessions.uiState)
             assertSame(runtime.config, sessions.config)
             assertSame(runtime.accountStore.accountsState, sessions.accounts)

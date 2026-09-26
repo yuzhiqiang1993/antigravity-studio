@@ -23,7 +23,7 @@ import com.yuzhiqiang.antigravity.services.events.HostProcessWatcher
 import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
 import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
-import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
+import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionDelegate
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.*
@@ -41,7 +41,8 @@ class AppRuntime(
     val hostActiveState: HostActiveStateHolder,
     val usageService: UsageService,
     val usageRuntime: UsageRuntime,
-    val sessionRepository: SessionRepository,
+    val sessionService: SessionService,
+    private val startSessionRefresh: () -> Unit,
     val activityRepository: com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository,
     val activityService: com.yuzhiqiang.antigravity.contracts.app.activity.ActivityService,
     val updateService: UpdateService,
@@ -143,7 +144,7 @@ class AppRuntime(
 
     val sessionDelegate = SessionDelegate(
         scope = scope,
-        sessionRepository = sessionRepository,
+        sessionService = sessionService,
         dispatchers = DefaultAppDispatchers()
     )
 
@@ -168,7 +169,10 @@ class AppRuntime(
                 refreshHostStatus = { hostDelegate.refreshHostStatus(actualProxyPort.value) },
                 fetchOfficialModels = { providerModelDelegate.fetchOfficialModels().join() },
                 warmUsage = usageRuntime::start,
-                refreshSessions = { sessionDelegate.onIntent(SessionIntent.Refresh()) }
+                refreshSessions = {
+                    startSessionRefresh()
+                    sessionDelegate.onIntent(SessionIntent.Refresh())
+                }
             ),
             onCheckForUpdates = onCheckForUpdates,
             onShowOnboarding = onShowOnboarding,

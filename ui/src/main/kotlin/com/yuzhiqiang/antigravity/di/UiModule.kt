@@ -1,7 +1,5 @@
 package com.yuzhiqiang.antigravity.di
 
-import com.yuzhiqiang.antigravity.core.lifecycle.AppCloseable
-import com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle
 import com.yuzhiqiang.antigravity.ui.presentation.*
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
@@ -14,30 +12,6 @@ val uiModule = module {
     single {
         UiNotificationCenter().also { center ->
             UiEventBus.initialize(center)
-        }
-    }
-    single {
-        AppRuntime(
-            configStore = get(),
-            accountStore = get(),
-            googleAuthService = get(),
-            accountPoolManager = get(),
-            proxyServer = get(),
-            quotaPoller = get(),
-            accountQuotaRuntime = get(),
-            hostActiveState = get(),
-            usageService = get(),
-            usageRuntime = get(),
-            sessionRepository = get(),
-            activityRepository = get(),
-            activityService = get(),
-            updateService = get()
-        ).also { runtime ->
-            AppLifecycle.register(
-                AppCloseable.of("AppRuntime", priority = 100) {
-                    runtime.closeAndJoin()
-                }
-            )
         }
     }
     viewModel {

@@ -49,7 +49,7 @@ class AccountViewModel(
         tokenRenewalManager = runtime.tokenRenewalManager,
         quotaPoller = runtime.quotaPoller,
         accountDelegate = runtime.accountDelegate,
-        sessionRepository = runtime.sessionRepository,
+        sessionRepository = runtime.sessionService,
         runtime = runtime
     )
 

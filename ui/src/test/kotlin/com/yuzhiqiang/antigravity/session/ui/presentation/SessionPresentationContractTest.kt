@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.session.ui.presentation
 
+import com.yuzhiqiang.antigravity.contracts.app.session.SessionRefreshState
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
 import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
@@ -110,7 +111,106 @@ class SessionPresentationContractTest {
         }
     }
 
+    @Test
+    fun constructionDoesNotScanAndIntervalIsApplicationState() = runBlocking {
+        withPage { service, page, _ ->
+            assertNull(service.lastForce)
+            page.onIntent(SessionIntent.SetAutoRefreshInterval(30))
+            assertEquals(30, service.autoRefreshInterval.value)
+            assertEquals(30, page.uiState.value.autoRefreshIntervalSeconds)
+            service.setAutoRefreshInterval(-1)
+            assertEquals(0, page.uiState.value.autoRefreshIntervalSeconds)
+            assertNull(service.lastForce)
+        }
+    }
+
+    @Test
+    fun backgroundCompletionUpdatesWorkspaceAndActiveDetailWithoutAnotherScan() = runBlocking {
+        withPage { service, page, _ ->
+            page.onIntent(SessionIntent.SelectSession("session"))
+            assertEquals(1, page.uiState.value.activeSessionDetail?.summary?.stepCount)
+            service.sessionsFlow.value = service.sessionsFlow.value.map {
+                it.copy(stepCount = 2, updatedAtEpochMillis = 2, workspacePath = "/new")
+            }
+            service.movedPath = "/new"
+            service.backgroundRefresh.value = SessionRefreshState(1)
+            val state = withTimeout(3000) {
+                page.uiState.first { it.activeSessionDetail?.summary?.stepCount == 2 && it.availableWorkspaces == listOf("/new") }
+            }
+            assertFalse(state.isScanning)
+            assertNull(service.lastForce)
+        }
+    }
+
+    @Test
+    fun backgroundCompletionDoesNotCancelOrOverwriteManualRefresh() = runBlocking {
+        withPage { service, page, _ ->
+            val release = CompletableDeferred<Unit>()
+            service.sync = { release.await(); Result.failure(IllegalStateException("manual failed")) }
+            page.onIntent(SessionIntent.Refresh(true))
+            assertTrue(page.uiState.value.isScanning)
+            service.backgroundRefresh.value = SessionRefreshState(1, "background failed")
+            assertTrue(page.uiState.value.isScanning)
+            assertNull(page.uiState.value.errorMessage)
+            release.complete(Unit)
+            val failed = withTimeout(3000) { page.uiState.first { !it.isScanning } }
+            assertEquals("manual failed", failed.errorMessage)
+            service.backgroundRefresh.value = SessionRefreshState(2)
+            withTimeout(3000) { page.uiState.first { it.errorMessage == null } }
+        }
+    }
+
+    @Test
+    fun delayedBackgroundPresentationCannotOverwriteNewerManualResult() = runBlocking {
+        withPage { service, page, _ ->
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            service.workspaces = { entered.complete(Unit); release.await(); listOf("/old") }
+            service.backgroundRefresh.value = SessionRefreshState(1, "old failure")
+            withTimeout(3000) { entered.await() }
+            service.workspaces = { listOf("/new") }
+            page.onIntent(SessionIntent.Refresh())
+            withTimeout(3000) { page.uiState.first { it.availableWorkspaces == listOf("/new") } }
+            release.complete(Unit)
+            yield()
+            assertEquals(listOf("/new"), page.uiState.value.availableWorkspaces)
+            assertNull(page.uiState.value.errorMessage)
+            assertFalse(page.uiState.value.isScanning)
+        }
+    }
+
+    @Test
+    fun backgroundPresentationFailureDoesNotStopFollowingCompletions() = runBlocking {
+        withPage { service, page, _ ->
+            service.workspaces = { error("read failed") }
+            service.backgroundRefresh.value = SessionRefreshState(1)
+            withTimeout(3000) { page.uiState.first { it.errorMessage == "read failed" } }
+            service.workspaces = { listOf("/recovered") }
+            service.backgroundRefresh.value = SessionRefreshState(2)
+            val state = withTimeout(3000) { page.uiState.first { it.availableWorkspaces == listOf("/recovered") } }
+            assertNull(state.errorMessage)
+            assertNull(service.lastForce)
+        }
+    }
+
+    @Test
+    fun manualExceptionAndCancellationAlwaysClearScanning() = runBlocking {
+        withPage { service, page, _ ->
+            service.sync = { error("scan failed") }
+            page.onIntent(SessionIntent.Refresh())
+            assertFalse(page.uiState.value.isScanning)
+            assertEquals("scan failed", page.uiState.value.errorMessage)
+            service.sync = { Result.failure(CancellationException("cancelled")) }
+            page.onIntent(SessionIntent.Refresh())
+            assertFalse(page.uiState.value.isScanning)
+            assertNull(page.uiState.value.errorMessage)
+        }
+    }
+
     private class FakeSessionService : SessionService {
+        override val autoRefreshInterval = MutableStateFlow(60)
+        override val backgroundRefresh = MutableStateFlow(SessionRefreshState())
+        override fun setAutoRefreshInterval(seconds: Int) { autoRefreshInterval.value = seconds.coerceAtLeast(0) }
         override val config = MutableStateFlow(AppConfig())
         override val accounts = MutableStateFlow<List<AccountInfo>>(emptyList())
         override val officialModels = MutableStateFlow<List<OfficialCatalogModel>>(emptyList())
@@ -119,6 +219,8 @@ class SessionPresentationContractTest {
             workspacePath = "/work", workspaceName = "work", stepCount = 1,
             updatedAtEpochMillis = 1, createdAtEpochMillis = 1
         )))
+        var sync: suspend () -> Result<Int> = { Result.success(sessionsFlow.value.size) }
+        var workspaces: suspend () -> List<String> = { listOfNotNull(movedPath ?: "/work") }
         var lastForce: Boolean? = null
         var movedPath: String? = null
         var renameCalls = 0
@@ -129,9 +231,9 @@ class SessionPresentationContractTest {
         override suspend fun updateAiTitleModel(model: String) { config.value = config.value.copy(aiTitleModel = model) }
         override suspend fun syncSessions(force: Boolean): Result<Int> {
             lastForce = force
-            return Result.success(sessionsFlow.value.size)
+            return sync()
         }
-        override suspend fun getAvailableWorkspaces() = listOfNotNull(movedPath ?: "/work")
+        override suspend fun getAvailableWorkspaces() = workspaces()
         override suspend fun getSessionDetail(sessionId: String) = Result.success(
             SessionDetail(sessionsFlow.value.single { it.id == sessionId }, emptyList())
         )

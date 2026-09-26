@@ -2,7 +2,7 @@ package com.yuzhiqiang.antigravity.session.ui.presentation
 
 import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
 import com.yuzhiqiang.antigravity.session.domain.model.*
-import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
+import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.util.concurrent.atomic.AtomicInteger
@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class SessionDelegate(
     private val scope: CoroutineScope,
-    private val sessionRepository: SessionRepository,
+    private val sessionService: SessionService,
     private val dispatchers: AppDispatchers
 ) {
     private val _uiState = MutableStateFlow(SessionUiState())
@@ -21,21 +21,40 @@ class SessionDelegate(
 
     private var detailLoadingJob: Job? = null
     private var refreshJob: Job? = null
-    private var autoRefreshJob: Job? = null
     private val refreshSequence = AtomicInteger(0)
+    private val refreshLock = Any()
     private val sessionGeneration = AtomicInteger(0)
     private val searchQueryFlow = MutableStateFlow("")
 
     private val batchCoordinator = SessionBatchActionCoordinator(
-        scope, sessionRepository, dispatchers, _uiState,
+        scope, sessionService, dispatchers, _uiState,
         onClearSelection = { clearSelection() },
         onSelectSession = { selectSession(it) }
     )
 
     init {
-        startAutoRefresh(_uiState.value.autoRefreshIntervalSeconds)
         scope.launch(dispatchers.default) {
-            sessionRepository.sessionsFlow.collect { rawSessions ->
+            sessionService.autoRefreshInterval.collect { seconds ->
+                _uiState.update { it.copy(autoRefreshIntervalSeconds = seconds) }
+            }
+        }
+        scope.launch(dispatchers.io) {
+            sessionService.backgroundRefresh.collectLatest { completion ->
+                if (completion.revision == 0L) return@collectLatest
+                val currentSeq = synchronized(refreshLock) {
+                    if (_uiState.value.isScanning) null else refreshSequence.incrementAndGet()
+                } ?: return@collectLatest
+                try {
+                    completeRefresh(completion.errorMessage, isSilent = true, currentSeq)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    _uiState.update { if (currentSeq == refreshSequence.get()) it.copy(errorMessage = error.message) else it }
+                }
+            }
+        }
+        scope.launch(dispatchers.default) {
+            sessionService.sessionsFlow.collect { rawSessions ->
                 _uiState.update { SessionFilterAndSorter.updateWithSessions(it, rawSessions) }
             }
         }
@@ -50,8 +69,8 @@ class SessionDelegate(
     fun onIntent(intent: SessionIntent) {
         if (batchCoordinator.handleIntent(intent)) return
         when (intent) {
-            is SessionIntent.Refresh -> refresh(intent.force, isSilent = false)
-            is SessionIntent.SetAutoRefreshInterval -> setAutoRefreshInterval(intent.seconds)
+            is SessionIntent.Refresh -> refresh(intent.force)
+            is SessionIntent.SetAutoRefreshInterval -> sessionService.setAutoRefreshInterval(intent.seconds)
             is SessionIntent.SwitchSourceTab -> switchSourceTab(intent.sourceType)
             is SessionIntent.SetWorkspaceFilter -> setWorkspaceFilter(intent.workspacePath)
             is SessionIntent.ToggleGroupByPath -> toggleGroupByPath()
@@ -72,44 +91,44 @@ class SessionDelegate(
         }
     }
 
-    private fun startAutoRefresh(seconds: Int) {
-        autoRefreshJob?.cancel()
-        if (seconds <= 0) return
-        autoRefreshJob = scope.launch(dispatchers.io) {
-            while (isActive) {
-                delay(seconds * 1000L)
-                refresh(force = false, isSilent = true)
+    private fun refresh(force: Boolean) {
+        val currentSeq = synchronized(refreshLock) {
+            refreshSequence.incrementAndGet().also {
+                _uiState.update { it.copy(isScanning = true, errorMessage = null) }
+            }
+        }
+        refreshJob?.cancel()
+
+        refreshJob = scope.launch(dispatchers.io) {
+            try {
+                val syncResult = sessionService.syncSessions(force)
+                (syncResult.exceptionOrNull() as? CancellationException)?.let { throw it }
+                completeRefresh(syncResult.exceptionOrNull()?.message, isSilent = false, currentSeq)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { if (currentSeq == refreshSequence.get()) it.copy(errorMessage = error.message) else it }
+            } finally {
+                _uiState.update { if (currentSeq == refreshSequence.get()) it.copy(isScanning = false) else it }
             }
         }
     }
 
-    private fun setAutoRefreshInterval(seconds: Int) {
-        val safeSeconds = seconds.coerceAtLeast(0)
-        _uiState.update { it.copy(autoRefreshIntervalSeconds = safeSeconds) }
-        startAutoRefresh(safeSeconds)
-    }
-
-    private fun refresh(force: Boolean, isSilent: Boolean = false) {
-        refreshJob?.cancel()
-        val currentSeq = refreshSequence.incrementAndGet()
-        if (!isSilent) _uiState.update { it.copy(isScanning = true, errorMessage = null) }
-
-        refreshJob = scope.launch(dispatchers.io) {
-            val syncResult = sessionRepository.syncSessions(force)
-            val workspaces = if (currentSeq == refreshSequence.get() && isActive) sessionRepository.getAvailableWorkspaces() else return@launch
-            val syncedSessions = if (currentSeq == refreshSequence.get() && isActive) sessionRepository.sessionsFlow.first() else return@launch
-
-            syncActiveDetailIfChanged(syncedSessions, currentSeq)
-
-            if (currentSeq != refreshSequence.get() || !isActive) return@launch
-            _uiState.update { state ->
-                state.copy(
-                    isScanning = if (isSilent) state.isScanning else false,
-                    currentTimeEpochMillis = if (isSilent) state.currentTimeEpochMillis else System.currentTimeMillis(),
-                    availableWorkspaces = workspaces,
-                    errorMessage = syncResult.exceptionOrNull()?.message
-                )
-            }
+    private suspend fun completeRefresh(errorMessage: String?, isSilent: Boolean, currentSeq: Int) {
+        if (currentSeq != refreshSequence.get()) return
+        currentCoroutineContext().ensureActive()
+        val workspaces = sessionService.getAvailableWorkspaces()
+        val syncedSessions = sessionService.sessionsFlow.first()
+        if (currentSeq != refreshSequence.get()) return
+        currentCoroutineContext().ensureActive()
+        syncActiveDetailIfChanged(syncedSessions, currentSeq)
+        currentCoroutineContext().ensureActive()
+        _uiState.update { state ->
+            if (currentSeq != refreshSequence.get()) state else state.copy(
+                currentTimeEpochMillis = if (isSilent) state.currentTimeEpochMillis else System.currentTimeMillis(),
+                availableWorkspaces = workspaces,
+                errorMessage = errorMessage
+            )
         }
     }
 
@@ -122,10 +141,10 @@ class SessionDelegate(
             (updatedSummary.updatedAtEpochMillis == currentDetail.summary.updatedAtEpochMillis && updatedSummary.stepCount == currentDetail.summary.stepCount)
         ) return
 
-        sessionRepository.getSessionDetail(currentActiveId).onSuccess { freshDetail ->
+        sessionService.getSessionDetail(currentActiveId).onSuccess { freshDetail ->
             if (currentSeq == refreshSequence.get() && currentGen == sessionGeneration.get()) {
                 _uiState.update { state ->
-                    if (state.activeSession?.id == currentActiveId) {
+                    if (currentSeq == refreshSequence.get() && currentGen == sessionGeneration.get() && state.activeSession?.id == currentActiveId) {
                         state.copy(
                             activeSessionDetail = SessionFilterAndSorter.withLatestMetadata(freshDetail, state.activeSession),
                             hasMoreMessages = freshDetail.hasMoreSteps,
@@ -187,7 +206,7 @@ class SessionDelegate(
         detailLoadingJob = scope.launch(dispatchers.io) {
             try {
                 if (currentGen != sessionGeneration.get() || !isActive) return@launch
-                val result = sessionRepository.getSessionDetail(sessionId)
+                val result = sessionService.getSessionDetail(sessionId)
                 if (currentGen != sessionGeneration.get() || !isActive) return@launch
 
                 result.onSuccess { detail ->
@@ -219,7 +238,7 @@ class SessionDelegate(
         _uiState.update { it.copy(isLoadingMoreMessages = true) }
         scope.launch(dispatchers.io) {
             val offset = active.messages.size
-            val paged = sessionRepository.loadMessagesPaged(active.summary.id, offset, limit).getOrDefault(emptyList())
+            val paged = sessionService.loadMessagesPaged(active.summary.id, offset, limit).getOrDefault(emptyList())
             _uiState.update { state ->
                 val cur = state.activeSessionDetail
                 if (currentGen != sessionGeneration.get() || cur?.summary?.id != active.summary.id || cur.messages !== active.messages) state

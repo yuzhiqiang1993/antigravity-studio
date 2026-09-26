@@ -62,7 +62,10 @@ class AppRuntimeTest {
             hostActiveState = hostActiveState,
             usageService = FakeUsageService(),
             usageRuntime = usageRuntime,
-            sessionRepository = SessionRepositoryImpl(DefaultAppDispatchers(), customUserHome = root),
+            sessionService = com.yuzhiqiang.antigravity.session.SessionServiceStub(
+                SessionRepositoryImpl(DefaultAppDispatchers(), customUserHome = root)
+            ),
+            startSessionRefresh = { fail("UI wiring tests must not start session scanning") },
             activityRepository = activityRepo,
             activityService = com.yuzhiqiang.antigravity.services.activity.DefaultActivityService(
                 activityRepo, config, kotlinx.coroutines.flow.MutableStateFlow(emptyList())
@@ -96,10 +99,7 @@ class AppRuntimeTest {
             val usage = UsageViewModel(runtime.usageDelegate)
             val activity = ActivityViewModel(runtime.activityService, runtime.scope, runtime.activityDelegate)
             val sessions = SessionViewModel(
-                com.yuzhiqiang.antigravity.services.session.DefaultSessionService(
-                    runtime.sessionRepository, runtime.configStore, runtime.accountStore.accountsState,
-                    kotlinx.coroutines.flow.MutableStateFlow(emptyList())
-                ),
+                runtime.sessionService,
                 delegate = runtime.sessionDelegate
             )
             assertSame(runtime.accountDelegate, account.accountDelegate)

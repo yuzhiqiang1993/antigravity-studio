@@ -26,7 +26,7 @@ class SessionViewModel(
 
     private val delegate = delegate ?: SessionDelegate(
         scope = scope ?: viewModelScope,
-        sessionRepository = sessionService,
+        sessionService = sessionService,
         dispatchers = dispatchers
     )
 

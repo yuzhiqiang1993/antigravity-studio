@@ -1,0 +1,37 @@
+package com.yuzhiqiang.antigravity.studio
+
+import com.yuzhiqiang.antigravity.core.lifecycle.AppCloseable
+import com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle
+import com.yuzhiqiang.antigravity.services.session.SessionRefreshRuntime
+import com.yuzhiqiang.antigravity.ui.presentation.AppRuntime
+import org.koin.dsl.module
+
+/** Desktop is the composition root for engine capabilities and shared presentation state. */
+val desktopRuntimeModule = module {
+    single {
+        val sessionRefreshRuntime = get<SessionRefreshRuntime>()
+        AppRuntime(
+            configStore = get(),
+            accountStore = get(),
+            googleAuthService = get(),
+            accountPoolManager = get(),
+            proxyServer = get(),
+            quotaPoller = get(),
+            accountQuotaRuntime = get(),
+            hostActiveState = get(),
+            usageService = get(),
+            usageRuntime = get(),
+            sessionService = get(),
+            startSessionRefresh = sessionRefreshRuntime::start,
+            activityRepository = get(),
+            activityService = get(),
+            updateService = get()
+        ).also { runtime ->
+            AppLifecycle.register(
+                AppCloseable.of("AppRuntime", priority = 100) {
+                    runtime.closeAndJoin()
+                }
+            )
+        }
+    }
+}

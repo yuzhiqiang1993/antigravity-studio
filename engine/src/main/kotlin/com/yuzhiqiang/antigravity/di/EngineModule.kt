@@ -33,6 +33,7 @@ import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
+import com.yuzhiqiang.antigravity.services.session.SessionRefreshRuntime
 import com.yuzhiqiang.antigravity.services.session.DefaultSessionService
 import com.yuzhiqiang.antigravity.contracts.app.usage.UsageService
 import com.yuzhiqiang.antigravity.services.usage.DefaultUsageService
@@ -239,8 +240,19 @@ val engineModule = module {
             applyPricingSource = { pricing.setCustomPricingSource(it) }
         )
     }
+    single {
+        val repository = get<SessionRepository>()
+        SessionRefreshRuntime(
+            syncSessions = { repository.syncSessions(false) },
+            dispatcher = get<AppDispatchers>().io
+        ).also { runtime ->
+            AppLifecycle.register(AppCloseable.of("SessionRefreshRuntime", priority = 79) {
+                runtime.closeAndJoin()
+            })
+        }
+    }
     single<SessionService> {
-        DefaultSessionService(get(), get(), get<AccountStore>().accountsState, OfficialCatalogProbe.officialModelsFlow)
+        DefaultSessionService(get(), get(), get(), get<AccountStore>().accountsState, OfficialCatalogProbe.officialModelsFlow)
     }
 }
 

@@ -11,5 +11,12 @@ interface SessionService : SessionRepository {
     val accounts: StateFlow<List<AccountInfo>>
     val officialModels: StateFlow<List<OfficialCatalogModel>>
 
+    val autoRefreshInterval: StateFlow<Int>
+    val backgroundRefresh: StateFlow<SessionRefreshState>
+    fun setAutoRefreshInterval(seconds: Int)
+
     suspend fun updateAiTitleModel(model: String)
 }
+
+/** A revision distinguishes consecutive scans even when their outcome is identical. */
+data class SessionRefreshState(val revision: Long = 0, val errorMessage: String? = null)

@@ -150,7 +150,7 @@ fun main() {
     configureDesktopSystemProperties()
 
     startKoin {
-        modules(coreDatabaseModule, engineModule, uiModule)
+        modules(coreDatabaseModule, engineModule, desktopRuntimeModule, uiModule)
     }
     com.yuzhiqiang.antigravity.di.registerDefaultAppCloseables()
 

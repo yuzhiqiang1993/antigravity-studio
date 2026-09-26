@@ -54,9 +54,14 @@ class SessionServiceBoundaryTest {
         val repository = SessionRepositoryImpl(DefaultAppDispatchers(), customUserHome = root)
         val accounts = MutableStateFlow<List<AccountInfo>>(emptyList())
         val models = MutableStateFlow<List<OfficialCatalogModel>>(emptyList())
-        val service = DefaultSessionService(repository, config, accounts, models)
+        val runtime = SessionRefreshRuntime(syncSessions = { fail("Wiring must not scan") })
+        val service = DefaultSessionService(repository, config, runtime, accounts, models)
         try {
             assertSame(repository.sessionsFlow, service.sessionsFlow)
+            assertSame(runtime.autoRefreshInterval, service.autoRefreshInterval)
+            assertSame(runtime.backgroundRefresh, service.backgroundRefresh)
+            service.setAutoRefreshInterval(0)
+            assertEquals(0, runtime.autoRefreshInterval.value)
             assertSame(config.configState, service.config)
             assertSame(accounts, service.accounts)
             assertSame(models, service.officialModels)
@@ -68,6 +73,7 @@ class SessionServiceBoundaryTest {
             assertFailsWith<Exception> { service.updateAiTitleModel("not-persisted") }
             assertEquals("test-model", service.config.value.aiTitleModel)
         } finally {
+            runtime.closeAndJoin()
             root.deleteRecursively()
         }
     }

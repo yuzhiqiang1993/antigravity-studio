@@ -48,7 +48,7 @@ class SessionDelegateTest {
         try {
             val delegate = SessionDelegate(
                 scope = testScope,
-                sessionRepository = repository,
+                sessionService = SessionServiceStub(repository),
                 dispatchers = DefaultAppDispatchers()
             )
 
@@ -105,7 +105,7 @@ class SessionDelegateTest {
         try {
             val delegate = SessionDelegate(
                 scope = testScope,
-                sessionRepository = repository,
+                sessionService = SessionServiceStub(repository),
                 dispatchers = DefaultAppDispatchers()
             )
             delegate.uiState.first { it.sessions.size >= 2 }
@@ -163,7 +163,7 @@ class SessionDelegateTest {
         try {
             val delegate = SessionDelegate(
                 scope = testScope,
-                sessionRepository = repository,
+                sessionService = SessionServiceStub(repository),
                 dispatchers = DefaultAppDispatchers()
             )
             delegate.uiState.first { it.sessions.any { s -> s.id == id1 } }
@@ -224,7 +224,7 @@ class SessionDelegateTest {
         try {
             val delegate = SessionDelegate(
                 scope = testScope,
-                sessionRepository = repository,
+                sessionService = SessionServiceStub(repository),
                 dispatchers = DefaultAppDispatchers()
             )
 
@@ -259,7 +259,7 @@ class SessionDelegateTest {
         try {
             val delegate = SessionDelegate(
                 scope = testScope,
-                sessionRepository = repository,
+                sessionService = SessionServiceStub(repository),
                 dispatchers = DefaultAppDispatchers()
             )
             delegate.onIntent(SessionIntent.SearchQueryChanged("hello"))
@@ -299,7 +299,7 @@ class SessionDelegateTest {
             try {
                 val delegate = SessionDelegate(
                     scope = testScope,
-                    sessionRepository = repository,
+                    sessionService = SessionServiceStub(repository),
                     dispatchers = DefaultAppDispatchers()
                 )
                 delegate.uiState.first { it.sessions.any { s -> s.id == sessionId } }
@@ -355,7 +355,7 @@ class SessionDelegateTest {
         try {
             val delegate = SessionDelegate(
                 scope = testScope,
-                sessionRepository = repository,
+                sessionService = SessionServiceStub(repository),
                 dispatchers = DefaultAppDispatchers()
             )
             delegate.uiState.first { it.sessions.size >= 2 }
