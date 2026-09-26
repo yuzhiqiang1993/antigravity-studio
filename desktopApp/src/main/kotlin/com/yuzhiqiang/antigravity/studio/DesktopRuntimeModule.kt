@@ -20,6 +20,7 @@ val desktopRuntimeModule = module {
             accountQuotaRuntime = get(),
             hostAccountService = get(),
             hostObservationService = get(),
+            claudeScreeningService = get(),
             usageService = get(),
             usageRuntime = get(),
             sessionService = get(),

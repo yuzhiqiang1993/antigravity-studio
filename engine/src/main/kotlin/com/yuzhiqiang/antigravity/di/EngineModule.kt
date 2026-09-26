@@ -150,6 +150,15 @@ val engineModule = module {
             }
         )
     }
+    single<com.yuzhiqiang.antigravity.contracts.app.account.ClaudeScreening> {
+        com.yuzhiqiang.antigravity.services.account.ClaudeScreeningService(
+            accountStore = get(), googleAuthService = get(), dispatcher = get<AppDispatchers>().io
+        ).also { service ->
+            AppLifecycle.register(AppCloseable.of("ClaudeScreening", priority = 84) {
+                service.closeAndJoin()
+            })
+        }
+    }
     single<HostObservationService> {
         val accounts = get<HostAccountService>()
         val poller = get<QuotaPoller>()

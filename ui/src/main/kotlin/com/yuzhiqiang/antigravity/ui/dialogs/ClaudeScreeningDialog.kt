@@ -28,10 +28,9 @@ import androidx.compose.ui.window.Dialog
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.i18n.currentStrings
-import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
-import com.yuzhiqiang.antigravity.services.account.AccountClaudeScreeningState
-import com.yuzhiqiang.antigravity.services.account.ClaudeScreeningService
-import com.yuzhiqiang.antigravity.services.account.ClaudeScreeningStatus
+import com.yuzhiqiang.antigravity.domain.model.account.AccountClaudeScreeningState
+import com.yuzhiqiang.antigravity.domain.model.account.ClaudeModelCatalog
+import com.yuzhiqiang.antigravity.domain.model.account.ClaudeScreeningStatus
 import com.yuzhiqiang.antigravity.ui.components.*
 import com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.ModelViewModel
@@ -55,13 +54,14 @@ fun ClaudeScreeningDialog(
     val scope = rememberCoroutineScope()
     val progress by accountViewModel.claudeScreeningService.progress.collectAsState()
     val officialModels by modelViewModel.officialModels.collectAsState()
-    val probeModels by OfficialCatalogProbe.officialModelsFlow.collectAsState()
+    val probeModels by accountViewModel.claudeScreeningService.catalogUpdates.collectAsState()
     val isFetchingOfficialModels by modelViewModel.isFetchingOfficialModels.collectAsState()
     val officialModelsError by modelViewModel.officialModelsError.collectAsState()
 
     val availableClaudeModels = remember(officialModels, probeModels) {
-        val combined = officialModels.ifEmpty { probeModels }.ifEmpty { OfficialCatalogProbe.lastParsedModels }
-        ClaudeScreeningService.extractClaudeModels(combined)
+        val combined = officialModels.ifEmpty { probeModels }
+        if (combined.isEmpty()) accountViewModel.claudeScreeningService.getAvailableClaudeModels()
+        else ClaudeModelCatalog.extractClaudeModels(combined)
     }
 
     var testRounds by remember { mutableStateOf(3) }

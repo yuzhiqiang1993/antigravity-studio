@@ -38,6 +38,7 @@ class AppRuntime(
     val accountQuotaRuntime: AccountQuotaRuntime,
     val hostAccountService: HostAccountService,
     val hostObservationService: HostObservationService,
+    val claudeScreeningService: com.yuzhiqiang.antigravity.contracts.app.account.ClaudeScreening,
     val usageService: UsageService,
     val usageRuntime: UsageRuntime,
     val sessionService: SessionService,
@@ -77,11 +78,6 @@ class AppRuntime(
 
     private val _isAccountSwitching = MutableStateFlow(false)
     val isAccountSwitching: StateFlow<Boolean> = _isAccountSwitching.asStateFlow()
-
-
-    val claudeScreeningService by lazy {
-        com.yuzhiqiang.antigravity.services.account.ClaudeScreeningService(accountStore, googleAuthService)
-    }
 
     private val _isOAuthAuthorizing = MutableStateFlow(false)
 

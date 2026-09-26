@@ -2,8 +2,9 @@ package com.yuzhiqiang.antigravity.services.account
 
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
-import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
-import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
+import com.yuzhiqiang.antigravity.contracts.app.account.ClaudeScreening
+import com.yuzhiqiang.antigravity.domain.model.account.*
+import com.yuzhiqiang.antigravity.domain.model.account.ClaudeModelCatalog.extractClaudeModels
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.network.AccountHttpClientRegistry
 import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
@@ -22,40 +23,6 @@ import java.util.concurrent.ConcurrentHashMap
 /** 429 限流导致的测试失败，不代表账号无 Claude 权限 */
 internal class RateLimitedException(message: String) : IllegalStateException(message)
 
-enum class ClaudeScreeningStatus {
-    PENDING,
-    TESTING,
-    SUCCESS,
-    FAILED
-}
-
-data class ClaudeModelOption(
-    val id: String,
-    val displayName: String,
-    val candidateIds: List<String> = listOf(id)
-)
-
-data class AccountClaudeScreeningState(
-    val accountId: String,
-    val email: String,
-    val status: ClaudeScreeningStatus = ClaudeScreeningStatus.PENDING,
-    val currentAttempt: Int = 0,
-    val totalAttempts: Int = 3,
-    val message: String = "",
-    val isSelected: Boolean = true,
-    val isRateLimited: Boolean = false,
-    val assignedStatus: ClaudeStatus = ClaudeStatus.UNTESTED
-)
-
-data class ClaudeScreeningProgress(
-    val isRunning: Boolean = false,
-    val totalCount: Int = 0,
-    val finishedCount: Int = 0,
-    val successCount: Int = 0,
-    val failedCount: Int = 0,
-    val states: Map<String, AccountClaudeScreeningState> = emptyMap()
-)
-
 fun interface ClaudeTestExecutor {
     suspend fun executeRound(
         account: AccountInfo,
@@ -69,69 +36,22 @@ fun interface ClaudeTestExecutor {
 
 class ClaudeScreeningService(
     private val accountStore: AccountStore,
-    private val googleAuthService: GoogleAuthService = GoogleAuthService(),
+    private val googleAuthService: GoogleAuthService,
     private val testExecutor: ClaudeTestExecutor? = null,
-    private val officialModelsFlow: StateFlow<List<OfficialCatalogModel>> = OfficialCatalogProbe.officialModelsFlow
-) {
+    private val officialModelsFlow: StateFlow<List<OfficialCatalogModel>> = OfficialCatalogProbe.officialModelsFlow,
+    private val projectIdResolver: (suspend (AccountInfo, String) -> String)? = null,
+    private val fetchCatalog: (suspend (AccountInfo) -> Result<List<OfficialCatalogModel>>)? = null,
+    dispatcher: CoroutineDispatcher = Dispatchers.IO
+) : ClaudeScreening {
+    private val runtimeJob = SupervisorJob()
+    private val scope = CoroutineScope(runtimeJob + dispatcher)
+    private var generation = 0L
+    override val catalogUpdates get() = officialModelsFlow
     companion object {
         private const val TAG = "ClaudeScreeningService"
         private const val DEFAULT_PROJECT_ID = "aicode-consumers"
         private const val USER_AGENT = "Antigravity/4.1.29 Chrome/132.0.6834.160 Electron/39.2.3"
         private const val CLIENT_HEADER = "antigravity-cockpit"
-
-        /**
-         * 判断指定官方目录模型是否属于 Claude 族
-         */
-        fun isClaudeModel(model: OfficialCatalogModel): Boolean {
-            val vendor = model.providerVendor.orEmpty()
-            val apiProvider = model.catalogApiProvider.orEmpty()
-            if (vendor.contains("anthropic", ignoreCase = true) || apiProvider.contains("anthropic", ignoreCase = true)) {
-                return true
-            }
-
-            val claudeKeywords = listOf("claude", "sonnet", "opus", "haiku")
-            fun String?.matchesClaude(): Boolean = this != null && claudeKeywords.any { this.contains(it, ignoreCase = true) }
-
-            return model.catalogModelId.matchesClaude() ||
-                    model.displayName.matchesClaude() ||
-                    model.canonicalModelId.matchesClaude() ||
-                    model.providerModelId.matchesClaude() ||
-                    model.baseModelId.matchesClaude() ||
-                    model.runtimeModelId.matchesClaude() ||
-                    model.tags?.title.matchesClaude() ||
-                    model.tags?.description.matchesClaude()
-        }
-
-        /**
-         * 从官方模型探针拉取的模型全集中，动态提取属于 Claude 族的官方模型列表
-         */
-        fun extractClaudeModels(models: List<OfficialCatalogModel>): List<ClaudeModelOption> {
-            if (models.isEmpty()) return emptyList()
-
-            val claudeModels = models.filter { isClaudeModel(it) }
-            val nonDeprecated = claudeModels.filterNot { it.isDeprecated }
-            val targetModels = if (nonDeprecated.isNotEmpty()) nonDeprecated else claudeModels
-
-            val sorted = targetModels.sortedWith(
-                compareBy<OfficialCatalogModel> { it.agentSortOrder ?: Long.MAX_VALUE }
-                    .thenBy { it.catalogModelId }
-            )
-
-            return sorted.map { model ->
-                val candidateIds = buildList {
-                    add(model.catalogModelId)
-                    model.runtimeModelId?.takeIf { it.isNotBlank() }?.let { add(it) }
-                    model.canonicalModelId?.takeIf { it.isNotBlank() }?.let { add(it) }
-                    model.providerModelId?.takeIf { it.isNotBlank() }?.let { add(it) }
-                }.map { it.trim() }.distinct()
-
-                ClaudeModelOption(
-                    id = model.catalogModelId,
-                    displayName = model.displayName.ifBlank { model.catalogModelId },
-                    candidateIds = candidateIds.ifEmpty { listOf(model.catalogModelId) }
-                )
-            }.distinctBy { it.id }
-        }
 
         fun getEndpoints(): List<String> {
             val envUrl = System.getenv("ANTIGRAVITY_CLOUD_CODE_URL")?.trim()?.trimEnd('/')
@@ -155,14 +75,14 @@ class ClaudeScreeningService(
     }
 
     private val _progress = MutableStateFlow(ClaudeScreeningProgress())
-    val progress: StateFlow<ClaudeScreeningProgress> = _progress.asStateFlow()
+    override val progress: StateFlow<ClaudeScreeningProgress> = _progress.asStateFlow()
 
     private var screeningJob: Job? = null
 
     /**
      * 获取当前可用的官方 Claude 族模型列表
      */
-    fun getAvailableClaudeModels(): List<ClaudeModelOption> {
+    override fun getAvailableClaudeModels(): List<ClaudeModelOption> {
         val models = officialModelsFlow.value.ifEmpty {
             if (officialModelsFlow === OfficialCatalogProbe.officialModelsFlow) {
                 OfficialCatalogProbe.lastParsedModels
@@ -177,7 +97,7 @@ class ClaudeScreeningService(
      * 主动通过官方账号请求并同步最新官方 Claude 族模型
      * 若未指定账号且首选账号未返回 Claude 模型，自动轮询本地所有已录入账号以发现 Claude 官方授权
      */
-    suspend fun fetchOfficialClaudeModels(account: AccountInfo? = null): Result<List<ClaudeModelOption>> {
+    override suspend fun fetchOfficialClaudeModels(account: AccountInfo?): Result<List<ClaudeModelOption>> {
         val allAccounts = accountStore.currentAccounts()
         if (allAccounts.isEmpty()) {
             return Result.failure(IllegalStateException("无可用账号拉取官方模型"))
@@ -195,12 +115,14 @@ class ClaudeScreeningService(
 
         var lastFailure: Throwable? = null
         for (candidateAccount in accountsToTry) {
-            val result = OfficialCatalogProbe.fetchOfficialModels(
+            val result = fetchCatalog?.invoke(candidateAccount) ?: OfficialCatalogProbe.fetchOfficialModels(
                 account = candidateAccount,
                 tokenRefreshCallback = { refreshToken ->
                     googleAuthService.refreshAccessToken(refreshToken).map { it.accessToken }
                 }
             )
+            currentCoroutineContext().ensureActive()
+            (result.exceptionOrNull() as? CancellationException)?.let { throw it }
             if (result.isSuccess) {
                 val models = result.getOrThrow()
                 val claudeModels = extractClaudeModels(models)
@@ -224,10 +146,10 @@ class ClaudeScreeningService(
     /**
      * 初始化或重置筛查列表，保留已有人工选择状态
      */
-    fun prepareScreening(
+    override fun prepareScreening(
         accounts: List<AccountInfo>,
-        defaultRounds: Int = 3,
-        modelCount: Int = getAvailableClaudeModels().size.coerceAtLeast(1)
+        defaultRounds: Int,
+        modelCount: Int
     ) {
         if (_progress.value.isRunning) {
             AppLog.w(TAG) { "筛查正在进行中，忽略重新初始化请求以保护运行状态" }
@@ -258,7 +180,7 @@ class ClaudeScreeningService(
         )
     }
 
-    fun toggleAccountSelection(accountId: String, isSelected: Boolean) {
+    override fun toggleAccountSelection(accountId: String, isSelected: Boolean) {
         _progress.update { current ->
             val state = current.states[accountId] ?: return@update current
             val updatedStates = current.states + (accountId to state.copy(isSelected = isSelected))
@@ -269,7 +191,7 @@ class ClaudeScreeningService(
         }
     }
 
-    fun setAllSelected(selected: Boolean) {
+    override fun setAllSelected(selected: Boolean) {
         _progress.update { current ->
             val updatedStates = current.states.mapValues { it.value.copy(isSelected = selected) }
             current.copy(
@@ -282,15 +204,15 @@ class ClaudeScreeningService(
     /**
      * 开始批量筛查
      */
-    fun startScreening(
-        scope: CoroutineScope,
+    @Synchronized
+    override fun startScreening(
         accounts: List<AccountInfo>,
-        selectedModels: List<ClaudeModelOption> = getAvailableClaudeModels(),
-        rounds: Int = 3,
-        concurrency: Int = 2,
-        onComplete: ((successCount: Int, failedCount: Int) -> Unit)? = null
+        selectedModels: List<ClaudeModelOption>,
+        rounds: Int,
+        concurrency: Int,
+        onComplete: ((successCount: Int, failedCount: Int) -> Unit)?
     ): Job? {
-        if (_progress.value.isRunning) return null
+        if (!runtimeJob.isActive || _progress.value.isRunning) return null
         screeningJob?.cancel()
 
         val models = selectedModels.ifEmpty { getAvailableClaudeModels() }
@@ -298,6 +220,7 @@ class ClaudeScreeningService(
             AppLog.w(TAG) { "未获取到任何官方 Claude 族模型，无法开始筛查" }
             return null
         }
+        val runGeneration = ++generation
         val totalSteps = models.size * rounds
 
         val targetAccounts = accounts.filter { acc ->
@@ -314,106 +237,117 @@ class ClaudeScreeningService(
             )
         }
 
-        val job = scope.launch(Dispatchers.IO) {
-            try {
-                val successfulAccountIds = ConcurrentHashMap.newKeySet<String>()
-                val failedAccountIds = ConcurrentHashMap.newKeySet<String>()
-                val semaphore = kotlinx.coroutines.sync.Semaphore(concurrency)
+        val job = scope.launch {
+            val successfulAccountIds = ConcurrentHashMap.newKeySet<String>()
+            val failedAccountIds = ConcurrentHashMap.newKeySet<String>()
+            val semaphore = kotlinx.coroutines.sync.Semaphore(concurrency)
 
-                val jobs = targetAccounts.map { acc ->
-                    launch {
-                        semaphore.acquire()
-                        try {
+            val jobs = targetAccounts.map { acc ->
+                launch {
+                    semaphore.acquire()
+                    try {
+                        updateAccountState(acc.id) {
+                            it.copy(
+                                status = ClaudeScreeningStatus.TESTING,
+                                currentAttempt = 0,
+                                totalAttempts = totalSteps,
+                                message = "准备测试..."
+                            )
+                        }
+
+                        val result = testAccountClaude(
+                            account = acc,
+                            selectedModels = models,
+                            totalRounds = rounds
+                        ) { step, total, msg ->
                             updateAccountState(acc.id) {
                                 it.copy(
-                                    status = ClaudeScreeningStatus.TESTING,
-                                    currentAttempt = 0,
-                                    totalAttempts = totalSteps,
-                                    message = "准备测试..."
+                                    currentAttempt = step,
+                                    totalAttempts = total,
+                                    message = msg
                                 )
                             }
+                        }
 
-                            val result = testAccountClaude(
-                                account = acc,
-                                selectedModels = models,
-                                totalRounds = rounds
-                            ) { step, total, msg ->
-                                updateAccountState(acc.id) {
-                                    it.copy(
-                                        currentAttempt = step,
-                                        totalAttempts = total,
-                                        message = msg
-                                    )
-                                }
+                        currentCoroutineContext().ensureActive()
+                        (result.exceptionOrNull() as? CancellationException)?.let { throw it }
+                        if (result.isSuccess) {
+                            successfulAccountIds.add(acc.id)
+                            accountStore.updateClaudeStatus(acc.id, ClaudeStatus.AVAILABLE)
+                            val successMsg = if (models.size > 1) {
+                                "通过 ${models.joinToString("、") { it.displayName }} 各 $rounds 轮检测，确认稳定可用"
+                            } else {
+                                "通过 ${models.first().displayName} $rounds 次发信检测，确认稳定可用"
                             }
+                            updateAccountState(acc.id) {
+                                it.copy(
+                                    status = ClaudeScreeningStatus.SUCCESS,
+                                    currentAttempt = totalSteps,
+                                    totalAttempts = totalSteps,
+                                    message = successMsg,
+                                    assignedStatus = ClaudeStatus.AVAILABLE
+                                )
+                            }
+                        } else {
+                            failedAccountIds.add(acc.id)
+                            val err = result.exceptionOrNull()
+                            val errMsg = err?.message ?: "检测未通过"
+                            val isRateLimited = err is RateLimitedException || (err?.message?.contains("429") == true)
+                            val lastStep = _progress.value.states[acc.id]?.currentAttempt ?: 0
 
-                            if (result.isSuccess) {
-                                successfulAccountIds.add(acc.id)
-                                accountStore.updateClaudeStatus(acc.id, ClaudeStatus.AVAILABLE)
-                                val successMsg = if (models.size > 1) {
-                                    "通过 ${models.joinToString("、") { it.displayName }} 各 $rounds 轮检测，确认稳定可用"
+                            // 用户明确规则：第一次就限流即为错误色 (RESTRICTED)，否则为警告色 (RATE_LIMITED)
+                            val assignedStatus = if (isRateLimited) {
+                                if (lastStep <= 1) {
+                                    ClaudeStatus.RESTRICTED
                                 } else {
-                                    "通过 ${models.first().displayName} $rounds 次发信检测，确认稳定可用"
-                                }
-                                updateAccountState(acc.id) {
-                                    it.copy(
-                                        status = ClaudeScreeningStatus.SUCCESS,
-                                        currentAttempt = totalSteps,
-                                        totalAttempts = totalSteps,
-                                        message = successMsg,
-                                        assignedStatus = ClaudeStatus.AVAILABLE
-                                    )
+                                    ClaudeStatus.RATE_LIMITED
                                 }
                             } else {
-                                failedAccountIds.add(acc.id)
-                                val err = result.exceptionOrNull()
-                                val errMsg = err?.message ?: "检测未通过"
-                                val isRateLimited = err is RateLimitedException || (err?.message?.contains("429") == true)
-                                val lastStep = _progress.value.states[acc.id]?.currentAttempt ?: 0
-
-                                // 用户明确规则：第一次就限流即为错误色 (RESTRICTED)，否则为警告色 (RATE_LIMITED)
-                                val assignedStatus = if (isRateLimited) {
-                                    if (lastStep <= 1) {
-                                        ClaudeStatus.RESTRICTED
-                                    } else {
-                                        ClaudeStatus.RATE_LIMITED
-                                    }
-                                } else {
-                                    ClaudeStatus.RESTRICTED
-                                }
-
-                                accountStore.updateClaudeStatus(acc.id, assignedStatus)
-
-                                updateAccountState(acc.id) {
-                                    it.copy(
-                                        status = ClaudeScreeningStatus.FAILED,
-                                        message = errMsg,
-                                        isRateLimited = isRateLimited,
-                                        assignedStatus = assignedStatus
-                                    )
-                                }
+                                ClaudeStatus.RESTRICTED
                             }
-                        } finally {
-                            semaphore.release()
+
+                            accountStore.updateClaudeStatus(acc.id, assignedStatus)
+
+                            updateAccountState(acc.id) {
+                                it.copy(
+                                    status = ClaudeScreeningStatus.FAILED,
+                                    message = errMsg,
+                                    isRateLimited = isRateLimited,
+                                    assignedStatus = assignedStatus
+                                )
+                            }
                         }
+                    } finally {
+                        semaphore.release()
                     }
                 }
+            }
 
-                jobs.joinAll()
-                AppLog.i(TAG) { "Claude 筛查完成：${successfulAccountIds.size} 个账号标记为可用，${failedAccountIds.size} 个账号标记为受限" }
+            jobs.joinAll()
+            if (jobs.any { it.isCancelled }) throw CancellationException("Screening cancelled")
+            AppLog.i(TAG) { "Claude 筛查完成：${successfulAccountIds.size} 个账号标记为可用，${failedAccountIds.size} 个账号标记为受限" }
 
-                onComplete?.invoke(successfulAccountIds.size, failedAccountIds.size)
-            } finally {
-                _progress.update { it.copy(isRunning = false) }
+            currentCoroutineContext().ensureActive()
+            onComplete?.invoke(successfulAccountIds.size, failedAccountIds.size)
+        }
+        job.invokeOnCompletion {
+            synchronized(this) {
+                if (generation == runGeneration) resetRunningState()
             }
         }
         screeningJob = job
         return job
     }
 
-    fun stopScreening() {
+    @Synchronized
+    override fun stopScreening() {
+        generation++
         screeningJob?.cancel()
         screeningJob = null
+        resetRunningState()
+    }
+
+    private fun resetRunningState() {
         _progress.update { curr ->
             val updatedStates = curr.states.mapValues { (_, state) ->
                 if (state.status == ClaudeScreeningStatus.TESTING) {
@@ -427,7 +361,7 @@ class ClaudeScreeningService(
     /**
      * 手动将筛查结果应用到账号存储（成功标记为可用，失败标记为受限）
      */
-    suspend fun applyScreeningResults(): Result<Int> {
+    override suspend fun applyScreeningResults(): Result<Int> {
         val updates = _progress.value.states.values.mapNotNull { state ->
             when (state.status) {
                 ClaudeScreeningStatus.SUCCESS -> state.accountId to ClaudeStatus.AVAILABLE
@@ -438,6 +372,14 @@ class ClaudeScreeningService(
         if (updates.isEmpty()) return Result.success(0)
         val res = accountStore.updateClaudeStatuses(updates)
         return if (res.isSuccess) Result.success(updates.size) else Result.failure(res.exceptionOrNull() ?: IllegalStateException("更新状态失败"))
+    }
+
+    suspend fun closeAndJoin() {
+        synchronized(this) {
+            stopScreening()
+            runtimeJob.cancel()
+        }
+        runtimeJob.join()
     }
 
     private fun updateAccountState(
@@ -498,7 +440,8 @@ class ClaudeScreeningService(
         }
 
         // 2. 解析 Project ID
-        val projectId = resolveProjectId(account, token)
+        val projectId = projectIdResolver?.invoke(account, token) ?: resolveProjectId(account, token)
+        currentCoroutineContext().ensureActive()
 
         // 若注入了测试执行器，优先委托给执行器
         val executor = testExecutor

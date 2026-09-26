@@ -283,6 +283,7 @@ subprojects {
                 "$applicationPackage.services.settings",
                 "$applicationPackage.services.models",
                 "$applicationPackage.services.host",
+                "$applicationPackage.services.account",
                 "$applicationPackage.services.events",
                 "$applicationPackage.services.auth.DefaultHostAccountService",
                 "$applicationPackage.services.auth.HostAccountDetector",
@@ -405,7 +406,7 @@ subprojects {
         val modelCheck = tasks.register<CheckModuleArchitecture>("checkModelPresentationArchitecture") {
             group = "verification"
             sources.from(fileTree("src/main/kotlin") {
-                include("**/ModelViewModel.kt", "**/ProviderModelDelegate.kt", "**/ModelsScreen.kt",
+                include("**/ModelViewModel.kt", "**/ProviderModelDelegate.kt", "**/ModelsScreen.kt", "**/ClaudeScreeningDialog.kt",
                     "**/ui/screens/models/**/*.kt", "**/ProviderEditorDialog.kt", "**/ui/dialogs/provider/**/*.kt")
             })
             allowedPackages.set(listOf("$applicationPackage.ui"))

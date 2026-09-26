@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.ui.presentation
 import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
@@ -61,6 +62,7 @@ class AppRuntimeTest {
             accountQuotaRuntime = quotaRuntime,
             hostAccountService = FakeHostAccountService(),
             hostObservationService = FakeHostObservationService(),
+            claudeScreeningService = FakeClaudeScreening(),
             usageService = FakeUsageService(),
             usageRuntime = usageRuntime,
             sessionService = com.yuzhiqiang.antigravity.session.SessionServiceStub(
@@ -90,6 +92,25 @@ class AppRuntimeTest {
             auth.close()
             UiEventBus.dismissNotice()
             root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun accountPageUsesSharedScreeningContractForCommandsAndNotices() = runBlocking {
+        withRuntime { runtime ->
+            val screening = runtime.claudeScreeningService as FakeClaudeScreening
+            val page = AccountViewModel(runtime)
+            val accounts = listOf(AccountInfo("test", AccountProfile(email = "test@example.com"),
+                OAuthTokens("test", "test", 9999999999L)))
+            val models = listOf(ClaudeModelOption("claude-test", "Test"))
+            assertSame(screening, page.claudeScreeningService)
+            page.startClaudeScreening(accounts, models, 4)
+            assertEquals(Triple(accounts, models, 4), screening.request)
+            screening.completion!!.invoke(1, 0)
+            assertEquals(NoticeKind.SUCCESS, UiEventBus.notice.value?.kind)
+            page.stopClaudeScreening()
+            assertEquals(1, screening.stopCount)
+            assertEquals(NoticeKind.INFO, UiEventBus.notice.value?.kind)
         }
     }
 

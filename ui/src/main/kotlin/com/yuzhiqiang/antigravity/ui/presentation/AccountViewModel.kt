@@ -8,7 +8,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
-import com.yuzhiqiang.antigravity.services.account.ClaudeScreeningService
+import com.yuzhiqiang.antigravity.contracts.app.account.ClaudeScreening
 import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.services.auth.HotSwitchCoordinator
 import com.yuzhiqiang.antigravity.services.auth.TokenRenewalManager
@@ -37,6 +37,7 @@ class AccountViewModel(
     val quotaPoller: QuotaPoller,
     val accountDelegate: AccountDelegate,
     val sessionRepository: SessionRepository,
+    val claudeScreeningService: ClaudeScreening,
     private val runtime: AppRuntime? = null
 ) : ViewModel() {
 
@@ -50,6 +51,7 @@ class AccountViewModel(
         quotaPoller = runtime.quotaPoller,
         accountDelegate = runtime.accountDelegate,
         sessionRepository = runtime.sessionService,
+        claudeScreeningService = runtime.claudeScreeningService,
         runtime = runtime
     )
 
@@ -74,9 +76,6 @@ class AccountViewModel(
     val allServingAccountIds = accountPoolManager.allServingAccountIds
     val sessionServingAccounts = accountPoolManager.sessionServingAccounts
     val sessions = sessionRepository.sessionsFlow
-    val claudeScreeningService: ClaudeScreeningService by lazy {
-        runtime?.claudeScreeningService ?: ClaudeScreeningService(accountStore, googleAuthService)
-    }
 
     private val s get() = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
 
@@ -209,11 +208,10 @@ class AccountViewModel(
 
     fun startClaudeScreening(
         accounts: List<AccountInfo>,
-        selectedModels: List<com.yuzhiqiang.antigravity.services.account.ClaudeModelOption>,
+        selectedModels: List<com.yuzhiqiang.antigravity.domain.model.account.ClaudeModelOption>,
         rounds: Int
     ) {
         claudeScreeningService.startScreening(
-            scope = runtime?.scope ?: viewModelScope,
             accounts = accounts,
             selectedModels = selectedModels,
             rounds = rounds,

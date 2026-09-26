@@ -2,16 +2,11 @@ package com.yuzhiqiang.antigravity.services.account
 
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
-import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
-import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
-import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
-import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
+import com.yuzhiqiang.antigravity.domain.model.account.*
+import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -23,6 +18,22 @@ class ClaudeScreeningServiceTest {
     private lateinit var tempDir: File
     private lateinit var accountStore: AccountStore
     private lateinit var service: ClaudeScreeningService
+    private lateinit var auth: GoogleAuthService
+    private val services = mutableListOf<ClaudeScreeningService>()
+
+    private fun createService(
+        store: AccountStore,
+        testExecutor: ClaudeTestExecutor? = null,
+        officialModelsFlow: kotlinx.coroutines.flow.StateFlow<List<OfficialCatalogModel>> = OfficialCatalogProbe.officialModelsFlow,
+        catalogFetch: suspend (AccountInfo) -> Result<List<OfficialCatalogModel>> =
+            { error("Test must not fetch the live official catalog") },
+        dispatcher: CoroutineDispatcher = Dispatchers.IO
+    ): ClaudeScreeningService = ClaudeScreeningService(
+        store, googleAuthService = auth, testExecutor = testExecutor, officialModelsFlow = officialModelsFlow,
+        projectIdResolver = { _, _ -> "test-project" },
+        fetchCatalog = catalogFetch,
+        dispatcher = dispatcher
+    ).also { services += it }
 
     private val testClaudeModels = listOf(
         ClaudeModelOption(
@@ -61,6 +72,7 @@ class ClaudeScreeningServiceTest {
         tempDir.delete()
         tempDir.mkdirs()
 
+        auth = GoogleAuthService()
         accountStore = AccountStore(customRootDir = tempDir)
         accountStore.upsertAccount(account1)
         accountStore.upsertAccount(account2)
@@ -86,13 +98,137 @@ class ClaudeScreeningServiceTest {
         """.trimIndent()
         OfficialCatalogProbe.setRawOfficialCatalog(catalogJson)
 
-        service = ClaudeScreeningService(accountStore)
+        service = createService(accountStore)
     }
 
     @After
-    fun tearDown() {
+    fun tearDown() = runBlocking {
+        services.forEach { it.closeAndJoin() }
+        auth.close()
         OfficialCatalogProbe.clearRawOfficialCatalog()
         tempDir.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun cancellingBeforeDispatchReleasesRunningState() = runBlocking {
+        val queued = ArrayDeque<Runnable>()
+        val dispatcher = object : CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                queued.addLast(block)
+            }
+        }
+        val custom = createService(accountStore, dispatcher = dispatcher)
+        custom.prepareScreening(listOf(account1))
+        val job = custom.startScreening(listOf(account1), testClaudeModels.take(1), rounds = 1)!!
+        job.cancel()
+        while (queued.isNotEmpty()) queued.removeFirst().run()
+        job.join()
+        assertFalse(custom.progress.value.isRunning)
+        assertTrue(job.isCancelled)
+    }
+
+    @Test
+    fun closedServiceRejectsNewScreening() = runBlocking {
+        service.prepareScreening(listOf(account1))
+        service.closeAndJoin()
+        assertNull(service.startScreening(listOf(account1), selectedModels = testClaudeModels))
+        assertFalse(service.progress.value.isRunning)
+    }
+
+    @Test
+    fun closeWaitsForLateExecutorWithoutPersistingOrNotifying() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val custom = createService(accountStore, testExecutor = ClaudeTestExecutor { _, _, _, _, _, _ ->
+            entered.complete(Unit)
+            withContext(NonCancellable) { release.await() }
+            Result.success(Unit)
+        })
+        custom.prepareScreening(listOf(account1))
+        var completed = false
+        val screening = custom.startScreening(listOf(account1), testClaudeModels.take(1), rounds = 1,
+            onComplete = { _, _ -> completed = true })!!
+        try {
+            withTimeout(5_000) { entered.await() }
+            val close = launch(start = CoroutineStart.UNDISPATCHED) { custom.closeAndJoin() }
+            assertFalse(close.isCompleted)
+            release.complete(Unit)
+            withTimeout(5_000) { close.join() }
+            assertTrue(screening.isCancelled)
+            assertFalse(completed)
+            assertFalse(custom.progress.value.isRunning)
+            assertEquals(ClaudeStatus.UNTESTED, accountStore.currentAccounts().first { it.id == account1.id }.claudeStatus)
+        } finally { release.complete(Unit) }
+    }
+
+    @Test
+    fun oldRunCleanupCannotClearNewRunProgress() = runBlocking {
+        val entered = List(2) { CompletableDeferred<Unit>() }
+        val release = List(2) { CompletableDeferred<Unit>() }
+        val invocation = java.util.concurrent.atomic.AtomicInteger()
+        val custom = createService(accountStore, testExecutor = ClaudeTestExecutor { _, _, _, _, _, _ ->
+            val index = invocation.getAndIncrement()
+            entered[index].complete(Unit)
+            withContext(NonCancellable) { release[index].await() }
+            Result.success(Unit)
+        })
+        custom.prepareScreening(listOf(account1))
+        val first = custom.startScreening(listOf(account1), testClaudeModels.take(1), rounds = 1)!!
+        try {
+            withTimeout(5_000) { entered[0].await() }
+            assertNull(custom.startScreening(listOf(account1), testClaudeModels.take(1), rounds = 1))
+            custom.stopScreening()
+            val second = custom.startScreening(listOf(account1), testClaudeModels.take(1), rounds = 1)!!
+            withTimeout(5_000) { entered[1].await() }
+            release[0].complete(Unit)
+            withTimeout(5_000) { first.join() }
+            assertTrue(custom.progress.value.isRunning)
+            release[1].complete(Unit)
+            withTimeout(5_000) { second.join() }
+            assertFalse(custom.progress.value.isRunning)
+            assertEquals(ClaudeScreeningStatus.SUCCESS, custom.progress.value.states.getValue(account1.id).status)
+        } finally { release.forEach { it.complete(Unit) } }
+    }
+
+    @Test
+    fun executorCancellationDoesNotClassifyAccountOrNotifyCompletion() = runBlocking {
+        val custom = createService(accountStore, testExecutor = ClaudeTestExecutor { _, _, _, _, _, _ ->
+            Result.failure(CancellationException("test cancellation"))
+        })
+        custom.prepareScreening(listOf(account1))
+        var completed = false
+        val screening = custom.startScreening(listOf(account1), testClaudeModels.take(1), rounds = 1,
+            onComplete = { _, _ -> completed = true })!!
+        withTimeout(5_000) { screening.join() }
+        assertTrue(screening.isCancelled)
+        assertFalse(completed)
+        assertEquals(ClaudeScreeningStatus.PENDING, custom.progress.value.states.getValue(account1.id).status)
+        assertEquals(ClaudeStatus.UNTESTED, accountStore.currentAccounts().first { it.id == account1.id }.claudeStatus)
+    }
+
+    @Test
+    fun catalogCancellationDoesNotTryOtherAccountsOrCachedFallback() = runBlocking {
+        var calls = 0
+        val custom = createService(accountStore, catalogFetch = {
+            calls++
+            Result.failure(CancellationException("test cancellation"))
+        })
+        assertFailsWith<CancellationException> { custom.fetchOfficialClaudeModels() }
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun catalogDiscoveryTriesNextAccountWhenPrimaryHasNoClaudeModels() = runBlocking {
+        val accounts = mutableListOf<String>()
+        val custom = createService(accountStore, catalogFetch = {
+            accounts += it.id
+            Result.success(if (accounts.size == 1) emptyList() else
+                listOf(OfficialCatalogModel(catalogModelId = "claude-test", displayName = "Claude Test")))
+        })
+        assertEquals(listOf("claude-test"), custom.fetchOfficialClaudeModels().getOrThrow().map { it.id })
+        assertEquals(2, accounts.size)
+        assertEquals(2, accounts.distinct().size)
     }
 
     @Test
@@ -127,16 +263,14 @@ class ClaudeScreeningServiceTest {
         val testExecutor = ClaudeTestExecutor { account, model, round, totalRounds, _, _ ->
             Result.success(Unit)
         }
-        val customService = ClaudeScreeningService(accountStore, testExecutor = testExecutor)
+        val customService = createService(accountStore, testExecutor = testExecutor)
         val singleModel = listOf(testClaudeModels.first())
         customService.prepareScreening(listOf(account1), defaultRounds = 3, modelCount = 1)
 
-        val scope = CoroutineScope(Dispatchers.Default)
         var completedSuccess = 0
         var completedFailed = 0
 
         val job = customService.startScreening(
-            scope = scope,
             accounts = listOf(account1),
             selectedModels = singleModel,
             rounds = 3,
@@ -169,13 +303,11 @@ class ClaudeScreeningServiceTest {
             testedModels.add("${model.id}:$round")
             Result.success(Unit)
         }
-        val customService = ClaudeScreeningService(accountStore, testExecutor = testExecutor)
+        val customService = createService(accountStore, testExecutor = testExecutor)
         val models = testClaudeModels
         customService.prepareScreening(listOf(account1), defaultRounds = 3, modelCount = models.size)
 
-        val scope = CoroutineScope(Dispatchers.Default)
         val job = customService.startScreening(
-            scope = scope,
             accounts = listOf(account1),
             selectedModels = models,
             rounds = 3,
@@ -214,13 +346,11 @@ class ClaudeScreeningServiceTest {
                 else Result.failure(IllegalStateException("第 $round 次测试失败 (403 Forbidden: 无 Claude 访问权限)"))
             }
         }
-        val customService = ClaudeScreeningService(accountStore, testExecutor = testExecutor)
+        val customService = createService(accountStore, testExecutor = testExecutor)
         val models = testClaudeModels
         customService.prepareScreening(listOf(account1), defaultRounds = 3, modelCount = models.size)
 
-        val scope = CoroutineScope(Dispatchers.Default)
         val job = customService.startScreening(
-            scope = scope,
             accounts = listOf(account1),
             selectedModels = models,
             rounds = 3,
@@ -246,12 +376,10 @@ class ClaudeScreeningServiceTest {
         val testExecutor = ClaudeTestExecutor { _, _, round, _, _, _ ->
             Result.failure(RateLimitedException("第 $round 次测试失败 (429: 触发限流)"))
         }
-        val customService = ClaudeScreeningService(accountStore, testExecutor = testExecutor)
+        val customService = createService(accountStore, testExecutor = testExecutor)
         customService.prepareScreening(listOf(account3), defaultRounds = 3)
 
-        val scope = CoroutineScope(Dispatchers.Default)
         val job = customService.startScreening(
-            scope = scope,
             accounts = listOf(account3),
             rounds = 3,
             concurrency = 1
@@ -279,12 +407,10 @@ class ClaudeScreeningServiceTest {
                 Result.failure(RateLimitedException("第 $round 次测试失败 (429: 触发限流)"))
             }
         }
-        val customService = ClaudeScreeningService(accountStore, testExecutor = testExecutor)
+        val customService = createService(accountStore, testExecutor = testExecutor)
         customService.prepareScreening(listOf(account3), defaultRounds = 3)
 
-        val scope = CoroutineScope(Dispatchers.Default)
         val job = customService.startScreening(
-            scope = scope,
             accounts = listOf(account3),
             rounds = 3,
             concurrency = 1
@@ -308,12 +434,10 @@ class ClaudeScreeningServiceTest {
         val testExecutor = ClaudeTestExecutor { _, _, _, _, _, _ ->
             Result.failure(IllegalStateException("第 1 次测试失败 (403 Forbidden: 无 Claude 访问权限)"))
         }
-        val customService = ClaudeScreeningService(accountStore, testExecutor = testExecutor)
+        val customService = createService(accountStore, testExecutor = testExecutor)
         customService.prepareScreening(listOf(account3), defaultRounds = 3)
 
-        val scope = CoroutineScope(Dispatchers.Default)
         val job = customService.startScreening(
-            scope = scope,
             accounts = listOf(account3),
             rounds = 3,
             concurrency = 1
@@ -336,12 +460,10 @@ class ClaudeScreeningServiceTest {
             if (account.id == account1.id) Result.success(Unit)
             else Result.failure(IllegalStateException("Failed"))
         }
-        val customService = ClaudeScreeningService(accountStore, testExecutor = testExecutor)
+        val customService = createService(accountStore, testExecutor = testExecutor)
         customService.prepareScreening(listOf(account1, account3), defaultRounds = 3)
 
-        val scope = CoroutineScope(Dispatchers.Default)
         val job = customService.startScreening(
-            scope = scope,
             accounts = listOf(account1, account3),
             rounds = 3,
             concurrency = 2
@@ -365,12 +487,10 @@ class ClaudeScreeningServiceTest {
             delay(500)
             Result.success(Unit)
         }
-        val customService = ClaudeScreeningService(accountStore, testExecutor = testExecutor)
+        val customService = createService(accountStore, testExecutor = testExecutor)
         customService.prepareScreening(listOf(account1), defaultRounds = 3)
 
-        val scope = CoroutineScope(Dispatchers.Default)
         customService.startScreening(
-            scope = scope,
             accounts = listOf(account1),
             rounds = 3,
             concurrency = 1
@@ -392,55 +512,9 @@ class ClaudeScreeningServiceTest {
     }
 
     @Test
-    fun testExtractClaudeModelsFromOfficialCatalog() {
-        val officialModels = listOf(
-            OfficialCatalogModel(
-                catalogModelId = "claude-3-5-sonnet",
-                runtimeModelId = "claude-sonnet-4-6",
-                displayName = "Claude 3.5 Sonnet",
-                providerVendor = "MODEL_PROVIDER_ANTHROPIC",
-                agentSortOrder = 2
-            ),
-            OfficialCatalogModel(
-                catalogModelId = "claude-3-7-sonnet",
-                runtimeModelId = "claude-sonnet-4-6",
-                displayName = "Claude 3.7 Sonnet",
-                providerVendor = "MODEL_PROVIDER_ANTHROPIC",
-                agentSortOrder = 1
-            ),
-            // 废弃模型应该被过滤掉
-            OfficialCatalogModel(
-                catalogModelId = "claude-3-haiku-deprecated",
-                displayName = "Claude 3 Haiku (Deprecated)",
-                providerVendor = "MODEL_PROVIDER_ANTHROPIC",
-                isDeprecated = true
-            ),
-            // 非 Claude 模型应该被忽略
-            OfficialCatalogModel(
-                catalogModelId = "gemini-2.5-pro",
-                displayName = "Gemini 2.5 Pro",
-                providerVendor = "MODEL_PROVIDER_GOOGLE"
-            )
-        )
-
-        val extracted = ClaudeScreeningService.extractClaudeModels(officialModels)
-        assertEquals(2, extracted.size)
-        // 验证排序：按 agentSortOrder 升序，3.7 (order 1) 在前，3.5 (order 2) 在后
-        assertEquals("claude-3-7-sonnet", extracted[0].id)
-        assertEquals("Claude 3.7 Sonnet", extracted[0].displayName)
-        assertTrue(extracted[0].candidateIds.contains("claude-3-7-sonnet"))
-        assertTrue(extracted[0].candidateIds.contains("claude-sonnet-4-6"))
-
-        assertEquals("claude-3-5-sonnet", extracted[1].id)
-        assertEquals("Claude 3.5 Sonnet", extracted[1].displayName)
-        assertTrue(extracted[1].candidateIds.contains("claude-3-5-sonnet"))
-        assertTrue(extracted[1].candidateIds.contains("claude-sonnet-4-6"))
-    }
-
-    @Test
     fun testDynamicOfficialModelsFlowBinding() {
         val flow = MutableStateFlow<List<OfficialCatalogModel>>(emptyList())
-        val dynamicService = ClaudeScreeningService(accountStore, officialModelsFlow = flow)
+        val dynamicService = createService(accountStore, officialModelsFlow = flow)
 
         // 初始为空
         assertTrue(dynamicService.getAvailableClaudeModels().isEmpty())
@@ -464,12 +538,10 @@ class ClaudeScreeningServiceTest {
     @Test
     fun testStartScreeningFailsGracefullyWhenNoOfficialClaudeModels() = runBlocking {
         val emptyFlow = MutableStateFlow<List<OfficialCatalogModel>>(emptyList())
-        val customService = ClaudeScreeningService(accountStore, officialModelsFlow = emptyFlow)
-        val scope = CoroutineScope(Dispatchers.Default)
+        val customService = createService(accountStore, officialModelsFlow = emptyFlow)
 
         // 未传模型且 flow 为空时拒绝执行
         val job = customService.startScreening(
-            scope = scope,
             accounts = listOf(account1),
             selectedModels = emptyList()
         )
@@ -581,71 +653,15 @@ class ClaudeScreeningServiceTest {
     }
 
     @Test
-    fun testIsClaudeModelRecognizesSubBrandsAndProviders() {
-        // 1. 无 claude 关键字，但以 sonnet / opus / haiku 命名的官方 Claude 模型
-        val sonnetModel = OfficialCatalogModel(
-            catalogModelId = "sonnet-3-7",
-            displayName = "Sonnet 3.7",
-            providerVendor = "MODEL_PROVIDER_GOOGLE" // 厂商可能是 Vertex / Google 托管
-        )
-        assertTrue(ClaudeScreeningService.isClaudeModel(sonnetModel))
-
-        val opusModel = OfficialCatalogModel(
-            catalogModelId = "opus-4",
-            displayName = "Opus 4",
-            providerVendor = null
-        )
-        assertTrue(ClaudeScreeningService.isClaudeModel(opusModel))
-
-        val haikuModel = OfficialCatalogModel(
-            catalogModelId = "haiku-3-5",
-            displayName = "Haiku 3.5"
-        )
-        assertTrue(ClaudeScreeningService.isClaudeModel(haikuModel))
-
-        // 2. 厂商明确为 Anthropic
-        val anthropicVendorModel = OfficialCatalogModel(
-            catalogModelId = "custom-external-m1",
-            displayName = "External M1",
-            providerVendor = "MODEL_PROVIDER_ANTHROPIC"
-        )
-        assertTrue(ClaudeScreeningService.isClaudeModel(anthropicVendorModel))
-
-        val anthropicApiProviderModel = OfficialCatalogModel(
-            catalogModelId = "custom-external-m2",
-            displayName = "External M2",
-            catalogApiProvider = "API_PROVIDER_ANTHROPIC"
-        )
-        assertTrue(ClaudeScreeningService.isClaudeModel(anthropicApiProviderModel))
-
-        // 3. 非 Claude / Anthropic 模型
-        val geminiModel = OfficialCatalogModel(
-            catalogModelId = "gemini-2.5-pro",
-            displayName = "Gemini 2.5 Pro",
-            providerVendor = "MODEL_PROVIDER_GOOGLE"
-        )
-        assertFalse(ClaudeScreeningService.isClaudeModel(geminiModel))
-
-        val gptModel = OfficialCatalogModel(
-            catalogModelId = "gpt-4o",
-            displayName = "GPT-4o",
-            providerVendor = "MODEL_PROVIDER_OPENAI"
-        )
-        assertFalse(ClaudeScreeningService.isClaudeModel(gptModel))
-    }
-
-    @Test
     fun testPrepareScreeningGuardsAgainstRunningReset() = runBlocking {
         val testExecutor = ClaudeTestExecutor { _, _, _, _, _, _ ->
             delay(500)
             Result.success(Unit)
         }
-        val customService = ClaudeScreeningService(accountStore, testExecutor = testExecutor)
+        val customService = createService(accountStore, testExecutor = testExecutor)
         customService.prepareScreening(listOf(account1), defaultRounds = 3, modelCount = 1)
 
-        val scope = CoroutineScope(Dispatchers.Default)
         customService.startScreening(
-            scope = scope,
             accounts = listOf(account1),
             selectedModels = testClaudeModels.take(1),
             rounds = 3,
