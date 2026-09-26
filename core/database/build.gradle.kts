@@ -15,6 +15,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kermit)
+    implementation(libs.koin.core)
 
     // Room JVM
     implementation(libs.androidx.room.runtime)

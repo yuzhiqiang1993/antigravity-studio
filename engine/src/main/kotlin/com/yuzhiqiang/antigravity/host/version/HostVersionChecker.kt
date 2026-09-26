@@ -319,7 +319,7 @@ object HostVersionChecker {
         method: String = "GET",
         headers: Map<String, String> = emptyMap(),
         body: String? = null,
-        timeoutMs: Int = 4000
+        timeoutMs: Int = 8000
     ): String {
         val customFetcher = httpFetcher
         if (customFetcher != null) {
