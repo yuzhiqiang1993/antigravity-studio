@@ -50,11 +50,8 @@ val uiModule = module {
     viewModel {
         val runtime: AppRuntime = get()
         SettingsViewModel(
-            configStore = get(),
-            proxyServer = get(),
-            usageRepository = get(),
+            settingsService = get(),
             notificationCenter = get(),
-            activityRepository = get(),
             updateDelegate = runtime.updateDelegate
         )
     }

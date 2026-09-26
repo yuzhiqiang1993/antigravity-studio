@@ -16,6 +16,7 @@ import com.yuzhiqiang.antigravity.proxy.activity.db.coreDatabaseModule
 import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
+import com.yuzhiqiang.antigravity.contracts.app.settings.SettingsService
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.*
 import kotlinx.coroutines.cancel
@@ -58,7 +59,12 @@ class DependencyGraphTest {
             assertSame(runtime, app.koin.get<AppRuntime>())
             assertSame(runtime.accountQuotaRuntime, app.koin.get<com.yuzhiqiang.antigravity.services.quota.AccountQuotaRuntime>())
             assertSame(runtime.activityRepository, app.koin.get<ActivityRepository>())
-            assertSame(runtime.activityRepository, settings.activityRepository)
+            val settingsService = app.koin.get<SettingsService>()
+            assertSame(settingsService, app.koin.get<SettingsService>())
+            assertSame(runtime.config, settingsService.config)
+            assertSame(settingsService.config, settings.config)
+            assertSame(app.koin.get<ConfigStore>().loadError, settings.configLoadError)
+            assertEquals(app.koin.get<ConfigStore>().configFile.parentFile.absolutePath, settings.configDirectoryPath)
             assertSame(app.koin.get<ActivityService>(), activity.activityService)
             assertSame(runtime.activityService, activity.activityService)
             assertSame(runtime.activityRepository.liveLogs, activity.activityService.liveLogs)

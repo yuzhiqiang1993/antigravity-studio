@@ -14,8 +14,8 @@ import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyConfig
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyMode
 import com.yuzhiqiang.antigravity.i18n.Strings
-import com.yuzhiqiang.antigravity.network.ConnectionTester
-import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
+import com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult
+import com.yuzhiqiang.antigravity.domain.model.OutboundProxyInspection
 import com.yuzhiqiang.antigravity.ui.components.StudioCard
 import com.yuzhiqiang.antigravity.ui.components.StudioSwitch
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
@@ -25,7 +25,8 @@ import kotlinx.coroutines.delay
 internal fun OutboundProxySettingsCard(
     savedConfig: OutboundProxyConfig,
     isTesting: Boolean,
-    testResult: ConnectionTester.OutboundProxyTestResult?,
+    testResult: OutboundProxyTestResult?,
+    inspectProxy: (OutboundProxyConfig) -> OutboundProxyInspection,
     onSave: (OutboundProxyConfig) -> Unit,
     onTest: (OutboundProxyConfig) -> Unit,
     onClearTestResult: () -> Unit,
@@ -42,7 +43,7 @@ internal fun OutboundProxySettingsCard(
     }
 
     val inspection = remember(draft, testResult, inspectionRefreshTick) {
-        PlatformNetworkConfig.inspectOutboundProxy(draft)
+        inspectProxy(draft)
     }
 
     val hostError = draft.mode == OutboundProxyMode.MANUAL &&

@@ -6,9 +6,13 @@ import com.yuzhiqiang.antigravity.domain.model.OutboundProxyMode
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyProtocol
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
-import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
+import com.yuzhiqiang.antigravity.services.settings.DefaultSettingsService
+import com.yuzhiqiang.antigravity.domain.model.OutboundProxyInspection
+import com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository
 import com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository
@@ -25,12 +29,15 @@ class SettingsViewModelTest {
 
     private lateinit var tempDir: File
     private lateinit var configStore: ConfigStore
-    private lateinit var proxyServer: LocalProxyServer
     private lateinit var notificationCenter: UiNotificationCenter
     private lateinit var viewModel: SettingsViewModel
     private lateinit var activityRepository: DefaultActivityRepository
     private val persistenceChanges = mutableListOf<Pair<Boolean, Int>>()
     private var clearFailure = false
+    private var restartResult = Result.success(9001)
+    private var stopFailure: Exception? = null
+    private var applyFailure: Exception? = null
+    private val proxyActions = mutableListOf<String>()
     private lateinit var previousLanguage: AppLanguage
 
     private val testScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -42,23 +49,32 @@ class SettingsViewModelTest {
         tempDir.mkdirs()
 
         configStore = ConfigStore(customRootDir = tempDir)
-        proxyServer = LocalProxyServer(configStore)
         notificationCenter = UiNotificationCenter()
         previousLanguage = I18nManager.currentLanguage
         activityRepository = DefaultActivityRepository(scope = testScope)
         viewModel = SettingsViewModel(
-            configStore = configStore,
-            proxyServer = proxyServer,
-            usageRepository = null,
             notificationCenter = notificationCenter,
-            activityRepository = object : ActivityRepository by activityRepository {
-                override suspend fun configurePersistence(enabled: Boolean, retentionDays: Int) {
-                    persistenceChanges += enabled to retentionDays
-                }
-                override suspend fun clearAll() {
-                    if (clearFailure) error("clear failed")
-                }
-            }
+            updateDelegate = UpdateDelegate(testScope, configStore),
+            settingsService = DefaultSettingsService(
+                configStore = configStore,
+                activityRepository = object : ActivityRepository by activityRepository {
+                    override suspend fun configurePersistence(enabled: Boolean, retentionDays: Int) {
+                        persistenceChanges += enabled to retentionDays
+                    }
+                    override suspend fun clearAll() {
+                        if (clearFailure) error("clear failed")
+                    }
+                },
+                stopProxy = {
+                    proxyActions += "stop"
+                    stopFailure?.let { throw it }
+                },
+                startProxy = { proxyActions += "start:$it"; restartResult },
+                applyOutboundProxy = { applyFailure?.let { failure -> throw failure } },
+                testProxy = { OutboundProxyTestResult(success = true, latencyMs = 1, direct = true) },
+                inspectProxy = { OutboundProxyInspection(emptyList(), null, emptyList(), true) },
+                applyPricingSource = {}
+            )
         )
     }
 
@@ -68,7 +84,6 @@ class SettingsViewModelTest {
         runBlocking { activityRepository.close() }
         testScope.cancel()
         I18nManager.currentLanguage = previousLanguage
-        com.yuzhiqiang.antigravity.network.PlatformNetworkConfig.applyOutboundProxy(OutboundProxyConfig())
         notificationCenter.reset()
         tempDir.deleteRecursively()
     }
@@ -175,6 +190,52 @@ class SettingsViewModelTest {
         assertFalse(configStore.currentConfig.developerMode)
         joinAll(viewModel.updateActivityPersistenceEnabled(false), viewModel.updateActivityRetentionDays(2))
         assertEquals(listOf(false to 7, false to 2), persistenceChanges)
+    }
+
+    @Test
+    fun portNoticeUsesActualPortReturnedByService() = runBlocking {
+        viewModel.updateProxyPort(9000)
+        val notice = withTimeout(5000) { notificationCenter.notice.filterNotNull().first() }
+        assertEquals(NoticeKind.SUCCESS, notice.kind)
+        assertEquals(I18nManager.strings.settingsPortUpdated(9001), notice.message)
+        assertEquals(listOf("stop", "start:9000"), proxyActions)
+    }
+
+    @Test
+    fun restartAndStopFailuresKeepDistinctNotices() = runBlocking {
+        restartResult = Result.failure(IllegalStateException("start failed"))
+        viewModel.updateProxyPort(9000)
+        val restartNotice = withTimeout(5000) { notificationCenter.notice.filterNotNull().first() }
+        assertEquals(I18nManager.strings.settingsPortRestartFailed("start failed"), restartNotice.message)
+        assertEquals(NoticeKind.ERROR, restartNotice.kind)
+        notificationCenter.reset()
+        stopFailure = IllegalStateException("stop failed")
+        viewModel.updateProxyPort(9002)
+        val stopNotice = withTimeout(5000) { notificationCenter.notice.filterNotNull().first() }
+        assertEquals(I18nManager.strings.settingsPortUpdateFailed("stop failed"), stopNotice.message)
+        assertEquals(NoticeKind.ERROR, stopNotice.kind)
+        assertEquals(listOf("stop", "start:9000", "stop"), proxyActions)
+    }
+
+    @Test
+    fun probeResultIsDisplayedAndClearedAfterSave() = runBlocking {
+        val draft = OutboundProxyConfig(mode = OutboundProxyMode.DIRECT)
+        viewModel.testOutboundProxy(draft)
+        val result = withTimeout(5000) { viewModel.outboundProxyTestResult.filterNotNull().first() }
+        assertTrue(result.success)
+        withTimeout(5000) { viewModel.isTestingOutboundProxy.first { !it } }
+        assertTrue(viewModel.inspectOutboundProxy(draft).directEnabled)
+        viewModel.saveOutboundProxy(draft).join()
+        assertNull(viewModel.outboundProxyTestResult.value)
+    }
+
+    @Test
+    fun outboundApplyFailureDoesNotReportSuccess() = runBlocking {
+        applyFailure = IllegalStateException("apply failed")
+        viewModel.saveOutboundProxy(OutboundProxyConfig(mode = OutboundProxyMode.DIRECT)).join()
+        assertEquals(NoticeKind.ERROR, notificationCenter.notice.value?.kind)
+        assertEquals(I18nManager.strings.settingsOutboundProxySaveFailed("apply failed"), notificationCenter.notice.value?.message)
+        assertEquals(OutboundProxyMode.DIRECT, configStore.currentConfig.outboundProxy.mode)
     }
 
     @Test

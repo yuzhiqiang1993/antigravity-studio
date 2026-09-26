@@ -15,7 +15,8 @@ import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyConfig
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.i18n.strings
-import com.yuzhiqiang.antigravity.network.ConnectionTester
+import com.yuzhiqiang.antigravity.domain.model.OutboundProxyInspection
+import com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult
 import com.yuzhiqiang.antigravity.ui.components.PageHeader
 import com.yuzhiqiang.antigravity.ui.components.StudioSlidingTabLayout
 import com.yuzhiqiang.antigravity.ui.components.StudioTabItem
@@ -160,11 +161,12 @@ fun SettingsScreen(
                 },
                 outboundProxyTestResult = outboundProxyTestResult,
                 isTestingOutboundProxy = isTestingOutboundProxy,
+                onInspectOutboundProxy = settingsViewModel::inspectOutboundProxy,
                 onSaveOutboundProxy = settingsViewModel::saveOutboundProxy,
                 onTestOutboundProxy = settingsViewModel::testOutboundProxy,
                 onClearOutboundProxyTestResult = settingsViewModel::clearOutboundProxyTestResult,
                 onOpenDirectory = {
-                    openConfigDirectory(settingsViewModel.configStore.configFile.parentFile, scope) { openDirectoryError = it }
+                    openConfigDirectory(File(settingsViewModel.configDirectoryPath), scope) { openDirectoryError = it }
                 },
                 onUpdateCustomPricing = { settingsViewModel.updateCustomPricingPath(it) },
                 onUpdateCollectNonChatLogs = { settingsViewModel.updateCollectNonChatLogs(it) },
@@ -201,8 +203,9 @@ private fun SettingsContent(
     onOpenUpdateDialog: () -> Unit,
     onPortInputChange: (String) -> Unit,
     onSavePort: () -> Unit,
-    outboundProxyTestResult: ConnectionTester.OutboundProxyTestResult?,
+    outboundProxyTestResult: OutboundProxyTestResult?,
     isTestingOutboundProxy: Boolean,
+    onInspectOutboundProxy: (OutboundProxyConfig) -> OutboundProxyInspection,
     onSaveOutboundProxy: (OutboundProxyConfig) -> Unit,
     onTestOutboundProxy: (OutboundProxyConfig) -> Unit,
     onClearOutboundProxyTestResult: () -> Unit,
@@ -239,6 +242,7 @@ private fun SettingsContent(
                 outboundProxyTestResult = outboundProxyTestResult,
                 onPortInputChange = onPortInputChange,
                 onSavePort = onSavePort,
+                onInspectOutboundProxy = onInspectOutboundProxy,
                 onSaveOutboundProxy = onSaveOutboundProxy,
                 onTestOutboundProxy = onTestOutboundProxy,
                 onClearOutboundProxyTestResult = onClearOutboundProxyTestResult,

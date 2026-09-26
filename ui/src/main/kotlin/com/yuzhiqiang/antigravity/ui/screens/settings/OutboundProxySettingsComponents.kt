@@ -27,9 +27,9 @@ import com.yuzhiqiang.antigravity.domain.model.OutboundProxyConfig
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyMode
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyProtocol
 import com.yuzhiqiang.antigravity.i18n.Strings
-import com.yuzhiqiang.antigravity.network.ConnectionTester
-import com.yuzhiqiang.antigravity.network.NetworkProxyEndpoint
-import com.yuzhiqiang.antigravity.network.OutboundProxyInspection
+import com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult
+import com.yuzhiqiang.antigravity.domain.model.NetworkProxyEndpoint
+import com.yuzhiqiang.antigravity.domain.model.OutboundProxyInspection
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 
@@ -281,7 +281,7 @@ internal fun CompactManualProxyForm(
 internal fun OutboundProxyStatusBar(
     config: OutboundProxyConfig,
     inspection: OutboundProxyInspection,
-    testResult: ConnectionTester.OutboundProxyTestResult?,
+    testResult: OutboundProxyTestResult?,
     isTesting: Boolean,
     onTest: () -> Unit,
     s: Strings,
@@ -427,4 +427,3 @@ internal fun OutboundProxyStatusBar(
         }
     }
 }
-

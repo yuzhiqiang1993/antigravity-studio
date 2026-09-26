@@ -126,10 +126,11 @@ class DoctorEngine(
         }
 
         if (networkResult.success) {
+            val endpoint = networkResult.endpoint
             val routeDesc = when {
                 networkResult.fellBackToDirect -> s.doctorCheckNetworkFallbackRouteDesc
                 networkResult.direct -> s.doctorCheckNetworkDirectRouteDesc
-                networkResult.endpoint != null -> "${networkResult.endpoint.protocol.name} ${networkResult.endpoint.address}"
+                endpoint != null -> "${endpoint.protocol.name} ${endpoint.address}"
                 else -> s.doctorCheckNetworkDirectRouteDesc
             }
 

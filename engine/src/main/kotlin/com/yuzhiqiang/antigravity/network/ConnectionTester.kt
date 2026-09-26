@@ -3,6 +3,8 @@ package com.yuzhiqiang.antigravity.network
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import com.yuzhiqiang.antigravity.domain.model.NetworkProxyEndpoint
+import com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyConfig
 import com.yuzhiqiang.antigravity.domain.model.ReasoningLevel
 import com.yuzhiqiang.antigravity.domain.model.ReasoningMappingSupport
@@ -20,16 +22,6 @@ object ConnectionTester {
         val success: Boolean,
         val latencyMs: Long = 0,
         val statusCode: Int = 0,
-        val error: String? = null
-    )
-
-    data class OutboundProxyTestResult(
-        val success: Boolean,
-        val latencyMs: Long,
-        val statusCode: Int = 0,
-        val endpoint: NetworkProxyEndpoint? = null,
-        val direct: Boolean = false,
-        val fellBackToDirect: Boolean = false,
         val error: String? = null
     )
 

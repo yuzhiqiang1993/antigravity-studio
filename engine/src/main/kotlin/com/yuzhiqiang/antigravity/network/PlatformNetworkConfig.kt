@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.network
 
+import com.yuzhiqiang.antigravity.domain.model.NetworkProxyEndpoint
+import com.yuzhiqiang.antigravity.domain.model.OutboundProxyInspection
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyConfig
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyMode
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyProtocol
@@ -10,22 +12,6 @@ import java.net.ProxySelector
 import java.net.SocketAddress
 import java.net.URI
 import java.util.concurrent.atomic.AtomicReference
-
-data class NetworkProxyEndpoint(
-    val protocol: OutboundProxyProtocol,
-    val host: String,
-    val port: Int
-) {
-    val address: String
-        get() = if (':' in host && !host.startsWith("[")) "[$host]:$port" else "$host:$port"
-}
-
-data class OutboundProxyInspection(
-    val systemProxies: List<NetworkProxyEndpoint>,
-    val environmentProxy: NetworkProxyEndpoint?,
-    val effectiveProxies: List<NetworkProxyEndpoint>,
-    val directEnabled: Boolean
-)
 
 object PlatformNetworkConfig {
     private val activeOutboundProxy = AtomicReference(OutboundProxyConfig())

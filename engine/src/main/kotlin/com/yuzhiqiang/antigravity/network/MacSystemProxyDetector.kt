@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.network
 
+import com.yuzhiqiang.antigravity.domain.model.NetworkProxyEndpoint
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyProtocol
 import java.net.InetSocketAddress
 import java.net.Proxy

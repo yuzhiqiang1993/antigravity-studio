@@ -2,16 +2,12 @@ package com.yuzhiqiang.antigravity.ui.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
-import com.yuzhiqiang.antigravity.data.usage.UsageRepository
+import com.yuzhiqiang.antigravity.contracts.app.settings.SettingsService
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyConfig
+import com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
-import com.yuzhiqiang.antigravity.network.ConnectionTester
-import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
-import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.update.model.AppUpdateDownloadState
 import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
@@ -26,15 +22,12 @@ import kotlinx.coroutines.launch
 
 /**
  * 设置页专职 ViewModel。
- * 接管常规配置、代理设置、网络探测与历史记录清理，直接注入底层服务，彻底脱离 [AppViewModel]。
+ * 通过应用契约执行设置操作，负责交互状态、语言切换及结果提示。
  */
 class SettingsViewModel(
-    val configStore: ConfigStore,
-    val proxyServer: LocalProxyServer,
-    val usageRepository: UsageRepository? = null,
-    val notificationCenter: UiNotificationCenter? = null,
-    val activityRepository: ActivityRepository? = null,
-    updateDelegate: UpdateDelegate? = null
+    private val settingsService: SettingsService,
+    val updateDelegate: UpdateDelegate,
+    val notificationCenter: UiNotificationCenter? = null
 ) : ViewModel() {
 
     private val s get() = I18nManager.strings
@@ -50,13 +43,10 @@ class SettingsViewModel(
         }
     }
 
-    val config: StateFlow<AppConfig> = configStore.configState
-    val configLoadError: StateFlow<String?> = configStore.loadError
+    val config: StateFlow<AppConfig> = settingsService.config
+    val configLoadError: StateFlow<String?> = settingsService.configLoadError
 
-    val updateDelegate = updateDelegate ?: UpdateDelegate(
-        scope = viewModelScope,
-        configStore = configStore
-    )
+    val configDirectoryPath: String get() = settingsService.configDirectoryPath
 
     val updateState: StateFlow<UpdateState> get() = updateDelegate.updateState
     val showUpdateDialog: StateFlow<Boolean> get() = updateDelegate.showUpdateDialog
@@ -72,8 +62,8 @@ class SettingsViewModel(
     private val _isTestingOutboundProxy = MutableStateFlow(false)
     val isTestingOutboundProxy: StateFlow<Boolean> = _isTestingOutboundProxy.asStateFlow()
 
-    private val _outboundProxyTestResult = MutableStateFlow<ConnectionTester.OutboundProxyTestResult?>(null)
-    val outboundProxyTestResult: StateFlow<ConnectionTester.OutboundProxyTestResult?> = _outboundProxyTestResult.asStateFlow()
+    private val _outboundProxyTestResult = MutableStateFlow<OutboundProxyTestResult?>(null)
+    val outboundProxyTestResult: StateFlow<OutboundProxyTestResult?> = _outboundProxyTestResult.asStateFlow()
     private var outboundProxyTestJob: Job? = null
 
     private val _databaseFileSizeFormatted = MutableStateFlow("0 B")
@@ -85,38 +75,38 @@ class SettingsViewModel(
 
     fun refreshDatabaseFileSize() {
         viewModelScope.launch(Dispatchers.IO) {
-            val formatted = activityRepository?.getDatabaseFileSizeFormatted() ?: "0 B"
+            val formatted = settingsService.getDatabaseFileSizeFormatted()
             _databaseFileSizeFormatted.value = formatted
         }
     }
 
     fun updateLanguage(language: AppLanguage): Job = settingCommands.submit {
-        configStore.updateConfig { it.copy(language = language.code) }
+        settingsService.updateLanguage(language.code)
         I18nManager.currentLanguage = language
     }
 
     fun updateThemeMode(themeMode: String): Job = settingCommands.submit {
-        configStore.updateConfig { it.copy(themeMode = themeMode) }
+        settingsService.updateThemeMode(themeMode)
     }
 
     fun updateThemePalette(themePalette: String): Job = settingCommands.submit {
-        configStore.updateConfig { it.copy(themePalette = themePalette) }
+        settingsService.updateThemePalette(themePalette)
     }
 
     fun updateAutoCheckUpdate(autoCheck: Boolean): Job = settingCommands.submit {
-        configStore.updateConfig { it.copy(autoCheckUpdate = autoCheck) }
+        settingsService.updateAutoCheckUpdate(autoCheck)
     }
 
     fun updateDefaultSwitchTarget(target: String): Job = settingCommands.submit {
-        configStore.updateConfig { it.copy(defaultSwitchTarget = target) }
+        settingsService.updateDefaultSwitchTarget(target)
     }
 
     fun updateAiTitleModel(model: String): Job = settingCommands.submit {
-        configStore.updateConfig { it.copy(aiTitleModel = model) }
+        settingsService.updateAiTitleModel(model)
     }
 
     fun updateDeveloperMode(developerMode: Boolean): Job = settingCommands.submit {
-        configStore.updateConfig { it.copy(developerMode = developerMode) }
+        settingsService.updateDeveloperMode(developerMode)
         showNotice(
             if (developerMode) s.settingsDeveloperModeEnabled else s.settingsDeveloperModeDisabled,
             NoticeKind.INFO
@@ -124,9 +114,9 @@ class SettingsViewModel(
     }
 
     fun toggleDeveloperMode(): Job = settingCommands.submit {
-        configStore.updateConfig { it.copy(developerMode = !it.developerMode) }
+        settingsService.toggleDeveloperMode()
         showNotice(
-            if (configStore.currentConfig.developerMode) s.settingsDeveloperModeEnabled else s.settingsDeveloperModeDisabled,
+            if (config.value.developerMode) s.settingsDeveloperModeEnabled else s.settingsDeveloperModeDisabled,
             NoticeKind.INFO
         )
     }
@@ -138,9 +128,7 @@ class SettingsViewModel(
         }
         settingCommands.submit {
             try {
-                configStore.updateConfig { current -> current.copy(proxyPort = port) }
-                proxyServer.stop()
-                val result = proxyServer.start(port)
+                val result = settingsService.updateProxyPort(port)
                 if (result.isSuccess) {
                     showNotice(s.settingsPortUpdated(result.getOrThrow()), NoticeKind.SUCCESS)
                 } else {
@@ -159,8 +147,7 @@ class SettingsViewModel(
 
     fun saveOutboundProxy(proxyConfig: OutboundProxyConfig): Job = settingCommands.submit {
         try {
-            configStore.updateConfig { current -> current.copy(outboundProxy = proxyConfig) }
-            PlatformNetworkConfig.applyOutboundProxy(configStore.currentConfig.outboundProxy)
+            settingsService.saveOutboundProxy(proxyConfig)
             _outboundProxyTestResult.value = null
             showNotice(s.settingsOutboundProxySaved, NoticeKind.SUCCESS)
         } catch (cancelled: CancellationException) {
@@ -179,44 +166,41 @@ class SettingsViewModel(
             _isTestingOutboundProxy.value = true
             _outboundProxyTestResult.value = null
             try {
-                _outboundProxyTestResult.value = ConnectionTester.testOutboundProxy(proxyConfig)
+                _outboundProxyTestResult.value = settingsService.testOutboundProxy(proxyConfig)
             } finally {
                 _isTestingOutboundProxy.value = false
             }
         }
     }
 
+    fun inspectOutboundProxy(proxyConfig: OutboundProxyConfig) = settingsService.inspectOutboundProxy(proxyConfig)
+
     fun clearOutboundProxyTestResult() {
         _outboundProxyTestResult.value = null
     }
 
     fun updateCustomPricingPath(path: String?) {
-        val trimmed = path?.trim()?.takeIf { it.isNotEmpty() }
         settingCommands.submit {
-            configStore.updateConfig { it.copy(customPricingPath = trimmed) }
-            usageRepository?.pricingService?.setCustomPricingSource(trimmed)
+            settingsService.updateCustomPricingPath(path)
         }
     }
 
     fun updateCollectNonChatLogs(collect: Boolean): Job = settingCommands.submit {
-        configStore.updateConfig { it.copy(collectNonChatLogs = collect) }
+        settingsService.updateCollectNonChatLogs(collect)
     }
 
     fun updateActivityPersistenceEnabled(enabled: Boolean): Job = settingCommands.submit {
-        configStore.updateConfig { it.copy(activityPersistenceEnabled = enabled) }
-        activityRepository?.configurePersistence(enabled, configStore.currentConfig.activityRetentionDays)
+        settingsService.updateActivityPersistenceEnabled(enabled)
         refreshDatabaseFileSize()
     }
 
     fun updateActivityRetentionDays(days: Int): Job = settingCommands.submit {
-        configStore.updateConfig { it.copy(activityRetentionDays = days.coerceIn(1, 30)) }
-        val saved = configStore.currentConfig
-        activityRepository?.configurePersistence(saved.activityPersistenceEnabled, saved.activityRetentionDays)
+        settingsService.updateActivityRetentionDays(days)
         refreshDatabaseFileSize()
     }
 
     fun clearActivityHistoryDatabase(): Job = settingCommands.submit {
-        activityRepository?.clearAll()
+        settingsService.clearActivityHistoryDatabase()
         refreshDatabaseFileSize()
         showNotice(s.settingsActivityHistoryCleared, NoticeKind.SUCCESS)
     }

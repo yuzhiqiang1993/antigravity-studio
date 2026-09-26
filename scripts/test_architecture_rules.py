@@ -125,6 +125,18 @@ class ArchitectureRulesTest(unittest.TestCase):
                                        task="checkSessionPresentationArchitecture")
                 self.assert_rejected(result, imported)
 
+    def test_settings_presentation_cannot_import_engine_implementations(self):
+        for imported in ("com.yuzhiqiang.antigravity.data.storage.ConfigStore",
+                         "com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer",
+                         "com.yuzhiqiang.antigravity.network.ConnectionTester",
+                         "com.yuzhiqiang.antigravity.network.PlatformNetworkConfig",
+                         "com.yuzhiqiang.antigravity.services.settings.DefaultSettingsService"):
+            with self.subTest(imported=imported):
+                result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.presentation\n"
+                                       f"import {imported}\n", package="ui.presentation", module=":ui",
+                                       task="checkSettingsPresentationArchitecture")
+                self.assert_rejected(result, imported)
+
 
 class ResolvedClasspathTest(unittest.TestCase):
     @classmethod

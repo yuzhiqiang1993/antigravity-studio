@@ -280,6 +280,7 @@ subprojects {
                 "$applicationPackage.contracts.port",
                 "$applicationPackage.services.activity",
                 "$applicationPackage.services.session",
+                "$applicationPackage.services.settings",
                 "$applicationPackage.session.domain.repository",
                 "com.yuzhiqiang.antigravity.proxy.activity.db", "androidx.room",
                 "$applicationPackage.data.activity.DefaultActivityRepository",
@@ -328,6 +329,21 @@ subprojects {
             ))
         }
         moduleCheck.configure { dependsOn(sessionCheck) }
+        val settingsCheck = tasks.register<CheckModuleArchitecture>("checkSettingsPresentationArchitecture") {
+            group = "verification"
+            sources.from(fileTree("src/main/kotlin") {
+                include("**/SettingsViewModel.kt", "**/SettingsScreen.kt", "**/ui/screens/settings/**/*.kt")
+            })
+            allowedPackages.set(listOf("$applicationPackage.ui.presentation", "$applicationPackage.ui.screens"))
+            allowedProjects.set(emptyList())
+            actualProjects.set(emptyList())
+            forbiddenImports.set(listOf(
+                "$applicationPackage.data", "$applicationPackage.proxy", "$applicationPackage.host",
+                "$applicationPackage.services", "$applicationPackage.network", "$applicationPackage.di",
+                "$applicationPackage.contracts.port", "$applicationPackage.ui.presentation.AppRuntime"
+            ))
+        }
+        moduleCheck.configure { dependsOn(settingsCheck) }
     }
 }
 

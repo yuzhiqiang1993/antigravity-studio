@@ -21,7 +21,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyConfig
 import com.yuzhiqiang.antigravity.i18n.Strings
-import com.yuzhiqiang.antigravity.network.ConnectionTester
+import com.yuzhiqiang.antigravity.domain.model.OutboundProxyInspection
+import com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult
 import com.yuzhiqiang.antigravity.ui.components.StudioCard
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 
@@ -31,9 +32,10 @@ fun NetworkSettingsSection(
     portError: String?,
     outboundProxy: OutboundProxyConfig,
     isTestingOutboundProxy: Boolean,
-    outboundProxyTestResult: ConnectionTester.OutboundProxyTestResult?,
+    outboundProxyTestResult: OutboundProxyTestResult?,
     onPortInputChange: (String) -> Unit,
     onSavePort: () -> Unit,
+    onInspectOutboundProxy: (OutboundProxyConfig) -> OutboundProxyInspection,
     onSaveOutboundProxy: (OutboundProxyConfig) -> Unit,
     onTestOutboundProxy: (OutboundProxyConfig) -> Unit,
     onClearOutboundProxyTestResult: () -> Unit,
@@ -54,6 +56,7 @@ fun NetworkSettingsSection(
             savedConfig = outboundProxy,
             isTesting = isTestingOutboundProxy,
             testResult = outboundProxyTestResult,
+            inspectProxy = onInspectOutboundProxy,
             onSave = onSaveOutboundProxy,
             onTest = onTestOutboundProxy,
             onClearTestResult = onClearOutboundProxyTestResult,

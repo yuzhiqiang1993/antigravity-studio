@@ -34,6 +34,10 @@ import com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
 import com.yuzhiqiang.antigravity.services.session.DefaultSessionService
+import com.yuzhiqiang.antigravity.contracts.app.settings.SettingsService
+import com.yuzhiqiang.antigravity.services.settings.DefaultSettingsService
+import com.yuzhiqiang.antigravity.network.ConnectionTester
+import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -191,6 +195,20 @@ val engineModule = module {
             accountStore = get(),
             googleAuthService = get(),
             configStore = get()
+        )
+    }
+    single<SettingsService> {
+        val server = get<LocalProxyServer>()
+        val pricing = get<UsageRepository>().pricingService
+        DefaultSettingsService(
+            configStore = get(),
+            activityRepository = get(),
+            stopProxy = server::stop,
+            startProxy = server::start,
+            applyOutboundProxy = { PlatformNetworkConfig.applyOutboundProxy(it) },
+            testProxy = { ConnectionTester.testOutboundProxy(it) },
+            inspectProxy = { PlatformNetworkConfig.inspectOutboundProxy(it) },
+            applyPricingSource = { pricing.setCustomPricingSource(it) }
         )
     }
     single<SessionService> {
