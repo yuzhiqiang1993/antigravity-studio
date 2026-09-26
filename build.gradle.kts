@@ -271,8 +271,8 @@ val corePackageOwnership = mapOf(
     ":core:runtime" to listOf("core", "logging"),
     ":core:network" to listOf("network"),
     ":core:i18n" to listOf("i18n"),
-    ":data" to listOf("proxy.activity.db", "data", "session.data.cache", "session.domain.service.title", "update.engine", "services.auth", "services.quota", "network"),
-    ":host" to listOf("host", "services.events", "session.data.source", "session.data.sync"),
+    ":data" to listOf("proxy.activity.db", "data", "session.domain.service.title", "update.engine", "services.auth", "services.quota", "network"),
+    ":host" to listOf("host", "services.events", "session.data.source", "session.data.sync", "session.data.repository", "session.data.cache"),
     ":proxy" to listOf("proxy", "network")
 )
 val checkArchitecture = tasks.register("checkArchitecture") { group = "verification" }

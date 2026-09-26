@@ -1,20 +1,14 @@
-package com.yuzhiqiang.antigravity.session.domain.service
+package com.yuzhiqiang.antigravity.session.domain.service.title
 
 import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
 import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
-import com.yuzhiqiang.antigravity.i18n.AppLanguage
-import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 import com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher
-import com.yuzhiqiang.antigravity.session.domain.service.title.*
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
-
-typealias SessionDbStepReader = com.yuzhiqiang.antigravity.session.domain.service.title.SessionDbStepReader
-typealias DefaultSessionDbStepReader = com.yuzhiqiang.antigravity.session.domain.service.title.DefaultSessionDbStepReader
 
 /**
  * 工业级 AI 会话标题智能提炼引擎门面：
@@ -50,9 +44,8 @@ class SessionAiTitleService(
         planFile: File? = null,
         walkthroughFile: File? = null,
         workspaceName: String? = null,
-        language: AppLanguage = I18nManager.currentLanguage
+        isZh: Boolean = true
     ): String = try {
-        val isZh = language == AppLanguage.ZH_CN
         val context = contextExtractor.extractConversationContext(
             transcriptFile, taskFile, dbFile, cliHistoryFile, sessionId,
             planFile, walkthroughFile, workspaceName, isZh
@@ -70,26 +63,35 @@ class SessionAiTitleService(
         throw ce
     } catch (error: Exception) {
         AppLog.w("SessionAiTitleService", error) { "AI 标题提炼异常降级: ${error.message}" }
-        titleRefiner.localSemanticRefine("", currentTitle, sessionId, planFile, walkthroughFile, taskFile, language == AppLanguage.ZH_CN)
+        titleRefiner.localSemanticRefine("", currentTitle, sessionId, planFile, walkthroughFile, taskFile, isZh)
     }
 
-    internal fun parseLlmTitleResponse(bodyText: String, language: AppLanguage = AppLanguage.ZH_CN): String? =
-        titleParser.parseLlmTitleResponse(bodyText, language == AppLanguage.ZH_CN)
+    fun parseLlmTitleResponse(bodyText: String, isZh: Boolean = true): String? =
+        titleParser.parseLlmTitleResponse(bodyText, isZh)
 
     internal fun extractConversationContext(
         transcriptFile: File?, taskFile: File?, dbFile: File?, cliHistoryFile: File?,
         sessionId: String, planFile: File? = null, walkthroughFile: File? = null,
-        workspaceName: String? = null, language: AppLanguage = AppLanguage.ZH_CN
+        workspaceName: String? = null, isZh: Boolean = true
     ): String = contextExtractor.extractConversationContext(
-        transcriptFile, taskFile, dbFile, cliHistoryFile, sessionId, planFile, walkthroughFile, workspaceName, language == AppLanguage.ZH_CN
+        transcriptFile, taskFile, dbFile, cliHistoryFile, sessionId, planFile, walkthroughFile, workspaceName, isZh
     )
 
     fun localSemanticRefine(
-        contextText: String, currentTitle: String?, sessionId: String,
-        planFile: File? = null, walkthroughFile: File? = null, taskFile: File? = null,
-        language: AppLanguage = AppLanguage.ZH_CN
-    ): String = titleRefiner.localSemanticRefine(contextText, currentTitle, sessionId, planFile, walkthroughFile, taskFile, language == AppLanguage.ZH_CN)
-
-    internal fun distillVerbObject(rawText: String, isZh: Boolean, contextText: String = ""): String? =
-        titleRefiner.distillVerbObject(rawText, isZh, contextText)
+        contextText: String,
+        currentTitle: String?,
+        sessionId: String,
+        planFile: File? = null,
+        walkthroughFile: File? = null,
+        taskFile: File? = null,
+        isZh: Boolean = true
+    ): String = titleRefiner.localSemanticRefine(
+        contextText = contextText,
+        currentTitle = currentTitle,
+        sessionId = sessionId,
+        planFile = planFile,
+        walkthroughFile = walkthroughFile,
+        taskFile = taskFile,
+        isZh = isZh
+    )
 }

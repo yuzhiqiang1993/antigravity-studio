@@ -401,7 +401,7 @@ class SessionRepositoryTest {
 
     @Test
     fun testSessionAiTitleServiceLocalSemanticRefinement() {
-        val aiService = com.yuzhiqiang.antigravity.session.domain.service.SessionAiTitleService()
+        val aiService = com.yuzhiqiang.antigravity.session.domain.service.title.SessionAiTitleService()
 
         // 1. 验证长错误堆栈智能定位核心类名
         val errorContext = """
@@ -426,7 +426,7 @@ class SessionRepositoryTest {
 
     @Test
     fun testSessionAiTitleServiceLlmResponseParsing() {
-        val aiService = com.yuzhiqiang.antigravity.session.domain.service.SessionAiTitleService()
+        val aiService = com.yuzhiqiang.antigravity.session.domain.service.title.SessionAiTitleService()
 
         // 1. 标准单 JSON 响应测试
         val standardJson = """
@@ -805,4 +805,3 @@ class SessionRepositoryTest {
         }
     }
 }
-

@@ -1,39 +1,41 @@
 package com.yuzhiqiang.antigravity.session.data.repository
 
+import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
 import com.yuzhiqiang.antigravity.session.data.cache.SafeLruDetailCache
 import com.yuzhiqiang.antigravity.session.data.source.SessionDataSource
 import com.yuzhiqiang.antigravity.session.domain.model.*
-import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
-import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
-import com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher
-import com.yuzhiqiang.antigravity.session.domain.service.SessionAiTitleService
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * 会话统一仓储实现类
+ * 会话统一仓储实现类（宿主会话物理探测与详情缓存）。
  */
 class SessionRepositoryImpl(
     private val dispatchers: AppDispatchers,
     customUserHome: File? = null,
-    accountStore: AccountPersistence? = null,
-    googleAuthService: AccountTokenRefresher? = null,
-    private val configStore: ConfigRepository? = null,
-    readExternalAccount: () -> com.yuzhiqiang.antigravity.domain.model.account.AccountInfo? = { null },
-    private val scanSource: (SessionDataSource) -> List<SessionSummary> = SessionDataSource::scanSessions
+    private val scanSource: (SessionDataSource) -> List<SessionSummary> = SessionDataSource::scanSessions,
+    private val aiTitleSuggester: (suspend (
+        sessionId: String,
+        currentTitle: String?,
+        transcriptFile: File?,
+        taskFile: File?,
+        dbFile: File?,
+        cliHistoryFile: File?,
+        planFile: File?,
+        walkthroughFile: File?,
+        workspaceName: String?,
+        languageCode: String
+    ) -> String)? = null
 ) : SessionRepository {
-
-    private val aiTitleService = SessionAiTitleService(accountStore, googleAuthService, configStore, readExternalAccount = readExternalAccount)
 
     private val userHome = customUserHome ?: File(System.getProperty("user.home") ?: "")
     private val osName = System.getProperty("os.name", "").lowercase()
@@ -280,20 +282,19 @@ class SessionRepositoryImpl(
             }
 
             val dbFile = File(source.conversationsDir, "$sessionId.db")
-            val suggested = aiTitleService.suggestTitle(
-                sessionId = sessionId,
-                currentTitle = summary.title,
-                transcriptFile = targetTranscript,
-                taskFile = if (sessionBrainDir.exists()) File(sessionBrainDir, "task.md") else null,
-                planFile = if (sessionBrainDir.exists()) File(sessionBrainDir, "implementation_plan.md") else null,
-                walkthroughFile = if (sessionBrainDir.exists()) File(sessionBrainDir, "walkthrough.md") else null,
-                dbFile = if (dbFile.exists()) dbFile else null,
-                cliHistoryFile = if (summary.sourceType == SessionSourceType.CLI) File(source.rootDir, "history.jsonl") else null,
-                workspaceName = summary.workspaceName.takeIf { it.isNotBlank() },
-                language = com.yuzhiqiang.antigravity.i18n.AppLanguage.fromCode(languageCode)
-            )
+            val suggested = aiTitleSuggester?.invoke(
+                sessionId,
+                summary.title,
+                targetTranscript,
+                if (sessionBrainDir.exists()) File(sessionBrainDir, "task.md") else null,
+                if (dbFile.exists()) dbFile else null,
+                if (summary.sourceType == SessionSourceType.CLI) File(source.rootDir, "history.jsonl") else null,
+                if (sessionBrainDir.exists()) File(sessionBrainDir, "implementation_plan.md") else null,
+                if (sessionBrainDir.exists()) File(sessionBrainDir, "walkthrough.md") else null,
+                summary.workspaceName.takeIf { it.isNotBlank() },
+                languageCode
+            ) ?: summary.title
 
-            // suggestAiTitle 只负责提炼返回建议标题，严禁在未获用户弹窗确认前直接调用 renameSession 触发物理写盘
             Result.success(suggested)
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
@@ -395,3 +396,4 @@ class SessionRepositoryImpl(
         }
     }
 }
+

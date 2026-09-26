@@ -38,3 +38,4 @@ class SafeLruDetailCache(private val maxEntries: Int = 10) {
         cache.size
     }
 }
+

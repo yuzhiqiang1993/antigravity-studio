@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.services.events
 
+import com.yuzhiqiang.antigravity.host.model.HostEvent
 import com.yuzhiqiang.antigravity.logging.AppLog
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean

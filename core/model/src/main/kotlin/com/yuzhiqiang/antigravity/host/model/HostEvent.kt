@@ -1,4 +1,4 @@
-package com.yuzhiqiang.antigravity.services.events
+package com.yuzhiqiang.antigravity.host.model
 
 /**
  * 宿主文件与进程退出事件定义。
@@ -24,3 +24,4 @@ sealed interface HostEvent {
     ) : HostEvent
 
 }
+

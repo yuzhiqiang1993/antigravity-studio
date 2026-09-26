@@ -391,13 +391,32 @@ val applicationModule = module {
     }
     single { DoctorEngine(get(), get()) }
     single<DoctorService> { get<DoctorEngine>() }
-    single<SessionRepository> {
-        SessionRepositoryImpl(
-            dispatchers = get(),
+    single {
+        com.yuzhiqiang.antigravity.session.domain.service.title.SessionAiTitleService(
             accountStore = get(),
             googleAuthService = get(),
             configStore = get(),
             readExternalAccount = get<com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore>()::importAccount
+        )
+    }
+    single<SessionRepository> {
+        val titleService = get<com.yuzhiqiang.antigravity.session.domain.service.title.SessionAiTitleService>()
+        SessionRepositoryImpl(
+            dispatchers = get(),
+            aiTitleSuggester = { sessionId, currentTitle, transcriptFile, taskFile, dbFile, cliHistoryFile, planFile, walkthroughFile, workspaceName, languageCode ->
+                titleService.suggestTitle(
+                    sessionId = sessionId,
+                    currentTitle = currentTitle,
+                    transcriptFile = transcriptFile,
+                    taskFile = taskFile,
+                    dbFile = dbFile,
+                    cliHistoryFile = cliHistoryFile,
+                    planFile = planFile,
+                    walkthroughFile = walkthroughFile,
+                    workspaceName = workspaceName,
+                    isZh = languageCode.startsWith("zh", ignoreCase = true)
+                )
+            }
         )
     }
     single<com.yuzhiqiang.antigravity.contracts.port.UpdateDownloaderPort> {

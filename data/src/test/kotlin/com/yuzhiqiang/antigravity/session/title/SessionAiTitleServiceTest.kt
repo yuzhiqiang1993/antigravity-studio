@@ -1,9 +1,6 @@
-package com.yuzhiqiang.antigravity.session
+package com.yuzhiqiang.antigravity.session.title
 
-import com.yuzhiqiang.antigravity.i18n.AppLanguage
-import com.yuzhiqiang.antigravity.i18n.sections.SessionStringsEn
-import com.yuzhiqiang.antigravity.i18n.sections.SessionStringsZh
-import com.yuzhiqiang.antigravity.session.domain.service.SessionAiTitleService
+import com.yuzhiqiang.antigravity.session.domain.service.title.SessionAiTitleService
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -35,7 +32,7 @@ class SessionAiTitleServiceTest {
             }
         """.trimIndent()
 
-        val parsed = titleService.parseLlmTitleResponse(mockLlmResponse, language = AppLanguage.EN_US)
+        val parsed = titleService.parseLlmTitleResponse(mockLlmResponse, isZh = false)
         assertNotNull(parsed)
         assertEquals("Refactor Google OAuth Authentication Flow", parsed)
     }
@@ -62,7 +59,7 @@ class SessionAiTitleServiceTest {
             }
         """.trimIndent()
 
-        val parsed = titleService.parseLlmTitleResponse(mockLlmResponse, language = AppLanguage.ZH_CN)
+        val parsed = titleService.parseLlmTitleResponse(mockLlmResponse, isZh = true)
         assertNotNull(parsed)
         assertEquals("重构 Google OAuth 登录认证流程", parsed)
     }
@@ -76,7 +73,7 @@ class SessionAiTitleServiceTest {
             data: [DONE]
         """.trimIndent()
 
-        val parsedEn = titleService.parseLlmTitleResponse(sseResponse, language = AppLanguage.EN_US)
+        val parsedEn = titleService.parseLlmTitleResponse(sseResponse, isZh = false)
         assertEquals("Fix Session Title Localization Bug", parsedEn)
     }
 
@@ -116,13 +113,13 @@ class SessionAiTitleServiceTest {
             contextText = exceptionContext,
             currentTitle = null,
             sessionId = "12345678abcdef",
-            language = AppLanguage.ZH_CN
+            isZh = true
         )
         val enTitle = titleService.localSemanticRefine(
             contextText = exceptionContext,
             currentTitle = null,
             sessionId = "12345678abcdef",
-            language = AppLanguage.EN_US
+            isZh = false
         )
 
         assertTrue(zhTitle.contains("排查") || zhTitle.contains("分析"))
@@ -130,8 +127,8 @@ class SessionAiTitleServiceTest {
         assertTrue(enTitle.contains("Troubleshoot") || enTitle.contains("analyze"))
         assertTrue(enTitle.contains("NullPointerException"))
 
-        val taskZh = titleService.localSemanticRefine("", null, "abcdef123456", language = AppLanguage.ZH_CN)
-        val taskEn = titleService.localSemanticRefine("", null, "abcdef123456", language = AppLanguage.EN_US)
+        val taskZh = titleService.localSemanticRefine("", null, "abcdef123456", isZh = true)
+        val taskEn = titleService.localSemanticRefine("", null, "abcdef123456", isZh = false)
         assertEquals("研发任务 abcdef12", taskZh)
         assertEquals("Dev Task abcdef12", taskEn)
     }
@@ -152,7 +149,7 @@ class SessionAiTitleServiceTest {
             contextText = rawContextWithStructuralTags,
             currentTitle = "Inquiring About AI Model",
             sessionId = "918b682a-ce33-4673-aadc-d70643bbeb92",
-            language = AppLanguage.ZH_CN
+            isZh = true
         )
 
         // 绝不可返回【初始诉求】：或包含结构标签
@@ -173,7 +170,7 @@ class SessionAiTitleServiceTest {
                 currentTitle = "Old Title",
                 sessionId = "test-session-1234",
                 planFile = planFile,
-                language = AppLanguage.ZH_CN
+                isZh = true
             )
 
             assertEquals("纳管官方 IDE 插件（VS Code / JetBrains / Zed）实现方案", titleFromDoc)
@@ -189,7 +186,7 @@ class SessionAiTitleServiceTest {
             contextText = spokenInput,
             currentTitle = "Modify Request Count Text",
             sessionId = "7b2ef4a8-9d21-4d32-8df1-2a14e91024bc",
-            language = AppLanguage.ZH_CN
+            isZh = true
         )
 
         // 1. 严禁包含未完成的斜杠命令 /hur
@@ -216,7 +213,7 @@ class SessionAiTitleServiceTest {
             contextText = spokenInputWithContext,
             currentTitle = "Modify Request Count Text",
             sessionId = "7b2ef4a8-9d21-4d32-8df1-2a14e91024bc",
-            language = AppLanguage.ZH_CN
+            isZh = true
         )
 
         assertTrue(refined.contains("会话卡片") || refined.contains("会话"), "提炼标题应结合文件上下文带上模块名: $refined")
@@ -240,7 +237,7 @@ class SessionAiTitleServiceTest {
             }
         """.trimIndent()
 
-        val parsed = titleService.parseLlmTitleResponse(mockLlmResponse, language = AppLanguage.ZH_CN)
+        val parsed = titleService.parseLlmTitleResponse(mockLlmResponse, isZh = true)
         assertEquals("会话卡片调整最近请求数展示文案", parsed)
     }
 
@@ -266,13 +263,13 @@ class SessionAiTitleServiceTest {
                 cliHistoryFile = null,
                 sessionId = id,
                 workspaceName = "antigravity-studio-core",
-                language = AppLanguage.ZH_CN
+                isZh = true
             )
             val refinedTitle = titleService.localSemanticRefine(
                 contextText = context,
                 currentTitle = null,
                 sessionId = id,
-                language = AppLanguage.ZH_CN
+                isZh = true
             )
             println("\n=== REAL SESSION $id CONTEXT ===")
             println(context)
@@ -284,19 +281,4 @@ class SessionAiTitleServiceTest {
             assertTrue(context.contains("【涉及核心文件】：") || context.contains("【关键解决成果】："), "必须捕获文件或解决成果")
         }
     }
-
-    @Test
-    fun sessionStrings_zhAndEnHaveMatchingNonEmptyProperties() {
-        assertTrue(SessionStringsZh.sessionsTitle.isNotBlank())
-        assertTrue(SessionStringsEn.sessionsTitle.isNotBlank())
-        assertTrue(SessionStringsZh.sessionsRenameAiButtonGenerate.isNotBlank())
-        assertTrue(SessionStringsEn.sessionsRenameAiButtonGenerate.isNotBlank())
-        assertTrue(SessionStringsZh.sessionsMoveWorkspaceBatchTitle.isNotBlank())
-        assertTrue(SessionStringsEn.sessionsMoveWorkspaceBatchTitle.isNotBlank())
-        assertTrue(SessionStringsZh.sessionsClear.isNotBlank())
-        assertTrue(SessionStringsEn.sessionsClear.isNotBlank())
-        assertTrue(SessionStringsZh.sessionsUnknownError.isNotBlank())
-        assertTrue(SessionStringsEn.sessionsUnknownError.isNotBlank())
-    }
 }
-

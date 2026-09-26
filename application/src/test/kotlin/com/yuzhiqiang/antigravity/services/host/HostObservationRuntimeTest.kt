@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.services.host
 
-import com.yuzhiqiang.antigravity.services.events.HostEvent
+import com.yuzhiqiang.antigravity.host.model.HostEvent
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
