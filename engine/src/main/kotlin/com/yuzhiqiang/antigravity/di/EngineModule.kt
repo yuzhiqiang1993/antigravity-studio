@@ -85,6 +85,7 @@ val engineModule = module {
         )
     }
     single { AccountStore() }
+    single<com.yuzhiqiang.antigravity.contracts.app.account.AccountRepository> { get<AccountStore>() }
     single { UsageRepository() }
     single {
         val repository = get<UsageRepository>()

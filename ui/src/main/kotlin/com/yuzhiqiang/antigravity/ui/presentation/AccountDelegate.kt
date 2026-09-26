@@ -3,7 +3,7 @@ package com.yuzhiqiang.antigravity.ui.presentation
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchTargetStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchOverallStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchTargetResult
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.contracts.app.account.AccountRepository
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 
 import com.yuzhiqiang.antigravity.domain.model.account.*
@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 class AccountDelegate(
     private val scope: CoroutineScope,
     private val configStore: ConfigStore,
-    private val accountStore: AccountStore,
+    private val accountStore: AccountRepository,
     private val authenticationService: AccountAuthenticationService,
     private val hotSwitchCoordinator: AccountSwitchService,
     private val tokenRenewalManager: TokenRenewalService,
@@ -339,10 +339,10 @@ class AccountDelegate(
 
     fun updateAccountProxyConfig(accountId: String, proxyConfig: com.yuzhiqiang.antigravity.domain.model.account.AccountProxyConfig?) {
         scope.launch(Dispatchers.IO) {
-            val target = accountStore.currentAccounts().firstOrNull { it.id == accountId } ?: return@launch
-            val updated = target.copy(proxyConfig = proxyConfig)
-            accountStore.upsertAccount(updated)
-            showNotice("专属代理配置已更新", NoticeKind.SUCCESS)
+            accountStore.updateAccountProxyConfig(accountId, proxyConfig).fold(
+                onSuccess = { showNotice("专属代理配置已更新", NoticeKind.SUCCESS) },
+                onFailure = { showNotice(it.message ?: s.commonError, NoticeKind.ERROR) }
+            )
         }
     }
 }

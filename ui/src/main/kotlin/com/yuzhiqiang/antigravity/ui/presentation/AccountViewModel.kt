@@ -2,7 +2,7 @@ package com.yuzhiqiang.antigravity.ui.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.contracts.app.account.AccountRepository
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
  */
 class AccountViewModel(
     val configStore: ConfigStore,
-    val accountStore: AccountStore,
+    val accountStore: AccountRepository,
     val authenticationService: AccountAuthenticationService,
     val accountPoolManager: AccountPoolManager,
     val hotSwitchCoordinator: AccountSwitchService,

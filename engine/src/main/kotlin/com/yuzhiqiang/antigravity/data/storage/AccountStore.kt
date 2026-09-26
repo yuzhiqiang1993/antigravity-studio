@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.data.storage
 
+import com.yuzhiqiang.antigravity.contracts.app.account.AccountRepository
+import com.yuzhiqiang.antigravity.domain.model.account.AccountProxyConfig
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.core.platform.AppDataPaths
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
@@ -43,7 +45,7 @@ data class ActiveAccountSnapshot(
  */
 class AccountStore(
     private val customRootDir: File? = null
-) {
+) : AccountRepository {
     private val officialCredentialsStore = OfficialCredentialsStore(customRootDir)
 
     private val json = Json {
@@ -65,19 +67,19 @@ class AccountStore(
     }
 
     private val _accountsState = MutableStateFlow<List<AccountInfo>>(emptyList())
-    val accountsState: StateFlow<List<AccountInfo>> = _accountsState.asStateFlow()
+    override val accountsState: StateFlow<List<AccountInfo>> = _accountsState.asStateFlow()
 
     private val _activeAccountState = MutableStateFlow<AccountInfo?>(null)
-    val activeAccountState: StateFlow<AccountInfo?> = _activeAccountState.asStateFlow()
+    override val activeAccountState: StateFlow<AccountInfo?> = _activeAccountState.asStateFlow()
 
     private val _loadError = MutableStateFlow<String?>(null)
-    val loadError: StateFlow<String?> = _loadError.asStateFlow()
+    override val loadError: StateFlow<String?> = _loadError.asStateFlow()
 
     init {
         loadAccounts()
     }
 
-    fun currentAccounts(): List<AccountInfo> = _accountsState.value
+    override fun currentAccounts(): List<AccountInfo> = _accountsState.value
 
     fun currentActiveAccount(): AccountInfo? = _activeAccountState.value
 
@@ -232,7 +234,7 @@ class AccountStore(
     /**
      * 移除指定账号
      */
-    suspend fun removeAccount(idOrEmail: String): Result<Unit> = mutex.withLock {
+    override suspend fun removeAccount(idOrEmail: String): Result<Unit> = mutex.withLock {
         try {
             val current = _accountsState.value.toMutableList()
             val removed = current.removeAll { it.id == idOrEmail || it.email.equals(idOrEmail, ignoreCase = true) }
@@ -361,7 +363,7 @@ class AccountStore(
     /**
      * 更新账号自定义备注/昵称
      */
-    suspend fun updateAccountNote(id: String, note: String?): Result<Unit> = mutex.withLock {
+    override suspend fun updateAccountNote(id: String, note: String?): Result<Unit> = mutex.withLock {
         try {
             val current = _accountsState.value.toMutableList()
             val index = current.indexOfFirst { it.id == id }
@@ -379,10 +381,28 @@ class AccountStore(
         }
     }
 
+    override suspend fun updateAccountProxyConfig(id: String, proxyConfig: AccountProxyConfig?): Result<Unit> = mutex.withLock {
+        try {
+            val current = _accountsState.value.toMutableList()
+            val index = current.indexOfFirst { it.id == id }
+            if (index < 0) return Result.failure(IllegalArgumentException("未找到账号: $id"))
+
+            current[index] = current[index].copy(proxyConfig = proxyConfig)
+            saveAccountsInternal(current, _activeAccountState.value?.id)
+            _accountsState.value = current
+            if (current[index].isActive) {
+                _activeAccountState.value = current[index]
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     /**
      * 切换账号置顶状态
      */
-    suspend fun togglePinAccount(id: String): Result<Unit> = mutex.withLock {
+    override suspend fun togglePinAccount(id: String): Result<Unit> = mutex.withLock {
         try {
             val current = _accountsState.value.toMutableList()
             val index = current.indexOfFirst { it.id == id }
@@ -401,7 +421,7 @@ class AccountStore(
     /**
      * 清理所有过期或错误的非激活账号
      */
-    suspend fun cleanInvalidAccounts(): Result<Int> = mutex.withLock {
+    override suspend fun cleanInvalidAccounts(): Result<Int> = mutex.withLock {
         try {
             val current = _accountsState.value.toMutableList()
             val active = _activeAccountState.value
@@ -425,7 +445,7 @@ class AccountStore(
     /**
      * 导出所有账号凭据（完全对齐 Cockpit 插件标准 JSON 数组格式）
      */
-    fun exportAccountsJson(): String {
+    override fun exportAccountsJson(): String {
         val current = _accountsState.value
         val exportList = current
             .filter { it.tokens.refreshToken.isNotBlank() }

@@ -288,6 +288,7 @@ subprojects {
             ":ui" -> listOf(
                 "$applicationPackage.network.PlatformNetworkConfig",
                 "$applicationPackage.network.StudioHttpClientFactory",
+                "$applicationPackage.data.storage.AccountStore",
                 "$applicationPackage.contracts.port",
                 "$applicationPackage.services.activity",
                 "$applicationPackage.services.session",

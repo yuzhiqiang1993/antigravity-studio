@@ -99,6 +99,19 @@ class AppRuntimeTest {
     }
 
     @Test
+    fun accountProxyUpdateFailureDoesNotShowSuccess() = runBlocking {
+        withRuntime { runtime ->
+            val page = AccountViewModel(runtime)
+            page.updateAccountProxyConfig("missing-account", null)
+            withTimeout(5000) {
+                while (UiEventBus.notice.value == null) yield()
+            }
+            assertEquals(NoticeKind.ERROR, UiEventBus.notice.value?.kind)
+            assertTrue(UiEventBus.notice.value?.message.orEmpty().contains("missing-account"))
+        }
+    }
+
+    @Test
     fun accountPageUsesAuthenticationStateAndReportsStorageFailure() = runBlocking {
         withRuntime { runtime ->
             val service = runtime.authenticationService as FakeAccountAuthenticationService

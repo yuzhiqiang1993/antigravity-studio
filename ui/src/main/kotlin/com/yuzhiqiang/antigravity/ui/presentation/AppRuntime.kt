@@ -5,7 +5,7 @@ import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
 import com.yuzhiqiang.antigravity.contracts.app.models.ModelService
 import com.yuzhiqiang.antigravity.contracts.app.update.UpdateService
 import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.contracts.app.account.AccountRepository
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.contracts.app.usage.UsageService
 import com.yuzhiqiang.antigravity.services.usage.UsageRuntime
@@ -29,7 +29,7 @@ import kotlinx.coroutines.flow.*
 /** 应用运行期间唯一的领域状态与后台任务持有者，页面只借用，不负责关闭。 */
 class AppRuntime(
     val configStore: ConfigStore,
-    val accountStore: AccountStore,
+    val accountStore: AccountRepository,
     val authenticationService: AccountAuthenticationService,
     val hotSwitchCoordinator: AccountSwitchService,
     val tokenRenewalManager: TokenRenewalService,
