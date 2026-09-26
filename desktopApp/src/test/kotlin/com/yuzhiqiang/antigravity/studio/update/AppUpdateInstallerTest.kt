@@ -1,15 +1,13 @@
-package com.yuzhiqiang.antigravity.update
+package com.yuzhiqiang.antigravity.studio.update
 
-import com.yuzhiqiang.antigravity.update.engine.AppUpdateInstaller
 import com.yuzhiqiang.antigravity.update.engine.UpdateArtifactVerifier
+import com.yuzhiqiang.antigravity.update.model.DownloadedUpdateArtifact
 import com.yuzhiqiang.antigravity.update.model.UpdateManifest
 import kotlinx.coroutines.CancellationException
-import com.yuzhiqiang.antigravity.update.model.DownloadedUpdateArtifact
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlin.test.*
-import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
 
 class AppUpdateInstallerTest {
 
@@ -55,6 +53,8 @@ class AppUpdateInstallerTest {
         val missing = File(tempDir, "does_not_exist.dmg")
         val result = AppUpdateInstaller.showInFolder(missing)
         assertTrue(result.isSuccess)
+        val revealResult = AppUpdateInstaller.revealInFolder(missing.absolutePath)
+        assertTrue(revealResult.isSuccess)
     }
 
     @Test

@@ -1,13 +1,14 @@
 package com.yuzhiqiang.antigravity.services.auth
 
-import com.yuzhiqiang.antigravity.host.credentials.StateDbInjector
-import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
-import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
+import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchHostOperations
+import com.yuzhiqiang.antigravity.contracts.port.SystemCredentialOperations
+import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
-import com.yuzhiqiang.antigravity.host.app.AppHostManager
-import com.yuzhiqiang.antigravity.host.ide.IdeHostManager
+import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
+import com.yuzhiqiang.antigravity.host.credentials.StateDbInjector
+import com.yuzhiqiang.antigravity.host.credentials.SystemCredentialInjector
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -21,14 +22,12 @@ import java.util.TimeZone
 /**
  * 负责账号切换过程中的凭据快照捕获、Token 刷新、系统钥匙串及各宿主凭据写入。
  */
-import com.yuzhiqiang.antigravity.contracts.port.SystemCredentialOperations
-import com.yuzhiqiang.antigravity.host.credentials.SystemCredentialInjector
-
 internal class AccountSwitchCredentialApplier(
     private val accountStore: AccountPersistence,
     private val officialCredentialsStore: OfficialCredentialsStore,
     private val tokenRefresher: suspend (String) -> Result<OAuthTokens>,
-    private val systemCredentialStore: SystemCredentialOperations = SystemCredentialInjector
+    private val systemCredentialStore: SystemCredentialOperations = SystemCredentialInjector,
+    private val hostOperations: AccountSwitchHostOperations
 ) {
     private fun log(stage: String, message: String) {
         AppLog.i("Auth/Switch") { "[$stage] $message" }
@@ -119,7 +118,7 @@ internal class AccountSwitchCredentialApplier(
         if (request.applyToIde && (!ideWasRunning || request.restartIde)) {
             val ideDbExists = StateDbInjector.resolveCandidateDbFiles(StateDbInjector.TargetHost.IDE)
                 .any { file -> file.isFile }
-            if (IdeHostManager.isInstalled(request.ideInstallationPath) && ideDbExists) {
+            if (hostOperations.isIdeInstalled(request.ideInstallationPath) && ideDbExists) {
                 log("IDE凭据注入", "正在向 IDE state.vscdb 写入账号数据...")
                 requireStep(
                     StateDbInjector.inject(targetAccount, StateDbInjector.TargetHost.IDE),
@@ -146,7 +145,7 @@ internal class AccountSwitchCredentialApplier(
             "App & CLI 共享 OAuth 凭据文件写入失败"
         )
         changes.sharedCredentialsWritten = true
-        changes.appUnavailable = !AppHostManager.isInstalled(request.appInstallationPath)
+        changes.appUnavailable = !hostOperations.isAppInstalled(request.appInstallationPath)
 
         // 核心突破：注入系统级安全存储 (macOS Keychain: service=gemini, account=antigravity / Windows Credential Manager)
         log("Keychain注入", "正在向系统钥匙串静默写入 Antigravity 认证凭据...")

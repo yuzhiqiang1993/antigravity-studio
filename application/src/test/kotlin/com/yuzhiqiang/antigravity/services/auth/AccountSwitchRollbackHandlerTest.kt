@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.contracts.port.NoOpAccountSwitchHostOperations
 import com.yuzhiqiang.antigravity.contracts.port.SystemCredentialOperations
 import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
@@ -41,7 +42,7 @@ class AccountSwitchRollbackHandlerTest {
         val snapshot = credentials.captureSnapshot().getOrThrow()
         try {
             file.writeText("replacement")
-            val handler = AccountSwitchRollbackHandler(credentials, FakeSystemCredentialStore())
+            val handler = AccountSwitchRollbackHandler(credentials, FakeSystemCredentialStore(), NoOpAccountSwitchHostOperations)
             val errors = handler.rollbackNonCancellable(
                 request(), originalState(AutoCloseable {}).copy(sharedCredentialsSnapshot = snapshot),
                 false, false, AppliedChanges(sharedCredentialsWriteAttempted = true)
@@ -56,7 +57,7 @@ class AccountSwitchRollbackHandlerTest {
 
     @Test
     fun missingSharedSnapshotReportsIncompleteRollback() = runBlocking {
-        val handler = AccountSwitchRollbackHandler(credentials, FakeSystemCredentialStore())
+        val handler = AccountSwitchRollbackHandler(credentials, FakeSystemCredentialStore(), NoOpAccountSwitchHostOperations)
         val errors = handler.rollbackNonCancellable(
             request(), originalState(AutoCloseable {}),
             false, false, AppliedChanges(sharedCredentialsWriteAttempted = true)
@@ -68,7 +69,7 @@ class AccountSwitchRollbackHandlerTest {
     fun restoresSystemCredentialAfterMutationAttempt() = runBlocking {
         val snapshot = AutoCloseable {}
         val store = FakeSystemCredentialStore()
-        val handler = AccountSwitchRollbackHandler(credentials, store)
+        val handler = AccountSwitchRollbackHandler(credentials, store, NoOpAccountSwitchHostOperations)
 
         val errors = handler.rollbackNonCancellable(
             request = request(),
@@ -86,7 +87,7 @@ class AccountSwitchRollbackHandlerTest {
     fun reportsSystemCredentialRestoreFailureWithoutStoppingOtherRollback() = runBlocking {
         val snapshot = AutoCloseable {}
         val store = FakeSystemCredentialStore(restoreFailure = IllegalStateException("restore failed"))
-        val handler = AccountSwitchRollbackHandler(credentials, store)
+        val handler = AccountSwitchRollbackHandler(credentials, store, NoOpAccountSwitchHostOperations)
 
         val errors = handler.rollbackNonCancellable(
             request = request(),

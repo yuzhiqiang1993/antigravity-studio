@@ -181,6 +181,9 @@ val applicationModule = module {
             })
         }
     }
+    single<com.yuzhiqiang.antigravity.contracts.port.AccountSwitchHostOperations> {
+        com.yuzhiqiang.antigravity.host.lifecycle.DefaultAccountSwitchHostOperations
+    }
     single<com.yuzhiqiang.antigravity.contracts.app.account.AccountSwitchService> {
         val config = get<ConfigStore>()
         val proxy = get<LocalProxyServer>()
@@ -189,7 +192,8 @@ val applicationModule = module {
             officialCredentialsStore = get(),
             customHostPathsProvider = { config.currentConfig.customHostPaths },
             proxyPortProvider = { proxy.actualPort.value },
-            googleAuthService = get()
+            googleAuthService = get(),
+            hostOperations = get()
         )
     }
     single {
@@ -390,7 +394,19 @@ val applicationModule = module {
             readExternalAccount = get<com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore>()::importAccount
         )
     }
-    single<UpdateService> { DefaultUpdateService(get()) }
+    single<com.yuzhiqiang.antigravity.contracts.port.UpdateDownloaderPort> {
+        com.yuzhiqiang.antigravity.update.engine.AppUpdateDownloader
+    }
+    single<com.yuzhiqiang.antigravity.contracts.port.UpdateInstallerPort> {
+        com.yuzhiqiang.antigravity.studio.update.AppUpdateInstaller
+    }
+    single<UpdateService> {
+        DefaultUpdateService(
+            configStore = get(),
+            downloader = get(),
+            installer = get()
+        )
+    }
     single<SettingsService> {
         val server = get<LocalProxyServer>()
         val pricing = get<UsageRepository>().pricingService

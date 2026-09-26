@@ -1,66 +1,70 @@
 package com.yuzhiqiang.antigravity.services.update
 
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
+import com.yuzhiqiang.antigravity.contracts.port.UpdateDownloaderPort
+import com.yuzhiqiang.antigravity.contracts.port.UpdateInstallerPort
+import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.update.model.DownloadProgress
 import com.yuzhiqiang.antigravity.update.model.DownloadedUpdateArtifact
 import com.yuzhiqiang.antigravity.update.model.ReleaseAsset
 import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Test
-import java.io.File
-import java.nio.file.Files
 import kotlin.test.*
 
 class UpdateServiceBoundaryTest {
-    private val root = Files.createTempDirectory("update-service-").toFile()
-    private val store = ConfigStore(root)
+    private class FakeConfigRepository(initial: AppConfig = AppConfig()) : ConfigRepository {
+        private val _state = MutableStateFlow(initial)
+        override val configState: StateFlow<AppConfig> = _state
+        override val currentConfig: AppConfig get() = _state.value
+        var failUpdate = false
+
+        override fun updateConfig(transform: (AppConfig) -> AppConfig) {
+            if (failUpdate) throw IllegalStateException("Failed to update config")
+            _state.value = transform(_state.value)
+        }
+    }
+
+    private val store = FakeConfigRepository()
     private val asset = ReleaseAsset("test.dmg", "https://example.invalid/test.dmg")
-    private val target = File(root, asset.name)
-    private val artifact = DownloadedUpdateArtifact(target.absolutePath, "test-digest")
+    private val artifact = DownloadedUpdateArtifact("/downloads/test.dmg", "test-digest")
     private val effects = mutableListOf<String>()
     private var cached: DownloadedUpdateArtifact? = null
-    private var cacheFailure: Exception? = null
     private var remoteResult: Result<ReleaseInfo?> = Result.success(null)
+
     private val service = DefaultUpdateService(
         configStore = store,
         checkRemote = { assertEquals("1.0.0", it); effects += "check"; remoteResult },
-        resolveTarget = { assertEquals(asset.name, it); target },
-        validateCache = { suppliedAsset, version, file ->
+        findCached = { suppliedAsset, version ->
             assertEquals(asset, suppliedAsset)
             assertEquals("2.0.0", version)
-            assertEquals(target, file)
-            effects += "validate"
-            cacheFailure?.let { throw it }
+            effects += "findCached"
             cached
         },
-        transfer = { suppliedAsset, version, file -> flow {
-            assertEquals(asset, suppliedAsset)
-            assertEquals("2.0.0", version)
-            assertEquals(target, file)
-            assertFalse(file.exists())
-            effects += "transfer"
-            emit(DownloadProgress.Completed(artifact))
-        } },
+        downloadArtifact = { suppliedAsset, version ->
+            flow {
+                assertEquals(asset, suppliedAsset)
+                assertEquals("2.0.0", version)
+                effects += "downloadArtifact"
+                emit(DownloadProgress.Completed(artifact))
+            }
+        },
         launchInstaller = { assertEquals(artifact, it); effects += "install"; Result.success(Unit) },
-        revealFile = { assertEquals(target, it); effects += "reveal"; Result.success(Unit) },
+        revealInFolder = { assertEquals(artifact.filePath, it); effects += "reveal"; Result.success(Unit) },
         clock = { 456L }
     )
-
-    @After
-    fun cleanup() {
-        root.deleteRecursively()
-    }
 
     @Test
     fun sharesConfigWithoutStartingTasksAndPersistsCheckTime() = runBlocking {
         assertSame(store.configState, service.config)
         assertTrue(effects.isEmpty())
         assertNull(service.checkUpdate("1.0.0").getOrThrow())
-        assertEquals(456L, ConfigStore(root).currentConfig.lastCheckUpdateTimestamp)
+        assertEquals(456L, store.currentConfig.lastCheckUpdateTimestamp)
         remoteResult = Result.failure(IllegalStateException("offline"))
         assertEquals("offline", service.checkUpdate("1.0.0").exceptionOrNull()?.message)
         assertEquals(listOf("check", "check"), effects)
@@ -79,64 +83,56 @@ class UpdateServiceBoundaryTest {
         service.ignoreVersion("2.0.0")
         service.updateAutoCheck(false)
         service.updateIncludePrerelease(true)
-        val saved = ConfigStore(root).currentConfig
+        val saved = store.currentConfig
         assertEquals("2.0.0", saved.ignoredVersion)
         assertFalse(saved.autoCheckUpdate)
         assertTrue(saved.includePrerelease)
         assertEquals(saved, service.config.value)
-        assertTrue(store.configFile.delete())
-        assertTrue(store.configFile.mkdir())
+        store.failUpdate = true
         assertFailsWith<Exception> { service.ignoreVersion("not-saved") }
         assertFailsWith<Exception> { service.checkUpdate("1.0.0") }
         assertEquals(saved, service.config.value)
     }
 
     @Test
-    fun validatedCacheSkipsTransferAndMarksCachedCompletion() = runBlocking {
-        target.writeText("cached")
+    fun findCachedArtifactDelegatesToInjectedPort() = runBlocking {
         cached = artifact
-        assertSame(artifact, service.findCachedArtifact(asset, "2.0.0"))
-        val result = service.download(asset, "2.0.0").toList().single() as DownloadProgress.Completed
-        assertSame(artifact, result.artifact)
-        assertTrue(result.fromCache)
-        assertEquals(listOf("validate", "validate"), effects)
-        assertEquals("cached", target.readText())
+        val found = service.findCachedArtifact(asset, "2.0.0")
+        assertSame(artifact, found)
+        assertEquals(listOf("findCached"), effects)
     }
 
     @Test
-    fun rejectedCacheIsRemovedBeforeTransfer() = runBlocking {
-        target.writeText("stale")
-        val result = service.download(asset, "2.0.0").toList().single() as DownloadProgress.Completed
-        assertFalse(result.fromCache)
-        assertEquals(listOf("validate", "transfer"), effects)
+    fun downloadFlowIsColdAndDelegatesToInjectedPort() = runBlocking {
+        val downloadFlow = service.download(asset, "2.0.0")
+        assertTrue(effects.isEmpty(), "Download flow must be cold")
+        val results = downloadFlow.toList()
+        assertEquals(listOf("downloadArtifact"), effects)
+        val completed = results.single() as DownloadProgress.Completed
+        assertSame(artifact, completed.artifact)
     }
 
     @Test
-    fun validationFailureOrCancellationNeverDeletesCache() = runBlocking {
-        target.writeText("original")
-        for (failure in listOf(IllegalArgumentException("bad signature"), CancellationException("cancel"))) {
-            cacheFailure = failure
-            assertFailsWith<Exception> { service.download(asset, "2.0.0").toList() }
-            assertEquals("original", target.readText())
-        }
-        assertEquals(listOf("validate", "validate"), effects)
-    }
-
-    @Test
-    fun directoryIsNotDeletedToMakeRoomForDownload() = runBlocking {
-        target.mkdir()
-        assertFailsWith<IllegalArgumentException> { service.download(asset, "2.0.0").toList() }
-        assertTrue(target.isDirectory)
-        assertEquals(listOf("validate"), effects)
-    }
-
-    @Test
-    fun downloadFlowIsColdAndInstallAndRevealUseInjectedAdapters() = runBlocking {
-        val download = service.download(asset, "2.0.0")
-        assertTrue(effects.isEmpty())
-        download.toList()
+    fun installAndRevealUseInjectedAdapters() = runBlocking {
         assertTrue(service.install(artifact).isSuccess)
         assertTrue(service.showInFolder(artifact.filePath).isSuccess)
-        assertEquals(listOf("transfer", "install", "reveal"), effects)
+        assertEquals(listOf("install", "reveal"), effects)
+    }
+
+    @Test
+    fun secondaryConstructorWiresPortsDirectly() = runBlocking {
+        val downloader = object : UpdateDownloaderPort {
+            override suspend fun checkUpdate(currentVersion: String): Result<ReleaseInfo?> = Result.success(null)
+            override suspend fun findCachedArtifact(asset: ReleaseAsset, version: String): DownloadedUpdateArtifact? = artifact
+            override fun download(asset: ReleaseAsset, version: String) = flow { emit(DownloadProgress.Completed(artifact)) }
+        }
+        val installer = object : UpdateInstallerPort {
+            override suspend fun launchInstaller(artifact: DownloadedUpdateArtifact): Result<Unit> = Result.success(Unit)
+            override suspend fun revealInFolder(filePath: String): Result<Unit> = Result.success(Unit)
+        }
+        val portService = DefaultUpdateService(store, downloader, installer)
+        assertSame(artifact, portService.findCachedArtifact(asset, "1.0.0"))
+        assertTrue(portService.install(artifact).isSuccess)
+        assertTrue(portService.showInFolder(artifact.filePath).isSuccess)
     }
 }

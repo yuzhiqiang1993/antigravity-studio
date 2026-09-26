@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.contracts.port.NoOpAccountSwitchHostOperations
 import com.yuzhiqiang.antigravity.contracts.port.NoOpSystemCredentialOperations
 import com.yuzhiqiang.antigravity.contracts.port.SystemCredentialOperations
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
@@ -56,7 +57,8 @@ class AccountSwitchCredentialApplierTest {
                     )
                 )
             },
-            systemCredentialStore = NoOpSystemCredentialOperations
+            systemCredentialStore = NoOpSystemCredentialOperations,
+            hostOperations = NoOpAccountSwitchHostOperations
         )
 
         val prepared = applier.prepareTargetAccount(request(target))
@@ -96,7 +98,8 @@ class AccountSwitchCredentialApplierTest {
             accountStore = accountStore,
             officialCredentialsStore = com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore(tempDir),
             tokenRefresher = { Result.success(target.tokens) },
-            systemCredentialStore = mockSystemStore
+            systemCredentialStore = mockSystemStore,
+            hostOperations = NoOpAccountSwitchHostOperations
         )
 
         val req = request(target)

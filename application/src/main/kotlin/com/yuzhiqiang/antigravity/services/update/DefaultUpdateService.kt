@@ -1,10 +1,9 @@
 package com.yuzhiqiang.antigravity.services.update
 
-import com.yuzhiqiang.antigravity.contracts.app.update.UpdateService
 import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
-import com.yuzhiqiang.antigravity.update.engine.AppUpdateDownloader
-import com.yuzhiqiang.antigravity.update.engine.AppUpdateInstaller
-import com.yuzhiqiang.antigravity.update.engine.UpdateChecker
+import com.yuzhiqiang.antigravity.contracts.app.update.UpdateService
+import com.yuzhiqiang.antigravity.contracts.port.UpdateDownloaderPort
+import com.yuzhiqiang.antigravity.contracts.port.UpdateInstallerPort
 import com.yuzhiqiang.antigravity.update.model.DownloadProgress
 import com.yuzhiqiang.antigravity.update.model.DownloadedUpdateArtifact
 import com.yuzhiqiang.antigravity.update.model.ReleaseAsset
@@ -16,22 +15,33 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
-import java.io.File
 
 class DefaultUpdateService(
     private val configStore: ConfigRepository,
-    private val checkRemote: suspend (String) -> Result<ReleaseInfo?> = { UpdateChecker.checkUpdate(it) },
-    private val resolveTarget: (String) -> File = AppUpdateDownloader::resolveTargetFile,
-    private val validateCache: suspend (ReleaseAsset, String, File) -> DownloadedUpdateArtifact? =
-        { asset, version, file -> AppUpdateDownloader.tryValidateExistingArtifact(asset, version, file) },
-    private val transfer: (ReleaseAsset, String, File) -> Flow<DownloadProgress> =
-        { asset, version, file -> AppUpdateDownloader.download(asset, version, file) },
-    private val launchInstaller: suspend (DownloadedUpdateArtifact) -> Result<Unit> = { AppUpdateInstaller.launchInstaller(it) },
-    private val revealFile: suspend (File) -> Result<Unit> = AppUpdateInstaller::showInFolder,
+    private val checkRemote: suspend (String) -> Result<ReleaseInfo?>,
+    private val findCached: suspend (ReleaseAsset, String) -> DownloadedUpdateArtifact?,
+    private val downloadArtifact: (ReleaseAsset, String) -> Flow<DownloadProgress>,
+    private val launchInstaller: suspend (DownloadedUpdateArtifact) -> Result<Unit>,
+    private val revealInFolder: suspend (String) -> Result<Unit>,
     private val clock: () -> Long = System::currentTimeMillis
 ) : UpdateService {
+
+    constructor(
+        configStore: ConfigRepository,
+        downloader: UpdateDownloaderPort,
+        installer: UpdateInstallerPort,
+        clock: () -> Long = System::currentTimeMillis
+    ) : this(
+        configStore = configStore,
+        checkRemote = downloader::checkUpdate,
+        findCached = downloader::findCachedArtifact,
+        downloadArtifact = downloader::download,
+        launchInstaller = installer::launchInstaller,
+        revealInFolder = installer::revealInFolder,
+        clock = clock
+    )
+
     override val config get() = configStore.configState
 
     override suspend fun checkUpdate(currentVersion: String): Result<ReleaseInfo?> = withContext(Dispatchers.IO) {
@@ -42,26 +52,20 @@ class DefaultUpdateService(
         result
     }
 
-    override suspend fun findCachedArtifact(asset: ReleaseAsset, version: String) = withContext(Dispatchers.IO) {
-        validateCache(asset, version, resolveTarget(asset.name))
-    }
+    override suspend fun findCachedArtifact(asset: ReleaseAsset, version: String): DownloadedUpdateArtifact? =
+        withContext(Dispatchers.IO) {
+            findCached(asset, version)
+        }
 
     override fun download(asset: ReleaseAsset, version: String): Flow<DownloadProgress> = flow {
-        val target = resolveTarget(asset.name)
-        if (target.exists()) {
-            val cached = validateCache(asset, version, target)
-            currentCoroutineContext().ensureActive()
-            if (cached != null) {
-                emit(DownloadProgress.Completed(cached, fromCache = true))
-                return@flow
-            }
-            require(target.isFile && target.delete()) { "无法清理已有更新文件：${target.absolutePath}" }
-        }
-        emitAll(transfer(asset, version, target))
-    }.flowOn(Dispatchers.IO)
+        emitAll(downloadArtifact(asset, version))
+    }
 
-    override suspend fun install(artifact: DownloadedUpdateArtifact) = launchInstaller(artifact)
-    override suspend fun showInFolder(filePath: String) = revealFile(File(filePath))
+    override suspend fun install(artifact: DownloadedUpdateArtifact): Result<Unit> =
+        launchInstaller(artifact)
+
+    override suspend fun showInFolder(filePath: String): Result<Unit> =
+        revealInFolder(filePath)
 
     override suspend fun ignoreVersion(version: String) = withContext(Dispatchers.IO) {
         configStore.updateConfig { it.copy(ignoredVersion = version) }

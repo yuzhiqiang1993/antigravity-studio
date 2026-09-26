@@ -55,7 +55,14 @@ class SettingsViewModelTest {
         activityRepository = DefaultActivityRepository(scope = testScope, liveActivityBuffer = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder)
         viewModel = SettingsViewModel(
             notificationCenter = notificationCenter,
-            updateDelegate = UpdateDelegate(testScope, DefaultUpdateService(configStore)),
+            updateDelegate = UpdateDelegate(
+                testScope,
+                DefaultUpdateService(
+                    configStore = configStore,
+                    downloader = com.yuzhiqiang.antigravity.update.engine.AppUpdateDownloader,
+                    installer = com.yuzhiqiang.antigravity.studio.update.AppUpdateInstaller
+                )
+            ),
             settingsService = DefaultSettingsService(
                 configStore = configStore,
                 configLoadError = configStore.loadError,

@@ -193,6 +193,9 @@ abstract class CheckModuleArchitecture : DefaultTask() {
     abstract val forbiddenImports: ListProperty<String>
 
     @get:Input
+    val forbiddenPatterns: ListProperty<String> = project.objects.listProperty(String::class.java).convention(emptyList())
+
+    @get:Input
     abstract val allowedPackages: ListProperty<String>
 
     @get:Input
@@ -229,9 +232,17 @@ abstract class CheckModuleArchitecture : DefaultTask() {
                     }) {
                         violations += "${file.name}:${index + 1}: package $declaredPackage is outside this module"
                     }
-                    val imported = importPattern.find(line)?.groupValues?.get(1) ?: return@forEachIndexed
-                    if (forbiddenImports.get().any { imported == it || imported.startsWith("$it.") }) {
-                        violations += "${file.name}:${index + 1}: $imported"
+                    val imported = importPattern.find(line)?.groupValues?.get(1)
+                    if (imported != null) {
+                        if (forbiddenImports.get().any { imported == it || imported.startsWith("$it.") }) {
+                            violations += "${file.name}:${index + 1}: $imported"
+                        }
+                    } else {
+                        forbiddenPatterns.get().forEach { pattern ->
+                            if (line.contains(pattern)) {
+                                violations += "${file.name}:${index + 1}: $pattern"
+                            }
+                        }
                     }
                 }
             }
@@ -318,6 +329,7 @@ subprojects {
             )
             ":application" -> noUi + listOf(
                 "org.koin", "io.ktor.server", "com.sun.jna", "java.sql",
+                "$applicationPackage.update.engine",
                 "$applicationPackage.data.storage.AccountStore", "$applicationPackage.data.storage.ConfigStore"
             )
             ":core:i18n", ":core:runtime" -> noUi
@@ -370,6 +382,41 @@ subprojects {
     }
     tasks.matching { it.name == "check" }.configureEach { dependsOn(moduleCheck) }
     checkArchitecture.configure { dependsOn(moduleCheck) }
+    if (path == ":application") {
+        val updateServiceCheck = tasks.register<CheckModuleArchitecture>("checkUpdateServiceArchitecture") {
+            group = "verification"
+            sources.from(fileTree("src/main/kotlin") {
+                include("**/services/update/**/*.kt")
+            })
+            allowedPackages.set(listOf("$applicationPackage.services.update"))
+            allowedProjects.set(emptyList())
+            actualProjects.set(emptyList())
+            forbiddenImports.set(listOf(
+                "java.io", "java.nio", "java.net", "io.ktor", "okhttp3",
+                "$applicationPackage.update.engine"
+            ))
+        }
+        val accountSwitchCheck = tasks.register<CheckModuleArchitecture>("checkAccountSwitchArchitecture") {
+            group = "verification"
+            sources.from(fileTree("src/main/kotlin") {
+                include("**/services/auth/**/*.kt")
+            })
+            allowedPackages.set(listOf("$applicationPackage.services.auth"))
+            allowedProjects.set(emptyList())
+            actualProjects.set(emptyList())
+            forbiddenImports.set(listOf(
+                "$applicationPackage.host.ide",
+                "$applicationPackage.host.app",
+                "$applicationPackage.host.extension"
+            ))
+            forbiddenPatterns.set(listOf(
+                "$applicationPackage.host.ide",
+                "$applicationPackage.host.app",
+                "$applicationPackage.host.extension"
+            ))
+        }
+        moduleCheck.configure { dependsOn(accountSwitchCheck) }
+    }
     if (path == ":ui") {
         val activityCheck = tasks.register<CheckModuleArchitecture>("checkActivityPresentationArchitecture") {
             group = "verification"

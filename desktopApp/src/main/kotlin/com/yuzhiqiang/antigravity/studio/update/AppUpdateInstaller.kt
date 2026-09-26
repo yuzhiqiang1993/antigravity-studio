@@ -1,6 +1,8 @@
-package com.yuzhiqiang.antigravity.update.engine
+package com.yuzhiqiang.antigravity.studio.update
 
+import com.yuzhiqiang.antigravity.contracts.port.UpdateInstallerPort
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
+import com.yuzhiqiang.antigravity.update.engine.UpdateArtifactVerifier
 import com.yuzhiqiang.antigravity.update.model.DownloadedUpdateArtifact
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -8,14 +10,17 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * 跨平台更新安装器调度工具
+ * 跨平台更新安装器调度工具（DesktopApp 宿主层安装执行与系统文件管理器展示）
  */
-object AppUpdateInstaller {
+object AppUpdateInstaller : UpdateInstallerPort {
 
     /** 启动安装器；当前应用保持运行。 */
+    override suspend fun launchInstaller(artifact: DownloadedUpdateArtifact): Result<Unit> =
+        launchInstaller(artifact, DesktopPlatformService::launchInstaller)
+
     suspend fun launchInstaller(
         artifact: DownloadedUpdateArtifact,
-        launch: (File) -> Boolean = DesktopPlatformService::launchInstaller
+        launch: (File) -> Boolean
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             UpdateArtifactVerifier.verifyDownloadedArtifact(artifact)
@@ -35,6 +40,9 @@ object AppUpdateInstaller {
     /**
      * 在系统的文件管理器中高亮显示下载的安装包
      */
+    override suspend fun revealInFolder(filePath: String): Result<Unit> =
+        showInFolder(File(filePath))
+
     suspend fun showInFolder(file: File): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             if (!file.exists()) return@runCatching Unit

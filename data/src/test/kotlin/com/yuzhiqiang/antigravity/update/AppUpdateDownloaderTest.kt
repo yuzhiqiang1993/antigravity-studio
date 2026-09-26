@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.update
 
 import com.yuzhiqiang.antigravity.update.engine.AppUpdateDownloader
 import com.yuzhiqiang.antigravity.update.model.DownloadProgress
+import com.yuzhiqiang.antigravity.update.model.DownloadedUpdateArtifact
 import com.yuzhiqiang.antigravity.update.engine.UpdateArtifactVerifier
 import com.yuzhiqiang.antigravity.update.model.UpdateManifest
 import com.yuzhiqiang.antigravity.update.model.ReleaseAsset
@@ -14,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlin.io.path.createTempDirectory
 import kotlin.test.*
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 
@@ -307,5 +309,80 @@ class AppUpdateDownloaderTest {
                 }).toList()
         }
         assertTrue(tempDir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun testDownloadArtifactReusesValidatedCache() = runBlocking {
+        val target = File(tempDir, asset.name).apply { writeText("cached") }
+        val artifact = DownloadedUpdateArtifact(target.absolutePath, "test-digest")
+        var validated = false
+        var transferred = false
+        val progress = AppUpdateDownloader.downloadArtifact(
+            asset = asset,
+            version = "2.0.0",
+            resolveTarget = { target },
+            validateCache = { _, _, _ -> validated = true; artifact },
+            transfer = { _, _, _ -> transferred = true; flow { error("不应触发传输") } }
+        ).toList().single() as DownloadProgress.Completed
+        assertTrue(validated)
+        assertFalse(transferred)
+        assertTrue(progress.fromCache)
+        assertSame(artifact, progress.artifact)
+        assertEquals("cached", target.readText())
+    }
+
+    @Test
+    fun testDownloadArtifactRemovesInvalidCacheBeforeTransfer() = runBlocking {
+        val target = File(tempDir, asset.name).apply { writeText("stale") }
+        val artifact = DownloadedUpdateArtifact(target.absolutePath, "test-digest")
+        var validated = false
+        var transferred = false
+        val progress = AppUpdateDownloader.downloadArtifact(
+            asset = asset,
+            version = "2.0.0",
+            resolveTarget = { target },
+            validateCache = { _, _, _ -> validated = true; null },
+            transfer = { _, _, file ->
+                transferred = true
+                assertFalse(file.exists())
+                flow { emit(DownloadProgress.Completed(artifact)) }
+            }
+        ).toList().single() as DownloadProgress.Completed
+        assertTrue(validated)
+        assertTrue(transferred)
+        assertFalse(progress.fromCache)
+        assertSame(artifact, progress.artifact)
+    }
+
+    @Test
+    fun testDownloadArtifactPreservesCacheOnValidationFailureOrCancellation() = runBlocking {
+        val target = File(tempDir, asset.name).apply { writeText("original") }
+        for (failure in listOf(IllegalArgumentException("bad signature"), CancellationException("cancel"))) {
+            assertFailsWith<Exception> {
+                AppUpdateDownloader.downloadArtifact(
+                    asset = asset,
+                    version = "2.0.0",
+                    resolveTarget = { target },
+                    validateCache = { _, _, _ -> throw failure },
+                    transfer = { _, _, _ -> flow { error("不应触发传输") } }
+                ).toList()
+            }
+            assertEquals("original", target.readText())
+        }
+    }
+
+    @Test
+    fun testDownloadArtifactRejectsDirectoryTargetWithoutDeleting() = runBlocking {
+        val target = File(tempDir, asset.name).apply { mkdir() }
+        assertFailsWith<IllegalArgumentException> {
+            AppUpdateDownloader.downloadArtifact(
+                asset = asset,
+                version = "2.0.0",
+                resolveTarget = { target },
+                validateCache = { _, _, _ -> null },
+                transfer = { _, _, _ -> flow { error("不应触发传输") } }
+            ).toList()
+        }
+        assertTrue(target.isDirectory)
     }
 }

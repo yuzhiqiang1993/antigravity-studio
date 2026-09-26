@@ -21,6 +21,38 @@ class ArchitectureRulesTest(unittest.TestCase):
                                        package="services", module=":application")
                 self.assert_rejected(result, imported)
 
+    def test_application_cannot_import_update_engine(self):
+        imported = "com.yuzhiqiang.antigravity.update.engine.AppUpdateDownloader"
+        result = self.run_gate("", f"package com.yuzhiqiang.antigravity.services\nimport {imported}\n",
+                               package="services", module=":application")
+        self.assert_rejected(result, imported)
+
+    def test_update_service_package_cannot_import_io_or_network_or_update_engine(self):
+        for imported in ("java.io.File", "java.nio.file.Path", "java.net.URI",
+                         "io.ktor.client.HttpClient", "okhttp3.OkHttpClient",
+                         "com.yuzhiqiang.antigravity.update.engine.UpdateChecker"):
+            with self.subTest(imported=imported):
+                result = self.run_gate("", f"package com.yuzhiqiang.antigravity.services.update\nimport {imported}\n",
+                                       package="services.update", module=":application",
+                                       task="checkUpdateServiceArchitecture")
+                self.assert_rejected(result, imported)
+
+    def test_account_switch_package_cannot_import_or_reference_concrete_host_managers(self):
+        for pkg, name in (("com.yuzhiqiang.antigravity.host.ide", "IdeHostManager"),
+                          ("com.yuzhiqiang.antigravity.host.app", "AppHostManager"),
+                          ("com.yuzhiqiang.antigravity.host.extension", "ExtensionHostManager")):
+            ref = f"{pkg}.{name}"
+            with self.subTest(imported=ref):
+                result = self.run_gate("", f"package com.yuzhiqiang.antigravity.services.auth\nimport {ref}\n",
+                                       package="services.auth", module=":application",
+                                       task="checkAccountSwitchArchitecture")
+                self.assert_rejected(result, pkg)
+            with self.subTest(fully_qualified=ref):
+                result = self.run_gate("", f"package com.yuzhiqiang.antigravity.services.auth\nval x = {ref}.toString()\n",
+                                       package="services.auth", module=":application",
+                                       task="checkAccountSwitchArchitecture")
+                self.assert_rejected(result, pkg)
+
     def test_contracts_reject_stateful_implementations(self):
         for declaration in ("class MutableRegistry", "object Registry", "interface Registry { companion object { var current: Int = 0 } }"):
             with self.subTest(declaration=declaration):

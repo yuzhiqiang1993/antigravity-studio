@@ -1,11 +1,10 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchHostOperations
 import com.yuzhiqiang.antigravity.contracts.port.SystemCredentialOperations
 import com.yuzhiqiang.antigravity.host.credentials.StateDbInjector
 import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
 import com.yuzhiqiang.antigravity.host.credentials.SystemCredentialInjector
-import com.yuzhiqiang.antigravity.host.app.AppHostManager
-import com.yuzhiqiang.antigravity.host.ide.IdeHostManager
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -15,7 +14,8 @@ import kotlinx.coroutines.withContext
  */
 internal class AccountSwitchRollbackHandler(
     private val officialCredentialsStore: OfficialCredentialsStore,
-    private val systemCredentialStore: SystemCredentialOperations = SystemCredentialInjector
+    private val systemCredentialStore: SystemCredentialOperations = SystemCredentialInjector,
+    private val hostOperations: AccountSwitchHostOperations
 ) {
     suspend fun rollbackNonCancellable(
         request: AccountSwitchSession.Request,
@@ -50,10 +50,10 @@ internal class AccountSwitchRollbackHandler(
         restoreSharedCredentials(originalState, changes, errors)
 
         ensureOriginalHostsRunning(request, ideWasRunning, appWasRunning, errors)
-        if (changes.vsCodeTerminated && !com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.isVsCodeRunning()) {
-            com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.launchVsCode()
-        } else if (changes.extensionRestarted && com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.isRunning()) {
-            com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager.restartRunningExtensionBackend()
+        if (changes.vsCodeTerminated && !hostOperations.isVsCodeRunning()) {
+            hostOperations.launchVsCode()
+        } else if (changes.extensionRestarted && hostOperations.isExtensionRunning()) {
+            hostOperations.restartRunningExtensionBackend()
         }
         return errors
     }
@@ -63,10 +63,10 @@ internal class AccountSwitchRollbackHandler(
         changes: AppliedChanges,
         errors: MutableList<String>
     ): Boolean {
-        if (!changes.ideLaunchAttempted || !IdeHostManager.isRunning(request.ideInstallationPath)) {
+        if (!changes.ideLaunchAttempted || !hostOperations.isIdeRunning(request.ideInstallationPath)) {
             return true
         }
-        if (IdeHostManager.terminate(request.ideInstallationPath)) {
+        if (hostOperations.terminateIde(request.ideInstallationPath)) {
             return true
         }
         errors.add("无法停止已重新启动的 IDE")
@@ -78,10 +78,10 @@ internal class AccountSwitchRollbackHandler(
         changes: AppliedChanges,
         errors: MutableList<String>
     ): Boolean {
-        if (!changes.appLaunchAttempted || !AppHostManager.isRunning(request.appInstallationPath)) {
+        if (!changes.appLaunchAttempted || !hostOperations.isAppRunning(request.appInstallationPath)) {
             return true
         }
-        if (AppHostManager.terminate(request.appInstallationPath)) {
+        if (hostOperations.terminateApp(request.appInstallationPath)) {
             return true
         }
         errors.add("无法停止已重新启动的 App")
@@ -157,16 +157,16 @@ internal class AccountSwitchRollbackHandler(
         appWasRunning: Boolean,
         errors: MutableList<String>
     ) {
-        if (ideWasRunning && !IdeHostManager.isRunning(request.ideInstallationPath)) {
-            val launched = IdeHostManager.launch(request.ideInstallationPath) &&
-                    waitUntilRunning { IdeHostManager.isRunning(request.ideInstallationPath) }
+        if (ideWasRunning && !hostOperations.isIdeRunning(request.ideInstallationPath)) {
+            val launched = hostOperations.launchIde(request.ideInstallationPath) &&
+                    waitUntilRunning { hostOperations.isIdeRunning(request.ideInstallationPath) }
             if (!launched) {
                 errors.add("IDE 恢复启动失败")
             }
         }
-        if (appWasRunning && !AppHostManager.isRunning(request.appInstallationPath)) {
-            val launched = AppHostManager.launch(request.appInstallationPath, request.proxyPort) &&
-                    waitUntilRunning { AppHostManager.isRunning(request.appInstallationPath) }
+        if (appWasRunning && !hostOperations.isAppRunning(request.appInstallationPath)) {
+            val launched = hostOperations.launchApp(request.appInstallationPath, request.proxyPort) &&
+                    waitUntilRunning { hostOperations.isAppRunning(request.appInstallationPath) }
             if (!launched) {
                 errors.add("App 恢复启动失败")
             }

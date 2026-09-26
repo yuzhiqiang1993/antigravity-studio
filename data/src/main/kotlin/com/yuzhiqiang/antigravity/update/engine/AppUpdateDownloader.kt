@@ -1,8 +1,10 @@
 package com.yuzhiqiang.antigravity.update.engine
 
+import com.yuzhiqiang.antigravity.contracts.port.UpdateDownloaderPort
 import com.yuzhiqiang.antigravity.update.model.DownloadProgress
 import com.yuzhiqiang.antigravity.update.model.DownloadedUpdateArtifact
 import com.yuzhiqiang.antigravity.update.model.ReleaseAsset
+import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
 import com.yuzhiqiang.antigravity.update.model.UpdateManifest
 import java.io.File
 import java.io.FileOutputStream
@@ -20,13 +22,43 @@ import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.ensureActive
 
 /** 仅从受信任的 GitHub HTTPS 资产链下载并校验更新。 */
-object AppUpdateDownloader {
+object AppUpdateDownloader : UpdateDownloaderPort {
+    override suspend fun checkUpdate(currentVersion: String): Result<ReleaseInfo?> =
+        UpdateChecker.checkUpdate(currentVersion)
+
+    override suspend fun findCachedArtifact(asset: ReleaseAsset, version: String): DownloadedUpdateArtifact? =
+        tryValidateExistingArtifact(asset, version, resolveTargetFile(asset.name))
+
+    override fun download(asset: ReleaseAsset, version: String): Flow<DownloadProgress> =
+        downloadArtifact(asset, version)
+
+    fun downloadArtifact(
+        asset: ReleaseAsset,
+        version: String,
+        resolveTarget: (String) -> File = ::resolveTargetFile,
+        validateCache: suspend (ReleaseAsset, String, File) -> DownloadedUpdateArtifact? = ::tryValidateExistingArtifact,
+        transfer: (ReleaseAsset, String, File) -> Flow<DownloadProgress> = { a, v, f -> download(a, v, f) }
+    ): Flow<DownloadProgress> = flow {
+        val target = resolveTarget(asset.name)
+        if (target.exists()) {
+            val cached = validateCache(asset, version, target)
+            coroutineContext.ensureActive()
+            if (cached != null) {
+                emit(DownloadProgress.Completed(cached, fromCache = true))
+                return@flow
+            }
+            require(target.isFile && target.delete()) { "无法清理已有更新文件：${target.absolutePath}" }
+        }
+        emitAll(transfer(asset, version, target))
+    }.flowOn(Dispatchers.IO)
+
     private const val BUFFER_SIZE = 8192
     private const val MAX_REDIRECTS = 5
     private val allowedHosts = setOf(

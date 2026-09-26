@@ -1,13 +1,12 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchHostOperations
 import com.yuzhiqiang.antigravity.host.credentials.HostAccountDetector
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchTargetStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchTargetResult
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchReport
 import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
-import com.yuzhiqiang.antigravity.host.app.AppHostManager
-import com.yuzhiqiang.antigravity.host.ide.IdeHostManager
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.contentOrNull
@@ -19,7 +18,8 @@ import java.io.File
  * 负责账号切换后的生效状态验证与多目标检测报告生成。
  */
 internal class AccountSwitchVerifier(
-    private val officialCredentialsStore: OfficialCredentialsStore
+    private val officialCredentialsStore: OfficialCredentialsStore,
+    private val hostOperations: AccountSwitchHostOperations
 ) {
     private fun log(stage: String, message: String) {
         AppLog.i("Auth/Switch") { "[$stage] $message" }
@@ -55,8 +55,8 @@ internal class AccountSwitchVerifier(
                 )
             }
 
-            val ideIsRunning = IdeHostManager.isRunning(request.ideInstallationPath)
-            val appIsRunning = AppHostManager.isRunning(request.appInstallationPath)
+            val ideIsRunning = hostOperations.isIdeRunning(request.ideInstallationPath)
+            val appIsRunning = hostOperations.isAppRunning(request.appInstallationPath)
             report = buildReport(
                 request = request,
                 ideWasRunning = ideWasRunning,
@@ -84,7 +84,7 @@ internal class AccountSwitchVerifier(
                     report.ide.status == AccountSwitchTargetStatus.NOT_AVAILABLE ||
                     !ideIsRunning ||
                     (ideConfiguredAndRunning && isWarmupElapsed)
-            val appInstalled = AppHostManager.isInstalled(request.appInstallationPath)
+            val appInstalled = hostOperations.isAppInstalled(request.appInstallationPath)
             val appDone = !request.applyToAppCli ||
                     !request.restartApp ||
                     !appInstalled ||

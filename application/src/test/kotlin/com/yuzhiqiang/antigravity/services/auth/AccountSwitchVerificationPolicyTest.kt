@@ -206,7 +206,10 @@ class AccountSwitchVerificationPolicyTest {
                 proxyPort = null,
                 progressCallback = null
             )
-            val report = AccountSwitchVerifier(OfficialCredentialsStore(customRootDir = tempDir)).buildReport(
+            val report = AccountSwitchVerifier(
+                OfficialCredentialsStore(customRootDir = tempDir),
+                com.yuzhiqiang.antigravity.contracts.port.NoOpAccountSwitchHostOperations
+            ).buildReport(
                 request = request,
                 ideWasRunning = true,
                 appWasRunning = true,
