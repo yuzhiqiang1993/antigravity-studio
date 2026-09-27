@@ -65,6 +65,7 @@ fun AccountPoolDashboard(
     onOpenSettings: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
     onSelectStrategy: ((AccountPoolRelayStrategy) -> Unit)? = null,
+    onUpdateCandidateMinPercent: ((Int) -> Unit)? = null,
     boundAccountCounts: Map<String, Int> = emptyMap(),
     sessionServingAccounts: Map<String, String> = emptyMap(),
     sessions: List<SessionSummary> = emptyList(),
@@ -122,6 +123,10 @@ fun AccountPoolDashboard(
                             activeSessionIds = activeSessionIds,
                             resolveParentSessionId = resolveParentSessionId
                         )
+                        PoolThresholdBadge(
+                            relayConfig = relayConfig,
+                            onUpdateCandidateMinPercent = onUpdateCandidateMinPercent
+                        )
                         PoolSettingsButton(onOpenSettings = onOpenSettings)
                     }
 
@@ -160,6 +165,10 @@ fun AccountPoolDashboard(
                             snapshots = quotas.values.toList(),
                             activeSessionIds = activeSessionIds,
                             resolveParentSessionId = resolveParentSessionId
+                        )
+                        PoolThresholdBadge(
+                            relayConfig = relayConfig,
+                            onUpdateCandidateMinPercent = onUpdateCandidateMinPercent
                         )
                         PoolSettingsButton(onOpenSettings = onOpenSettings)
                     }
@@ -337,6 +346,82 @@ private fun PoolSettingsButton(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(14.dp)
                 )
+            }
+        }
+    }
+}
+
+/**
+ * 换号额度阈值微胶囊 (高度 28dp，支持悬停查看触发说明与点击快速下拉调整)
+ */
+@Composable
+private fun PoolThresholdBadge(
+    relayConfig: AccountPoolRelayConfig,
+    onUpdateCandidateMinPercent: ((Int) -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    val s = strings()
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    var showMenu by remember { mutableStateOf(false) }
+
+    StudioTooltip(text = s.relayDialogCandidateThresholdTooltip) {
+        Box(modifier = modifier) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.45f else 0.65f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.4f else 0.5f)),
+                modifier = Modifier
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .then(
+                        if (onUpdateCandidateMinPercent != null) {
+                            Modifier.clickable { showMenu = true }
+                        } else Modifier
+                    )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = s.accountsPoolThresholdBadge(relayConfig.candidateMinPercent),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.5.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                    if (onUpdateCandidateMinPercent != null) {
+                        Icon(
+                            imageVector = Icons.Default.ArrowDropDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+
+            if (showMenu && onUpdateCandidateMinPercent != null) {
+                StudioDropdownMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { showMenu = false }
+                ) {
+                    AccountPoolRelayConfig.PRESET_CANDIDATE_MIN_PERCENTS.forEach { pct ->
+                        val isSelected = pct == relayConfig.candidateMinPercent
+                        StudioDropdownMenuItem(
+                            text = "$pct%${if (pct == AccountPoolRelayConfig.DEFAULT_CANDIDATE_MIN_PERCENT) " (${s.accountsPoolThresholdDefaultSuffix})" else ""}",
+                            isSelected = isSelected,
+                            showCheckSlot = true,
+                            onClick = {
+                                showMenu = false
+                                onUpdateCandidateMinPercent(pct)
+                            }
+                        )
+                    }
+                }
             }
         }
     }

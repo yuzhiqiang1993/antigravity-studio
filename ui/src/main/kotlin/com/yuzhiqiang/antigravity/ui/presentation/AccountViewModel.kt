@@ -185,6 +185,10 @@ class AccountViewModel(
         return saveRelayConfig { it.copy(strategy = strategy) }
     }
 
+    fun updateCandidateMinPercent(percent: Int): Job {
+        return saveRelayConfig { it.copy(candidateMinPercent = percent) }
+    }
+
     fun resetRelayToHostActive() {
         accountPoolManager.resetToHostActive()
         quotaPoller.refreshActiveAccountsNow()

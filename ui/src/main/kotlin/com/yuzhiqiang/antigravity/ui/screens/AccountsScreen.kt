@@ -509,6 +509,7 @@ fun AccountsScreen(
                             onOpenSettings = { showAccountPoolRelayConfigDialog = true },
                             onToggleEnabled = { accountViewModel.toggleAccountPoolRelay(it) },
                             onSelectStrategy = { accountViewModel.updateRelayStrategy(it) },
+                            onUpdateCandidateMinPercent = { accountViewModel.updateCandidateMinPercent(it) },
                             resolveParentSessionId = accountViewModel::resolveParentSessionId,
                             wrapInCard = false,
                             modifier = Modifier.tourAnchor(TourStep.ACCOUNTS_SCHEDULING, tourManager)

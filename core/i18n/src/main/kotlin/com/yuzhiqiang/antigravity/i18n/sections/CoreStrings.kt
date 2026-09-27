@@ -136,6 +136,8 @@ interface CoreStrings {
     val relayDialogSelectionHelpTooltip: String
     val relayDialogCandidateThresholdLabel: String
     val relayDialogCandidateThresholdTooltip: String
+    fun accountsPoolThresholdBadge(percent: Int): String
+    val accountsPoolThresholdDefaultSuffix: String
     val relayDialogCandidateSectionTitle: String
     fun relayDialogCandidateCount(selected: Int, total: Int): String
     val relayDialogSelectAll: String
