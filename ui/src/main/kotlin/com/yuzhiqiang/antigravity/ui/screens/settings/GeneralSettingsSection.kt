@@ -81,9 +81,10 @@ fun GeneralSettingsSection(
                             StudioTabItem(lang, lang.displayName)
                         }
                     }
+                    val currentSelectedLang = remember(config.language) { AppLanguage.fromCode(config.language) }
                     StudioSegmentedControl(
                         items = languageItems,
-                        selectedKey = I18nManager.currentLanguage,
+                        selectedKey = currentSelectedLang,
                         onSelect = onUpdateLanguage,
                         height = 28.dp
                     )

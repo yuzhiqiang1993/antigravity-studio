@@ -36,7 +36,7 @@ fun ProviderPresetStep(
 ) {
     var presetCategory by remember { mutableStateOf(PresetCategory.ALL) }
     var presetSearchQuery by remember { mutableStateOf("") }
-    val isZh = com.yuzhiqiang.antigravity.i18n.I18nManager.currentLanguage == com.yuzhiqiang.antigravity.i18n.AppLanguage.ZH_CN
+    val isZh = com.yuzhiqiang.antigravity.i18n.strings() === com.yuzhiqiang.antigravity.i18n.StringsZh
 
     val filteredPresets = remember(presetCategory, presetSearchQuery, isZh) {
         val list = if (presetCategory == PresetCategory.ALL) {

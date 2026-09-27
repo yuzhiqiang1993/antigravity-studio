@@ -53,7 +53,7 @@ fun UsageKpiGrid(
     modifier: Modifier = Modifier
 ) {
     val s = strings()
-    val isZh = I18nManager.currentLanguage == AppLanguage.ZH_CN
+    val isZh = s === com.yuzhiqiang.antigravity.i18n.StringsZh
     val colors = usageTokenColors()
     val tokenFormatter = UsageNumberFormatter
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f

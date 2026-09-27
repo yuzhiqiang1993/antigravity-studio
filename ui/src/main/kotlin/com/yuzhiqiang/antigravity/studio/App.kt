@@ -51,9 +51,13 @@ fun App(
     notificationCenter: UiNotificationCenter = koinInject(),
     window: AwtWindow? = null
 ) {
-    val currentLang = I18nManager.currentLanguage
-    val currentStrings = if (currentLang == AppLanguage.ZH_CN) StringsZh else StringsEn
     val config by viewModel.config.collectAsState()
+    val currentLang = remember(config.language) {
+        val lang = AppLanguage.fromCode(config.language)
+        I18nManager.currentLanguage = lang
+        lang
+    }
+    val currentStrings = if (currentLang == AppLanguage.ZH_CN) StringsZh else StringsEn
     val currentTab by viewModel.currentTab.collectAsState()
     val showDoctor by viewModel.showDoctorDialog.collectAsState()
     val notice by notificationCenter.notice.collectAsState()

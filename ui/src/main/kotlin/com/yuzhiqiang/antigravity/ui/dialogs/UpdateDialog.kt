@@ -55,7 +55,7 @@ fun UpdateDialog(
     onIgnoreVersion: (String) -> Unit,
     onQuitApp: () -> Unit = {}
 ) {
-    val s = I18nManager.strings
+    val s = com.yuzhiqiang.antigravity.i18n.strings()
     val statusColors = AppStatusColors
 
     val isDownloading = downloadState is AppUpdateDownloadState.Downloading
@@ -67,7 +67,7 @@ fun UpdateDialog(
         com.yuzhiqiang.antigravity.update.model.UpdateChangelogParser.parse(release.body)
     }
     var selectedLangTab by remember {
-        mutableStateOf(if (I18nManager.currentLanguage == AppLanguage.ZH_CN) "zh" else "en")
+        mutableStateOf(if (s === com.yuzhiqiang.antigravity.i18n.StringsZh) "zh" else "en")
     }
     val displayChangelog: String = remember(parsedChangelog, selectedLangTab) {
         if (parsedChangelog.hasBilingual) {

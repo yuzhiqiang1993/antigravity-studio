@@ -283,7 +283,7 @@ private fun SettingsContent(
 }
 
 private fun openConfigDirectory(parentDir: File?, scope: CoroutineScope, onResult: (String?) -> Unit) {
-    val s = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
+    val s = com.yuzhiqiang.antigravity.i18n.currentStrings()
     scope.launch(Dispatchers.IO) {
         val err = try {
             val dir = parentDir ?: File(System.getProperty("user.home"))

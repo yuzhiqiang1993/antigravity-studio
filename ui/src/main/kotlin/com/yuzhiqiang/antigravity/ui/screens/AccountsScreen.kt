@@ -141,7 +141,7 @@ fun AccountsScreen(
     activityViewModel: com.yuzhiqiang.antigravity.ui.presentation.ActivityViewModel = org.koin.compose.viewmodel.koinViewModel(),
     modifier: Modifier = Modifier
 ) {
-    val s = com.yuzhiqiang.antigravity.i18n.currentStrings()
+    val s = com.yuzhiqiang.antigravity.i18n.strings()
     val tourManager = LocalSpotlightTourManager.current
     val accounts by accountViewModel.accounts.collectAsState()
     val accountLoadError by accountViewModel.accountLoadError.collectAsState()

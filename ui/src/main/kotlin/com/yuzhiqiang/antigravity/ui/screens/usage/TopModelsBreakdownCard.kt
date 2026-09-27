@@ -168,7 +168,7 @@ private fun ModelBreakdownRow(
     tokenColors: UsageTokenColors
 ) {
     val s = strings()
-    val isZh = I18nManager.currentLanguage == AppLanguage.ZH_CN
+    val isZh = s === com.yuzhiqiang.antigravity.i18n.StringsZh
 
     Surface(
         modifier = Modifier
@@ -369,4 +369,3 @@ private fun ModelTokenDimensionItem(
         )
     }
 }
-

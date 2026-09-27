@@ -306,7 +306,7 @@ fun ProviderEditorDialog(
                                     selectedPresetId = selectedPresetId,
                                     onSelectPreset = { preset ->
                                         selectedPresetId = preset.id
-                                        val isZh = I18nManager.currentLanguage == AppLanguage.ZH_CN
+                                        val isZh = s === com.yuzhiqiang.antigravity.i18n.StringsZh
                                         name = preset.displayName(isZh)
                                         protocol = preset.protocol
                                         baseUrl = preset.defaultBaseUrl
