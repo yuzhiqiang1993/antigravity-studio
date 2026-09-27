@@ -6,8 +6,8 @@ import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
-import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
-import com.yuzhiqiang.antigravity.services.quota.QuotaFetchService
+import com.yuzhiqiang.antigravity.data.auth.GoogleAuthService
+import com.yuzhiqiang.antigravity.data.quota.QuotaFetchService
 import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.session.ui.presentation.SessionViewModel
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind

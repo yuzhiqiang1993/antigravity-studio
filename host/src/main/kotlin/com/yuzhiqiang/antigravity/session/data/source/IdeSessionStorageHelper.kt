@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.session.data.source
 
 import com.yuzhiqiang.antigravity.session.domain.model.WorkspacePathUtils
-import com.yuzhiqiang.antigravity.core.util.ProtobufLite
+import com.yuzhiqiang.antigravity.core.protobuf.ProtobufLite
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.session.domain.model.MessageRole
 import com.yuzhiqiang.antigravity.session.domain.model.SessionMessage

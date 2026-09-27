@@ -46,8 +46,7 @@ object SessionHostSyncService {
 
         when (sourceType) {
             SessionSourceType.STANDALONE_APP,
-            SessionSourceType.VSCODE,
-            SessionSourceType.VSCODE_EXTENSION -> {
+            SessionSourceType.VSCODE -> {
                 val pbOk = HostSessionFileStore.syncAppPbTitle(sessionId, newTitle, userHome)
                 val pbtxtOk = HostSessionFileStore.syncAppPbtxtTitle(sessionId, newTitle, userHome)
                 overallSuccess = pbOk || pbtxtOk
@@ -94,8 +93,7 @@ object SessionHostSyncService {
 
         when (sourceType) {
             SessionSourceType.STANDALONE_APP,
-            SessionSourceType.VSCODE,
-            SessionSourceType.VSCODE_EXTENSION -> {
+            SessionSourceType.VSCODE -> {
                 overallSuccess = HostSessionFileStore.syncAppPbWorkspace(sessionId, newWorkspacePath, userHome)
             }
             SessionSourceType.IDE -> {

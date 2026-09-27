@@ -38,15 +38,10 @@ class ActivityViewModel(
     val config: StateFlow<AppConfig> get() = activityService.config
     val officialModels: StateFlow<List<OfficialCatalogModel>> get() = activityService.officialModels
 
-    fun setActivityAutoScroll(enabled: Boolean) = effectiveDelegate.setAutoScroll(enabled)
     fun setAutoScroll(enabled: Boolean) = effectiveDelegate.setAutoScroll(enabled)
-    fun clearActivityLogs() = effectiveDelegate.clearLogs()
     fun clearLogs() = effectiveDelegate.clearLogs()
-    fun setActivityPage(page: Int) = effectiveDelegate.setPage(page)
     fun setPage(page: Int) = effectiveDelegate.setPage(page)
-    fun setActivityPageSize(size: Int) = effectiveDelegate.setPageSize(size)
     fun setPageSize(size: Int) = effectiveDelegate.setPageSize(size)
-    fun jumpToLatestActivityPage() = effectiveDelegate.jumpToLatestPage()
     fun jumpToLatestPage() = effectiveDelegate.jumpToLatestPage()
     fun togglePrivacyMode() = effectiveDelegate.togglePrivacyMode()
 }

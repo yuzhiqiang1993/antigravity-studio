@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.host.ipc
 
 import com.yuzhiqiang.antigravity.host.model.HostType
+import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelChildren
@@ -81,27 +82,15 @@ object LanguageServerRpcNotifier {
         timeoutMs: Long = 3000L
     ): List<String> {
         return try {
-            val process = ProcessBuilder(command)
-                .redirectErrorStream(true)
-                .start()
-            val lines = java.util.Collections.synchronizedList(mutableListOf<String>())
-            val readerThread = Thread {
-                try {
-                    process.inputStream.bufferedReader(Charsets.UTF_8).useLines { seq ->
-                        seq.forEach { lines.add(it) }
-                    }
-                } catch (_: Exception) {}
-            }.apply {
-                isDaemon = true
-                start()
-            }
-
-            val completed = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
-            if (completed) {
-                readerThread.join(500)
-                lines.toList()
+            val timeoutSeconds = ((timeoutMs + 999) / 1000).coerceAtLeast(1L)
+            val result = ProcessCommand.runCommand(
+                *command.toTypedArray(),
+                timeoutSeconds = timeoutSeconds,
+                mergeStderr = true
+            )
+            if (result.isSuccess || result.output.isNotBlank()) {
+                result.output.lineSequence().filter { it.isNotBlank() }.toList()
             } else {
-                process.destroyForcibly()
                 emptyList()
             }
         } catch (_: Exception) {

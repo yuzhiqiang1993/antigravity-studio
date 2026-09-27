@@ -12,9 +12,7 @@ enum class SessionSourceType {
     ANDROID_STUDIO,
     XCODE,
     ZED,
-    JETBRAINS,
-    @Deprecated("Use VSCODE instead")
-    VSCODE_EXTENSION;
+    JETBRAINS;
 
     companion object {
         fun fromStringOrNull(value: String?): SessionSourceType? {

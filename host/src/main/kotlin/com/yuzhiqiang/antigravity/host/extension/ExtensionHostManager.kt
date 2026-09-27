@@ -5,7 +5,9 @@ import com.yuzhiqiang.antigravity.host.model.ClientIntegrationState
 import com.yuzhiqiang.antigravity.host.model.HostDetailedStatus
 import com.yuzhiqiang.antigravity.host.model.HostType
 import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore
+import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
 import com.yuzhiqiang.antigravity.host.ipc.LanguageServerRpcNotifier
+import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -195,27 +197,15 @@ object ExtensionHostManager {
         timeoutMs: Long = 1000L
     ): List<String> {
         return try {
-            val process = ProcessBuilder(command)
-                .redirectErrorStream(true)
-                .start()
-            val lines = java.util.Collections.synchronizedList(mutableListOf<String>())
-            val readerThread = Thread {
-                try {
-                    process.inputStream.bufferedReader(Charsets.UTF_8).useLines { seq ->
-                        seq.forEach { lines.add(it) }
-                    }
-                } catch (_: Throwable) {}
-            }.apply {
-                isDaemon = true
-                start()
-            }
-
-            val completed = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
-            if (completed) {
-                readerThread.join(300)
-                lines.toList()
+            val timeoutSeconds = ((timeoutMs + 999) / 1000).coerceAtLeast(1L)
+            val result = ProcessCommand.runCommand(
+                *command.toTypedArray(),
+                timeoutSeconds = timeoutSeconds,
+                mergeStderr = true
+            )
+            if (result.isSuccess || result.output.isNotBlank()) {
+                result.output.lineSequence().filter { it.isNotBlank() }.toList()
             } else {
-                process.destroyForcibly()
                 emptyList()
             }
         } catch (_: Throwable) {
@@ -383,15 +373,15 @@ object ExtensionHostManager {
             .filter { it.hostType == HostType.EXTENSION }
         for (server in servers) {
             val pid = server.pid.toLongOrNull() ?: continue
-            runCatching {
+            runCatchingCancellable {
                 if (isWindows) {
-                    Runtime.getRuntime().exec(arrayOf("taskkill", "/PID", pid.toString(), "/F")).waitFor()
+                    ProcessCommand.runCommand("taskkill", "/PID", pid.toString(), "/F", timeoutSeconds = 5)
                 } else {
-                    Runtime.getRuntime().exec(arrayOf("kill", "-15", pid.toString())).waitFor()
+                    ProcessCommand.runCommand("kill", "-15", pid.toString(), timeoutSeconds = 3)
                     kotlinx.coroutines.delay(3000)
-                    val checkProcess = Runtime.getRuntime().exec(arrayOf("kill", "-0", pid.toString()))
-                    if (checkProcess.waitFor() == 0) {
-                        Runtime.getRuntime().exec(arrayOf("kill", "-9", pid.toString())).waitFor()
+                    val checkResult = ProcessCommand.runCommand("kill", "-0", pid.toString(), timeoutSeconds = 2)
+                    if (checkResult.exitCode == 0) {
+                        ProcessCommand.runCommand("kill", "-9", pid.toString(), timeoutSeconds = 3)
                     }
                 }
             }
@@ -537,7 +527,7 @@ object ExtensionHostManager {
                     arrayOf("/usr/bin/open", "--env", "CLOUD_CODE_URL=", "-a", target)
                 }
                 runCatching {
-                    Runtime.getRuntime().exec(cmd).waitFor() == 0
+                    ProcessCommand.runCommand(*cmd, timeoutSeconds = 5).isSuccess
                 }.getOrDefault(false)
             }
             isWindows -> {

@@ -9,8 +9,8 @@ import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityService
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.data.usage.UsageRepository
-import com.yuzhiqiang.antigravity.di.applicationModule
-import com.yuzhiqiang.antigravity.di.uiModule
+import com.yuzhiqiang.antigravity.studio.di.applicationModule
+import com.yuzhiqiang.antigravity.ui.di.uiModule
 import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
 import com.yuzhiqiang.antigravity.proxy.activity.db.coreDatabaseModule
 import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl

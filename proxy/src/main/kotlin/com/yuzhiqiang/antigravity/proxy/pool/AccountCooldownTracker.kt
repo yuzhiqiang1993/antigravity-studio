@@ -29,8 +29,9 @@ class AccountCooldownTracker {
         family: String,
         configuredCooldownMs: Long
     ): Long {
-        if (testCooldownMsOverride != null) {
-            return testCooldownMsOverride!!
+        val override = testCooldownMsOverride
+        if (override != null) {
+            return override
         }
         if (snapshot == null) {
             return configuredCooldownMs

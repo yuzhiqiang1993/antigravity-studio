@@ -6,6 +6,7 @@ import com.sun.jna.Pointer
 import com.sun.jna.WString
 import com.sun.jna.ptr.LongByReference
 import com.sun.jna.win32.W32APIOptions
+import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
 import java.util.concurrent.TimeUnit
 
 object WindowsHostManager {
@@ -47,18 +48,16 @@ object WindowsHostManager {
     fun setEnvironmentUrl(endpoint: String): Boolean {
         return try {
             // setx 会截断较长值且不会明确写入当前用户注册表；与 byok 一样直接更新 HKCU。
-            val process = ProcessBuilder(
+            val result = ProcessCommand.runCommand(
                 "reg", "add", "HKCU\\Environment",
                 "/v", "CLOUD_CODE_URL",
                 "/t", "REG_SZ",
                 "/d", endpoint,
-                "/f"
-            ).redirectErrorStream(true).start()
-            val finished = process.waitFor(REG_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-            }
-            val success = finished && process.exitValue() == 0
+                "/f",
+                timeoutSeconds = REG_TIMEOUT_SECONDS,
+                mergeStderr = true
+            )
+            val success = result.isSuccess
             if (success) {
                 cachedEnvironmentUrl = endpoint
                 lastQueryTimeMs = System.currentTimeMillis()
@@ -74,14 +73,12 @@ object WindowsHostManager {
     /** 删除 Windows 当前用户的 CLOUD_CODE_URL。 */
     fun unsetEnvironmentUrl(): Boolean {
         return try {
-            val process = ProcessBuilder(
-                "reg", "delete", "HKCU\\Environment", "/F", "/V", "CLOUD_CODE_URL"
-            ).redirectErrorStream(true).start()
-            val finished = process.waitFor(REG_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-            }
-            val success = (finished && process.exitValue() == 0) || getEnvironmentUrl() == null
+            val result = ProcessCommand.runCommand(
+                "reg", "delete", "HKCU\\Environment", "/F", "/V", "CLOUD_CODE_URL",
+                timeoutSeconds = REG_TIMEOUT_SECONDS,
+                mergeStderr = true
+            )
+            val success = result.isSuccess || getEnvironmentUrl() == null
             if (success) {
                 cachedEnvironmentUrl = null
                 lastQueryTimeMs = System.currentTimeMillis()
@@ -100,24 +97,19 @@ object WindowsHostManager {
             return cachedEnvironmentUrl
         }
         return try {
-            val process = ProcessBuilder(
-                "reg", "query", "HKCU\\Environment", "/v", "CLOUD_CODE_URL"
-            ).redirectErrorStream(true).start()
-            val finished = process.waitFor(REG_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                return null
-            }
-            val exitCode = process.exitValue()
-            val output = process.inputStream.bufferedReader().use { it.readText() }
-            val result = if (exitCode != 0) {
-                null
+            val result = ProcessCommand.runCommand(
+                "reg", "query", "HKCU\\Environment", "/v", "CLOUD_CODE_URL",
+                timeoutSeconds = REG_TIMEOUT_SECONDS,
+                mergeStderr = true
+            )
+            val parsed = if (result.isSuccess) {
+                parseCloudCodeUrl(result.output)
             } else {
-                parseCloudCodeUrl(output)
+                null
             }
-            cachedEnvironmentUrl = result
+            cachedEnvironmentUrl = parsed
             lastQueryTimeMs = now
-            result
+            parsed
         } catch (error: Exception) {
             null
         }
@@ -143,7 +135,7 @@ object WindowsHostManager {
         if (!System.getProperty("os.name", "").lowercase().contains("win")) {
             return
         }
-        Thread {
+        java.util.concurrent.CompletableFuture.runAsync {
             runCatching {
                 val user32 = WindowsUser32.INSTANCE
                 if (user32 != null) {
@@ -159,16 +151,13 @@ object WindowsHostManager {
                         result
                     )
                 } else {
-                    ProcessBuilder(
+                    ProcessCommand.runCommand(
                         "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
-                        "\$signature = '[DllImport(\"user32.dll\", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint flags, uint timeout, out UIntPtr result);'; Add-Type -MemberDefinition \$signature -Name NativeMethods -Namespace Win32; \$result = [UIntPtr]::Zero; [Win32.NativeMethods]::SendMessageTimeout([IntPtr]0xffff, 0x001A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]\$result) | Out-Null"
-                    ).start().waitFor(5, TimeUnit.SECONDS)
+                        "\$signature = '[DllImport(\"user32.dll\", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint flags, uint timeout, out UIntPtr result);'; Add-Type -MemberDefinition \$signature -Name NativeMethods -Namespace Win32; \$result = [UIntPtr]::Zero; [Win32.NativeMethods]::SendMessageTimeout([IntPtr]0xffff, 0x001A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]\$result) | Out-Null",
+                        timeoutSeconds = 5
+                    )
                 }
             }
-        }.apply {
-            isDaemon = true
-            name = "windows-env-broadcast"
-            start()
         }
     }
 }

@@ -72,9 +72,7 @@ class SessionRepositoryImpl(
 
     private fun getDataSourceFor(sourceType: SessionSourceType): SessionDataSource? {
         val targetType = when (sourceType) {
-            SessionSourceType.VSCODE,
-            @Suppress("DEPRECATION")
-            SessionSourceType.VSCODE_EXTENSION -> SessionSourceType.STANDALONE_APP
+            SessionSourceType.VSCODE -> SessionSourceType.STANDALONE_APP
             else -> sourceType
         }
         return dataSources.find { it.sourceType == targetType }

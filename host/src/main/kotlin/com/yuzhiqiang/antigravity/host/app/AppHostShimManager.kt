@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.host.app
 
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
+import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
 import com.yuzhiqiang.antigravity.host.windows.WindowsShimBinary
 import com.yuzhiqiang.antigravity.logging.AppLog
 import java.io.File
@@ -195,8 +196,8 @@ internal object AppHostShimManager {
         // 3. 二级降级：非 Windows 平台调用系统原生 cp 工具
         if (!isWindows) {
             try {
-                val process = ProcessBuilder("cp", "-p", source.absolutePath, target.absolutePath).start()
-                if (process.waitFor() == 0 && target.isFile && target.length() == source.length()) {
+                val result = ProcessCommand.runCommand("cp", "-p", source.absolutePath, target.absolutePath, timeoutSeconds = 10)
+                if (result.isSuccess && target.isFile && target.length() == source.length()) {
                     return true
                 }
             } catch (error: Exception) {

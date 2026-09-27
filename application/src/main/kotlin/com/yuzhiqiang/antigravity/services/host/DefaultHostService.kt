@@ -40,8 +40,8 @@ class DefaultHostService(
             operations.inspect(hostKey, port, isProxyRunning.value, paths)
         } else null
         val succeeded = result.isSuccess && when {
-            hostKey == "ide" -> status!!.isProxyActive == enabled
-            hostKey == "extension" && enabled -> status!!.isProxyActive
+            hostKey == "ide" -> status?.isProxyActive == enabled
+            hostKey == "extension" && enabled -> status?.isProxyActive == true
             else -> true
         }
         HostIntegrationResult(succeeded, running, status, result.exceptionOrNull()?.message)

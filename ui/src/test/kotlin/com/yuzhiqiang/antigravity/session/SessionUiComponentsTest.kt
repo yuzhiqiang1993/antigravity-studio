@@ -286,8 +286,6 @@ class SessionUiComponentsTest {
         // STANDALONE_APP 物理目录仅兼容 STANDALONE_APP 与 VSCODE 系列
         assertTrue(SessionSourceType.STANDALONE_APP.isCompatibleWith(SessionSourceType.STANDALONE_APP))
         assertTrue(SessionSourceType.VSCODE.isCompatibleWith(SessionSourceType.STANDALONE_APP))
-        @Suppress("DEPRECATION")
-        assertTrue(SessionSourceType.VSCODE_EXTENSION.isCompatibleWith(SessionSourceType.STANDALONE_APP))
         assertFalse(SessionSourceType.IDE.isCompatibleWith(SessionSourceType.STANDALONE_APP))
         assertFalse(SessionSourceType.CLI.isCompatibleWith(SessionSourceType.STANDALONE_APP))
         assertFalse(SessionSourceType.JETBRAINS.isCompatibleWith(SessionSourceType.STANDALONE_APP))

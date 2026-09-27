@@ -26,23 +26,66 @@ object ProcessCommand {
         timeoutSeconds: Long = 5,
         mergeStderr: Boolean = false
     ): CommandResult {
-        val process = ProcessBuilder(*command)
-            .apply { if (mergeStderr) redirectErrorStream(true) }
-            .start()
+        var process: Process? = null
         return try {
-            val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val completed = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
-            if (!completed) {
-                process.destroyForcibly()
-                CommandResult(exitCode = -1, output = output, timedOut = true)
+            val p = ProcessBuilder(*command)
+                .apply { if (mergeStderr) redirectErrorStream(true) }
+                .start()
+            process = p
+
+            // 及时关闭子进程 stdin，避免等待输入导致的死锁
+            try {
+                p.outputStream.close()
+            } catch (_: Exception) {
+            }
+
+            val outputFuture = java.util.concurrent.CompletableFuture.supplyAsync {
+                try {
+                    p.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                } catch (_: Exception) {
+                    ""
+                }
+            }
+
+            // 若未合并 stderr，必须异步排空 stderr，防止进程因写满 stderr 管道缓冲区陷入死锁
+            val errorFuture = if (!mergeStderr) {
+                java.util.concurrent.CompletableFuture.supplyAsync {
+                    try {
+                        p.errorStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    } catch (_: Exception) {
+                        ""
+                    }
+                }
             } else {
-                CommandResult(exitCode = process.exitValue(), output = output)
+                null
+            }
+
+            val completed = p.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+            if (!completed) {
+                p.destroyForcibly()
+                outputFuture.cancel(true)
+                errorFuture?.cancel(true)
+                CommandResult(exitCode = -1, output = "", timedOut = true)
+            } else {
+                val output = try {
+                    outputFuture.get(1, TimeUnit.SECONDS)
+                } catch (_: Exception) {
+                    ""
+                }
+                val errorOutput = try {
+                    errorFuture?.get(1, TimeUnit.SECONDS) ?: ""
+                } catch (_: Exception) {
+                    ""
+                }
+                CommandResult(exitCode = p.exitValue(), output = output, errorOutput = errorOutput)
             }
         } catch (e: Exception) {
             AppLog.w(TAG) { "命令执行异常: ${command.joinToString(" ")} -> ${e.message}" }
             CommandResult(exitCode = -1, output = "", error = e)
         } finally {
-            process.destroyForcibly()
+            if (process?.isAlive == true) {
+                process.destroyForcibly()
+            }
         }
     }
 
@@ -50,6 +93,7 @@ object ProcessCommand {
      * 发射即遗忘模式：启动命令后不等待输出，但确保子进程被正确回收。
      *
      * 适用于 `open`、`xdg-open`、`rundll32` 等打开浏览器/文件的调用。
+     * 基于 Java 9+ Process.onExit() 异步机制，杜绝临时线程开销。
      */
     fun fireAndForget(vararg command: String) {
         try {
@@ -57,18 +101,14 @@ object ProcessCommand {
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
                 .start()
-            // 在后台线程等待子进程退出，确保 reaper 线程及时回收
-            Thread({
-                try {
-                    if (!process.waitFor(30, TimeUnit.SECONDS)) {
-                        process.destroyForcibly()
-                    }
-                } catch (_: InterruptedException) {
+            try {
+                process.outputStream.close()
+            } catch (_: Exception) {
+            }
+            process.onExit().orTimeout(30, TimeUnit.SECONDS).whenComplete { _, _ ->
+                if (process.isAlive) {
                     process.destroyForcibly()
                 }
-            }, "process-reaper-cleanup").apply {
-                isDaemon = true
-                start()
             }
         } catch (e: Exception) {
             AppLog.w(TAG) { "发射命令失败: ${command.joinToString(" ")} -> ${e.message}" }
@@ -79,7 +119,8 @@ object ProcessCommand {
         val exitCode: Int,
         val output: String = "",
         val timedOut: Boolean = false,
-        val error: Exception? = null
+        val error: Exception? = null,
+        val errorOutput: String = ""
     ) {
         val isSuccess: Boolean get() = exitCode == 0 && !timedOut && error == null
         val outputTrimmed: String get() = output.trim()

@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.host.ide
 
+import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
+import com.yuzhiqiang.antigravity.host.app.AppHostLocator
 import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore
 import com.yuzhiqiang.antigravity.host.process.HostProcessManager
 import kotlinx.coroutines.delay
@@ -25,7 +27,7 @@ object IdeHostManager {
                 if (existing.isNotEmpty()) {
                     existing
                 } else {
-                    standardList + discoverMacApplications("com.google.antigravity-ide")
+                    standardList + AppHostLocator.discoverMacApplications("com.google.antigravity-ide")
                 }
             }
 
@@ -42,7 +44,7 @@ object IdeHostManager {
                 val baseRoots = if (existing.isNotEmpty()) {
                     existing
                 } else {
-                    standardList + discoverWindowsInstallations("Antigravity IDE.exe")
+                    standardList + AppHostLocator.discoverWindowsInstallations("Antigravity IDE.exe")
                 }
                 baseRoots.flatMap { root ->
                     // Inno Setup 待更新布局：主程序可能位于根目录下的 "_" 子目录
@@ -354,46 +356,6 @@ object IdeHostManager {
             file.canonicalPath
         } catch (_: Exception) {
             file.absolutePath
-        }
-    }
-
-    private fun discoverMacApplications(bundleId: String): List<File> {
-        return try {
-            val process = ProcessBuilder(
-                "/usr/bin/mdfind", "-0", "kMDItemCFBundleIdentifier == '$bundleId'"
-            ).start()
-            val output = process.inputStream.readBytes()
-            process.waitFor()
-            output.toString(Charsets.UTF_8)
-                .split('\u0000')
-                .filter { it.isNotBlank() }
-                .map(::File)
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    private fun discoverWindowsInstallations(executableName: String): List<File> {
-        val os = System.getProperty("os.name", "").lowercase()
-        if (!os.contains("win")) return emptyList()
-        return try {
-            listOf(
-                "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\$executableName",
-                "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\$executableName"
-            ).mapNotNull { key ->
-                val process = ProcessBuilder("reg", "query", key, "/ve").start()
-                val output = process.inputStream.bufferedReader().readText()
-                process.waitFor()
-                output.lineSequence()
-                    .firstOrNull { it.contains("REG_SZ") }
-                    ?.substringAfter("REG_SZ")
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
-                    ?.let(::File)
-                    ?.let { if (it.isFile) it.parentFile else it }
-            }
-        } catch (_: Exception) {
-            emptyList()
         }
     }
 }

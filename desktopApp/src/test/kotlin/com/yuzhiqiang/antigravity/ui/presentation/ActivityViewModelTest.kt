@@ -50,17 +50,17 @@ class ActivityViewModelTest {
 
     @Test
     fun testPaginationControls() {
-        viewModel.setActivityPage(3)
+        viewModel.setPage(3)
         assertEquals(3, viewModel.currentPage.value)
 
-        viewModel.setActivityPageSize(100)
+        viewModel.setPageSize(100)
         assertEquals(100, viewModel.pageSize.value)
         assertEquals(1, viewModel.currentPage.value)
 
-        viewModel.setActivityPage(5)
+        viewModel.setPage(5)
         assertEquals(5, viewModel.currentPage.value)
 
-        viewModel.jumpToLatestActivityPage()
+        viewModel.jumpToLatestPage()
         assertEquals(1, viewModel.currentPage.value)
     }
 
@@ -75,10 +75,10 @@ class ActivityViewModelTest {
 
     @Test
     fun testAutoScrollSetting() = runBlocking {
-        viewModel.setActivityAutoScroll(false).join()
+        viewModel.setAutoScroll(false).join()
         assertEquals(false, configStore.currentConfig.activityAutoScroll)
 
-        viewModel.setActivityAutoScroll(true).join()
+        viewModel.setAutoScroll(true).join()
         assertEquals(true, configStore.currentConfig.activityAutoScroll)
     }
 

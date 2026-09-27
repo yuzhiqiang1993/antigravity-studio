@@ -5,6 +5,9 @@ import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService
 import com.yuzhiqiang.antigravity.session.domain.model.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import java.io.File
@@ -17,7 +20,8 @@ class SessionDataSource(
     val sourceType: SessionSourceType,
     val rootDir: File,
     private val stateDbFile: File? = null,
-    private val proxySessionSourceDetector: ((String) -> String?)? = null
+    private val proxySessionSourceDetector: ((String) -> String?)? = null,
+    private val scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 ) {
     companion object {
         var globalProxySessionSourceDetector: ((String) -> String?)? = null
@@ -602,7 +606,7 @@ class SessionDataSource(
 
 
     private fun persistHostToCustomMetaAsync(sessionId: String, hostClient: String, hostDetail: String) {
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        scope.launch {
             com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable {
                 updateCustomMeta(sessionId) { existing ->
                     if (!existing.containsKey("hostClient")) {

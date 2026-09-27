@@ -7,6 +7,7 @@ import com.sun.jna.Pointer
 import com.sun.jna.platform.win32.Kernel32
 import com.sun.jna.platform.win32.WinNT
 import com.sun.jna.ptr.IntByReference
+import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -98,7 +99,6 @@ object RuntimeAccountProbe {
 
     // 用量分页单页可能接近官方 LS 的 8 MB 限制，不能复用账号响应的 4 MB 限制。
     private const val MAX_USAGE_RESPONSE_BYTES = 16 * 1024 * 1024
-    private const val PROCESS_READER_JOIN_TIMEOUT_MS = 2_000L
 
     /**
      * 探测指定目标配置的运行态账号。
@@ -650,37 +650,17 @@ object RuntimeAccountProbe {
     // ========== 进程执行 ==========
 
     private fun executeProcess(command: List<String>, timeoutMs: Long): ProcessOutput {
-        val process = ProcessBuilder(command)
-            .redirectErrorStream(true)
-            .start()
-        val output = StringBuilder()
-        val outputReader = Thread {
-            BufferedReader(InputStreamReader(process.inputStream, Charsets.UTF_8)).use { reader ->
-                output.append(reader.readText())
-            }
-        }.apply {
-            isDaemon = true
-            start()
+        val timeoutSeconds = ((timeoutMs + 999) / 1000).coerceAtLeast(1L)
+        val result = ProcessCommand.runCommand(
+            *command.toTypedArray(),
+            timeoutSeconds = timeoutSeconds,
+            mergeStderr = true
+        )
+        if (result.timedOut) {
+            throw IOException("系统进程查询超时")
         }
-
-        try {
-            val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                outputReader.join(PROCESS_READER_JOIN_TIMEOUT_MS)
-                throw IOException("系统进程查询超时")
-            }
-            outputReader.join(PROCESS_READER_JOIN_TIMEOUT_MS)
-            if (outputReader.isAlive) {
-                throw IOException("读取系统进程输出超时")
-            }
-            return ProcessOutput(output.toString(), process.exitValue())
-        } catch (exception: Throwable) {
-            process.destroyForcibly()
-            outputReader.interrupt()
-            outputReader.join(PROCESS_READER_JOIN_TIMEOUT_MS)
-            throw exception
-        }
+        result.error?.let { throw it }
+        return ProcessOutput(result.output, result.exitCode)
     }
 
     // ========== SSL ==========

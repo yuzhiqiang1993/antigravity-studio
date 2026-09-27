@@ -37,8 +37,6 @@ object SessionFilterAndSorter {
                 SessionSourceType.STANDALONE_APP -> app++
                 SessionSourceType.CLI -> cli++
                 SessionSourceType.VSCODE -> vscode++
-                @Suppress("DEPRECATION")
-                SessionSourceType.VSCODE_EXTENSION -> vscode++
                 SessionSourceType.INTELLIJ_IDEA -> intellij++
                 SessionSourceType.ANDROID_STUDIO -> androidStudio++
                 SessionSourceType.XCODE -> xcode++
@@ -78,12 +76,7 @@ object SessionFilterAndSorter {
         val filtered = sessions.filter { session ->
             // 1. 来源分栏过滤 (null 代表全部)
             if (activeSource != null) {
-                val matchesSource = if (activeSource == SessionSourceType.VSCODE) {
-                    session.sourceType == SessionSourceType.VSCODE || @Suppress("DEPRECATION") (session.sourceType == SessionSourceType.VSCODE_EXTENSION)
-                } else {
-                    session.sourceType == activeSource
-                }
-                if (!matchesSource) return@filter false
+                if (session.sourceType != activeSource) return@filter false
             }
 
             // 2. 指定工作区过滤
@@ -204,7 +197,6 @@ object SessionFilterAndSorter {
             xcodeCount = counts.xcodeCount,
             jetbrainsCount = counts.jetbrainsCount,
             zedCount = counts.zedCount,
-            extensionCount = counts.vscodeCount,
             sessions = mainSessions,
             filteredSessions = filtered,
             groups = groups,

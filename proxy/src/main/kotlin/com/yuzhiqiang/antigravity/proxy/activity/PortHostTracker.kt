@@ -1,12 +1,11 @@
 package com.yuzhiqiang.antigravity.proxy.activity
 
 import com.yuzhiqiang.antigravity.logging.AppLog
+import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -462,29 +461,15 @@ object PortHostTracker {
             return runner.invoke(command)
         }
         return try {
-            val process = ProcessBuilder(command)
-                .redirectErrorStream(true)
-                .start()
-            val lines = java.util.Collections.synchronizedList(mutableListOf<String>())
-            val readerJob = scope.launch {
-                try {
-                    process.inputStream.bufferedReader(Charsets.UTF_8).useLines { seq ->
-                        seq.forEach { lines.add(it) }
-                    }
-                } catch (_: Exception) {}
-            }
-
-            val completed = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
-            if (completed) {
-                runBlocking<Unit> {
-                    withTimeoutOrNull<Unit>(300) {
-                        readerJob.join()
-                    }
-                }
-                lines.toList()
+            val timeoutSeconds = ((timeoutMs + 999) / 1000).coerceAtLeast(1L)
+            val result = ProcessCommand.runCommand(
+                *command.toTypedArray(),
+                timeoutSeconds = timeoutSeconds,
+                mergeStderr = true
+            )
+            if (result.isSuccess || result.output.isNotBlank()) {
+                result.output.lineSequence().filter { it.isNotBlank() }.toList()
             } else {
-                process.destroyForcibly()
-                readerJob.cancel()
                 emptyList()
             }
         } catch (e: Throwable) {

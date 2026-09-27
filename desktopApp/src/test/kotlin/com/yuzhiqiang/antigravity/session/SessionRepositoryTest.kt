@@ -407,7 +407,7 @@ class SessionRepositoryTest {
         val errorContext = """
             在运行 /Users/fixture/workspace/personal/antigravity-studio 项目期间，出现了下面的提示：
                 | Resolved 'dirty' @Composable scopes within 3.099250ms
-                |     - com.yuzhiqiang.antigravity.services.quota.QuotaFetchService.${'$'}chr${'$'}clinit (1)
+                |     - com.yuzhiqiang.antigravity.data.quota.QuotaFetchService.${'$'}chr${'$'}clinit (1)
             请仔细分析一下原因
         """.trimIndent()
         val refinedError = aiService.localSemanticRefine(errorContext, "分析代码报错原因", "session-err-1")
@@ -653,36 +653,36 @@ class SessionRepositoryTest {
             val syncResult = repository.syncSessions(force = true)
             assertTrue(syncResult.isSuccess)
 
-            // 模拟将该会话标记为 VSCODE_EXTENSION 来源（例如前端显示的 Plugin）
+            // 模拟将该会话标记为 VSCODE 来源（例如前端显示的 Plugin）
             val flowField = SessionRepositoryImpl::class.java.getDeclaredField("_sessionsFlow").apply { isAccessible = true }
             @Suppress("UNCHECKED_CAST")
             val stateFlow = flowField.get(repository) as kotlinx.coroutines.flow.MutableStateFlow<List<com.yuzhiqiang.antigravity.session.domain.model.SessionSummary>>
-            stateFlow.value = stateFlow.value.map { it.copy(sourceType = com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType.VSCODE_EXTENSION) }
+            stateFlow.value = stateFlow.value.map { it.copy(sourceType = com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType.VSCODE) }
 
             val session = repository.sessionsFlow.first().find { it.id == vsCodeSessionId }
             assertNotNull(session)
-            assertEquals(com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType.VSCODE_EXTENSION, session.sourceType)
+            assertEquals(com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType.VSCODE, session.sourceType)
 
-            // 1. 测试 VSCODE_EXTENSION 来源重命名（不得抛出“未找到数据源”）
+            // 1. 测试 VSCODE 来源重命名（不得抛出“未找到数据源”）
             val renameResult = repository.renameSession(vsCodeSessionId, "重命名后的 VS Code 会话")
-            assertTrue(renameResult.isSuccess, "VSCODE_EXTENSION 会话重命名必须成功")
+            assertTrue(renameResult.isSuccess, "VSCODE 会话重命名必须成功")
             assertEquals("重命名后的 VS Code 会话", repository.sessionsFlow.first().find { it.id == vsCodeSessionId }?.title)
 
             // 2. 测试切换置顶
             val pinResult = repository.togglePin(vsCodeSessionId)
-            assertTrue(pinResult.isSuccess, "VSCODE_EXTENSION 会话置顶切换必须成功")
+            assertTrue(pinResult.isSuccess, "VSCODE 会话置顶切换必须成功")
 
             // 3. 测试迁移工作区
             val moveResult = repository.moveSessionWorkspace(vsCodeSessionId, "/new/vscode/workspace")
-            assertTrue(moveResult.isSuccess, "VSCODE_EXTENSION 会话迁移工作区必须成功")
+            assertTrue(moveResult.isSuccess, "VSCODE 会话迁移工作区必须成功")
 
             // 4. 测试加载详情
             val detailResult = repository.getSessionDetail(vsCodeSessionId)
-            assertTrue(detailResult.isSuccess, "VSCODE_EXTENSION 会话详情加载必须成功")
+            assertTrue(detailResult.isSuccess, "VSCODE 会话详情加载必须成功")
 
             // 5. 测试删除会话
             val deleteResult = repository.deleteSessions(listOf(vsCodeSessionId))
-            assertTrue(deleteResult.isSuccess, "VSCODE_EXTENSION 会话删除必须成功")
+            assertTrue(deleteResult.isSuccess, "VSCODE 会话删除必须成功")
         }
     }
 

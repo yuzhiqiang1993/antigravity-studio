@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.session
 
-import com.yuzhiqiang.antigravity.core.util.ProtobufLite
+import com.yuzhiqiang.antigravity.core.protobuf.ProtobufLite
 import com.yuzhiqiang.antigravity.session.data.source.IdeSessionStorageHelper
 import com.yuzhiqiang.antigravity.session.domain.model.MessageRole
 import com.yuzhiqiang.antigravity.session.domain.model.StepType

@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit
  * 全局统一的 HTTP 客户端工厂单例。
  *
  * 核心目标与收益：
- * 1. 共享底层 OkHttp ConnectionPool（最大 32 个空闲连接，5 分钟保活），确保多模块请求复用 TCP 与 TLS 握手，杜绝连接池碎片与 FD 泄漏；
+ * 1. 共享底层 OkHttp ConnectionPool（最大 4 个空闲连接，1 分钟保活），确保多模块请求复用 TCP 与 TLS 握手，杜绝连接池碎片与 FD 泄漏；
  * 2. 统一绑定 PlatformNetworkConfig.createSmartProxySelector()，使整个应用程序在用户切换代理或网络环境时实时感知，无需重建客户端；
  * 3. 按不同网络特征提供分级客户端（业务 API、局域网快速探测、长连接网关），并支持生命周期统一管理与单测替换。
  */

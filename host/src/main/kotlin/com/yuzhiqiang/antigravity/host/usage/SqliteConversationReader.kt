@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.host.usage
 
-import com.yuzhiqiang.antigravity.core.util.ProtobufLite
+import com.yuzhiqiang.antigravity.core.protobuf.ProtobufLite
 import com.yuzhiqiang.antigravity.domain.service.ModelObservation
 import com.yuzhiqiang.antigravity.domain.model.usage.TokenEntry
 import java.io.File

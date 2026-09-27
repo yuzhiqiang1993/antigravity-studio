@@ -22,8 +22,6 @@ data class SessionUiState(
     val xcodeCount: Int = 0,
     val zedCount: Int = 0,
     val jetbrainsCount: Int = 0,
-    @Deprecated("Use vscodeCount instead")
-    val extensionCount: Int = 0,
     val sessions: List<SessionSummary> = emptyList(),
     val filteredSessions: List<SessionSummary> = emptyList(),
     val groups: List<SessionGroup> = emptyList(),
@@ -56,8 +54,6 @@ data class SessionUiState(
         SessionSourceType.JETBRAINS -> jetbrainsCount
         SessionSourceType.CLI -> cliCount
         SessionSourceType.IDE -> ideCount
-        @Suppress("DEPRECATION")
-        SessionSourceType.VSCODE_EXTENSION -> vscodeCount
     }
 }
 

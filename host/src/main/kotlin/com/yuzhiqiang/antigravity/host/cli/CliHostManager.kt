@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.host.cli
 
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
+import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
 import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore
 import java.io.File
 
@@ -82,21 +83,15 @@ object CliHostManager {
     private fun findExecutableInPath(command: String): File? {
         return try {
             val os = System.getProperty("os.name", "").lowercase()
-            val proc = if (os.contains("win")) {
-                ProcessBuilder("where", command).start()
-            } else {
-                ProcessBuilder("/usr/bin/which", command).start()
-            }
-            if (proc.waitFor(400, java.util.concurrent.TimeUnit.MILLISECONDS) && proc.exitValue() == 0) {
-                val output = proc.inputStream.bufferedReader().readText().lineSequence().firstOrNull()?.trim()
+            val cmd = if (os.contains("win")) "where" else "/usr/bin/which"
+            val result = ProcessCommand.runCommand(cmd, command, timeoutSeconds = 1)
+            if (result.isSuccess) {
+                val output = result.output.lineSequence().firstOrNull()?.trim()
                 if (!output.isNullOrBlank()) {
                     val file = File(output)
                     if (file.exists()) file else null
                 } else null
-            } else {
-                proc.destroyForcibly()
-                null
-            }
+            } else null
         } catch (_: Exception) {
             null
         }
@@ -149,15 +144,12 @@ object CliHostManager {
         }.distinct()
         for (cmd in commands) {
             val version = runCatching {
-                val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
-                val completed = proc.waitFor(2000, java.util.concurrent.TimeUnit.MILLISECONDS)
-                if (completed && proc.exitValue() == 0) {
-                    val text = proc.inputStream.bufferedReader().use { it.readText() }
-                    val line = text.lines().firstOrNull { it.isNotBlank() }?.trim() ?: ""
+                val result = ProcessCommand.runCommand(*cmd.toTypedArray(), timeoutSeconds = 2, mergeStderr = true)
+                if (result.isSuccess) {
+                    val line = result.output.lines().firstOrNull { it.isNotBlank() }?.trim() ?: ""
                     val match = Regex("(\\d+\\.\\d+\\.\\d+)").find(line)
                     match?.value ?: line.takeIf { it.isNotBlank() }
                 } else {
-                    proc.destroyForcibly()
                     null
                 }
             }.getOrNull()

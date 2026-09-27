@@ -81,7 +81,7 @@ class AccountRelayPriorityAndRefreshTest {
             authenticationService = FakeAccountAuthenticationService(),
             hotSwitchCoordinator = FakeAccountSwitchService(),
             tokenRenewalManager = FakeTokenRenewalService(),
-            quotaService = QuotaPoller(quotaFetchService = com.yuzhiqiang.antigravity.services.quota.QuotaFetchService()),
+            quotaService = QuotaPoller(quotaFetchService = com.yuzhiqiang.antigravity.data.quota.QuotaFetchService()),
             hostAccountService = FakeHostAccountService(),
             hostObservationService = FakeHostObservationService(),
             isAccountSwitchingFlow = MutableStateFlow(false),

@@ -15,6 +15,7 @@ import io.ktor.http.contentType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
@@ -197,6 +198,8 @@ object OfficialCatalogProbe {
                     projectId = it
                 }
                 break
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 lastError = e
             }
@@ -227,6 +230,8 @@ object OfficialCatalogProbe {
                 } else {
                     lastError = IllegalStateException("官方接口返回 HTTP ${response.status.value}")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 lastError = e
             }

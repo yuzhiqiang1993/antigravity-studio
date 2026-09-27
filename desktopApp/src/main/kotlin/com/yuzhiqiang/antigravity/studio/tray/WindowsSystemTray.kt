@@ -7,6 +7,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.window.ApplicationScope
 import androidx.compose.ui.window.Tray
+import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
 import java.awt.BasicStroke
 import java.awt.Color
 import java.awt.Component
@@ -216,17 +217,13 @@ private object ModernTrayMenu {
             return cachedIsDark
         }
         return try {
-            val process = ProcessBuilder(
+            val result = ProcessCommand.runCommand(
                 "reg", "query",
                 "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-                "/v", "AppsUseLightTheme"
-            ).start()
-            val text = process.inputStream.bufferedReader().use { it.readText() }
-            val finished = process.waitFor(300, java.util.concurrent.TimeUnit.MILLISECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-            }
-            val dark = text.contains("0x0")
+                "/v", "AppsUseLightTheme",
+                timeoutSeconds = 1
+            )
+            val dark = result.output.contains("0x0")
             cachedIsDark = dark
             lastCheckedMs = now
             dark

@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.host.app
 
+import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
 import java.io.File
 
 internal data class LanguageServerFiles(
@@ -191,18 +192,30 @@ internal object AppHostLocator {
 
     fun discoverMacApplications(bundleId: String): List<File> {
         return try {
-            val process = ProcessBuilder(
-                "/usr/bin/mdfind", "-0", "kMDItemCFBundleIdentifier == '$bundleId'"
-            ).start()
-            val output = process.inputStream.readBytes()
-            process.waitFor()
-            output.toString(Charsets.UTF_8)
+            val result = ProcessCommand.runCommand(
+                "/usr/bin/mdfind", "-0", "kMDItemCFBundleIdentifier == '$bundleId'",
+                timeoutSeconds = 3
+            )
+            if (!result.isSuccess && result.output.isBlank()) return emptyList()
+            result.output
                 .split('\u0000')
                 .filter { it.isNotBlank() }
                 .map(::File)
         } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    internal fun parseRegistryAppPath(output: String): String? {
+        return output.lineSequence()
+            .firstOrNull { it.contains("REG_SZ") || it.contains("REG_EXPAND_SZ") }
+            ?.let { line ->
+                line.substringAfter("REG_EXPAND_SZ", "")
+                    .ifBlank { line.substringAfter("REG_SZ", "") }
+                    .trim()
+                    .removeSurrounding("\"")
+            }
+            ?.takeIf { it.isNotEmpty() }
     }
 
     fun discoverWindowsInstallations(executableName: String): List<File> {
@@ -212,17 +225,9 @@ internal object AppHostLocator {
                 "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\$executableName",
                 "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\$executableName"
             ).mapNotNull { key ->
-                val process = ProcessBuilder("reg", "query", key, "/ve").start()
-                val output = process.inputStream.bufferedReader().readText()
-                process.waitFor()
-                output.lineSequence()
-                    .firstOrNull { it.contains("REG_SZ") || it.contains("REG_EXPAND_SZ") }
-                    ?.let { line ->
-                        line.substringAfter("REG_EXPAND_SZ", "")
-                            .ifBlank { line.substringAfter("REG_SZ", "") }
-                            .trim()
-                    }
-                    ?.takeIf { it.isNotEmpty() }
+                val result = ProcessCommand.runCommand("reg", "query", key, "/ve", timeoutSeconds = 3)
+                if (!result.isSuccess && result.output.isBlank()) return@mapNotNull null
+                parseRegistryAppPath(result.output)
                     ?.let(::File)
                     ?.let { if (it.isFile) it.parentFile else it }
             }

@@ -31,7 +31,7 @@ class SessionAiTitleService(
         httpClient = httpClient,
         responseParser = titleParser,
         readExternalAccount = readExternalAccount,
-        accountClientProvider = com.yuzhiqiang.antigravity.network.AccountHttpClientRegistry::getApiClient
+        accountClientProvider = com.yuzhiqiang.antigravity.data.network.AccountHttpClientRegistry::getApiClient
     )
 ) {
     suspend fun suggestTitle(
