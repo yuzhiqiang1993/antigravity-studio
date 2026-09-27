@@ -255,7 +255,7 @@ object CoreStringsEn : CoreStrings {
 
     // Host Adaptive & Discovery
     override val hostDiscoverMoreTitle = "Connect More Clients"
-    override val hostDiscoverMoreSubtitle = "Supports VS Code, JetBrains, Desktop App & CLI"
+    override val hostDiscoverMoreSubtitle = "Supports VS Code Extension, Desktop App & CLI"
     override val hostDiscoverMoreAction = "Explore Ecosystem"
     override val hostAvailableCollapse = "Collapse uninstalled clients"
     override fun hostAvailableExpand(count: Int) = "Discover more available clients ($count)"

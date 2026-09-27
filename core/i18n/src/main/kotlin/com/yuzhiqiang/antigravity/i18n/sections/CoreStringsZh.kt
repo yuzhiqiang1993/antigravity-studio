@@ -254,7 +254,7 @@ object CoreStringsZh : CoreStrings {
 
     // Host Adaptive & Discovery
     override val hostDiscoverMoreTitle = "接入更多客户端"
-    override val hostDiscoverMoreSubtitle = "支持 VS Code、JetBrains、桌面客户端与命令行"
+    override val hostDiscoverMoreSubtitle = "支持 VS Code 扩展、桌面客户端与命令行"
     override val hostDiscoverMoreAction = "查看接入生态"
     override val hostAvailableCollapse = "收起未安装客户端"
     override fun hostAvailableExpand(count: Int) = "发现更多可用客户端 ($count)"
