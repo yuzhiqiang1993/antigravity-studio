@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.network
 
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyProtocol
+import com.yuzhiqiang.antigravity.data.network.AccountHttpClientRegistry
 import com.yuzhiqiang.antigravity.domain.model.Provider
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile

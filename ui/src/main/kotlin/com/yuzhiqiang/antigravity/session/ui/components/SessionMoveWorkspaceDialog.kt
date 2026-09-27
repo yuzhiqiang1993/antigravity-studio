@@ -27,7 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
-import com.yuzhiqiang.antigravity.i18n.strings
+import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.session.domain.model.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
 import com.yuzhiqiang.antigravity.ui.components.StudioButton

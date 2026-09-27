@@ -114,7 +114,7 @@ fun ProviderModelSelectionStep(
         }
     }
 
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     val statusColors = com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -638,7 +638,7 @@ private fun ManualAddModelDialog(
     onDismiss: () -> Unit,
     onConfirm: (id: String, name: String, vendor: String) -> Unit
 ) {
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     var inputId by remember { mutableStateOf("") }
     var inputName by remember { mutableStateOf("") }
     var inputVendor by remember { mutableStateOf("") }

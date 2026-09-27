@@ -7,7 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.yuzhiqiang.antigravity.i18n.strings
+import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.StudioButton
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogScaffold
 import com.yuzhiqiang.antigravity.ui.components.StudioOutlinedButton

@@ -19,7 +19,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
-import com.yuzhiqiang.antigravity.i18n.LocalStrings
+import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
 import com.yuzhiqiang.antigravity.i18n.StringsEn
 import com.yuzhiqiang.antigravity.i18n.StringsZh
 import com.yuzhiqiang.antigravity.ui.theme.AntigravityTheme

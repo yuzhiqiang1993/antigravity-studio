@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.i18n.sections.ActivityStrings
-import com.yuzhiqiang.antigravity.i18n.strings
+import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.*
 import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
@@ -148,7 +148,7 @@ fun ActivityScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
-                            onClick = { activityViewModel.setActivityAutoScroll(!autoScroll) },
+                            onClick = { activityViewModel.setAutoScroll(!autoScroll) },
                             modifier = Modifier.height(com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens.Sizes.topButtonHeight),
                             shape = RoundedCornerShape(com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens.CornerRadius.sm),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
@@ -343,9 +343,9 @@ fun ActivityScreen(
                     pageSize = pageSize,
                     totalRecords = effectiveTotal,
                     s = s,
-                    onPageChange = activityViewModel::setActivityPage,
-                    onPageSizeChange = activityViewModel::setActivityPageSize,
-                    onBackToLive = activityViewModel::jumpToLatestActivityPage
+                    onPageChange = activityViewModel::setPage,
+                    onPageSizeChange = activityViewModel::setPageSize,
+                    onBackToLive = activityViewModel::jumpToLatestPage
                 )
             }
         }
@@ -366,7 +366,7 @@ fun ActivityScreen(
             confirmLabel = s.activityClear,
             isDestructive = true,
             onConfirm = {
-                activityViewModel.clearActivityLogs()
+                activityViewModel.clearLogs()
                 selectedLog = null
                 resetActivityFilters()
                 showClearConfirmDialog = false

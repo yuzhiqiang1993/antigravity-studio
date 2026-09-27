@@ -43,7 +43,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
-import com.yuzhiqiang.antigravity.i18n.strings
+import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.theme.statusColors
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.ui.components.StudioCheckbox

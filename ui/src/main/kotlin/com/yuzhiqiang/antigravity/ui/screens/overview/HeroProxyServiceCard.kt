@@ -48,7 +48,7 @@ fun HeroProxyServiceCard(
     onCopyAddress: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     val displayUpstreamSummary = upstreamSummary ?: s.overviewOfficialDirect
     val scope = rememberCoroutineScope()
     var isRecentlyCopied by remember { mutableStateOf(false) }

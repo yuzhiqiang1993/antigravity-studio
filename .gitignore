@@ -113,6 +113,4 @@ temp/
 .workbuddy-ai/
 __pycache__/
 *.pyc
-docs/
-AGENTS.md
 .codegraph/

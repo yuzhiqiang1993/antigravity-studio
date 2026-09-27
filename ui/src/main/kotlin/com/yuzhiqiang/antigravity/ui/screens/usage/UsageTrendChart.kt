@@ -57,7 +57,7 @@ import com.yuzhiqiang.antigravity.domain.model.usage.DailyUsageBucket
 import com.yuzhiqiang.antigravity.domain.model.usage.HourlyUsageBucket
 import com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange
 import kotlin.math.roundToLong
-import com.yuzhiqiang.antigravity.i18n.strings
+import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.StudioGlassCard
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import androidx.compose.ui.graphics.luminance

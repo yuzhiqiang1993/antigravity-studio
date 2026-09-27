@@ -69,7 +69,7 @@ class RelayDialogSnapshotTest {
             val isDarkTheme = themeMode.contains("dark")
             AntigravityTheme(themeMode = if (isDarkTheme) "dark" else "light") {
                 androidx.compose.runtime.CompositionLocalProvider(
-                    com.yuzhiqiang.antigravity.i18n.LocalStrings provides (if (language == com.yuzhiqiang.antigravity.i18n.AppLanguage.EN_US) com.yuzhiqiang.antigravity.i18n.StringsEn else com.yuzhiqiang.antigravity.i18n.StringsZh)
+                    com.yuzhiqiang.antigravity.ui.i18n.LocalStrings provides (if (language == com.yuzhiqiang.antigravity.i18n.AppLanguage.EN_US) com.yuzhiqiang.antigravity.i18n.StringsEn else com.yuzhiqiang.antigravity.i18n.StringsZh)
                 ) {
                     Box(
                         modifier = Modifier

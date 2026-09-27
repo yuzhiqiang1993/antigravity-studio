@@ -67,7 +67,7 @@ fun ProviderConnectionStep(
     onSkipFetch: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     val scrollState = rememberScrollState()
     LaunchedEffect(fetchError) {
         if (fetchError != null) {
@@ -695,7 +695,7 @@ private fun StudioCustomTextField(
                     innerTextField()
                 }
                 if (showPasswordToggle && onPasswordToggle != null) {
-                    val s = com.yuzhiqiang.antigravity.i18n.strings()
+                    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
                     IconButton(
                         onClick = onPasswordToggle,
                         modifier = Modifier.size(24.dp)

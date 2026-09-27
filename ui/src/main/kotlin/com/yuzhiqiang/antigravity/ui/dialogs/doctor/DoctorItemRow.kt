@@ -30,7 +30,7 @@ fun DoctorItemRow(
     isGlobalRunning: Boolean = false,
     onRunFix: suspend (DoctorFixAction) -> Unit
 ) {
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     val coroutineScope = rememberCoroutineScope()
     var isActionInProgress by remember(item.id) { mutableStateOf(false) }
     val statusTone = when (item.status) {

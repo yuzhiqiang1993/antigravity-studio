@@ -44,7 +44,7 @@ fun ReasoningDetailDialog(
     reasoningLevels: List<String>,
     onDismiss: () -> Unit
 ) {
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     Dialog(onDismissRequest = onDismiss) {
@@ -204,7 +204,7 @@ fun MultimodalDetailDialog(
     supportsVision: Boolean,
     onDismiss: () -> Unit
 ) {
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     Dialog(onDismissRequest = onDismiss) {
@@ -402,7 +402,7 @@ fun ModelInfoDialog(
     roles: List<String>,
     onDismiss: () -> Unit
 ) {
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     Dialog(onDismissRequest = onDismiss) {

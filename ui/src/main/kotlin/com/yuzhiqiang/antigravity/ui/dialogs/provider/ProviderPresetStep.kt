@@ -20,11 +20,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuzhiqiang.antigravity.data.presets.PresetCategory
-import com.yuzhiqiang.antigravity.data.presets.PresetProviderTemplate
-import com.yuzhiqiang.antigravity.data.presets.PresetTagType
-import com.yuzhiqiang.antigravity.data.presets.ProviderPresets
 import com.yuzhiqiang.antigravity.ui.components.StudioSearchField
+import com.yuzhiqiang.antigravity.ui.presets.PresetCategory
+import com.yuzhiqiang.antigravity.ui.presets.PresetProviderTemplate
+import com.yuzhiqiang.antigravity.ui.presets.PresetTagType
+import com.yuzhiqiang.antigravity.ui.presets.ProviderPresets
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 
 @Composable
@@ -36,7 +36,7 @@ fun ProviderPresetStep(
 ) {
     var presetCategory by remember { mutableStateOf(PresetCategory.ALL) }
     var presetSearchQuery by remember { mutableStateOf("") }
-    val isZh = com.yuzhiqiang.antigravity.i18n.strings() === com.yuzhiqiang.antigravity.i18n.StringsZh
+    val isZh = com.yuzhiqiang.antigravity.ui.i18n.strings() === com.yuzhiqiang.antigravity.i18n.StringsZh
 
     val filteredPresets = remember(presetCategory, presetSearchQuery, isZh) {
         val list = if (presetCategory == PresetCategory.ALL) {
@@ -55,7 +55,7 @@ fun ProviderPresetStep(
         }
     }
 
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier

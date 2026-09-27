@@ -30,7 +30,7 @@ import androidx.compose.ui.window.Dialog
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.effectiveRoutingStrategy
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
-import com.yuzhiqiang.antigravity.i18n.strings
+import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
 import com.yuzhiqiang.antigravity.ui.components.StatusBadge
 import com.yuzhiqiang.antigravity.ui.dialogs.activity.*

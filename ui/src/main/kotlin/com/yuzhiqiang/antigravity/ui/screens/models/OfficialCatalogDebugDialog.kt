@@ -56,7 +56,7 @@ fun OfficialCatalogDebugDialog(
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    val s = com.yuzhiqiang.antigravity.i18n.strings()
+                    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
                     IconButton(
                         onClick = onDismiss,
                         modifier = Modifier.size(AppTokens.Size.compactControlHeight)
@@ -90,7 +90,7 @@ fun OfficialCatalogDebugDialog(
                     )
                 }
 
-                val s = com.yuzhiqiang.antigravity.i18n.strings()
+                val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,

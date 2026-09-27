@@ -50,7 +50,7 @@ fun CustomProviderView(
     onOpenInfoDetail: (ModelMetaInfo) -> Unit,
     onCopyNotice: (String) -> Unit
 ) {
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val passedCount = models.count {
         modelTestStatuses[it.bindingId]?.status == ModelTestStatusKind.SUCCESS

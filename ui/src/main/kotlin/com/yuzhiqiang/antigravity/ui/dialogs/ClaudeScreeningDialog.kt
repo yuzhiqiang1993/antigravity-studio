@@ -49,7 +49,7 @@ fun ClaudeScreeningDialog(
     isPrivacyMode: Boolean,
     onDismiss: () -> Unit
 ) {
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     val isDark = MaterialTheme.isDark
     val scope = rememberCoroutineScope()
     val progress by accountViewModel.claudeScreeningService.progress.collectAsState()

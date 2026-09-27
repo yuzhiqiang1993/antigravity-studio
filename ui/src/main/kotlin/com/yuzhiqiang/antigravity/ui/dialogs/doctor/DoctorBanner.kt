@@ -46,7 +46,7 @@ private data class BannerStyle(
  */
 @Composable
 fun DoctorBanner(report: DoctorReport) {
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val totalCount = report.items.size
     val passCount = report.items.count {

@@ -17,7 +17,7 @@ fun CustomTokenInputDialog(
     onConfirm: (Long?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     var inputText by remember { mutableStateOf(initialValue?.let(::formatTokenDisplay).orEmpty()) }
     val parsedTokens = remember(inputText) { parseCustomTokenInput(inputText) }
 

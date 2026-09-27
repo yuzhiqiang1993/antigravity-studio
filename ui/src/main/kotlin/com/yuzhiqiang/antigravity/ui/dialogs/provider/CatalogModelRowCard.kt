@@ -53,7 +53,7 @@ fun CatalogModelRowCard(
     onVisionChanged: (CatalogModelConfig) -> Unit,
     onTestModel: () -> Unit
 ) {
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     val statusColors = AppStatusColors
     val featureColors = AppFeatureColors
     var expandedInputMenu by remember { mutableStateOf(false) }

@@ -36,7 +36,7 @@ import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
-import com.yuzhiqiang.antigravity.i18n.strings
+import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.session.domain.model.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType
 import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
@@ -303,9 +303,7 @@ fun CompactSessionCard(
                                     SessionSourceType.STANDALONE_APP -> Pair(Icons.Outlined.Apps, MaterialTheme.colorScheme.primary)
                                     SessionSourceType.IDE -> Pair(Icons.Outlined.Computer, MaterialTheme.colorScheme.secondary)
                                     SessionSourceType.CLI -> Pair(Icons.Outlined.Terminal, MaterialTheme.colorScheme.tertiary)
-                                    SessionSourceType.VSCODE,
-                                    @Suppress("DEPRECATION")
-                                    SessionSourceType.VSCODE_EXTENSION -> Pair(Icons.Outlined.Code, AppTokens.Brand.vsCode)
+                                    SessionSourceType.VSCODE -> Pair(Icons.Outlined.Code, AppTokens.Brand.vsCode)
                                     SessionSourceType.INTELLIJ_IDEA -> Pair(Icons.Outlined.Terminal, AppTokens.Brand.intelliJ)
                                     SessionSourceType.ANDROID_STUDIO -> Pair(Icons.Outlined.Android, AppTokens.Brand.androidStudio)
                                     SessionSourceType.XCODE -> Pair(Icons.Outlined.Code, AppTokens.Brand.xcode)

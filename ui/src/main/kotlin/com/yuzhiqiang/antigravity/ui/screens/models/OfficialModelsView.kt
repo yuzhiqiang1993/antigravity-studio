@@ -47,7 +47,7 @@ fun OfficialModelsView(
     isDebugMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     Column(

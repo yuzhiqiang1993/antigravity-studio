@@ -52,7 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
-import com.yuzhiqiang.antigravity.i18n.strings
+import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.AccountPoolDashboard
 import com.yuzhiqiang.antigravity.ui.components.PageHeader
 import com.yuzhiqiang.antigravity.ui.components.StudioAccountCard
@@ -141,7 +141,7 @@ fun AccountsScreen(
     activityViewModel: com.yuzhiqiang.antigravity.ui.presentation.ActivityViewModel = org.koin.compose.viewmodel.koinViewModel(),
     modifier: Modifier = Modifier
 ) {
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = strings()
     val tourManager = LocalSpotlightTourManager.current
     val accounts by accountViewModel.accounts.collectAsState()
     val accountLoadError by accountViewModel.accountLoadError.collectAsState()

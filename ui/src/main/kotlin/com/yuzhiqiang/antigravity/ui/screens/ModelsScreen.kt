@@ -90,7 +90,7 @@ fun ModelsScreen(
         }
     }
 
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     val scrollState = rememberScrollState()
 
     val officialCount = groupedOfficial.size

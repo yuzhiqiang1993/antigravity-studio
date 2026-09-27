@@ -85,9 +85,9 @@ abstract class CheckUnusedTask : DefaultTask() {
             println("  🎉 未发现系统垃圾/崩溃日志文件！")
         }
 
-        // 3. 孤立废弃代码文件检测
-        println("\n[3/4] 检测未被任何地方引用的孤立代码文件...")
-        val knownOrphanCandidates = listOf(
+        // 3. 废弃文件黑名单检测（防死灰复燃）
+        println("\n[3/4] 检测已废弃代码文件黑名单（防死灰复燃）...")
+        val forbiddenRemovedFiles = listOf(
             "ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/components/CompactDualQuotaBar.kt",
             "ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/components/AccountHealthDotList.kt",
             "ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/components/ModelQuotaBar.kt",
@@ -99,20 +99,15 @@ abstract class CheckUnusedTask : DefaultTask() {
             "host/src/main/kotlin/com/yuzhiqiang/antigravity/host/process/ProcessDetector.kt"
         )
         val orphanFiles = mutableListOf<File>()
-        for (relPath in knownOrphanCandidates) {
+        for (relPath in forbiddenRemovedFiles) {
             val file = File(projectDir, relPath)
             if (file.exists()) {
-                val baseName = file.nameWithoutExtension
-                val otherFiles = allKtContent.filterKeys { it != file }
-                val isReferenced = otherFiles.values.any { it.contains(baseName) }
-                if (!isReferenced) {
-                    orphanFiles.add(file)
-                    println("  ❌ 孤立废弃代码文件: $relPath (全局零引用)")
-                }
+                orphanFiles.add(file)
+                println("  ❌ 废弃文件死灰复燃: $relPath (该文件已被重构废弃，禁止重新引入)")
             }
         }
         if (orphanFiles.isEmpty()) {
-            println("  🎉 未发现孤立废弃代码文件！")
+            println("  🎉 未发现已废弃文件死灰复燃！")
         }
 
         // 4. 死代码/废弃函数检测
@@ -120,7 +115,7 @@ abstract class CheckUnusedTask : DefaultTask() {
         val deadFunctions = mutableListOf<String>()
         val deadCodeSignatures = listOf(
             Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/theme/StudioThemeColors.kt", "claudeStatusBadge", "未使用的 Claude 状态徽章计算方法"),
-            Triple("core/network/src/main/kotlin/com/yuzhiqiang/antigravity/network/AccountHttpClientRegistry.kt", "invalidate", "未使用的代理失效清理方法"),
+            Triple("data/src/main/kotlin/com/yuzhiqiang/antigravity/data/network/AccountHttpClientRegistry.kt", "invalidate", "未使用的代理失效清理方法"),
             Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/model/NeutralTypes.kt", "NeutralToolCall", "未使用的冗余中立 ToolCall 数据模型"),
             Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/usage/UsageModels.kt", "WeekdayUsageBucket", "未使用的星期分布聚合桶模型"),
             Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/app/AppHostManager.kt", "buildWindowsShimScript", "废弃的 Windows 命令脚本生成（已由 WindowsShimBinary 替代）"),
@@ -130,8 +125,8 @@ abstract class CheckUnusedTask : DefaultTask() {
             Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/ModelCompressionPolicy.kt", "preset200k", "废弃的 Checkpointer 压缩预设工厂方法"),
             Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/ModelIdentity.kt", "configuredModelDisplayName", "废弃的模型展示名称方法（已由 ModelDisplayNameResolver 替代）"),
             Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/ModelIdentity.kt", "reasoningLabel", "未使用的私有推理等级展示方法"),
-            Triple("application/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/GoogleAuthService.kt", "clearOAuthFlow", "未使用的私有 OAuth 清理方法"),
-            Triple("application/src/main/kotlin/com/yuzhiqiang/antigravity/services/auth/GoogleAuthService.kt", "GoogleTokenResponse", "未使用的 Google 响应反序列化类（已由手动提取替代）"),
+            Triple("data/src/main/kotlin/com/yuzhiqiang/antigravity/data/auth/GoogleAuthService.kt", "clearOAuthFlow", "未使用的私有 OAuth 清理方法"),
+            Triple("data/src/main/kotlin/com/yuzhiqiang/antigravity/data/auth/GoogleAuthService.kt", "GoogleTokenResponse", "未使用的 Google 响应反序列化类（已由手动提取替代）"),
             Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/credentials/HostAccountDetector.kt", "isMacOs", "未使用的私有操作系统探测方法"),
             Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/credentials/HostAccountDetector.kt", "detectIdeActiveEmail", "未使用的废弃 IDE 邮箱探测方法"),
             Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/credentials/HostAccountDetector.kt", "resolveSharedExternalCredentialsFile", "废弃的共享凭据文件定位方法"),
@@ -266,14 +261,22 @@ val architectureDependencies = mapOf(
 )
 val applicationPackage = "com.yuzhiqiang.antigravity"
 val corePackageOwnership = mapOf(
-    ":core:contracts" to listOf("contracts"),
     ":core:model" to listOf("domain", "doctor.model", "host.model", "proxy.model", "session.domain.model", "update.model", "core.util"),
-    ":core:runtime" to listOf("core", "logging"),
+    ":core:contracts" to listOf("contracts"),
+    ":core:runtime" to listOf("core.concurrency", "core.file", "core.lifecycle", "core.platform", "core.protobuf", "logging"),
     ":core:network" to listOf("network"),
     ":core:i18n" to listOf("i18n"),
-    ":data" to listOf("proxy.activity.db", "data", "session.domain.service.title", "update.engine", "services.auth", "services.quota", "network"),
-    ":host" to listOf("host", "services.events", "session.data.source", "session.data.sync", "session.data.repository", "session.data.cache"),
-    ":proxy" to listOf("proxy", "network")
+    ":data" to listOf("data", "proxy.activity.db", "session.domain.service.title", "update.engine"),
+    ":host" to listOf("host", "services.events", "session.data"),
+    ":proxy" to listOf("proxy"),
+    ":application" to listOf(
+        "doctor.engine",
+        "services.account", "services.activity", "services.auth", "services.host",
+        "services.models", "services.proxy", "services.quota", "services.session",
+        "services.settings", "services.update", "services.usage"
+    ),
+    ":ui" to listOf("ui", "session.ui"),
+    ":desktopApp" to listOf("studio")
 )
 val checkArchitecture = tasks.register("checkArchitecture") { group = "verification" }
 subprojects {
@@ -560,4 +563,65 @@ subprojects {
 gradle.projectsEvaluated {
     val modules = subprojects.filter { it.childProjects.isEmpty() }.map { it.path }.toSet()
     check(modules == architectureDependencies.keys) { "Update architectureDependencies when adding or removing a module: $modules" }
+}
+
+abstract class CheckExclusivePackageOwnership : DefaultTask() {
+    @get:Input
+    abstract val ownershipMap: MapProperty<String, List<String>>
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sourceFiles: ConfigurableFileCollection
+
+    @TaskAction
+    fun check() {
+        val packagePattern = Regex("""^\s*package\s+([\w.]+)""")
+        val packageToModules = mutableMapOf<String, MutableSet<String>>()
+        val fileLocations = mutableMapOf<String, MutableList<String>>()
+
+        sourceFiles.files.forEach { file ->
+            val path = file.invariantSeparatorsPath
+            val moduleMatch = ownershipMap.get().keys.firstOrNull { mod ->
+                val modDir = mod.replace(':', '/').removePrefix("/")
+                path.contains("/$modDir/src/main/kotlin/")
+            } ?: return@forEach
+
+            file.useLines { lines ->
+                for (line in lines) {
+                    val match = packagePattern.find(line)
+                    if (match != null) {
+                        val pkg = match.groupValues[1]
+                        packageToModules.getOrPut(pkg) { mutableSetOf() }.add(moduleMatch)
+                        fileLocations.getOrPut(pkg) { mutableListOf() }.add("${file.name} ($moduleMatch)")
+                        break
+                    }
+                }
+            }
+        }
+
+        val splitPackages = packageToModules.filter { it.value.size > 1 }
+        if (splitPackages.isNotEmpty()) {
+            val errorMsg = buildString {
+                appendLine("❌ 架构门禁失败：发现跨模块分裂包 (Split Packages)！")
+                splitPackages.forEach { (pkg, modules) ->
+                    appendLine("  - 冲突包名: $pkg")
+                    appendLine("    涉及模块: ${modules.joinToString(", ")}")
+                    appendLine("    具体文件: ${fileLocations[pkg]?.joinToString(", ")}")
+                }
+                appendLine("Kotlin internal 可见性按模块生效，跨模块同名包会破坏封装性并导致实现归属混乱。必须使各模块包名互斥。")
+            }
+            throw GradleException(errorMsg)
+        }
+        println("✅ 独占包所有权门禁检查通过：全工程 0 分裂包 (${packageToModules.size} 个独立包均被独占声明)！")
+    }
+}
+
+val checkExclusivePackageOwnership = tasks.register<CheckExclusivePackageOwnership>("checkExclusivePackageOwnership") {
+    group = "verification"
+    description = "验证所有生产代码包名具有独占排他性，禁止任何跨模块分裂包"
+    ownershipMap.set(corePackageOwnership)
+    sourceFiles.from(subprojects.map { it.fileTree("src/main/kotlin") { include("**/*.kt") } })
+}
+checkArchitecture.configure {
+    dependsOn(checkExclusivePackageOwnership)
 }

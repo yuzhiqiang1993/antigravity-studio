@@ -2,7 +2,7 @@ package com.yuzhiqiang.antigravity.proxy.doctor
 
 import com.yuzhiqiang.antigravity.contracts.port.DoctorNetworkPort
 import com.yuzhiqiang.antigravity.domain.model.*
-import com.yuzhiqiang.antigravity.network.ConnectionTester
+import com.yuzhiqiang.antigravity.proxy.network.ConnectionTester
 import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
 import com.yuzhiqiang.antigravity.proxy.adapters.AdapterFactory
 import java.net.URI

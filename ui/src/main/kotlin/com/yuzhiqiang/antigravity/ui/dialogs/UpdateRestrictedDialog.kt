@@ -35,7 +35,7 @@ fun UpdateRestrictedDialog(
     onOpenReleases: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
 
     Dialog(onDismissRequest = onDismiss) {
         StudioDialogSurface(

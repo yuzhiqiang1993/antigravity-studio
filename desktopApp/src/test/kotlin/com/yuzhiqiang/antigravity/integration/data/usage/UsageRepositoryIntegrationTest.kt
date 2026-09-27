@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.data.usage
 
-import com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistryHolder
+import com.yuzhiqiang.antigravity.services.models.ModelIdentityRegistryHolder
 import com.yuzhiqiang.antigravity.host.usage.RemoteUsageReadResult
 import com.yuzhiqiang.antigravity.host.usage.UsageLogScanner
 import com.yuzhiqiang.antigravity.host.usage.UsageRemoteReader

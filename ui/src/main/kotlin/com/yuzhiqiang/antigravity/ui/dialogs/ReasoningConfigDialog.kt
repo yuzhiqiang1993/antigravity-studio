@@ -56,7 +56,7 @@ fun ReasoningConfigDialog(
     onDismiss: () -> Unit,
     onConfirm: (ReasoningConfigDraft) -> Unit
 ) {
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     var enabled by remember { mutableStateOf(initialDraft.enabled) }
     var selectedLevels by remember { mutableStateOf(initialDraft.levels) }
     var customValue by remember { mutableStateOf(initialDraft.customValue.orEmpty()) }

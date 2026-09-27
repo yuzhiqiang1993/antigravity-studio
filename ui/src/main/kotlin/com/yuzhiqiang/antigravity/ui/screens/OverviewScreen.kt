@@ -58,7 +58,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import com.yuzhiqiang.antigravity.ui.animation.rememberStudioShimmerBrush
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardSkeleton
-import com.yuzhiqiang.antigravity.i18n.strings
+import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
 import com.yuzhiqiang.antigravity.ui.components.PageHeader
 import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager

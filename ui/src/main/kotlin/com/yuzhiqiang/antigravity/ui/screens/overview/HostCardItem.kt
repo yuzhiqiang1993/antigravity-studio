@@ -90,7 +90,7 @@ fun HostCardItem(
     modifier: Modifier = Modifier,
     isVisible: Boolean = true
 ) {
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     val isDark = MaterialTheme.isDark
     val warningColor = AppStatusColors.warning
     val successColor = AppStatusColors.success

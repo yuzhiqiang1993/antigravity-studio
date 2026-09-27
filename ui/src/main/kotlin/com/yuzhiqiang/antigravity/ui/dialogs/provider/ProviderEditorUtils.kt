@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.dialogs.provider
 
-import com.yuzhiqiang.antigravity.data.presets.ProviderPresets
 import com.yuzhiqiang.antigravity.domain.model.ProviderProtocol
+import com.yuzhiqiang.antigravity.ui.presets.ProviderPresets
 
 val INPUT_TOKEN_LIMIT_OPTIONS = listOf(
     131_072L to "128K",

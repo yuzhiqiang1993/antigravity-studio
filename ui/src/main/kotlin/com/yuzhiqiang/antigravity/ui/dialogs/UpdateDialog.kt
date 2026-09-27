@@ -55,7 +55,7 @@ fun UpdateDialog(
     onIgnoreVersion: (String) -> Unit,
     onQuitApp: () -> Unit = {}
 ) {
-    val s = com.yuzhiqiang.antigravity.i18n.strings()
+    val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     val statusColors = AppStatusColors
 
     val isDownloading = downloadState is AppUpdateDownloadState.Downloading

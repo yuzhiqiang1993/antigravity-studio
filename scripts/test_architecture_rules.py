@@ -126,6 +126,27 @@ class ArchitectureRulesTest(unittest.TestCase):
                 self.assertNotIn(relative, owners, f"Duplicate main source: {relative}: {owners.get(relative)} and {module}")
                 owners[relative] = module
 
+    def test_main_packages_have_exclusive_module_ownership(self):
+        import re
+        pkg_pattern = re.compile(r'^\s*package\s+([\w.]+)')
+        pkg_owners = {}
+        modules = [path for path in ROOT.iterdir() if path.is_dir()]
+        modules += list((ROOT / "core").iterdir())
+        for module in modules:
+            source = module / "src/main/kotlin"
+            if not source.exists():
+                continue
+            for path in source.rglob("*.kt"):
+                with open(path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        match = pkg_pattern.match(line)
+                        if match:
+                            pkg = match.group(1)
+                            if pkg in pkg_owners and pkg_owners[pkg] != module.name:
+                                self.fail(f"Split package detected: {pkg} is declared in both {pkg_owners[pkg]} and {module.name} ({path.name})")
+                            pkg_owners[pkg] = module.name
+                            break
+
     def test_host_cannot_depend_on_application(self):
         for configuration in ("implementation", "testImplementation", "runtimeOnly"):
             with self.subTest(configuration=configuration):

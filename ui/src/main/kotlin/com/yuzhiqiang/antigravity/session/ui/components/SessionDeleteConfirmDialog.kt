@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.session.ui.components
 
 import androidx.compose.runtime.Composable
-import com.yuzhiqiang.antigravity.i18n.strings
+import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.dialogs.ConfirmDialog
 
 
