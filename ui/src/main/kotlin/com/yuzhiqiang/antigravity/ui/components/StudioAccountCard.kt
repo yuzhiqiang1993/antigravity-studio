@@ -252,21 +252,27 @@ fun StudioAccountCard(
 
     val displayEmail = if (isPrivacyMode) account.maskedEmail() else account.email
 
-    // 活跃呼吸动效 (Breathing Glow for Active Serving)
-    val breathingTransition = rememberInfiniteTransition(label = "cardBreathing")
-    val breathingCycle by breathingTransition.animateFloat(
-        initialValue = 0.035f,
-        targetValue = 0.125f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "cardBreathingCycle"
-    )
+    // 活跃呼吸动效 (Breathing Glow for Active Serving) —— 仅在活跃且非受限时创建无限动画，避免空闲卡片每帧空转
+    val shouldBreathe = isActivelyServing && !isRestricted
+    val breathingCycle = if (shouldBreathe) {
+        val breathingTransition = rememberInfiniteTransition(label = "cardBreathing")
+        val cycle by breathingTransition.animateFloat(
+            initialValue = 0.035f,
+            targetValue = 0.125f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "cardBreathingCycle"
+        )
+        cycle
+    } else {
+        0f
+    }
 
     // 活跃状态切换时平滑淡入/淡出呼吸 (350ms 优雅过渡)
     val activeBreathingAlpha by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (isActivelyServing && !isRestricted) breathingCycle else 0f,
+        targetValue = breathingCycle,
         animationSpec = androidx.compose.animation.core.tween(durationMillis = 350),
         label = "activeBreathingAlpha"
     )
@@ -313,13 +319,13 @@ fun StudioAccountCard(
             verticalArrangement = Arrangement.spacedBy(StudioDesignTokens.Padding.spaceBetweenRows)
         ) {
 
-            // 1. 顶部身份行: [邮箱 (左)] + [状态徽章组 (右)]
+            // 1. 顶部身份行: [邮箱 + 备注 (左)] + [状态徽章组 (右)]
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 左侧：邮箱地址 (占据剩余宽度)
+                // 左侧：邮箱地址与备注 (占据剩余宽度)
                 val emailInteractionSource = remember { MutableInteractionSource() }
                 val isEmailHovered by emailInteractionSource.collectIsHoveredAsState()
 
@@ -364,6 +370,20 @@ fun StudioAccountCard(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val customNote = account.customNote?.trim()
+                            if (!customNote.isNullOrEmpty()) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "($customNote)",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }

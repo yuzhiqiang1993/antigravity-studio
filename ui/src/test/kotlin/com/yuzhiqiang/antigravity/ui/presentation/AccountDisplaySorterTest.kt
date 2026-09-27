@@ -497,5 +497,117 @@ class AccountDisplaySorterTest {
         )
         assertEquals(accounts.map { it.id }, step5.map { it.id })
     }
+
+    @Test
+    fun testActiveAndBoundTieBreakersUseSelectedSortFieldBeforeAddedAt() {
+        val host = createDummyAccount("host", "host@test.com", addedAt = 10)
+        // boundA 添加更早但配额更低；boundB 添加更晚但配额更高
+        val boundA = createDummyAccount("boundA", "z-bound@test.com", addedAt = 20)
+        val boundB = createDummyAccount("boundB", "a-bound@test.com", addedAt = 30)
+        // activeA 与 activeB 同样处于接力 serving（无不同 startTimes），按字段决胜
+        val activeA = createDummyAccount("activeA", "z-active@test.com", addedAt = 40)
+        val activeB = createDummyAccount("activeB", "a-active@test.com", addedAt = 50)
+        val idle = createDummyAccount("idle", "idle@test.com", addedAt = 5)
+
+        val quotas = mapOf(
+            "boundA" to com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+                accountId = "boundA", email = boundA.email,
+                models = listOf(com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
+                    id = "gemini-pro", displayName = "Gemini Pro", remainingFraction = 0.2,
+                    window = com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow.FIVE_HOUR
+                ))
+            ),
+            "boundB" to com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+                accountId = "boundB", email = boundB.email,
+                models = listOf(com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
+                    id = "gemini-pro", displayName = "Gemini Pro", remainingFraction = 0.9,
+                    window = com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow.FIVE_HOUR
+                ))
+            ),
+            "activeA" to com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+                accountId = "activeA", email = activeA.email,
+                models = listOf(com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
+                    id = "gemini-pro", displayName = "Gemini Pro", remainingFraction = 0.3,
+                    window = com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow.FIVE_HOUR
+                ))
+            ),
+            "activeB" to com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+                accountId = "activeB", email = activeB.email,
+                models = listOf(com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
+                    id = "gemini-pro", displayName = "Gemini Pro", remainingFraction = 0.8,
+                    window = com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow.FIVE_HOUR
+                ))
+            )
+        )
+
+        val accounts = listOf(idle, activeA, activeB, boundA, boundB, host)
+
+        // 5 小时余量最多（DESC）：相同开始时间的 activeB (0.8) 先于 activeA (0.3)；相同绑定数 (2) 的 boundB (0.9) 先于 boundA (0.2)
+        val sortedByQuotaDesc = AccountDisplaySorter.calculateDisplayAccounts(
+            accounts = accounts,
+            searchQuery = "",
+            sortMode = AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC,
+            quotas = quotas,
+            effectiveHostAccount = host,
+            ideActiveEmail = host.email,
+            appCliActiveEmail = null,
+            isRelayEnabled = true,
+            strategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION,
+            currentlyActiveAccountIds = setOf("activeA", "activeB"),
+            boundAccountCounts = mapOf("boundA" to 2, "boundB" to 2)
+        ).map { it.id }
+
+        assertEquals(listOf("host", "activeB", "activeA", "boundB", "boundA", "idle"), sortedByQuotaDesc)
+    }
+
+    @Test
+    fun testRoundRobinSuppressesTransientActiveJumpToPreventGridShuffling() {
+        val host = createDummyAccount("host", "host@test.com", addedAt = 10)
+        val p1 = createDummyAccount("p1", "p1@test.com", addedAt = 20)
+        val p2 = createDummyAccount("p2", "p2@test.com", addedAt = 30)
+        val p3 = createDummyAccount("p3", "p3@test.com", addedAt = 40)
+        val accounts = listOf(p1, p2, p3, host)
+
+        // ROUND_ROBIN 下 p3 触发瞬时请求进入 currentlyActiveAccountIds，不应跳到 p1、p2 之前
+        val rrSorted = AccountDisplaySorter.calculateDisplayAccounts(
+            accounts = accounts,
+            searchQuery = "",
+            sortMode = AccountsSortMode.DEFAULT,
+            quotas = emptyMap(),
+            effectiveHostAccount = host,
+            ideActiveEmail = host.email,
+            appCliActiveEmail = null,
+            isRelayEnabled = true,
+            strategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN,
+            currentlyActiveAccountIds = setOf("p3"),
+            activeAccountStartTimes = mapOf("p3" to 500L)
+        ).map { it.id }
+
+        assertEquals(listOf("host", "p1", "p2", "p3"), rrSorted)
+    }
+
+    @Test
+    fun testSearchMatchesProfileNameEvenWhenCustomNoteIsPresent() {
+        val acc = AccountInfo(
+            id = "1",
+            profile = AccountProfile(email = "dev@company.com", name = "OriginalProfileName", tier = AccountTier.PRO),
+            tokens = OAuthTokens(accessToken = "t", refreshToken = "r", expiryTimestamp = 0L),
+            customNote = "主力开发号"
+        )
+
+        for (q in listOf("dev@company", "OriginalProfileName", "originalprofile", "主力开发", "  主力开发号  ")) {
+            val res = AccountDisplaySorter.calculateDisplayAccounts(
+                accounts = listOf(acc),
+                searchQuery = q,
+                sortMode = AccountsSortMode.DEFAULT,
+                quotas = emptyMap(),
+                effectiveHostAccount = null,
+                ideActiveEmail = null,
+                appCliActiveEmail = null,
+                isRelayEnabled = false
+            )
+            assertEquals(1, res.size, "Search query '$q' should match account")
+        }
+    }
 }
 

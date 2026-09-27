@@ -15,9 +15,14 @@ import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
 import com.yuzhiqiang.antigravity.contracts.app.account.QuotaService
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import com.yuzhiqiang.antigravity.ui.screens.AccountsScope
+import com.yuzhiqiang.antigravity.ui.screens.AccountsSortDirection
+import com.yuzhiqiang.antigravity.ui.screens.AccountsSortMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -71,6 +76,45 @@ class AccountViewModel(
     val allServingAccountIds = accountPoolManager.allServingAccountIds
     val sessionServingAccounts = accountPoolManager.sessionServingAccounts
     val sessions = sessionRepository.sessionsFlow
+
+    // --- 列表筛选与排序 UI 状态（跨 Tab 保持） ---
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _sortMode = MutableStateFlow(AccountsSortMode.DEFAULT)
+    val sortMode: StateFlow<AccountsSortMode> = _sortMode.asStateFlow()
+
+    private val _sortDirection = MutableStateFlow(AccountsSortMode.DEFAULT.defaultDirection)
+    val sortDirection: StateFlow<AccountsSortDirection> = _sortDirection.asStateFlow()
+
+    private val _scope = MutableStateFlow(AccountsScope.ALL)
+    val scope: StateFlow<AccountsScope> = _scope.asStateFlow()
+
+    private val _pinActive = MutableStateFlow(true)
+    val pinActive: StateFlow<Boolean> = _pinActive.asStateFlow()
+
+    fun updateSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun updateSortMode(mode: AccountsSortMode) {
+        if (_sortMode.value != mode) {
+            _sortMode.value = mode
+            _sortDirection.value = mode.defaultDirection
+        }
+    }
+
+    fun updateSortDirection(direction: AccountsSortDirection) {
+        _sortDirection.value = direction
+    }
+
+    fun updateScope(scope: AccountsScope) {
+        _scope.value = scope
+    }
+
+    fun updatePinActive(pinActive: Boolean) {
+        _pinActive.value = pinActive
+    }
 
     private val s get() = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
 

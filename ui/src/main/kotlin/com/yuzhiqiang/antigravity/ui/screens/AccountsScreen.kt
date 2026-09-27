@@ -13,14 +13,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.ui.components.AccountCardActions
@@ -165,7 +170,6 @@ fun AccountsScreen(
     val allServingAccountIds by accountViewModel.allServingAccountIds.collectAsState()
     val sessionServingAccounts by accountViewModel.sessionServingAccounts.collectAsState()
     val activeServingAccountIds by activityViewModel.activeServingAccountIds.collectAsState()
-    val accountLastActiveTime by activityViewModel.accountLastActiveTime.collectAsState()
     val activeAccountStartTimes by activityViewModel.activeAccountStartTimes.collectAsState()
     val sessions by accountViewModel.sessions.collectAsState(initial = emptyList())
     val lastSwitchApplyToIde = config.lastSwitchApplyToIde
@@ -177,13 +181,13 @@ fun AccountsScreen(
 
     var showClaudeScreeningDialog by remember { mutableStateOf(false) }
 
-    var searchQuery by remember { mutableStateOf("") }
+    val searchQuery by accountViewModel.searchQuery.collectAsState()
     var viewMode by remember { mutableStateOf(AccountsViewMode.GRID) }
 
-    var sortMode by remember { mutableStateOf(AccountsSortMode.DEFAULT) }
-    var sortDirection by remember { mutableStateOf(AccountsSortMode.DEFAULT.defaultDirection) }
-    var scope by remember { mutableStateOf(AccountsScope.ALL) }
-    var pinActive by remember { mutableStateOf(true) }
+    val sortMode by accountViewModel.sortMode.collectAsState()
+    val sortDirection by accountViewModel.sortDirection.collectAsState()
+    val scope by accountViewModel.scope.collectAsState()
+    val pinActive by accountViewModel.pinActive.collectAsState()
 
     var showAddDialog by remember { mutableStateOf(false) }
     var showQuotaRefreshConfigDialog by remember { mutableStateOf(false) }
@@ -279,9 +283,6 @@ fun AccountsScreen(
     val excludedAccountIds = remember(config.accountPoolRelayConfig.excludedAccountIds) {
         config.accountPoolRelayConfig.excludedAccountIds.toSet()
     }
-    val poolAccountIds = remember(accounts, excludedAccountIds, isRelayEnabled) {
-        if (isRelayEnabled) accounts.filter { it.id !in excludedAccountIds }.map { it.id }.toSet() else emptySet()
-    }
 
     // 过滤与排序 (交由纯函数计算，解耦 UI 渲染层)
     val displayAccounts = remember(
@@ -296,13 +297,10 @@ fun AccountsScreen(
         appCliActiveEmail,
         ideActiveEmail,
         isRelayEnabled,
-        topRelayAccounts,
         servingAccountIds,
         boundCounts,
-        poolAccountIds,
         config.accountPoolRelayConfig.strategy,
         activeServingAccountIds,
-        accountLastActiveTime,
         activeAccountStartTimes
     ) {
         val now = System.currentTimeMillis() / 1000L
@@ -316,14 +314,11 @@ fun AccountsScreen(
             ideActiveEmail = ideActiveEmail,
             appCliActiveEmail = appCliActiveEmail,
             isRelayEnabled = isRelayEnabled,
-            topRelayAccounts = topRelayAccounts,
             servingAccountIds = servingAccountIds,
             strategy = config.accountPoolRelayConfig.strategy,
             boundAccountIds = boundCounts.keys,
             boundAccountCounts = boundCounts,
-            poolAccountIds = poolAccountIds,
             currentlyActiveAccountIds = activeServingAccountIds,
-            accountLastActiveTime = accountLastActiveTime,
             activeAccountStartTimes = activeAccountStartTimes,
             scope = scope,
             pinActive = pinActive,
@@ -388,20 +383,15 @@ fun AccountsScreen(
             // 2. 现代毛玻璃浮岛顶栏操作栏 (两行一体化合并：上行检索工具与配额大盘，下行账号调度，零卡片缝隙)
             AccountsTopBar(
                 searchQuery = searchQuery,
-                onSearchQueryChange = { searchQuery = it },
+                onSearchQueryChange = accountViewModel::updateSearchQuery,
                 sortMode = sortMode,
-                onSortModeChange = {
-                    if (sortMode != it) {
-                        sortMode = it
-                        sortDirection = it.defaultDirection
-                    }
-                },
+                onSortModeChange = accountViewModel::updateSortMode,
                 direction = sortDirection,
-                onDirectionChange = { sortDirection = it },
+                onDirectionChange = accountViewModel::updateSortDirection,
                 scope = scope,
-                onScopeChange = { scope = it },
+                onScopeChange = accountViewModel::updateScope,
                 pinActive = pinActive,
-                onPinActiveChange = { pinActive = it },
+                onPinActiveChange = accountViewModel::updatePinActive,
                 onAddAccountClick = { showAddDialog = true },
                 isRefreshingQuotas = isRefreshingQuotas,
                 onRefreshAllQuotas = { accountViewModel.refreshAllQuotas() },
@@ -456,7 +446,18 @@ fun AccountsScreen(
                     1 // 列表模式始终单列全宽
                 }
 
+                val gridState = rememberLazyGridState()
+                var previousSortOrScope by remember { mutableStateOf(Triple(sortMode, sortDirection, scope)) }
+                LaunchedEffect(sortMode, sortDirection, scope) {
+                    val current = Triple(sortMode, sortDirection, scope)
+                    if (previousSortOrScope != current) {
+                        previousSortOrScope = current
+                        gridState.scrollToItem(0)
+                    }
+                }
+
                 LazyVerticalGrid(
+                    state = gridState,
                     columns = GridCells.Fixed(columns),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = 6.dp, bottom = if (isRelayEnabled) 64.dp else 0.dp),
@@ -491,7 +492,13 @@ fun AccountsScreen(
                         ) { acc ->
                             Box(
                                 modifier = Modifier
-                                    .animateItem()
+                                    .animateItem(
+                                        placementSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMedium,
+                                            visibilityThreshold = IntOffset.VisibilityThreshold
+                                        )
+                                    )
                                     .fillMaxWidth()
                             ) {
                                 val matchesIde = !ideActiveEmail.isNullOrBlank() && acc.email.equals(
@@ -625,6 +632,7 @@ fun AccountsScreen(
             hostAccounts = hostAccounts,
             servingAccountId = servingAccountId,
             hostServingAccounts = hostServingAccounts,
+            topRelayAccounts = topRelayAccounts,
             ideActiveEmail = ideActiveEmail,
             appCliActiveEmail = appCliActiveEmail,
             quotas = quotas,

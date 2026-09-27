@@ -22,7 +22,7 @@ object AccountDisplaySorter {
         ideActiveEmail: String?,
         appCliActiveEmail: String?,
         isRelayEnabled: Boolean,
-        topRelayAccounts: List<AccountInfo>,
+        topRelayAccounts: List<AccountInfo> = emptyList(),
         servingAccountIds: Set<String> = emptySet(),
         strategy: AccountPoolRelayStrategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
         boundAccountIds: Set<String> = emptySet(),
@@ -44,10 +44,10 @@ object AccountDisplaySorter {
                 AccountsScope.UNRESTRICTED -> !restricted
                 AccountsScope.RESTRICTED -> restricted
             }
-            matchesScope && (query.isEmpty() || account.email.contains(query, ignoreCase = true) ||
-                account.displayName.contains(query, ignoreCase = true))
+            matchesScope && account.matchesSearchQuery(query)
         }
         val hasExplicitHostLogin = !ideActiveEmail.isNullOrBlank() || !appCliActiveEmail.isNullOrBlank()
+        val isRoundRobinActive = isRelayEnabled && strategy == AccountPoolRelayStrategy.ROUND_ROBIN
         fun boundCount(account: AccountInfo) = boundAccountCounts[account.id] ?: if (account.id in boundAccountIds) 1 else 0
         fun activityRank(account: AccountInfo): Int {
             if (!pinActive || quotas[account.id]?.isForbidden == true) return 50
@@ -57,8 +57,10 @@ object AccountDisplaySorter {
             if (isIde) return 1
             if (isAppCli) return 2
             if (!hasExplicitHostLogin && (account.id == effectiveHostAccount?.id || account.isActive)) return 3
-            if (account.id in currentlyActiveAccountIds ||
-                (isRelayEnabled && strategy == AccountPoolRelayStrategy.FAILOVER_RELAY && account.id in servingAccountIds)
+            if (!isRoundRobinActive && (
+                    account.id in currentlyActiveAccountIds ||
+                        (isRelayEnabled && strategy == AccountPoolRelayStrategy.FAILOVER_RELAY && account.id in servingAccountIds)
+                )
             ) return 10
             if (isRelayEnabled && strategy == AccountPoolRelayStrategy.STICKY_SESSION && boundCount(account) > 0) return 18
             return 50
@@ -92,11 +94,17 @@ object AccountDisplaySorter {
                 .then(Comparator { a, b ->
                     when (activityRank(a)) {
                         0, 1, 2, 3 -> 0
-                        10 -> compareValues(
-                            activeAccountStartTimes[a.id] ?: accountLastActiveTime[a.id] ?: Long.MAX_VALUE,
-                            activeAccountStartTimes[b.id] ?: accountLastActiveTime[b.id] ?: Long.MAX_VALUE
-                        )
-                        18 -> boundCount(b).compareTo(boundCount(a))
+                        10 -> {
+                            val cmp = compareValues(
+                                activeAccountStartTimes[a.id] ?: accountLastActiveTime[a.id] ?: Long.MAX_VALUE,
+                                activeAccountStartTimes[b.id] ?: accountLastActiveTime[b.id] ?: Long.MAX_VALUE
+                            )
+                            if (cmp != 0) cmp else fieldOrder.compare(a, b)
+                        }
+                        18 -> {
+                            val cmp = boundCount(b).compareTo(boundCount(a))
+                            if (cmp != 0) cmp else fieldOrder.compare(a, b)
+                        }
                         else -> fieldOrder.compare(a, b)
                     }
                 })

@@ -80,5 +80,13 @@ data class AccountInfo(
         val visibleLength = (local.length / 2).coerceIn(2, 4)
         return local.take(visibleLength) + "****@" + domain
     }
+
+    fun matchesSearchQuery(rawQuery: String): Boolean {
+        val q = rawQuery.trim().lowercase()
+        if (q.isEmpty()) return true
+        return email.lowercase().contains(q) ||
+            customNote?.lowercase()?.contains(q) == true ||
+            profile.name?.lowercase()?.contains(q) == true
+    }
 }
 

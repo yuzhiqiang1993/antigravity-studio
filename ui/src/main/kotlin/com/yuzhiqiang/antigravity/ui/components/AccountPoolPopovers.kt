@@ -312,11 +312,18 @@ internal fun RoundRobinPoolPopoverContent(
     isDark: Boolean
 ) {
     val s = strings()
-    val healthyMembers = remember(accounts, relayConfig) {
-        accounts.filter {
-            it.status != AccountStatus.ERROR &&
-                it.status != AccountStatus.EXPIRED &&
-                (relayConfig == null || !relayConfig.excludedAccountIds.contains(it.id))
+    val healthyMembers = remember(accounts, summaries, relayConfig) {
+        val summaryMap = summaries.associateBy { it.accountId }
+        accounts.filter { acc ->
+            val snapshot = summaryMap[acc.id]
+            val isForbidden = snapshot?.isForbidden == true
+            val checkQuotas = snapshot?.relayCheckQuotas().orEmpty()
+            val isExhausted = checkQuotas.isNotEmpty() && checkQuotas.all { it.isExhausted || it.percentage <= 0 }
+            acc.status != AccountStatus.ERROR &&
+                acc.status != AccountStatus.EXPIRED &&
+                !isForbidden &&
+                !isExhausted &&
+                (relayConfig == null || !relayConfig.excludedAccountIds.contains(acc.id))
         }
     }
 

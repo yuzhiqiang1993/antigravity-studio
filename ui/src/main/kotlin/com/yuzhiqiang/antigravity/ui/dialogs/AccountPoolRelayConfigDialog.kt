@@ -67,6 +67,7 @@ fun AccountPoolRelayConfigDialog(
     hostAccounts: List<AccountInfo> = emptyList(),
     servingAccountId: String? = null,
     hostServingAccounts: Map<String, String> = emptyMap(),
+    topRelayAccounts: List<AccountInfo> = emptyList(),
     ideActiveEmail: String? = null,
     appCliActiveEmail: String? = null,
     quotas: Map<String, AccountQuotaSnapshot> = emptyMap(),
@@ -84,6 +85,7 @@ fun AccountPoolRelayConfigDialog(
             hostAccounts = hostAccounts,
             servingAccountId = servingAccountId,
             hostServingAccounts = hostServingAccounts,
+            topRelayAccounts = topRelayAccounts,
             ideActiveEmail = ideActiveEmail,
             appCliActiveEmail = appCliActiveEmail,
             quotas = quotas,
@@ -104,6 +106,7 @@ internal fun AccountPoolRelayPanel(
     hostAccounts: List<AccountInfo> = emptyList(),
     servingAccountId: String? = null,
     hostServingAccounts: Map<String, String> = emptyMap(),
+    topRelayAccounts: List<AccountInfo> = emptyList(),
     ideActiveEmail: String? = null,
     appCliActiveEmail: String? = null,
     quotas: Map<String, AccountQuotaSnapshot> = emptyMap(),
@@ -174,12 +177,7 @@ internal fun AccountPoolRelayPanel(
         if (searchQuery.isBlank()) {
             baseList
         } else {
-            val q = searchQuery.trim().lowercase()
-            baseList.filter { acc ->
-                acc.email.lowercase().contains(q) ||
-                        (acc.customNote?.lowercase()?.contains(q) == true) ||
-                        (acc.profile.name?.lowercase()?.contains(q) == true)
-            }
+            baseList.filter { acc -> acc.matchesSearchQuery(searchQuery) }
         }
     }
 
@@ -188,26 +186,33 @@ internal fun AccountPoolRelayPanel(
         candidateAccounts.count { !excludedIds.contains(it.id) }
     }
 
-    // 计算单一待命首选 (周额度最多优先，周额度相同时看 5 小时额度最多)
+    // 计算单一待命首选：优先对齐引擎 topRelayAccounts，若在弹窗中被临时排除则按候选排序回退
     val includedCandidates = remember(candidateAccounts, excludedIds) {
         candidateAccounts.filter { !excludedIds.contains(it.id) }
     }
-    val standbyOrderedIds = remember(includedCandidates, quotas, servingIds) {
-        includedCandidates
-            .filter { acc ->
-                !servingIds.contains(acc.id) &&
+    val standbyOrderedIds = remember(includedCandidates, quotas, servingIds, topRelayAccounts) {
+        val eligible = includedCandidates.filter { acc ->
+            !servingIds.contains(acc.id) &&
                 !isTokenInvalid(acc, quotas) &&
                 isAccountAvailable(acc, quotas)
-            }
+        }
+        val engineRankMap = topRelayAccounts.mapIndexed { idx, acc -> acc.id to idx }.toMap()
+        eligible
             .sortedWith { a, b ->
-                val aWeekly = getAccountWeeklyPercent(a, quotas) ?: 100
-                val bWeekly = getAccountWeeklyPercent(b, quotas) ?: 100
-                if (aWeekly != bWeekly) {
-                    bWeekly.compareTo(aWeekly) // 降序：周额度最多优先
+                val rankA = engineRankMap[a.id] ?: Int.MAX_VALUE
+                val rankB = engineRankMap[b.id] ?: Int.MAX_VALUE
+                if (rankA != rankB) {
+                    rankA.compareTo(rankB)
                 } else {
-                    val a5h = getAccountFiveHourPercent(a, quotas) ?: 100
-                    val b5h = getAccountFiveHourPercent(b, quotas) ?: 100
-                    b5h.compareTo(a5h) // 降序：5小时额度最多优先
+                    val aWeekly = getAccountWeeklyPercent(a, quotas) ?: 100
+                    val bWeekly = getAccountWeeklyPercent(b, quotas) ?: 100
+                    if (aWeekly != bWeekly) {
+                        bWeekly.compareTo(aWeekly)
+                    } else {
+                        val a5h = getAccountFiveHourPercent(a, quotas) ?: 100
+                        val b5h = getAccountFiveHourPercent(b, quotas) ?: 100
+                        b5h.compareTo(a5h)
+                    }
                 }
             }
             .map { it.id }
