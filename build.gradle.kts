@@ -429,7 +429,7 @@ subprojects {
                 "$applicationPackage.host.credentials"
             ))
         }
-        moduleCheck.configure { dependsOn(accountSwitchCheck) }
+        moduleCheck.configure { dependsOn(updateServiceCheck, accountSwitchCheck) }
     }
     if (path == ":ui") {
         val activityCheck = tasks.register<CheckModuleArchitecture>("checkActivityPresentationArchitecture") {
@@ -633,19 +633,31 @@ abstract class CheckExclusivePackageOwnership : DefaultTask() {
             )
         }
 
-        // 2. 扫描全量生产源文件，校验精确包名独占与顶层命名空间前缀独占
+        // 2. 扫描全量源码（main / test / testFixtures），校验包目录对齐、精确包名独占与顶层命名空间前缀独占
+        val sourceRoots = listOf("/src/main/kotlin/", "/src/test/kotlin/", "/src/testFixtures/kotlin/")
+        val directoryMismatches = mutableListOf<String>()
+        val unownedPackages = mutableListOf<String>()
         sourceFiles.files.forEach { file ->
             val path = file.invariantSeparatorsPath
+            val matchedRoot = sourceRoots.firstOrNull { path.contains(it) } ?: return@forEach
             val moduleMatch = ownershipMap.get().keys.firstOrNull { mod ->
                 val modDir = mod.replace(':', '/').removePrefix("/")
-                path.contains("/$modDir/src/main/kotlin/")
+                path.contains("/$modDir$matchedRoot")
             } ?: return@forEach
+            val pathPackage = path.substringAfter(matchedRoot).substringBeforeLast('/').replace('/', '.')
+            val allowedPrefixes = ownershipMap.get()[moduleMatch].orEmpty().map { "$basePrefix$it" }
 
             file.useLines { lines ->
                 for (line in lines) {
                     val match = packagePattern.find(line)
                     if (match != null) {
                         val pkg = match.groupValues[1]
+                        if (pkg != pathPackage) {
+                            directoryMismatches += "${file.name} ($moduleMatch): package $pkg != directory $pathPackage"
+                        }
+                        if (allowedPrefixes.none { pkg == it || pkg.startsWith("$it.") }) {
+                            unownedPackages += "${file.name} ($moduleMatch): package $pkg is outside $allowedPrefixes"
+                        }
                         packageToModules.getOrPut(pkg) { mutableSetOf() }.add(moduleMatch)
                         fileLocations.getOrPut(pkg) { mutableListOf() }.add("${file.name} ($moduleMatch)")
                         if (pkg.startsWith(basePrefix)) {
@@ -660,7 +672,7 @@ abstract class CheckExclusivePackageOwnership : DefaultTask() {
 
         val splitPackages = packageToModules.filter { it.value.size > 1 }
         val overlappingPrefixes = topLevelPrefixToModules.filter { it.value.size > 1 }
-        if (splitPackages.isNotEmpty() || overlappingPrefixes.isNotEmpty()) {
+        if (splitPackages.isNotEmpty() || overlappingPrefixes.isNotEmpty() || directoryMismatches.isNotEmpty() || unownedPackages.isNotEmpty()) {
             val errorMsg = buildString {
                 if (splitPackages.isNotEmpty()) {
                     appendLine("❌ 架构门禁失败：发现跨模块分裂包 (Split Packages)！")
@@ -674,19 +686,35 @@ abstract class CheckExclusivePackageOwnership : DefaultTask() {
                         appendLine("  - 冲突顶层前缀: $basePrefix$prefix.* -> ${modules.joinToString(", ")}")
                     }
                 }
-                appendLine("各模块必须独占其顶层包命名空间与子包，严禁跨模块同名包或共享顶层前缀。")
+                if (directoryMismatches.isNotEmpty()) {
+                    appendLine("❌ 架构门禁失败：发现包声明与源码目录不匹配！")
+                    directoryMismatches.forEach { appendLine("  - $it") }
+                }
+                if (unownedPackages.isNotEmpty()) {
+                    appendLine("❌ 架构门禁失败：发现源码包名越界！")
+                    unownedPackages.forEach { appendLine("  - $it") }
+                }
+                appendLine("各模块（含 main/test/testFixtures）必须独占其顶层包命名空间与子包，严禁跨模块同名包或共享顶层前缀。")
             }
             throw GradleException(errorMsg)
         }
-        println("✅ 独占包与命名空间前缀门禁检查通过：全工程 0 分裂包、0 前缀重叠 (${packageToModules.size} 个独立包，${topLevelPrefixToModules.size} 个独占顶层域)！")
+        println("✅ 独占包与命名空间前缀门禁检查通过：全工程 main/test/testFixtures 0 分裂包、0 前缀重叠 (${packageToModules.size} 个独立包，${topLevelPrefixToModules.size} 个独占顶层域)！")
     }
 }
 
 val checkExclusivePackageOwnership = tasks.register<CheckExclusivePackageOwnership>("checkExclusivePackageOwnership") {
     group = "verification"
-    description = "验证所有生产代码包名与顶层命名空间前缀均具有模块独占排他性"
+    description = "验证所有 main/test/testFixtures 代码包名与顶层命名空间前缀均具有模块独占排他性"
     ownershipMap.set(corePackageOwnership)
-    sourceFiles.from(subprojects.map { it.fileTree("src/main/kotlin") { include("**/*.kt") } })
+    sourceFiles.from(
+        subprojects.map {
+            it.files(
+                it.fileTree("src/main/kotlin") { include("**/*.kt") },
+                it.fileTree("src/test/kotlin") { include("**/*.kt") },
+                it.fileTree("src/testFixtures/kotlin") { include("**/*.kt") }
+            )
+        }
+    )
 }
 checkArchitecture.configure {
     dependsOn(checkExclusivePackageOwnership)

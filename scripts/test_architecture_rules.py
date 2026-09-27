@@ -135,24 +135,27 @@ class ArchitectureRulesTest(unittest.TestCase):
         modules = [path for path in ROOT.iterdir() if path.is_dir()]
         modules += list((ROOT / "core").iterdir())
         for module in modules:
-            source = module / "src/main/kotlin"
-            if not source.exists():
-                continue
-            for path in source.rglob("*.kt"):
-                with open(path, "r", encoding="utf-8") as f:
-                    for line in f:
-                        match = pkg_pattern.match(line)
-                        if match:
-                            pkg = match.group(1)
-                            if pkg in pkg_owners and pkg_owners[pkg] != module.name:
-                                self.fail(f"Split package detected: {pkg} is declared in both {pkg_owners[pkg]} and {module.name} ({path.name})")
-                            pkg_owners[pkg] = module.name
-                            if pkg.startswith(base_prefix):
-                                top_seg = pkg[len(base_prefix):].split(".", 1)[0]
-                                if top_seg in top_prefix_owners and top_prefix_owners[top_seg] != module.name:
-                                    self.fail(f"Namespace prefix overlap: {base_prefix}{top_seg}.* is shared by {top_prefix_owners[top_seg]} and {module.name} ({path.name})")
-                                top_prefix_owners[top_seg] = module.name
-                            break
+            for source_set in ("src/main/kotlin", "src/test/kotlin", "src/testFixtures/kotlin"):
+                source = module / source_set
+                if not source.exists():
+                    continue
+                for path in source.rglob("*.kt"):
+                    expected_pkg = ".".join(path.relative_to(source).parts[:-1])
+                    with open(path, "r", encoding="utf-8") as f:
+                        for line in f:
+                            match = pkg_pattern.match(line)
+                            if match:
+                                pkg = match.group(1)
+                                self.assertEqual(expected_pkg, pkg, f"Package-directory mismatch in {path}: {pkg} != {expected_pkg}")
+                                if pkg in pkg_owners and pkg_owners[pkg] != module.name:
+                                    self.fail(f"Split package detected: {pkg} is declared in both {pkg_owners[pkg]} and {module.name} ({path.name})")
+                                pkg_owners[pkg] = module.name
+                                if pkg.startswith(base_prefix):
+                                    top_seg = pkg[len(base_prefix):].split(".", 1)[0]
+                                    if top_seg in top_prefix_owners and top_prefix_owners[top_seg] != module.name:
+                                        self.fail(f"Namespace prefix overlap: {base_prefix}{top_seg}.* is shared by {top_prefix_owners[top_seg]} and {module.name} ({path.name})")
+                                    top_prefix_owners[top_seg] = module.name
+                                break
 
     def test_host_cannot_depend_on_application(self):
         for configuration in ("implementation", "testImplementation", "runtimeOnly"):
@@ -195,7 +198,7 @@ class ArchitectureRulesTest(unittest.TestCase):
     def test_network_cannot_import_business_implementations(self):
         for imported in ("com.yuzhiqiang.antigravity.data.storage.AccountStore",
                          "com.yuzhiqiang.antigravity.domain.model.account.AccountInfo",
-                         "com.yuzhiqiang.antigravity.services.auth.GoogleAuthService",
+                         "com.yuzhiqiang.antigravity.data.auth.GoogleAuthService",
                          "io.ktor.server.application.Application"):
             with self.subTest(imported=imported):
                 result = self.run_gate("", "package com.yuzhiqiang.antigravity.network\n"
@@ -360,7 +363,7 @@ class ArchitectureRulesTest(unittest.TestCase):
     def test_settings_presentation_cannot_import_engine_implementations(self):
         for imported in ("com.yuzhiqiang.antigravity.data.storage.ConfigStore",
                          "com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer",
-                         "com.yuzhiqiang.antigravity.network.ConnectionTester",
+                         "com.yuzhiqiang.antigravity.proxy.network.ConnectionTester",
                          "com.yuzhiqiang.antigravity.network.PlatformNetworkConfig",
                          "com.yuzhiqiang.antigravity.services.settings.DefaultSettingsService"):
             with self.subTest(imported=imported):
@@ -402,7 +405,7 @@ class ArchitectureRulesTest(unittest.TestCase):
     def test_doctor_presentation_cannot_import_engine_or_host(self):
         for imported in ("com.yuzhiqiang.antigravity.services.doctor.DoctorEngine",
                          "com.yuzhiqiang.antigravity.host.app.AppHostManager",
-                         "com.yuzhiqiang.antigravity.network.ConnectionTester",
+                         "com.yuzhiqiang.antigravity.proxy.network.ConnectionTester",
                          "com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer"):
             with self.subTest(imported=imported):
                 result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.presentation\n"
@@ -414,7 +417,7 @@ class ArchitectureRulesTest(unittest.TestCase):
         for imported in ("com.yuzhiqiang.antigravity.data.storage.ConfigStore",
                          "com.yuzhiqiang.antigravity.services.models.DefaultModelService",
                          "com.yuzhiqiang.antigravity.proxy.adapters.AdapterFactory",
-                         "com.yuzhiqiang.antigravity.network.ConnectionTester",
+                         "com.yuzhiqiang.antigravity.proxy.network.ConnectionTester",
                          "com.yuzhiqiang.antigravity.domain.service.ProviderModelSynchronizer",
                          "com.yuzhiqiang.antigravity.studio.AppRuntime"):
             with self.subTest(imported=imported):

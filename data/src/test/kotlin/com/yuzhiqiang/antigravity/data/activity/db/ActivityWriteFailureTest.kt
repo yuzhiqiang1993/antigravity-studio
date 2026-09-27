@@ -1,4 +1,4 @@
-package com.yuzhiqiang.antigravity.proxy.activity
+package com.yuzhiqiang.antigravity.data.activity.db
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.data.activity.db.ActivityDatabaseManager
