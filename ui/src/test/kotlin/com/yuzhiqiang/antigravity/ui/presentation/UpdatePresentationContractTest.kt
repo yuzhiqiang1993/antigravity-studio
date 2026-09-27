@@ -174,4 +174,33 @@ class UpdatePresentationContractTest {
             assertEquals(artifact.filePath, revealed)
         }
     }
+
+    @Test
+    fun quitAppForInstallationHidesDialogAndTriggersExit() = runBlocking {
+        withPage { service, page ->
+            var shutdownCalled = false
+            var exitCode: Int? = null
+            var haltCalled = false
+
+            service.check = { Result.success(release) }
+            page.checkForUpdates()
+            assertTrue(page.showUpdateDialog.value)
+
+            page.quitAppForInstallation(
+                shutdown = { shutdownCalled = true },
+                exitProcess = { exitCode = it },
+                forceHalt = { haltCalled = true }
+            )
+
+            assertFalse(page.showUpdateDialog.value)
+            withTimeout(2000L) {
+                while (!shutdownCalled || exitCode == null) {
+                    delay(20)
+                }
+            }
+            assertTrue(shutdownCalled)
+            assertEquals(0, exitCode)
+            assertFalse(haltCalled)
+        }
+    }
 }

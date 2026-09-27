@@ -158,7 +158,11 @@ class AppShellViewModel(
     fun showDownloadedFileInFolder(filePath: String) = updateDelegate.showDownloadedFileInFolder(filePath)
     fun dismissUpdateDialog() = updateDelegate.dismissUpdateDialog()
     fun ignoreUpdateVersion(version: String) = updateDelegate.ignoreUpdateVersion(version)
-    fun quitAppForInstallation() = updateDelegate.quitAppForInstallation()
+    fun quitAppForInstallation(
+        shutdown: () -> Unit = { com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle.shutdown() },
+        exitProcess: (Int) -> Unit = { kotlin.system.exitProcess(it) },
+        forceHalt: (Int) -> Unit = { Runtime.getRuntime().halt(it) }
+    ) = updateDelegate.quitAppForInstallation(shutdown, exitProcess, forceHalt)
     fun dismissUpdateRestrictedDialog() = updateDelegate.dismissUpdateRestrictedDialog()
 
     fun openGithubRepo() = DesktopPlatformService.openBrowser(AppVersion.GITHUB_REPO_URL)

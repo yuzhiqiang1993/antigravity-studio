@@ -525,17 +525,17 @@ fun registerEngineCloseables() {
         }
     )
     AppLifecycle.register(
-        AppCloseable.of("StudioHttpClientFactory", priority = 40) {
+        AppCloseable.of("StudioHttpClientFactory", priority = 40, timeoutMs = 1000L) {
             StudioHttpClientFactory.closeAll()
         }
     )
     AppLifecycle.register(
-        AppCloseable.of("AccountHttpClientRegistry", priority = 40) {
+        AppCloseable.of("AccountHttpClientRegistry", priority = 40, timeoutMs = 1000L) {
             AccountHttpClientRegistry.closeAll()
         }
     )
     AppLifecycle.register(
-        AppCloseable.of("SessionHostSyncService", priority = 30) {
+        AppCloseable.of("SessionHostSyncService", priority = 30, timeoutMs = 1000L) {
             SessionHostSyncService.close()
         }
     )

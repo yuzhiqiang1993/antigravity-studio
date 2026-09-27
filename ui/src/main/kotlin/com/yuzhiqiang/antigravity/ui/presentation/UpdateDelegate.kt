@@ -157,12 +157,32 @@ class UpdateDelegate(
         }
     }
 
-    fun quitAppForInstallation() {
-        try {
-            kotlin.system.exitProcess(0)
-        } catch (_: Throwable) {
-            kotlin.system.exitProcess(0)
+    fun quitAppForInstallation(
+        shutdown: () -> Unit = { com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle.shutdown() },
+        exitProcess: (Int) -> Unit = { kotlin.system.exitProcess(it) },
+        forceHalt: (Int) -> Unit = { Runtime.getRuntime().halt(it) }
+    ) {
+        _showUpdateDialog.value = false
+        // 1. 启动看门狗强杀守护：若 1.5 秒后尚未退出（例如遭遇 ShutdownHook 挂死），底层强制 halt 彻底终结，立即释放文件占用
+        Thread({
+            try {
+                Thread.sleep(1500L)
+                forceHalt(0)
+            } catch (_: Throwable) {
+                forceHalt(0)
+            }
+        }, "update-quit-watchdog").apply {
+            isDaemon = true
+            start()
         }
+
+        // 2. 切到独立后台线程触发优雅退出，切断 AWT EventQueue 阻塞死锁
+        Thread({
+            try {
+                shutdown()
+            } catch (_: Throwable) {}
+            exitProcess(0)
+        }, "update-quit-thread").start()
     }
 
     fun startDownloadUpdate(release: ReleaseInfo) {
