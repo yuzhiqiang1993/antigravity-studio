@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -236,18 +237,14 @@ class AccountPoolManager(
     /**
      * 检查并自动恢复已恢复健康的账号。
      */
-    fun checkAndRestoreHostRelay() {
+    override fun checkAndRestoreHostRelay() {
         val config = configRepository.currentConfig.accountPoolRelayConfig
         syncBindingStrategy(config)
         if (!config.enabled) return
 
         val quotas = quotaSnapshots.value
-        val thresholdFraction = if (config.enablePreemptiveRelay && config.preemptiveThresholdPercent > 0) {
-            config.preemptiveThresholdPercent / 100.0
-        } else {
-            0.0
-        }
-        val thresholdPercent = (thresholdFraction * 100).toInt()
+        val thresholdPercent = config.effectiveCandidateMinPercent
+        val thresholdFraction = thresholdPercent / 100.0
 
         // 1. 检查并清理所有账号的 429 耗尽记录（冷却期内坚决不清除）
         cooldownTracker.cleanRecoveredExpirations(
@@ -288,8 +285,8 @@ class AccountPoolManager(
         return quotaEvaluator.isAccountBelowThreshold(
             quotas = quotaSnapshots.value,
             accountId = accountId,
-            thresholdPercent = configRepository.currentConfig.accountPoolRelayConfig.preemptiveThresholdPercent,
-            enablePreemptiveRelay = configRepository.currentConfig.accountPoolRelayConfig.enablePreemptiveRelay,
+            thresholdPercent = configRepository.currentConfig.accountPoolRelayConfig.effectiveCandidateMinPercent,
+            enablePreemptiveRelay = true,
             isRateLimited = isRateLimited,
             modelId = modelId
         )
@@ -556,6 +553,13 @@ class AccountPoolManager(
             fetchedAt = snapshot?.fetchedAt ?: 0L
         )
 
+        if (cooldownMs > 0L) {
+            submitBackgroundTask {
+                delay(cooldownMs + 500L)
+                checkAndRestoreHostRelay()
+            }
+        }
+
         if (family == "claude" && isForbidden) {
             submitBackgroundTask {
                 runCatchingCancellable { accountOperations.updateClaudeStatus(failedAccountId, ClaudeStatus.RESTRICTED) }
@@ -714,6 +718,7 @@ class AccountPoolManager(
         const val RATE_LIMIT_COOLDOWN_MS = 60_000L
         private val JWT_EMAIL_REGEX = Regex(""""email"\s*:\s*"([^"]+)"""")
 
-        fun ClaudeStatus.priorityRank(): Int = AccountUtilityComparator.Companion.run { priorityRank() }
+        fun ClaudeStatus.priorityRank(): Int =
+            com.yuzhiqiang.antigravity.domain.model.quota.AccountUtilityComparator.run { priorityRank() }
     }
 }

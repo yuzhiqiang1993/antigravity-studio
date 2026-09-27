@@ -223,9 +223,7 @@ class AccountPoolRelayStrategyTest {
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
                     strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                    enablePreemptiveRelay = true,
-                    preemptiveThresholdPercent = 5,
-                    candidateMinPercent = 15
+                    candidateMinPercent = 5
                 )
             )
         }
@@ -265,8 +263,7 @@ class AccountPoolRelayStrategyTest {
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
                     strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                    enablePreemptiveRelay = true,
-                    preemptiveThresholdPercent = 5
+                    candidateMinPercent = 5
                 )
             )
         }
@@ -299,8 +296,7 @@ class AccountPoolRelayStrategyTest {
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
                     strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                    enablePreemptiveRelay = true,
-                    preemptiveThresholdPercent = 5
+                    candidateMinPercent = 5
                 )
             )
         }
@@ -332,8 +328,7 @@ class AccountPoolRelayStrategyTest {
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
                     strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                    enablePreemptiveRelay = true,
-                    preemptiveThresholdPercent = 5
+                    candidateMinPercent = 5
                 )
             )
         }
@@ -366,8 +361,7 @@ class AccountPoolRelayStrategyTest {
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
                     strategy = AccountPoolRelayStrategy.ROUND_ROBIN,
-                    enablePreemptiveRelay = true,
-                    preemptiveThresholdPercent = 5
+                    candidateMinPercent = 5
                 )
             )
         }
@@ -435,8 +429,7 @@ class AccountPoolRelayStrategyTest {
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
                     strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                    enablePreemptiveRelay = true,
-                    preemptiveThresholdPercent = 5
+                    candidateMinPercent = 5
                 )
             )
         }
@@ -600,5 +593,81 @@ class AccountPoolRelayStrategyTest {
         // 验证父会话在映射表中正确记录绑定，而子代理穿透后不在映射表中产生冗余独立条目
         assertEquals(parentServing.id, poolManager.sessionServingAccounts.value["$parentSessionId:gemini"])
         kotlin.test.assertNull(poolManager.sessionServingAccounts.value["$subagentSessionId:gemini"], "子代理会话穿透为父会话维度，严禁在映射表中产生冗余独立条目")
+    }
+
+    @Test
+    fun testCandidateThresholdFiltersLowQuotaAccountsAcrossAllThreeStrategies() = runBlocking {
+        // 宿主耗尽 (0%)，备用号 1 处于濒死区 (4% <= 默认门槛 5%)，备用号 2 健康充裕 (50%)
+        val quotaHost = AccountQuotaSnapshot(
+            accountId = hostAccount.id, email = hostAccount.email,
+            groups = listOf(QuotaGroup("gemini", "Gemini", "Gemini", listOf(ModelQuotaInfo("g-5h", "5h", family = "gemini", remainingFraction = 0.0, percentage = 0, isExhausted = true))))
+        )
+        val quotaBackup1 = AccountQuotaSnapshot(
+            accountId = backup1.id, email = backup1.email,
+            groups = listOf(QuotaGroup("gemini", "Gemini", "Gemini", listOf(ModelQuotaInfo("g-5h", "5h", family = "gemini", remainingFraction = 0.04, percentage = 4))))
+        )
+        val quotaBackup2 = AccountQuotaSnapshot(
+            accountId = backup2.id, email = backup2.email,
+            groups = listOf(QuotaGroup("gemini", "Gemini", "Gemini", listOf(ModelQuotaInfo("g-5h", "5h", family = "gemini", remainingFraction = 0.50, percentage = 50))))
+        )
+        poolManager.quotasProvider = { mapOf(hostAccount.id to quotaHost, backup1.id to quotaBackup1, backup2.id to quotaBackup2) }
+
+        // 1. FAILOVER_RELAY：宿主耗尽，备用号 1 因低于 5% 门槛被排除，必须选备用号 2
+        configStore.saveConfig(configStore.currentConfig.copy(accountPoolRelayConfig = AccountPoolRelayConfig(enabled = true, strategy = AccountPoolRelayStrategy.FAILOVER_RELAY, candidateMinPercent = 5)))
+        val failoverServing = poolManager.getOrSelectServingAccount(hostAccount, modelId = "gemini-2.5-pro")
+        assertEquals(backup2.id, failoverServing?.id, "智能接力必须跳过低于门槛的 backup1 (4%)，精准接力至 backup2 (50%)")
+
+        // 2. STICKY_SESSION：新会话独占绑定，必须跳过低于 5% 门槛的 backup1，精准绑定 backup2
+        configStore.saveConfig(configStore.currentConfig.copy(accountPoolRelayConfig = AccountPoolRelayConfig(enabled = true, strategy = AccountPoolRelayStrategy.STICKY_SESSION, candidateMinPercent = 5)))
+        val stickyServing = poolManager.getOrSelectServingAccount(hostAccount, sessionId = "session_thresh_1", modelId = "gemini-2.5-pro")
+        assertEquals(backup2.id, stickyServing?.id, "会话隔离必须跳过低于门槛的 backup1 (4%)，精准绑定至 backup2 (50%)")
+
+        // 3. ROUND_ROBIN：轮询池只应包含满足门槛的 backup2
+        configStore.saveConfig(configStore.currentConfig.copy(accountPoolRelayConfig = AccountPoolRelayConfig(enabled = true, strategy = AccountPoolRelayStrategy.ROUND_ROBIN, candidateMinPercent = 5)))
+        for (i in 1..3) {
+            val rrServing = poolManager.getOrSelectServingAccount(hostAccount, modelId = "gemini-2.5-pro")
+            assertEquals(backup2.id, rrServing?.id, "负载均衡必须将低于门槛的 backup1 移出轮询队列，仅调度 backup2")
+        }
+    }
+
+    @Test
+    fun testAdaptiveThresholdFallbackWhenAllAccountsBelowThreshold() = runBlocking {
+        // 极端场景：全池所有账号配额均低于 5% 门槛（宿主 0%，backup1 剩余 4%，backup2 剩余 2%）
+        val quotaHost = AccountQuotaSnapshot(
+            accountId = hostAccount.id, email = hostAccount.email,
+            groups = listOf(QuotaGroup("gemini", "Gemini", "Gemini", listOf(ModelQuotaInfo("g-5h", "5h", family = "gemini", remainingFraction = 0.0, percentage = 0, isExhausted = true))))
+        )
+        val quotaBackup1 = AccountQuotaSnapshot(
+            accountId = backup1.id, email = backup1.email,
+            groups = listOf(QuotaGroup("gemini", "Gemini", "Gemini", listOf(ModelQuotaInfo("g-5h", "5h", family = "gemini", remainingFraction = 0.04, percentage = 4))))
+        )
+        val quotaBackup2 = AccountQuotaSnapshot(
+            accountId = backup2.id, email = backup2.email,
+            groups = listOf(QuotaGroup("gemini", "Gemini", "Gemini", listOf(ModelQuotaInfo("g-5h", "5h", family = "gemini", remainingFraction = 0.02, percentage = 2))))
+        )
+        poolManager.quotasProvider = { mapOf(hostAccount.id to quotaHost, backup1.id to quotaBackup1, backup2.id to quotaBackup2) }
+
+        // 1. 当全池均低于 5% 时：门槛暂时自适应失效，智能接力退守使用余量最高的 backup1 (4%)
+        configStore.saveConfig(configStore.currentConfig.copy(accountPoolRelayConfig = AccountPoolRelayConfig(enabled = true, strategy = AccountPoolRelayStrategy.FAILOVER_RELAY, candidateMinPercent = 5)))
+        val fallbackServing = poolManager.getOrSelectServingAccount(hostAccount, modelId = "gemini-2.5-pro")
+        assertEquals(backup1.id, fallbackServing?.id, "全池均低于门槛时阈值暂缓生效，应退守调度剩余配额最高的 backup1 (4%) 保底")
+
+        // 2. 负载均衡与会话隔离也自适应退守使用非零账号，不抛空
+        configStore.saveConfig(configStore.currentConfig.copy(accountPoolRelayConfig = AccountPoolRelayConfig(enabled = true, strategy = AccountPoolRelayStrategy.ROUND_ROBIN, candidateMinPercent = 5)))
+        val rrFallback = poolManager.getOrSelectServingAccount(hostAccount, modelId = "gemini-2.5-pro")
+        assertNotNull(rrFallback, "负载均衡在全池见底时必须退守使用非零账号响应")
+        assertTrue(rrFallback.id == backup1.id || rrFallback.id == backup2.id)
+
+        // 3. 一旦 backup2 刷新/重置恢复健康 (100% >= 5%)：门槛立刻恢复生效，严格排除 backup1 (4%)，精准切至 backup2
+        val recoveredBackup2 = quotaBackup2.copy(
+            groups = listOf(QuotaGroup("gemini", "Gemini", "Gemini", listOf(ModelQuotaInfo("g-5h", "5h", family = "gemini", remainingFraction = 1.0, percentage = 100))))
+        )
+        poolManager.quotasProvider = { mapOf(hostAccount.id to quotaHost, backup1.id to quotaBackup1, backup2.id to recoveredBackup2) }
+
+        configStore.saveConfig(configStore.currentConfig.copy(accountPoolRelayConfig = AccountPoolRelayConfig(enabled = true, strategy = AccountPoolRelayStrategy.FAILOVER_RELAY, candidateMinPercent = 5)))
+        // 触发健康检查与接力重算
+        poolManager.checkAndRestoreHostRelay()
+        val restoredServing = poolManager.getOrSelectServingAccount(hostAccount, modelId = "gemini-2.5-pro")
+        assertEquals(backup2.id, restoredServing?.id, "一旦有账号恢复至门槛以上，门槛立即重新生效，精准接力至恢复账号 backup2")
     }
 }

@@ -86,7 +86,12 @@ class FailoverRelayAccountSelector(
             val hostKey = entry.key
             val hostId = hostKey.substringBefore(":")
             val targetFamily = hostKey.substringAfter(":", "default")
-            val hostAccount = allAccounts.firstOrNull { it.id == hostId } ?: continue
+            val hostAccount = allAccounts.firstOrNull { it.id == hostId }
+            if (hostAccount == null) {
+                val familyArg = if (targetFamily == "default") null else targetFamily
+                setHostServingAccount(hostId, null, familyArg)
+                continue
+            }
 
             // 若宿主已被排除在池外，坚决不解除接力
             if (excludedAccountIds.contains(hostId)) continue
@@ -106,7 +111,12 @@ class FailoverRelayAccountSelector(
                 !it.isExhausted && it.remainingFraction > thresholdFraction && it.percentage > thresholdPercent
             }
 
-            if (isHealthy) {
+            val relayQuotas = snapshot.relayCheckQuotas()
+            val isOverallHealthy = relayQuotas.isNotEmpty() && relayQuotas.all {
+                !it.isExhausted && it.remainingFraction > thresholdFraction && it.percentage > thresholdPercent
+            } && !tracker.isAccountRateLimited(hostId, null, effectiveCooldownMs)
+
+            if (isHealthy || isOverallHealthy) {
                 val familyArg = if (targetFamily == "default") null else targetFamily
                 setHostServingAccount(hostId, null, familyArg)
                 AppLog.i(LOG_TAG) { "宿主主账号 ${hostAccount.email} 配额已恢复健康 (余量高于阈值)，自动解除接力代跑，接力状态调整为待命中" }
@@ -129,13 +139,14 @@ class FailoverRelayAccountSelector(
                 ?: AccountSelectionStrategyEngine.selectLastGaspFallbackAccount(context, tracker, evaluator)
         }
 
+        val threshold = context.config.effectiveCandidateMinPercent
         val isHostExcluded = context.config.excludedAccountIds.contains(effectiveHost.id)
         val isRateLimited = tracker.isAccountRateLimited(effectiveHost.id, family, context.effectiveCooldownMs)
         val isHostBelowThreshold = isHostExcluded || evaluator.isAccountBelowThreshold(
             quotas = context.quotas,
             accountId = effectiveHost.id,
-            thresholdPercent = context.config.preemptiveThresholdPercent,
-            enablePreemptiveRelay = context.config.enablePreemptiveRelay,
+            thresholdPercent = threshold,
+            enablePreemptiveRelay = true,
             isRateLimited = isRateLimited,
             modelId = context.modelId
         )
@@ -160,8 +171,8 @@ class FailoverRelayAccountSelector(
                 val relayBelowThreshold = evaluator.isAccountBelowThreshold(
                     quotas = context.quotas,
                     accountId = currentRelay.id,
-                    thresholdPercent = context.config.preemptiveThresholdPercent,
-                    enablePreemptiveRelay = context.config.enablePreemptiveRelay,
+                    thresholdPercent = threshold,
+                    enablePreemptiveRelay = true,
                     isRateLimited = relayRateLimited,
                     modelId = context.modelId
                 )
@@ -177,7 +188,7 @@ class FailoverRelayAccountSelector(
                             modelId = context.modelId,
                             isRateLimited = relayRateLimited,
                             quotas = context.quotas,
-                            preemptiveThresholdPercent = context.config.preemptiveThresholdPercent,
+                            preemptiveThresholdPercent = threshold,
                             accounts = allAccounts
                         )
                         onRelayEvent?.invoke(
@@ -210,10 +221,9 @@ class FailoverRelayAccountSelector(
                 modelId = context.modelId,
                 isRateLimited = isRateLimited,
                 quotas = context.quotas,
-                preemptiveThresholdPercent = context.config.preemptiveThresholdPercent,
+                preemptiveThresholdPercent = threshold,
                 accounts = allAccounts
             )
-            val threshold = context.config.preemptiveThresholdPercent
             val lowQuota = context.quotas[effectiveHost.id]?.findBelowThresholdQuota(
                 thresholdPercent = threshold,
                 targetFamily = family,

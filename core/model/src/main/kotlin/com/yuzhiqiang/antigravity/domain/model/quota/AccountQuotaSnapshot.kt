@@ -102,16 +102,26 @@ data class AccountQuotaSnapshot(
      */
     fun weeklyQuotaForFamily(family: String): ModelQuotaInfo? {
         val targetFamily = family.lowercase()
-        // 1. 优先从 groups 的 buckets 中提取
-        val fromGroups = groups.firstOrNull { it.family.equals(targetFamily, ignoreCase = true) }
-            ?.buckets?.firstOrNull { it.window == QuotaWindow.WEEKLY }
-        if (fromGroups != null) return fromGroups
-
-        // 2. 从 models 中提取
-        return models.firstOrNull {
-            (it.family?.equals(targetFamily, ignoreCase = true) == true || it.id.contains(targetFamily, ignoreCase = true)) &&
-                    it.window == QuotaWindow.WEEKLY
+        // 1. 优先从所有匹配族的 groups buckets 中提取
+        val fromGroups = groups.filter { it.family.equals(targetFamily, ignoreCase = true) }
+            .flatMap { it.buckets }
+            .filter { it.window == QuotaWindow.WEEKLY }
+        if (fromGroups.isNotEmpty()) {
+            return fromGroups.minWithOrNull(
+                compareBy<ModelQuotaInfo> { if (it.isExhausted) 0.0 else it.remainingFraction }
+                    .thenBy { it.resetTimeEpochSeconds ?: Long.MAX_VALUE }
+            )
         }
+
+        // 2. 从 models 中提取（显式声明了其他 family 的模型绝不因 id 包含关键字而跨族串味）
+        return models.filter {
+            (it.family?.equals(targetFamily, ignoreCase = true) == true ||
+                    (it.family.isNullOrBlank() && it.id.contains(targetFamily, ignoreCase = true))) &&
+                    it.window == QuotaWindow.WEEKLY
+        }.minWithOrNull(
+            compareBy<ModelQuotaInfo> { if (it.isExhausted) 0.0 else it.remainingFraction }
+                .thenBy { it.resetTimeEpochSeconds ?: Long.MAX_VALUE }
+        )
     }
 
     /**
@@ -145,30 +155,30 @@ data class AccountQuotaSnapshot(
             }
         }
 
-        // 2. 根据模型族提取主力 5 小时模型
-        if (targetFamily == "gemini") {
-            geminiProQuota()?.let { result.add(it) }
-            geminiFlashQuota()?.let { result.add(it) }
-        } else if (targetFamily == "claude") {
-            claudeQuota()?.let { result.add(it) }
-        }
-
-        // 3. 补充 groups 中属于该族的 5 小时 bucket
-        val group = groups.firstOrNull { it.family.equals(targetFamily, ignoreCase = true) }
-        if (group != null) {
-            val fiveHourBuckets = group.buckets.filter { it.window == QuotaWindow.FIVE_HOUR }
+        // 2. 优先从所有属于该族的 groups 中提取 5 小时 bucket
+        val matchingGroups = groups.filter { it.family.equals(targetFamily, ignoreCase = true) }
+        if (matchingGroups.isNotEmpty()) {
+            val fiveHourBuckets = matchingGroups.flatMap { it.buckets }.filter { it.window == QuotaWindow.FIVE_HOUR }
             if (fiveHourBuckets.isNotEmpty()) {
                 result.addAll(fiveHourBuckets)
-            } else if (group.buckets.isNotEmpty() && result.isEmpty()) {
-                result.add(group.buckets.first())
             }
         }
 
-        // 4. 补充 models 中属于该族的 5 小时模型
-        models.filter {
-            (it.family?.equals(targetFamily, ignoreCase = true) == true || it.id.contains(targetFamily, ignoreCase = true)) &&
-                    it.window == QuotaWindow.FIVE_HOUR
-        }.let { result.addAll(it) }
+        // 3. 若 groups 中无该族的 5 小时 bucket，再从 models 中提取该族的 5 小时模型
+        if (result.isEmpty()) {
+            if (targetFamily == "gemini") {
+                geminiProQuota()?.takeIf { it.family == null || it.family.equals("gemini", ignoreCase = true) }?.let { result.add(it) }
+                geminiFlashQuota()?.takeIf { it.family == null || it.family.equals("gemini", ignoreCase = true) }?.let { result.add(it) }
+            } else if (targetFamily == "claude") {
+                claudeQuota()?.takeIf { it.family == null || it.family.equals("claude", ignoreCase = true) }?.let { result.add(it) }
+            }
+
+            models.filter {
+                (it.family?.equals(targetFamily, ignoreCase = true) == true ||
+                        (it.family.isNullOrBlank() && it.id.contains(targetFamily, ignoreCase = true))) &&
+                        it.window == QuotaWindow.FIVE_HOUR
+            }.let { result.addAll(it) }
+        }
 
         // 若存在真正的 5 小时配额槽位，严格排除任何非 5 小时配额（如周配额泄露）
         val hasRealFiveHour = result.any { it.window == QuotaWindow.FIVE_HOUR }

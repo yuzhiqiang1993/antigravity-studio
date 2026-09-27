@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
@@ -48,6 +49,8 @@ import com.yuzhiqiang.antigravity.ui.theme.statusColors
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.ui.components.StudioCheckbox
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
+import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenu
+import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem
 import com.yuzhiqiang.antigravity.ui.components.StudioSwitch
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
@@ -118,7 +121,7 @@ internal fun AccountPoolRelayPanel(
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     var strategy by remember { mutableStateOf(config.strategy) }
-    var notifyOnRelay by remember { mutableStateOf(config.notifyOnRelay) }
+    var candidateMinPercent by remember { mutableStateOf(config.effectiveCandidateMinPercent) }
     var excludedIds by remember { mutableStateOf(config.excludedAccountIds.toSet()) }
     var searchQuery by remember { mutableStateOf("") }
     var filterOnlyClaudeAvailable by remember { mutableStateOf(false) }
@@ -186,18 +189,23 @@ internal fun AccountPoolRelayPanel(
         candidateAccounts.count { !excludedIds.contains(it.id) }
     }
 
-    // 计算单一待命首选：优先对齐引擎 topRelayAccounts，若在弹窗中被临时排除则按候选排序回退
+    // 计算单一待命首选：优先对齐引擎 topRelayAccounts，且优先挑选满足候选门槛的账号；全池均不足时自适应退守
     val includedCandidates = remember(candidateAccounts, excludedIds) {
         candidateAccounts.filter { !excludedIds.contains(it.id) }
     }
-    val standbyOrderedIds = remember(includedCandidates, quotas, servingIds, topRelayAccounts) {
+    val standbyOrderedIds = remember(includedCandidates, quotas, servingIds, topRelayAccounts, candidateMinPercent) {
         val eligible = includedCandidates.filter { acc ->
             !servingIds.contains(acc.id) &&
                 !isTokenInvalid(acc, quotas) &&
                 isAccountAvailable(acc, quotas)
         }
+        val healthy = eligible.filter { acc ->
+            val minPct = getAccountMinPercent(acc, quotas)
+            minPct == null || minPct > candidateMinPercent
+        }
+        val targetPool = if (healthy.isNotEmpty()) healthy else eligible
         val engineRankMap = topRelayAccounts.mapIndexed { idx, acc -> acc.id to idx }.toMap()
-        eligible
+        targetPool
             .sortedWith { a, b ->
                 val rankA = engineRankMap[a.id] ?: Int.MAX_VALUE
                 val rankB = engineRankMap[b.id] ?: Int.MAX_VALUE
@@ -348,25 +356,64 @@ internal fun AccountPoolRelayPanel(
                                     }
                                 }
 
-                                StudioTooltip(text = s.relayDialogNotifyDesc) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .clickable { notifyOnRelay = !notifyOnRelay }
-                                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                                    ) {
-                                        Text(
-                                            text = s.relayDialogNotifyLabel,
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        StudioSwitch(
-                                            checked = notifyOnRelay,
-                                            onCheckedChange = { notifyOnRelay = it }
-                                        )
+                                var showThresholdMenu by remember { mutableStateOf(false) }
+                                StudioTooltip(text = s.relayDialogCandidateThresholdTooltip) {
+                                    Box {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable { showThresholdMenu = true }
+                                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.5f))
+                                                .border(
+                                                    1.dp,
+                                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.3f else 0.45f),
+                                                    RoundedCornerShape(6.dp)
+                                                )
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = s.relayDialogCandidateThresholdLabel,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = "$candidateMinPercent%",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Default.ArrowDropDown,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp),
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+
+                                        StudioDropdownMenu(
+                                            expanded = showThresholdMenu,
+                                            onDismissRequest = { showThresholdMenu = false }
+                                        ) {
+                                            AccountPoolRelayConfig.PRESET_CANDIDATE_MIN_PERCENTS.forEach { pct ->
+                                                StudioDropdownMenuItem(
+                                                    text = "$pct%${if (pct == AccountPoolRelayConfig.DEFAULT_CANDIDATE_MIN_PERCENT) " (默认)" else ""}",
+                                                    isSelected = candidateMinPercent == pct,
+                                                    showCheckSlot = true,
+                                                    onClick = {
+                                                        candidateMinPercent = pct
+                                                        showThresholdMenu = false
+                                                    }
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -601,12 +648,18 @@ internal fun AccountPoolRelayPanel(
                                     .verticalScroll(candidateScrollState)
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
+                                val hasSufficientCandidate = remember(includedCandidates, quotas, candidateMinPercent) {
+                                    includedCandidates.any { acc ->
+                                        val p = getAccountMinPercent(acc, quotas)
+                                        p == null || p > candidateMinPercent
+                                    }
+                                }
                                 filteredCandidates.forEachIndexed { index, acc ->
                                     val isIncluded = !excludedIds.contains(acc.id)
                                     val isCurrentServing = servingIds.contains(acc.id)
                                     val tokenInvalid = isTokenInvalid(acc, quotas)
                                     val minPct = getAccountMinPercent(acc, quotas)
-                                    val isExhausted = minPct != null && minPct <= 0
+                                    val isExhausted = minPct != null && (if (hasSufficientCandidate) minPct <= candidateMinPercent else minPct <= 0)
 
                                     val rank = when {
                                         tokenInvalid -> StandbyRank.INVALID_TOKEN
@@ -662,7 +715,7 @@ internal fun AccountPoolRelayPanel(
                                 config.copy(
                                     strategy = strategy,
                                     excludedAccountIds = excludedIds.toList(),
-                                    notifyOnRelay = notifyOnRelay
+                                    candidateMinPercent = candidateMinPercent
                                 )
                             )
                             onDismiss()

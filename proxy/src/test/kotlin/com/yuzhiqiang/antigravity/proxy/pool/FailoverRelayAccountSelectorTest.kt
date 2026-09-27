@@ -106,8 +106,7 @@ class FailoverRelayAccountSelectorTest {
             config = AccountPoolRelayConfig(
                 enabled = true,
                 strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                enablePreemptiveRelay = true,
-                preemptiveThresholdPercent = 5
+                candidateMinPercent = 5
             ),
             quotas = quotas,
             effectiveCooldownMs = 60_000L,
@@ -217,8 +216,7 @@ class FailoverRelayAccountSelectorTest {
             config = AccountPoolRelayConfig(
                 enabled = true,
                 strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                enablePreemptiveRelay = true,
-                preemptiveThresholdPercent = 5
+                candidateMinPercent = 5
             ),
             quotas = quotas,
             effectiveCooldownMs = 60_000L,
@@ -278,5 +276,36 @@ class FailoverRelayAccountSelectorTest {
         assertEquals(2, allServing.size, "多模型族独立接力时应包含所有正在接力的账号")
         assertTrue(allServing.contains(backup1.id))
         assertTrue(allServing.contains(backup2.id))
+    }
+
+    @Test
+    fun testCheckAndRestoreHostRelayClearsAllServingWhenOverallQuotasRecovered() {
+        val host = createAccount("host", "host@example.com")
+        val backup1 = createAccount("backup1", "b1@example.com")
+        val allAccounts = listOf(host, backup1)
+        val selector = FailoverRelayAccountSelector()
+        val tracker = AccountCooldownTracker()
+
+        // 模拟接力代跑中
+        selector.setHostServingAccount(host.id, backup1.id, "default")
+        assertEquals(mapOf(host.id to backup1.id), selector.hostServingAccounts.value)
+        assertEquals(setOf(backup1.id), selector.allServingAccountIds.value)
+
+        // 宿主配额整体恢复健康 (100%)
+        val healthyQuotas = mapOf(host.id to createSnapshot(host, 100))
+
+        selector.checkAndRestoreHostRelay(
+            quotas = healthyQuotas,
+            allAccounts = allAccounts,
+            tracker = tracker,
+            effectiveCooldownMs = 60_000L,
+            thresholdFraction = 0.05,
+            thresholdPercent = 5,
+            excludedAccountIds = emptySet()
+        )
+
+        // 接力映射与代跑状态被平滑且彻底地清空
+        assertTrue(selector.hostServingAccounts.value.isEmpty(), "主账号接力映射应被清空")
+        assertTrue(selector.allServingAccountIds.value.isEmpty(), "代跑账号集合应被清空")
     }
 }

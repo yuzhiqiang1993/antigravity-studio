@@ -36,18 +36,25 @@ data class AccountPoolRelayConfig(
     @SerialName("excluded_account_ids")
     val excludedAccountIds: List<String> = emptyList(),
 
-    @SerialName("notify_on_relay")
-    val notifyOnRelay: Boolean = true,
-
-    @SerialName("enable_preemptive_relay")
-    val enablePreemptiveRelay: Boolean = false,
-
-    @SerialName("preemptive_threshold_percent")
-    val preemptiveThresholdPercent: Int = 0,
-
     @SerialName("candidate_min_percent")
-    val candidateMinPercent: Int = 0,
+    val candidateMinPercent: Int = DEFAULT_CANDIDATE_MIN_PERCENT,
 
     @SerialName("rate_limit_cooldown_seconds")
     val rateLimitCooldownSeconds: Int = 60
-)
+) {
+    val effectiveCandidateMinPercent: Int
+        get() = if (candidateMinPercent >= MIN_CANDIDATE_MIN_PERCENT) candidateMinPercent else DEFAULT_CANDIDATE_MIN_PERCENT
+
+    // 向后兼容历史属性调用
+    val preemptiveThresholdPercent: Int
+        get() = effectiveCandidateMinPercent
+
+    val enablePreemptiveRelay: Boolean
+        get() = true
+
+    companion object {
+        const val DEFAULT_CANDIDATE_MIN_PERCENT = 5
+        const val MIN_CANDIDATE_MIN_PERCENT = 3
+        val PRESET_CANDIDATE_MIN_PERCENTS = listOf(3, 5, 10, 15, 20)
+    }
+}

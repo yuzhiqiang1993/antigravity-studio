@@ -301,7 +301,7 @@ class AccountDelegate(
      */
     fun currentActiveAccounts(): List<AccountInfo> = activeAccountsProvider()
 
-    fun refreshAllQuotas(isManual: Boolean = false) {
+    fun refreshAllQuotas(isManual: Boolean = false, onFinished: (() -> Unit)? = null) {
         scope.launch(Dispatchers.IO) {
             val result = quotaPoller.refreshAllNow(accountStore.currentAccounts(), currentActiveAccounts())
             if (isManual) {
@@ -315,10 +315,11 @@ class AccountDelegate(
                     }
                 )
             }
+            onFinished?.invoke()
         }
     }
 
-    fun refreshSingleAccountQuota(accountId: String, isManual: Boolean = false) {
+    fun refreshSingleAccountQuota(accountId: String, isManual: Boolean = false, onFinished: (() -> Unit)? = null) {
         val account = accountStore.currentAccounts().firstOrNull { it.id == accountId } ?: return
         val activeIds = currentActiveAccounts().map { it.id }.toSet()
         val isActive = account.id in activeIds
@@ -335,6 +336,7 @@ class AccountDelegate(
                     }
                 )
             }
+            onFinished?.invoke()
         }
     }
 

@@ -164,9 +164,13 @@ class AccountViewModel(
         accountPoolService.isAccountRateLimited(accountId, family)
 
     // --- 配额方法 ---
-    fun refreshAllQuotas(isManual: Boolean = true) = accountDelegate.refreshAllQuotas(isManual = isManual)
+    fun refreshAllQuotas(isManual: Boolean = true) = accountDelegate.refreshAllQuotas(isManual = isManual) {
+        accountPoolService.checkAndRestoreHostRelay()
+    }
     fun refreshSingleAccountQuota(accountId: String, isManual: Boolean = true) =
-        accountDelegate.refreshSingleAccountQuota(accountId, isManual = isManual)
+        accountDelegate.refreshSingleAccountQuota(accountId, isManual = isManual) {
+            accountPoolService.checkAndRestoreHostRelay()
+        }
 
     // --- 接力方法 ---
     fun saveAccountPoolRelayConfig(relayConfig: AccountPoolRelayConfig): Job {

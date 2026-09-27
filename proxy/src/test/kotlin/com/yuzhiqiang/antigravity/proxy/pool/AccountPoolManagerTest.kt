@@ -174,11 +174,11 @@ class AccountPoolManagerTest {
     }
 
     @Test
-    fun testRefreshedBackupReentersCandidatesEvenWhenPreemptiveRelayDisabled() {
-        for (preemptive in listOf(true, false)) {
+    fun testRefreshedBackupReentersCandidatesAcrossThresholdConfigs() {
+        for (minPercent in listOf(3, 5, 10)) {
             poolManager.resetToHostActive()
             configStore.saveConfig(configStore.currentConfig.copy(
-                accountPoolRelayConfig = AccountPoolRelayConfig(enabled = true, enablePreemptiveRelay = preemptive)
+                accountPoolRelayConfig = AccountPoolRelayConfig(enabled = true, candidateMinPercent = minPercent)
             ))
             val quotas = mutableMapOf(
                 accountA.id to quota(accountA, 100),
@@ -398,8 +398,7 @@ class AccountPoolManagerTest {
             configStore.currentConfig.copy(
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
-                    enablePreemptiveRelay = true,
-                    preemptiveThresholdPercent = 5
+                    candidateMinPercent = 5
                 )
             )
         )
@@ -454,35 +453,46 @@ class AccountPoolManagerTest {
     fun testDefaultConfigurationIsDisabled() {
         val defaultConfig = AccountPoolRelayConfig()
         assertFalse(defaultConfig.enabled, "自动接力总开关默认应为关闭")
-        assertFalse(defaultConfig.enablePreemptiveRelay, "全自动榨干模式下默认不抢先换号")
-        assertEquals(0, defaultConfig.preemptiveThresholdPercent, "默认触发阈值应为 0%（彻底耗尽归零时接力）")
+        assertEquals(5, defaultConfig.candidateMinPercent, "默认候选号最低额度门槛应为 5%")
+        assertEquals(5, defaultConfig.effectiveCandidateMinPercent, "有效候选号最低额度门槛默认应为 5%")
     }
 
     @Test
-    fun testHostAccountWithSmallQuotaBetween1And5PercentDoesNotRelay() {
-        // 开启自动接力（全自动榨干默认配置，阈值为 0%）
+    fun testHostAccountRelaysBelowThresholdAndRespectsMinimum3PercentConfig() {
+        // 1. 默认 5% 门槛下：主账号配额仅剩 3%（<= 5%），备用号 100%，应触发接力
         configStore.saveConfig(
             configStore.currentConfig.copy(
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
                     strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                    enablePreemptiveRelay = false,
-                    preemptiveThresholdPercent = 0
+                    candidateMinPercent = 5
                 )
             )
         )
 
-        // 主账号配额仅剩 3%（低于 5%，但大于 0%），备用号 100%
         val mockQuotas = mutableMapOf(
             accountA.id to quota(accountA, 100, 0.03),
             accountB.id to quota(accountB, 100, 1.0)
         )
         poolManager.quotasProvider = { mockQuotas }
 
-        // 验证：3% 的额度不会触发接力，继续由主账号原生服务直到彻底耗尽！
-        val serving = poolManager.getOrSelectServingAccount(accountA)
-        assertEquals(accountA.id, serving?.id, "全自动榨干模式下，主账号额度为 3% 时仍应由主账号自身服务，绝不提前接力")
-        assertNull(poolManager.servingAccountId.value, "接力状态应保持待命而非接力中")
+        val relayedServing = poolManager.getOrSelectServingAccount(accountA)
+        assertEquals(accountB.id, relayedServing?.id, "默认 5% 门槛下，主账号 3% 应自动接力至健康备用号 B")
+
+        // 2. 配置为最低 3% 门槛时：主账号配额为 4%（> 3%），继续由主账号原生服务
+        poolManager.resetToHostActive()
+        configStore.saveConfig(
+            configStore.currentConfig.copy(
+                accountPoolRelayConfig = AccountPoolRelayConfig(
+                    enabled = true,
+                    strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
+                    candidateMinPercent = 3
+                )
+            )
+        )
+        mockQuotas[accountA.id] = quota(accountA, 100, 0.04)
+        val hostServing = poolManager.getOrSelectServingAccount(accountA)
+        assertEquals(accountA.id, hostServing?.id, "3% 门槛下，主账号 4% 仍高于门槛，应由主账号自身服务")
     }
 
     @Test
@@ -492,9 +502,7 @@ class AccountPoolManagerTest {
             configStore.currentConfig.copy(
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
-                    enablePreemptiveRelay = true,
-                    preemptiveThresholdPercent = 5,
-                    candidateMinPercent = 10
+                    candidateMinPercent = 5
                 )
             )
         )
@@ -570,8 +578,6 @@ class AccountPoolManagerTest {
             configStore.currentConfig.copy(
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
-                    enablePreemptiveRelay = true,
-                    preemptiveThresholdPercent = 5,
                     candidateMinPercent = 15
                 )
             )
@@ -650,8 +656,6 @@ class AccountPoolManagerTest {
             configStore.currentConfig.copy(
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
-                    enablePreemptiveRelay = true,
-                    preemptiveThresholdPercent = 5,
                     candidateMinPercent = 15
                 )
             )
@@ -710,8 +714,6 @@ class AccountPoolManagerTest {
             configStore.currentConfig.copy(
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
-                    enablePreemptiveRelay = true,
-                    preemptiveThresholdPercent = 5,
                     candidateMinPercent = 15
                 )
             )
@@ -772,8 +774,6 @@ class AccountPoolManagerTest {
             configStore.currentConfig.copy(
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
-                    enablePreemptiveRelay = true,
-                    preemptiveThresholdPercent = 5,
                     candidateMinPercent = 10
                 )
             )
@@ -887,8 +887,6 @@ class AccountPoolManagerTest {
             configStore.currentConfig.copy(
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
-                    enablePreemptiveRelay = true,
-                    preemptiveThresholdPercent = 5,
                     candidateMinPercent = 15
                 )
             )
@@ -963,8 +961,6 @@ class AccountPoolManagerTest {
             configStore.currentConfig.copy(
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
-                    enablePreemptiveRelay = true,
-                    preemptiveThresholdPercent = 5,
                     candidateMinPercent = 15
                 )
             )
@@ -1072,8 +1068,6 @@ class AccountPoolManagerTest {
             configStore.currentConfig.copy(
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
-                    enablePreemptiveRelay = true,
-                    preemptiveThresholdPercent = 5,
                     candidateMinPercent = 15
                 )
             )
@@ -1145,8 +1139,6 @@ class AccountPoolManagerTest {
             configStore.currentConfig.copy(
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
-                    enablePreemptiveRelay = true,
-                    preemptiveThresholdPercent = 5,
                     candidateMinPercent = 15
                 )
             )
@@ -1192,8 +1184,6 @@ class AccountPoolManagerTest {
             configStore.currentConfig.copy(
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
-                    enablePreemptiveRelay = true,
-                    preemptiveThresholdPercent = 5,
                     candidateMinPercent = 15
                 )
             )
@@ -1238,25 +1228,22 @@ class AccountPoolManagerTest {
     }
 
     @Test
-    fun testRelayConfigNotifyOnRelayAndHostAccountIsolation() = runBlocking {
-        // 1. 验证默认配置下 notifyOnRelay 为 true
+    fun testRelayConfigCandidateMinPercentAndHostAccountIsolation() = runBlocking {
+        // 1. 验证默认配置下 candidateMinPercent 为 5
         val defaultConfig = AccountPoolRelayConfig()
-        assertTrue(defaultConfig.notifyOnRelay, "默认配置下换号通知应当开启")
+        assertEquals(5, defaultConfig.candidateMinPercent, "默认配置下候选最低额度门槛应当为 5%")
         assertEquals(com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY, defaultConfig.strategy)
 
         // 2. 验证配置持久化与策略变更
         val newConfig = defaultConfig.copy(
-            notifyOnRelay = false,
             strategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN,
-            preemptiveThresholdPercent = 10,
-            candidateMinPercent = 20
+            candidateMinPercent = 10
         )
         configStore.saveConfig(configStore.currentConfig.copy(accountPoolRelayConfig = newConfig))
         val persisted = configStore.currentConfig.accountPoolRelayConfig
-        assertFalse(persisted.notifyOnRelay)
         assertEquals(com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN, persisted.strategy)
+        assertEquals(10, persisted.candidateMinPercent)
         assertEquals(10, persisted.preemptiveThresholdPercent)
-        assertEquals(20, persisted.candidateMinPercent)
 
         // 3. 验证候选列表彻底隔离活跃宿主账号 (包括 activeHostAccounts 与 ideActiveEmail)
         poolManager.ideActiveEmailProvider = { accountA.email }
@@ -1458,8 +1445,7 @@ class AccountPoolManagerTest {
             accountPoolRelayConfig = AccountPoolRelayConfig(
                 enabled = true,
                 strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                enablePreemptiveRelay = true,
-                preemptiveThresholdPercent = 5
+                candidateMinPercent = 5
             )
         ))
 
@@ -1517,8 +1503,7 @@ class AccountPoolManagerTest {
             accountPoolRelayConfig = AccountPoolRelayConfig(
                 enabled = true,
                 strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                enablePreemptiveRelay = true,
-                preemptiveThresholdPercent = 5
+                candidateMinPercent = 5
             )
         ))
 
@@ -1557,8 +1542,7 @@ class AccountPoolManagerTest {
             accountPoolRelayConfig = AccountPoolRelayConfig(
                 enabled = true,
                 strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                enablePreemptiveRelay = true,
-                preemptiveThresholdPercent = 5
+                candidateMinPercent = 5
             )
         ))
 
@@ -1611,8 +1595,7 @@ class AccountPoolManagerTest {
             accountPoolRelayConfig = AccountPoolRelayConfig(
                 enabled = true,
                 strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                enablePreemptiveRelay = true,
-                preemptiveThresholdPercent = 5
+                candidateMinPercent = 5
             )
         ))
 
@@ -1763,8 +1746,7 @@ class AccountPoolManagerTest {
             configStore.currentConfig.copy(
                 accountPoolRelayConfig = AccountPoolRelayConfig(
                     enabled = true,
-                    enablePreemptiveRelay = true,
-                    preemptiveThresholdPercent = 10
+                    candidateMinPercent = 10
                 )
             )
         )

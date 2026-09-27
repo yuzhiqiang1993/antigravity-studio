@@ -106,24 +106,25 @@ class AccountSelectionStrategyEngine(
                 return emptyList()
             }
 
-            val qualified = if (context.config.enablePreemptiveRelay && context.config.preemptiveThresholdPercent > 0) {
-                candidates.filter {
-                    val isRateLimited = if (family != null) {
-                        tracker.isAccountRateLimited(it.id, family, context.effectiveCooldownMs)
-                    } else {
-                        tracker.isAccountRateLimited(it.id, "default", context.effectiveCooldownMs)
-                    }
-                    !evaluator.isAccountBelowThreshold(
-                        quotas = context.quotas,
-                        accountId = it.id,
-                        thresholdPercent = context.config.preemptiveThresholdPercent,
-                        enablePreemptiveRelay = context.config.enablePreemptiveRelay,
-                        isRateLimited = isRateLimited,
-                        modelId = context.modelId
-                    )
+            val threshold = context.config.effectiveCandidateMinPercent
+            val qualified = candidates.filter {
+                val isRateLimited = if (family != null) {
+                    tracker.isAccountRateLimited(it.id, family, context.effectiveCooldownMs)
+                } else {
+                    tracker.isAccountRateLimited(it.id, "default", context.effectiveCooldownMs)
                 }
-            } else {
-                candidates
+                !evaluator.isAccountBelowThreshold(
+                    quotas = context.quotas,
+                    accountId = it.id,
+                    thresholdPercent = threshold,
+                    enablePreemptiveRelay = true,
+                    isRateLimited = isRateLimited,
+                    modelId = context.modelId
+                )
+            }
+
+            if (qualified.isEmpty()) {
+                return emptyList()
             }
 
             return qualified.sortedWith(
@@ -131,7 +132,8 @@ class AccountSelectionStrategyEngine(
                     quotas = context.quotas,
                     family = family,
                     modelId = context.modelId,
-                    quotaEvaluator = evaluator
+                    quotaEvaluator = evaluator,
+                    thresholdPercent = threshold
                 )
             )
         }
@@ -145,33 +147,57 @@ class AccountSelectionStrategyEngine(
             val allAccounts = context.allAccounts
             val excludedIds = config.excludedAccountIds.toSet()
             val family = AccountQuotaSnapshot.resolveModelFamily(context.modelId)
+            val threshold = config.effectiveCandidateMinPercent
 
-            fun isAccountUsableAndHealthy(account: AccountInfo): Boolean {
+            fun isAccountUsable(account: AccountInfo, checkThreshold: Boolean): Boolean {
                 if (excludedIds.contains(account.id)) return false
                 if (account.tokens.refreshToken.isBlank() && account.tokens.accessToken.isBlank()) return false
                 val isRateLimited = tracker.isAccountRateLimited(account.id, family, context.effectiveCooldownMs)
-                return !evaluator.isAccountBelowThreshold(
-                    quotas = context.quotas,
-                    accountId = account.id,
-                    thresholdPercent = config.preemptiveThresholdPercent,
-                    enablePreemptiveRelay = config.enablePreemptiveRelay,
-                    isRateLimited = isRateLimited,
-                    modelId = context.modelId
-                )
+                if (isRateLimited) return false
+                if (!evaluator.hasFiveHourQuotaRemaining(context.quotas, account.id, family, context.modelId, isRateLimited)) {
+                    return false
+                }
+                if (checkThreshold) {
+                    return !evaluator.isAccountBelowThreshold(
+                        quotas = context.quotas,
+                        accountId = account.id,
+                        thresholdPercent = threshold,
+                        enablePreemptiveRelay = true,
+                        isRateLimited = isRateLimited,
+                        modelId = context.modelId
+                    )
+                }
+                return true
             }
 
+            // 1. 优先获取满足配置门槛的健康账号
             val pool = mutableListOf<AccountInfo>()
             val effectiveHost = context.effectiveHost
-            if (effectiveHost != null && isAccountUsableAndHealthy(effectiveHost)) {
+            if (effectiveHost != null && isAccountUsable(effectiveHost, checkThreshold = true)) {
                 pool.add(effectiveHost)
             }
 
             val backups = allAccounts.filter {
-                it.id != effectiveHost?.id && !context.activeHostIds.contains(it.id) && isAccountUsableAndHealthy(it)
+                it.id != effectiveHost?.id && !context.activeHostIds.contains(it.id) && isAccountUsable(it, checkThreshold = true)
             }
             pool.addAll(backups)
 
-            return pool
+            if (pool.isNotEmpty()) {
+                return pool
+            }
+
+            // 2. 自适应退守：若全池无一满足门槛，门槛暂时失效，退守为使用剩余非零账号
+            AppLog.w("Proxy/StrategyEngine") { "全池无满足最低额度门槛 (${threshold}%) 的账号，门槛自适应失效，退守为使用剩余非零账号" }
+            val fallbackPool = mutableListOf<AccountInfo>()
+            if (effectiveHost != null && isAccountUsable(effectiveHost, checkThreshold = false)) {
+                fallbackPool.add(effectiveHost)
+            }
+            val fallbackBackups = allAccounts.filter {
+                it.id != effectiveHost?.id && !context.activeHostIds.contains(it.id) && isAccountUsable(it, checkThreshold = false)
+            }
+            fallbackPool.addAll(fallbackBackups)
+
+            return fallbackPool
         }
 
         fun selectLastGaspFallbackAccount(

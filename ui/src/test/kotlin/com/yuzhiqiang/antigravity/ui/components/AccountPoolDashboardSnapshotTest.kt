@@ -105,7 +105,7 @@ class AccountPoolDashboardSnapshotTest {
                             relayConfig = AccountPoolRelayConfig(
                                 enabled = true,
                                 strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                                preemptiveThresholdPercent = 5
+                                candidateMinPercent = 5
                             ),
                             hostAccount = hostAccount,
                             servingAccount = null,
@@ -123,7 +123,7 @@ class AccountPoolDashboardSnapshotTest {
                             relayConfig = AccountPoolRelayConfig(
                                 enabled = true,
                                 strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                                preemptiveThresholdPercent = 5
+                                candidateMinPercent = 5
                             ),
                             hostAccount = hostAccount,
                             servingAccount = standbyAccounts.first(),
@@ -141,7 +141,7 @@ class AccountPoolDashboardSnapshotTest {
                             relayConfig = AccountPoolRelayConfig(
                                 enabled = true,
                                 strategy = AccountPoolRelayStrategy.ROUND_ROBIN,
-                                preemptiveThresholdPercent = 5
+                                candidateMinPercent = 5
                             ),
                             hostAccount = hostAccount,
                             servingAccount = standbyAccounts.first(),
@@ -159,7 +159,7 @@ class AccountPoolDashboardSnapshotTest {
                             relayConfig = AccountPoolRelayConfig(
                                 enabled = true,
                                 strategy = AccountPoolRelayStrategy.STICKY_SESSION,
-                                preemptiveThresholdPercent = 5
+                                candidateMinPercent = 5
                             ),
                             hostAccount = hostAccount,
                             servingAccount = null,
@@ -204,7 +204,7 @@ class AccountPoolDashboardSnapshotTest {
                             relayConfig = AccountPoolRelayConfig(
                                 enabled = false,
                                 strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                                preemptiveThresholdPercent = 5
+                                candidateMinPercent = 5
                             ),
                             hostAccount = hostAccount,
                             servingAccount = null,
@@ -226,7 +226,7 @@ class AccountPoolDashboardSnapshotTest {
                                     relayConfig = AccountPoolRelayConfig(
                                         enabled = true,
                                         strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                                        preemptiveThresholdPercent = 5
+                                        candidateMinPercent = 5
                                     ),
                                     hostAccount = hostAccount,
                                     servingAccount = null,
@@ -249,7 +249,7 @@ class AccountPoolDashboardSnapshotTest {
                                     relayConfig = AccountPoolRelayConfig(
                                         enabled = true,
                                         strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                                        preemptiveThresholdPercent = 5
+                                        candidateMinPercent = 5
                                     ),
                                     hostAccount = hostAccount,
                                     servingAccount = standbyAccounts.first(),
@@ -272,7 +272,7 @@ class AccountPoolDashboardSnapshotTest {
                                     relayConfig = AccountPoolRelayConfig(
                                         enabled = true,
                                         strategy = AccountPoolRelayStrategy.ROUND_ROBIN,
-                                        preemptiveThresholdPercent = 5
+                                        candidateMinPercent = 5
                                     ),
                                     hostAccount = hostAccount,
                                     servingAccount = standbyAccounts.first(),
@@ -295,7 +295,7 @@ class AccountPoolDashboardSnapshotTest {
                                     relayConfig = AccountPoolRelayConfig(
                                         enabled = false,
                                         strategy = AccountPoolRelayStrategy.FAILOVER_RELAY,
-                                        preemptiveThresholdPercent = 5
+                                        candidateMinPercent = 5
                                     ),
                                     hostAccount = hostAccount,
                                     servingAccount = null,

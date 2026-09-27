@@ -212,8 +212,7 @@ class AccountPoolPreviewAndBindingTest {
             it.copy(accountPoolRelayConfig = AccountPoolRelayConfig(
                 enabled = true,
                 strategy = strategy,
-                enablePreemptiveRelay = true,
-                preemptiveThresholdPercent = 5
+                candidateMinPercent = 5
             ))
         }
     }

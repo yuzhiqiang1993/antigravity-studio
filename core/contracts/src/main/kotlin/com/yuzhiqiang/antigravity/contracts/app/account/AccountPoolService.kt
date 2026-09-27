@@ -23,6 +23,9 @@ interface AccountPoolService {
     /** 重置代理层出口，恢复由主账号原生服务 */
     fun resetToHostActive()
 
+    /** 检查各账号配额与冷却健康状态，并自动恢复已健康账号的接力映射 */
+    fun checkAndRestoreHostRelay()
+
     /** 检查账号在指定模型族下是否处于限流冷却中 */
     fun isAccountRateLimited(accountId: String, family: String? = null): Boolean
 
