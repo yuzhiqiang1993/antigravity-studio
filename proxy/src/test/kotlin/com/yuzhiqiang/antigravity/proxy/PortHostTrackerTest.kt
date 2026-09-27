@@ -27,6 +27,14 @@ class PortHostTrackerTest {
         val vsCodeCmd = "/Users/test/.gemini/bin/agy --hub --hub-port=53378 --app_data_dir=antigravity"
         assertEquals(ClientSourceDetector.CLIENT_VSCODE, PortHostTracker.classifyProcess(vsCodeCmd, "agy"))
 
+        // 1.1 VS Code 扩展打开包含 "antigravity-ide" 的工作区项目目录（坚决防范误判为 Antigravity IDE）
+        val vsCodeWithIdeDirCmd = "/Users/fixture/.gemini/bin/agy --hub --hub-port=51830 --app_data_dir=antigravity --csrf_token=abc-123 --add-dir=/Users/fixture/workspace/personal/agy-cockpit/antigravity-ide-cockpit"
+        assertEquals(ClientSourceDetector.CLIENT_VSCODE, PortHostTracker.classifyProcess(vsCodeWithIdeDirCmd, "agy"))
+
+        // 1.2 VS Code 扩展打开包含 "intellij" 或 "zed" 等其他宿主关键字的项目目录
+        val vsCodeWithOtherHostsCmd = "/Users/test/.gemini/bin/agy --hub --hub-port=53378 --add-dir=/workspace/my-intellij-plugin --add-dir=/workspace/zed-extension"
+        assertEquals(ClientSourceDetector.CLIENT_VSCODE, PortHostTracker.classifyProcess(vsCodeWithOtherHostsCmd, "agy"))
+
         // 2. Antigravity 2.0 (桌面端)
         val appCmd = "/Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --subclient_type hub"
         assertEquals(ClientSourceDetector.CLIENT_APP, PortHostTracker.classifyProcess(appCmd, "language_server"))
@@ -90,6 +98,25 @@ class PortHostTrackerTest {
             } else if (cmd.contains("ps")) {
                 listOf(
                     "96717 /Users/fixture/.gemini/bin/agy --hub --hub-port=53378 --app_data_dir=antigravity"
+                )
+            } else emptyList()
+        }
+
+        val resolved = PortHostTracker.resolveClient(63722, proxyPort = 8331)
+        assertEquals(ClientSourceDetector.CLIENT_VSCODE, resolved)
+    }
+
+    @Test
+    fun resolvesVsCodeWithIdeCockpitWorkspaceDirectoryViaCommandRunner() {
+        PortHostTracker.commandRunner = { cmd ->
+            if (cmd.any { it.contains("-iTCP:8331") }) {
+                listOf(
+                    "COMMAND     PID       USER   FD   TYPE   DEVICE SIZE/OFF NODE NAME",
+                    "agy       96717 yuzhiqiang  216u  IPv4  0x...  0t0  TCP 127.0.0.1:63722->127.0.0.1:8331 (ESTABLISHED)"
+                )
+            } else if (cmd.contains("ps")) {
+                listOf(
+                    "96717 /Users/fixture/.gemini/bin/agy --hub --hub-port=51830 --app_data_dir=antigravity --add-dir=/Users/fixture/workspace/personal/agy-cockpit/antigravity-ide-cockpit"
                 )
             } else emptyList()
         }

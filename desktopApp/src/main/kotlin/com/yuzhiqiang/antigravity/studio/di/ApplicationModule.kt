@@ -319,8 +319,11 @@ val applicationModule = module {
         com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.parentSessionQuery = query
         com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.vsCodeSessionChecker = {
             com.yuzhiqiang.antigravity.host.session.source.IdeSessionStorageHelper
-                .loadVsCodeExtensionSessionIds()
-                .contains(it)
+                .loadVsCodeSessionMap()
+                .containsKey(it) ||
+                    com.yuzhiqiang.antigravity.host.session.source.IdeSessionStorageHelper
+                        .loadVsCodeExtensionSessionIds()
+                        .contains(it)
         }
         query
     }

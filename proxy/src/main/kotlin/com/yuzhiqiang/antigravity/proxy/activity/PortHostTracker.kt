@@ -54,6 +54,10 @@ object PortHostTracker {
         """^\s*TCP\s+\S+:(\d+)\s+\S+:(\d+)\s+ESTABLISHED\s+(\d+)""",
         RegexOption.IGNORE_CASE
     )
+    private val WORKSPACE_ARG_REGEX = Regex(
+        """--(?:add-dir|add_dir|workspace|folder-uri)(?:=|\s+)\S+""",
+        RegexOption.IGNORE_CASE
+    )
 
     /** 允许单元测试注入模拟命令执行器 */
     @Volatile
@@ -400,26 +404,38 @@ object PortHostTracker {
      * 核心特征匹配器：基于进程启动命令行与进程名判定宿主身份（具备多宿主高扩展性）
      */
     fun classifyProcess(commandLine: String, commandName: String = ""): String {
-        val lowerCmd = commandLine.lowercase()
+        // 关键防护：移除命令行中携带的工作区/文件夹路径参数（如 --add-dir=...），防止用户打开的项目目录名污染宿主判断
+        val sanitizedCmd = commandLine.replace(WORKSPACE_ARG_REGEX, " ")
+        val lowerCmd = sanitizedCmd.lowercase()
         val lowerName = commandName.lowercase()
 
         return when {
-            // 1. Antigravity IDE (基于 VS Code 魔改的独立官方 IDE)
-            lowerCmd.contains("antigravity ide") ||
-                    lowerCmd.contains("antigravity-ide") -> ClientSourceDetector.CLIENT_IDE
+            // 1. VS Code 扩展 (通过 agy --hub 启动，带有 --hub-port 或在 Code 进程树下) - 专有特征优先短路
+            lowerCmd.contains("--hub-port") ||
+                    lowerCmd.contains("google.google-antigravity") ||
+                    lowerName == "code.exe" ||
+                    lowerName == "code helper" ||
+                    lowerCmd.contains("code.exe") ||
+                    lowerCmd.contains("code helper") ||
+                    lowerCmd.contains("/visual studio code.app/") ||
+                    ((lowerName == "agy" || lowerName == "agy.exe") && (lowerCmd.contains("--hub") || lowerCmd.contains("vscode"))) -> ClientSourceDetector.CLIENT_VSCODE
 
-            // 2. Antigravity 2.0 (独立桌面端应用)
+            // 2. Antigravity IDE (基于 VS Code 魔改的独立官方 IDE，严格限定安装包路径或专有 app_data_dir 参数)
+            lowerCmd.contains("antigravity ide.app") ||
+                    lowerCmd.contains("/antigravity ide/") ||
+                    lowerCmd.contains("\\antigravity ide\\") ||
+                    lowerCmd.contains("/antigravity-ide/") ||
+                    lowerCmd.contains("\\antigravity-ide\\") ||
+                    lowerCmd.contains("/antigravity-ide.app/") ||
+                    lowerCmd.contains("--app_data_dir antigravity-ide") ||
+                    lowerCmd.contains("--app_data_dir=antigravity-ide") ||
+                    lowerCmd.contains("--subclient_type ide") -> ClientSourceDetector.CLIENT_IDE
+
+            // 3. Antigravity 2.0 (独立桌面端应用)
             lowerCmd.contains("antigravity.app") ||
                     lowerCmd.contains("antigravity app") ||
                     lowerName == "antigravity.exe" ||
                     lowerCmd.endsWith("antigravity.exe") -> ClientSourceDetector.CLIENT_APP
-
-            // 3. VS Code 扩展 (通过 agy --hub 启动，带有 --hub-port 或在 Code 进程树下)
-            lowerCmd.contains("--hub-port") ||
-                    lowerCmd.contains("google.google-antigravity") ||
-                    lowerName == "code.exe" ||
-                    lowerCmd.contains("code.exe") ||
-                    ((lowerName == "agy" || lowerName == "agy.exe") && (lowerCmd.contains("--hub") || lowerCmd.contains("code helper") || lowerCmd.contains("vscode"))) -> ClientSourceDetector.CLIENT_VSCODE
 
             // 4. JetBrains 系列 (IntelliJ IDEA, PyCharm, WebStorm, Android Studio, CLion, Rider, GoLand, RustRover 等)
             lowerCmd.contains("intellij") ||

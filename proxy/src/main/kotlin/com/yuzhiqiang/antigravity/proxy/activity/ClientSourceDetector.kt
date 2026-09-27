@@ -139,7 +139,8 @@ object ClientSourceDetector {
         if (lowerUserAgent.isNotEmpty()) {
             when {
                 lowerUserAgent.contains("antigravity/cockpit/") ||
-                        lowerUserAgent.contains("antigravity-cockpit") -> return CLIENT_PLUGIN
+                        lowerUserAgent.contains("antigravity-cockpit") ||
+                        lowerUserAgent.contains("cockpit") -> return CLIENT_PLUGIN
 
                 lowerUserAgent.contains("antigravity/cli/") ||
                         lowerUserAgent.contains("antigravity-cli") -> return CLIENT_CLI
@@ -155,7 +156,6 @@ object ClientSourceDetector {
                 lowerUserAgent.contains("xcode") -> return CLIENT_XCODE
 
                 lowerUserAgent.contains("antigravity/ide/") ||
-                        lowerUserAgent.contains("antigravity-ide") ||
                         lowerUserAgent.contains("codeium") ||
                         hasCodeiumCsrfToken ||
                         OFFICIAL_IDE_NODE_CLIENT_REGEX.containsMatchIn(normalizedUserAgent) -> return CLIENT_IDE
