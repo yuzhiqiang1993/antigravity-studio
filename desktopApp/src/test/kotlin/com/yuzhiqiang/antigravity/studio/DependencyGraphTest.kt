@@ -134,6 +134,11 @@ class DependencyGraphTest {
             assertSame(app.koin.get<UpdateService>(), runtime.updateService)
             assertSame(runtime.config, runtime.updateService.config)
             assertSame(ActivityDatabaseManager, app.koin.get<ActivityDatabaseManager>())
+            assertSame(runtime.accountPoolManager, app.koin.get<com.yuzhiqiang.antigravity.contracts.app.account.AccountPoolService>())
+            assertSame(runtime.quotaPoller, app.koin.get<com.yuzhiqiang.antigravity.contracts.app.account.QuotaService>())
+            assertNotNull(app.koin.get<com.yuzhiqiang.antigravity.data.storage.WindowStateStore>())
+            assertNotNull(app.koin.get<com.yuzhiqiang.antigravity.data.session.title.SessionAiTitleService>())
+            assertNotNull(app.koin.get<UiNotificationCenter>())
             assertFalse(runtime.proxyServer.isRunning.value)
             assertEquals(9, pages.size)
         } finally {

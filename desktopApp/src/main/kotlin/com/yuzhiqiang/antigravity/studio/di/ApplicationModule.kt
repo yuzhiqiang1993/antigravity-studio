@@ -311,6 +311,7 @@ val applicationModule = module {
 
         poller
     }
+    single<com.yuzhiqiang.antigravity.contracts.app.account.QuotaService> { get<QuotaPoller>() }
     single<com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery> {
         val query = com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery {
             com.yuzhiqiang.antigravity.host.session.source.ParentSessionResolver.resolveCached(it)
@@ -346,6 +347,7 @@ val applicationModule = module {
         )
         manager
     }
+    single<com.yuzhiqiang.antigravity.contracts.app.account.AccountPoolService> { get<AccountPoolManager>() }
     single {
         val pool = get<AccountPoolManager>()
         val poller = get<QuotaPoller>()
