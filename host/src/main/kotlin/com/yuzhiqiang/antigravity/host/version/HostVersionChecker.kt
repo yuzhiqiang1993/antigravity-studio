@@ -212,7 +212,7 @@ object HostVersionChecker {
                     currentVersion = currentVersion,
                     latestVersion = latest,
                     hasUpdate = hasUpdate,
-                    releaseUrl = "https://antigravity.google"
+                    releaseUrl = "https://antigravity.google/product/antigravity-cli"
                 )
             } else null
         }.getOrNull()
@@ -226,7 +226,7 @@ object HostVersionChecker {
             hostKey = "cli",
             url = "$OFFICIAL_CLI_BASE/",
             currentVersion = currentVersion,
-            releaseUrl = "https://antigravity.google"
+            releaseUrl = "https://antigravity.google/product/antigravity-cli"
         )
     }
 

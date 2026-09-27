@@ -3,7 +3,7 @@ package com.yuzhiqiang.antigravity.domain.model.host
 enum class HostType(val officialUrl: String) {
     IDE("https://antigravity.google/product/antigravity-ide"),
     APP("https://antigravity.google/product/antigravity-2"),
-    CLI("https://antigravity.google"),
+    CLI("https://antigravity.google/product/antigravity-cli"),
     EXTENSION("https://marketplace.visualstudio.com/items?itemName=google.google-antigravity")
 }
 

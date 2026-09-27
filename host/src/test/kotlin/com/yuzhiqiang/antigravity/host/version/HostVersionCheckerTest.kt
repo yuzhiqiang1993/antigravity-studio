@@ -40,7 +40,7 @@ class HostVersionCheckerTest {
         assertEquals("1.2.7", info.currentVersion)
         assertEquals("1.2.9", info.latestVersion)
         assertTrue(info.hasUpdate)
-        assertEquals("https://antigravity.google", info.releaseUrl)
+        assertEquals("https://antigravity.google/product/antigravity-cli", info.releaseUrl)
     }
 
     @Test

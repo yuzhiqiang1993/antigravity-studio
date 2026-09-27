@@ -106,7 +106,7 @@ class HostAdaptiveShowcaseTest {
     fun testHostOfficialUrls() {
         assertEquals("https://antigravity.google/product/antigravity-ide", HostType.IDE.officialUrl)
         assertEquals("https://antigravity.google/product/antigravity-2", HostType.APP.officialUrl)
-        assertEquals("https://antigravity.google", HostType.CLI.officialUrl)
+        assertEquals("https://antigravity.google/product/antigravity-cli", HostType.CLI.officialUrl)
         assertEquals("https://marketplace.visualstudio.com/items?itemName=google.google-antigravity", HostType.EXTENSION.officialUrl)
 
         val cardWithCustomUrl = createDummyCard("Custom IDE", HostType.IDE, isInstalled = true).copy(
@@ -117,6 +117,6 @@ class HostAdaptiveShowcaseTest {
 
         val cardDefault = createDummyCard("Default CLI", HostType.CLI, isInstalled = true)
         val defaultUrl = cardDefault.officialUrl ?: cardDefault.hostType?.officialUrl
-        assertEquals("https://antigravity.google", defaultUrl)
+        assertEquals("https://antigravity.google/product/antigravity-cli", defaultUrl)
     }
 }

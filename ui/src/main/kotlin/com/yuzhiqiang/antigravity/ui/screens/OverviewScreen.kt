@@ -630,7 +630,7 @@ fun OverviewScreen(
                         title = s.hostCliTitle,
                         subtitle = s.hostCliSubtitle,
                         isInstalled = isCliInstalled,
-                        downloadUrl = "https://antigravity.google",
+                        downloadUrl = "https://antigravity.google/product/antigravity-cli",
                         onCopyCommand = { hostViewModel.copyCliLaunchCommand() },
                         onConfigurePath = { hostViewModel.openHostPathDialog("cli", s.hostCliTitle) }
                     )
