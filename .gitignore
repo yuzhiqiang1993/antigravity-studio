@@ -110,6 +110,9 @@ temp/
 # ==========================================
 .ai-local/
 .agents/
+.workbuddy-ai/
+__pycache__/
+*.pyc
 docs/
 AGENTS.md
 .codegraph/
