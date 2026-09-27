@@ -51,6 +51,10 @@ interface CoreStrings {
     val accountsAnomalyErrorSuggestion: String
     val accountsAnomalyViewMoreHint: String
     val accountsAnomalyAffectedAccountLabel: String
+    val accountsAnomalyVerificationUrlLabel: String
+    val accountsAnomalyOpenVerificationUrl: String
+    val accountsAnomalyCopyVerificationUrl: String
+    val accountsAnomalyVerificationUrlHint: String
     val accountsAnomalyRawErrorLabel: String
     val accountsAnomalySuggestionLabel: String
     val accountsAnomalyCopyError: String

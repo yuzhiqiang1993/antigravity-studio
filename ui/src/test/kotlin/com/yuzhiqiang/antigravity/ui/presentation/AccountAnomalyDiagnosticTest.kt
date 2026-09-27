@@ -10,6 +10,7 @@ import com.yuzhiqiang.antigravity.i18n.StringsZh
 import com.yuzhiqiang.antigravity.ui.components.resolveAccountAnomaly
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -168,5 +169,122 @@ class AccountAnomalyDiagnosticTest {
         assertEquals("Account Restricted (403 Forbidden)", anomaly.title)
         assertTrue(anomaly.suggestion.contains("Antigravity"))
         assertTrue(anomaly.suggestion.contains("refresh") || anomaly.suggestion.contains("re-add"))
+    }
+
+    @Test
+    fun testExtractVerificationUrlFromLinks() {
+        val rawJson = """
+            {
+              "error": {
+                "code": 403,
+                "message": "Verify your account to continue.",
+                "status": "PERMISSION_DENIED",
+                "details": [
+                  {
+                    "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                    "reason": "VALIDATION_REQUIRED",
+                    "domain": "googleapis.com",
+                    "metadata": {
+                      "consumer": "projects/123456",
+                      "service": "cloudaicompanion.googleapis.com"
+                    }
+                  },
+                  {
+                    "@type": "type.googleapis.com/google.rpc.Help",
+                    "links": [
+                      {
+                        "description": "Verify your account",
+                        "url": "https://accounts.google.com/signin/continue?sarp=1&scc=1&plt=AK1nsu...\u0026flowName=GlifWebSignIn\u0026authuser"
+                      },
+                      {
+                        "description": "Learn more",
+                        "url": "https://support.google.com/accounts?p=al_alert"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val extracted = com.yuzhiqiang.antigravity.ui.components.extractVerificationUrl(rawJson)
+        assertNotNull(extracted)
+        assertTrue(extracted.startsWith("https://accounts.google.com/signin/continue?"))
+        assertTrue(extracted.contains("flowName=GlifWebSignIn"))
+        assertFalse(extracted.contains("support.google.com"))
+
+        val account = createAccount(email = "demo043@lab.test")
+        val snapshot = AccountQuotaSnapshot(
+            accountId = account.id,
+            email = account.email,
+            isForbidden = true,
+            isError = false,
+            errorMessage = rawJson
+        )
+        val anomaly = resolveAccountAnomaly(account, snapshot, s)
+        assertNotNull(anomaly)
+        assertEquals(extracted, anomaly.verificationUrl)
+    }
+
+    @Test
+    fun testExtractVerificationUrlFromMetadata() {
+        val rawJson = """
+            {
+              "error": {
+                "code": 403,
+                "message": "Verify your account to continue.",
+                "details": [
+                  {
+                    "reason": "VALIDATION_REQUIRED",
+                    "metadata": {
+                      "validation_url": "https://accounts.google.com/signin/v2/challenge?flowName=GlifWebSignIn"
+                    }
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val extracted = com.yuzhiqiang.antigravity.ui.components.extractVerificationUrl(rawJson)
+        assertEquals("https://accounts.google.com/signin/v2/challenge?flowName=GlifWebSignIn", extracted)
+    }
+
+    @Test
+    fun testExtractVerificationUrlFromGoogleCloudCodePayload() {
+        val rawJson = """
+            {
+              "error": {
+                "code": 403,
+                "message": "Verify your account to continue.",
+                "status": "PERMISSION_DENIED",
+                "details": [
+                  {
+                    "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                    "reason": "VALIDATION_REQUIRED",
+                    "domain": "cloudcode-pa.googleapis.com",
+                    "metadata": {
+                      "validation_error_message": "Verify your account to continue.",
+                      "validation_url_link_text": "Verify your account",
+                      "validation_url": "https://accounts.google.com/signin/continue?sarp=1\u0026scc=1\u0026continue=https://developers.google.com/gemini-code-assist/auth/auth_success_gemini\u0026plt=synthetic-verification-value"
+                    }
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val extracted = com.yuzhiqiang.antigravity.ui.components.extractVerificationUrl(rawJson)
+        assertNotNull(extracted)
+        assertEquals(
+            "https://accounts.google.com/signin/continue?sarp=1&scc=1&continue=https://developers.google.com/gemini-code-assist/auth/auth_success_gemini&plt=synthetic-verification-value",
+            extracted
+        )
+    }
+
+    @Test
+    fun testExtractVerificationUrlReturnsNullWhenNoUrl() {
+        val genericError = """{"error":{"code":403,"message":"Permission Denied"}}"""
+        assertNull(com.yuzhiqiang.antigravity.ui.components.extractVerificationUrl(genericError))
+        assertNull(com.yuzhiqiang.antigravity.ui.components.extractVerificationUrl(""))
     }
 }
