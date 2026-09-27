@@ -1,7 +1,8 @@
 package com.yuzhiqiang.antigravity.services.settings
 
 import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.contracts.port.FakeConfigRepository
+import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyConfig
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyInspection
@@ -13,12 +14,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Test
-import java.nio.file.Files
 import kotlin.test.*
 
 class SettingsServiceBoundaryTest {
-    private val root = Files.createTempDirectory("settings-service-").toFile()
-    private val store = ConfigStore(root)
+    private class TestConfigRepository : FakeConfigRepository() {
+        var fail = false
+        val loadError = MutableStateFlow<String?>(null)
+        val configDirPath = "/test/config/dir"
+
+        override fun updateConfig(transform: (AppConfig) -> AppConfig) {
+            if (fail) throw IllegalStateException("Write failed")
+            super.updateConfig(transform)
+        }
+    }
+    private val store = TestConfigRepository()
     private val effects = mutableListOf<String>()
     private var stopFailure: Exception? = null
     private var startResult = Result.success(9001)
@@ -42,7 +51,7 @@ class SettingsServiceBoundaryTest {
         override suspend fun flush() = error("Unused")
         override suspend fun getDatabaseFileSizeFormatted() = "12 KB"
         override suspend fun configurePersistence(enabled: Boolean, retentionDays: Int) {
-            val persisted = ConfigStore(root).currentConfig
+            val persisted = store.currentConfig
             assertEquals(enabled, persisted.activityPersistenceEnabled)
             assertEquals(retentionDays, persisted.activityRetentionDays)
             effects += "persistence:$enabled:$retentionDays"
@@ -57,10 +66,10 @@ class SettingsServiceBoundaryTest {
     private val service = DefaultSettingsService(
         configStore = store,
         configLoadError = store.loadError,
-        configDirectoryPath = store.configFile.parentFile.absolutePath,
+        configDirectoryPath = store.configDirPath,
         activityRepository = repository,
         stopProxy = {
-            assertEquals(9000, ConfigStore(root).currentConfig.proxyPort)
+            assertEquals(9000, store.currentConfig.proxyPort)
             effects += "stop"
             stopFailure?.let { throw it }
         },
@@ -70,7 +79,7 @@ class SettingsServiceBoundaryTest {
             startResult
         },
         applyOutboundProxy = {
-            assertEquals(it, ConfigStore(root).currentConfig.outboundProxy)
+            assertEquals(it, store.currentConfig.outboundProxy)
             effects += "outbound"
         },
         testProxy = {
@@ -80,21 +89,17 @@ class SettingsServiceBoundaryTest {
         },
         inspectProxy = { inspected = it; inspection },
         applyPricingSource = {
-            assertEquals(it, ConfigStore(root).currentConfig.customPricingPath)
+            assertEquals(it, store.currentConfig.customPricingPath)
             effects += "pricing:$it"
         }
     )
 
-    @After
-    fun tearDown() {
-        root.deleteRecursively()
-    }
 
     @Test
     fun constructionSharesStoreStateWithoutApplyingAnything() {
         assertSame(store.configState, service.config)
         assertSame(store.loadError, service.configLoadError)
-        assertEquals(store.configFile.parentFile.absolutePath, service.configDirectoryPath)
+        assertEquals(store.configDirPath, service.configDirectoryPath)
         assertTrue(effects.isEmpty())
         assertNull(inspected)
         assertNull(tested)
@@ -111,7 +116,7 @@ class SettingsServiceBoundaryTest {
         service.updateDeveloperMode(true)
         service.toggleDeveloperMode()
         service.updateCollectNonChatLogs(true)
-        val saved = ConfigStore(root).currentConfig
+        val saved = store.currentConfig
         assertEquals(service.config.value, saved)
         assertEquals("en-US", saved.language)
         assertEquals("dark", saved.themeMode)
@@ -147,7 +152,7 @@ class SettingsServiceBoundaryTest {
         startResult = Result.failure(failure)
         assertSame(failure, service.updateProxyPort(9000).exceptionOrNull())
         assertEquals(listOf("stop", "start"), effects)
-        assertEquals(9000, ConfigStore(root).currentConfig.proxyPort)
+        assertEquals(9000, store.currentConfig.proxyPort)
     }
 
     @Test
@@ -170,8 +175,7 @@ class SettingsServiceBoundaryTest {
     @Test
     fun failedWritesDoNotPublishOrApplyAnySideEffects() = runBlocking<Unit> {
         val initial = store.currentConfig
-        assertTrue(store.configFile.delete())
-        assertTrue(store.configFile.mkdir())
+        store.fail = true
         val updates: List<suspend () -> Unit> = listOf(
             { service.updateLanguage("not-saved") },
             { service.updateProxyPort(9000); Unit },

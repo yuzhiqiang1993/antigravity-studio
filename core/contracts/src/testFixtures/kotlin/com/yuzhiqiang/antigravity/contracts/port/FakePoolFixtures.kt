@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.updateAndGet
 
-class FakeConfigRepository(
+open class FakeConfigRepository(
     initialConfig: AppConfig = AppConfig()
 ) : ConfigRepository {
     private val _configState = MutableStateFlow(initialConfig)

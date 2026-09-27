@@ -68,3 +68,4 @@ class SensitiveStoragePermissionsTest {
         return Files.getFileStore(path).supportsFileAttributeView(PosixFileAttributeView::class.java)
     }
 }
+

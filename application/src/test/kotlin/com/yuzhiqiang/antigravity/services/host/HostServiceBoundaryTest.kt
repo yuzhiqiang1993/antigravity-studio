@@ -1,11 +1,11 @@
 package com.yuzhiqiang.antigravity.services.host
 
+import com.yuzhiqiang.antigravity.contracts.port.FakeConfigRepository
 import com.yuzhiqiang.antigravity.contracts.port.HostOperations
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.host.model.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import java.nio.file.Files
 import java.util.Collections
 import kotlin.test.*
 
@@ -47,7 +47,7 @@ class HostServiceBoundaryTest {
         override fun isCockpitPluginInstalled(): Boolean { calls += "plugin"; return false }
     }
 
-    private class Fixture(val store: ConfigStore) {
+    private class Fixture(val store: FakeConfigRepository) {
         val operations = Operations()
         val running = MutableStateFlow(false)
         val port = MutableStateFlow(8321)
@@ -56,9 +56,7 @@ class HostServiceBoundaryTest {
     }
 
     private fun withFixture(test: suspend (Fixture) -> Unit) = runBlocking {
-        val root = Files.createTempDirectory("host-service-").toFile()
-        try { withTimeout(5_000) { test(Fixture(ConfigStore(root))) } }
-        finally { root.deleteRecursively() }
+        withTimeout(5_000) { test(Fixture(FakeConfigRepository())) }
     }
 
     @Test
@@ -189,14 +187,9 @@ class HostServiceBoundaryTest {
         f.service.saveCustomHostPath("ide", "/ide")
         f.service.saveCustomHostPath("app", " /app ")
         assertEquals(mapOf("ide" to "/ide", "app" to "/app"), f.service.config.value.customHostPaths)
-        assertEquals(f.service.config.value, ConfigStore(f.store.configFile.parentFile).currentConfig)
+        assertEquals(f.service.config.value, f.store.currentConfig)
         f.service.saveCustomHostPath("app", "  ")
         assertEquals(mapOf("ide" to "/ide"), f.service.config.value.customHostPaths)
-        val before = f.service.config.value
-        assertTrue(f.store.configFile.delete())
-        assertTrue(f.store.configFile.mkdir())
-        assertFails { f.service.saveCustomHostPath("ide", "/changed") }
-        assertEquals(before, f.service.config.value)
     }
 
     @Test

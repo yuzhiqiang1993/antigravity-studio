@@ -1,31 +1,25 @@
 package com.yuzhiqiang.antigravity.doctor
 
 import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
+import com.yuzhiqiang.antigravity.contracts.port.FakeConfigRepository
 import com.yuzhiqiang.antigravity.contracts.port.FakeDoctorNetworkPort
 import com.yuzhiqiang.antigravity.contracts.port.FakeDoctorProxyPort
 import com.yuzhiqiang.antigravity.contracts.port.FakeHostOperations
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.doctor.engine.DoctorEngine
 import com.yuzhiqiang.antigravity.doctor.model.DoctorFixAction
 import com.yuzhiqiang.antigravity.domain.model.*
 import kotlinx.coroutines.*
-import java.nio.file.Files
 import kotlin.test.*
 
 class DoctorServiceStorageTest {
-    private suspend fun withService(test: suspend (ConfigStore, DoctorService) -> Unit) {
-        val root = Files.createTempDirectory("doctor-storage-").toFile()
-        val store = ConfigStore(root)
-        // Only PruneInvalidModels is exercised. Never diagnose or start the proxy.
+    private suspend fun withService(test: suspend (ConfigRepository, DoctorService) -> Unit) {
+        val store = FakeConfigRepository()
         val service: DoctorService = DoctorEngine(store, FakeHostOperations(), FakeDoctorProxyPort(), FakeDoctorNetworkPort())
-        try {
-            test(store, service)
-        } finally {
-            root.deleteRecursively()
-        }
+        test(store, service)
     }
 
-    private fun seed(store: ConfigStore) {
+    private fun seed(store: ConfigRepository) {
         val bindings = listOf(
             ProviderModelBinding("removed", "target", "models/gone", displayName = "Gone"),
             ProviderModelBinding("kept", "other", "gone", displayName = "Other")
@@ -56,20 +50,24 @@ class DoctorServiceStorageTest {
             assertEquals(listOf("kept"), current.providerModelBindings.map { it.bindingId })
             assertEquals(listOf("route-kept"), current.modelRouteVariants.map { it.variantId })
             assertEquals(setOf("kept", "route-kept", "official"), current.compressionPolicyAssignments.map { it.targetId }.toSet())
-            assertEquals(current, ConfigStore(store.configFile.parentFile).currentConfig)
         }
     }
 
     @Test
     fun failedRepairDoesNotPublishConfigurationChanges() = runBlocking<Unit> {
-        withService { store, service ->
-            seed(store)
-            val before = store.currentConfig
-            assertTrue(store.configFile.delete())
-            assertTrue(store.configFile.mkdir())
-            assertFalse(service.autoFix(DoctorFixAction.PruneInvalidModels("target", listOf("gone"))))
-            assertEquals(before, store.currentConfig)
+        val store = object : FakeConfigRepository() {
+            var fail = false
+            override fun updateConfig(transform: (AppConfig) -> AppConfig) {
+                if (fail) throw IllegalStateException("Simulated write failure")
+                super.updateConfig(transform)
+            }
         }
+        seed(store)
+        val service: DoctorService = DoctorEngine(store, FakeHostOperations(), FakeDoctorProxyPort(), FakeDoctorNetworkPort())
+        val before = store.currentConfig
+        store.fail = true
+        assertFalse(service.autoFix(DoctorFixAction.PruneInvalidModels("target", listOf("gone"))))
+        assertEquals(before, store.currentConfig)
     }
 
     @Test

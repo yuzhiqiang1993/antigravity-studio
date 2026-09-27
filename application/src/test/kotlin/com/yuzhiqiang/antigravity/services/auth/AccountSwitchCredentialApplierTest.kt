@@ -1,37 +1,19 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.contracts.port.FakeAccountPersistence
 import com.yuzhiqiang.antigravity.contracts.port.FakeAccountSwitchCredentialOperations
 import com.yuzhiqiang.antigravity.contracts.port.NoOpAccountSwitchHostOperations
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
-import java.io.File
 import kotlinx.coroutines.runBlocking
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class AccountSwitchCredentialApplierTest {
 
-    private lateinit var tempDir: File
-    private lateinit var accountStore: AccountStore
-
-    @BeforeTest
-    fun setUp() {
-        tempDir = File.createTempFile("credential_applier_", "_dir").apply {
-            delete()
-            mkdirs()
-        }
-        accountStore = AccountStore(customRootDir = tempDir)
-    }
-
-    @AfterTest
-    fun tearDown() {
-        tempDir.deleteRecursively()
-    }
+    private val accountStore = FakeAccountPersistence()
 
     @Test
     fun rotatedRefreshTokenIsPersistedWithoutChangingActiveAccount() = runBlocking {

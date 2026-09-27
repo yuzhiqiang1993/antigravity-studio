@@ -18,3 +18,4 @@ class ActivityRepositoryBoundaryTest {
         assertTrue(ActivityRepository::class.java.isAssignableFrom(ManagedActivityRepository::class.java))
     }
 }
+

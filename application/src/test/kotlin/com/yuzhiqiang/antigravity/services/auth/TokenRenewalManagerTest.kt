@@ -1,16 +1,14 @@
 package com.yuzhiqiang.antigravity.services.auth
 
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.contracts.port.FakeAccountPersistence
 import com.yuzhiqiang.antigravity.domain.model.account.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
-import java.nio.file.Files
 import kotlin.test.*
 
 class TokenRenewalManagerTest {
     private class Fixture {
-        val root = Files.createTempDirectory("token-renewal-test-").toFile()
-        val store = AccountStore(root)
+        val store = FakeAccountPersistence()
         val next = Channel<Unit>(Channel.UNLIMITED)
         val requests = mutableListOf<String>()
         val intervals = mutableListOf<Long>()
@@ -39,7 +37,6 @@ class TokenRenewalManagerTest {
         try { withTimeout(5000) { test(fixture) } }
         finally {
             fixture.service.closeAndJoin()
-            fixture.root.deleteRecursively()
         }
     }
 

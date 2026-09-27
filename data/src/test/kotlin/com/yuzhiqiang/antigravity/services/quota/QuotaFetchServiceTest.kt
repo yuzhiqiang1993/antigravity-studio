@@ -1,0 +1,52 @@
+package com.yuzhiqiang.antigravity.services.quota
+
+import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
+import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
+import kotlin.test.*
+
+class QuotaFetchServiceTest {
+
+    @Test
+    fun testParseQuotaFromOfficialCatalogJson() {
+        val service = QuotaFetchService()
+        val account = AccountInfo(
+            id = "acc_1",
+            profile = AccountProfile("test@antigravity.ai"),
+            tokens = OAuthTokens("access", "refresh", 9999999999L)
+        )
+
+        val mockCatalogJson = """
+            {
+              "response": {
+                "models": {
+                  "claude-3-7-sonnet": {
+                    "quotaInfo": {
+                      "remainingFraction": 0.85,
+                      "resetTime": "2025-03-30T12:00:00Z"
+                    }
+                  },
+                  "gemini-2.5-pro": {
+                    "quotaInfo": {
+                      "remainingFraction": 0.50
+                    }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val snapshot = service.parseQuotaFromOfficialCatalogJson(account, mockCatalogJson)
+        assertEquals("acc_1", snapshot.accountId)
+        assertEquals("test@antigravity.ai", snapshot.email)
+        assertEquals(2, snapshot.models.size)
+
+        val claude = snapshot.models.first { it.id == "claude-3-7-sonnet" }
+        assertEquals(85, claude.percentage)
+        assertNotNull(claude.resetTimeEpochSeconds)
+
+        val gemini = snapshot.models.first { it.id == "gemini-2.5-pro" }
+        assertEquals(50, gemini.percentage)
+    }
+}
+

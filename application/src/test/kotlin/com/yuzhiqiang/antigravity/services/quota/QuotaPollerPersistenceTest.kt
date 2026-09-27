@@ -3,8 +3,6 @@ package com.yuzhiqiang.antigravity.services.quota
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
 import java.nio.file.Files
@@ -14,15 +12,18 @@ import kotlin.test.*
 class QuotaPollerPersistenceTest {
     private suspend fun withPoller(block: suspend (QuotaPoller, java.io.File) -> Unit) {
         val root = Files.createTempDirectory("quota-persist-").toFile()
-        val client = HttpClient(CIO)
-        // shared JVM 测试没有 Main 实现：持久化必须自行切换 IO，不能继承调用方线程。
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-        val poller = QuotaPoller(QuotaFetchService(httpClient = client), scope, root)
+        val quotaSource = object : com.yuzhiqiang.antigravity.contracts.port.AccountQuotaSource {
+            override suspend fun fetchActiveAccountQuota(activeAccount: AccountInfo): Result<com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot> =
+                Result.failure(IllegalStateException("No credentials"))
+            override suspend fun fetchRemoteAccountQuota(account: AccountInfo): Result<com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot> =
+                Result.failure(IllegalStateException("No credentials"))
+        }
+        val poller = QuotaPoller(quotaSource, scope, root)
         try { block(poller, root.resolve("quotas.v1.json")) }
         finally {
             scope.cancel()
             scope.coroutineContext[Job]?.join()
-            client.close()
             root.deleteRecursively()
         }
     }
@@ -79,10 +80,15 @@ class QuotaPollerPersistenceTest {
     @Test
     fun cancelledOwnerDoesNotLaunchPersistence() = runBlocking {
         val root = Files.createTempDirectory("quota-cancel-").toFile()
-        val client = HttpClient(CIO)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val quotaSource = object : com.yuzhiqiang.antigravity.contracts.port.AccountQuotaSource {
+            override suspend fun fetchActiveAccountQuota(activeAccount: AccountInfo): Result<com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot> =
+                Result.failure(IllegalStateException("No credentials"))
+            override suspend fun fetchRemoteAccountQuota(account: AccountInfo): Result<com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot> =
+                Result.failure(IllegalStateException("No credentials"))
+        }
         try {
-            val poller = QuotaPoller(QuotaFetchService(httpClient = client), scope, root)
+            val poller = QuotaPoller(quotaSource, scope, root)
             scope.cancel()
             val write = poller.persistSnapshots()
             write.join()
@@ -90,7 +96,6 @@ class QuotaPollerPersistenceTest {
             assertFalse(root.resolve("quotas.v1.json").exists())
         } finally {
             scope.cancel()
-            client.close()
             root.deleteRecursively()
         }
     }

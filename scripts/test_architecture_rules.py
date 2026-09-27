@@ -13,9 +13,12 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 class ArchitectureRulesTest(unittest.TestCase):
     def test_application_cannot_reintroduce_composition_or_concrete_stores(self):
         for imported in ("org.koin.dsl.module", "io.ktor.server.engine.embeddedServer",
+                         "io.ktor.client.HttpClient",
                          "com.sun.jna.Native", "java.sql.DriverManager",
                          "com.yuzhiqiang.antigravity.data.storage.AccountStore",
-                         "com.yuzhiqiang.antigravity.data.storage.ConfigStore"):
+                         "com.yuzhiqiang.antigravity.data.storage.ConfigStore",
+                         "com.yuzhiqiang.antigravity.host.ide.IdeHostManager",
+                         "com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer"):
             with self.subTest(imported=imported):
                 result = self.run_gate("", "package com.yuzhiqiang.antigravity.services\nimport " + imported,
                                        package="services", module=":application")
@@ -66,7 +69,8 @@ class ArchitectureRulesTest(unittest.TestCase):
         for name in ("core", "application", "proxy", "host", "data", "ui", "desktopApp"):
             self.assertEqual(2, workflow.count(f"- '{name}/**'"), name)
 
-    def run_gate(self, configuration, source=None, package="domain.model", dependency_configuration=None, unknown_module=False,
+    def run_gate(self, configuration, source=None, package="domain.model", dependency_configuration=None,
+                 dependency_target=":application", unknown_module=False,
                  module=":core:model", task="checkModuleArchitecture"):
         with tempfile.TemporaryDirectory(prefix="studio-architecture-") as directory:
             root = pathlib.Path(directory)
@@ -85,7 +89,7 @@ class ArchitectureRulesTest(unittest.TestCase):
             ) if unknown_module else ""
             dependency = (
                 f'  rootProject.project("{module}").dependencies.add("{dependency_configuration}", '
-                'rootProject.project(":application"))\n'
+                f'rootProject.project("{dependency_target}"))\n'
             ) if dependency_configuration else ""
             script.write_text(
                 settings + 'gradle.projectsEvaluated {\n' + dependency +
@@ -181,6 +185,13 @@ class ArchitectureRulesTest(unittest.TestCase):
     def test_test_dependency_cannot_bypass_layering(self):
         result = self.run_gate("", dependency_configuration="testImplementation")
         self.assert_rejected(result, "Forbidden project dependency: :application")
+
+    def test_application_cannot_depend_on_implementation_modules(self):
+        for mod in (":host", ":proxy", ":data", ":core:network"):
+            with self.subTest(module=mod):
+                result = self.run_gate("", package="services", module=":application",
+                                       dependency_configuration="implementation", dependency_target=mod)
+                self.assert_rejected(result, f"Forbidden project dependency: {mod}")
 
     def test_new_module_requires_an_explicit_boundary(self):
         result = self.run_gate("", unknown_module=True)
@@ -504,14 +515,13 @@ gradle.projectsEvaluated {
 
     def test_application_production_does_not_pull_ui_or_test_only_clients(self):
         components = self.classpaths[":application:runtimeClasspath"]
+        projects = sorted([item for item in components if item.startswith("project ")])
+        self.assertEqual(["project :application", "project :core:contracts", "project :core:i18n", "project :core:model", "project :core:runtime"], projects)
         forbidden = ("project :ui", "project :desktopApp", "org.jetbrains.compose.", "androidx.compose.",
-                     "io.ktor:ktor-client-cio", "io.ktor:ktor-client-logging",
+                     "project :host", "project :proxy", "project :data", "project :core:network",
+                     "io.ktor:ktor-client", "io.ktor:ktor-client-cio", "io.ktor:ktor-client-logging",
                      "io.ktor:ktor-server-cors", "io.ktor:ktor-server-content-negotiation")
         self.assertEqual([], [item for item in components if item.startswith(forbidden)])
-
-    def test_application_tests_retain_cio_client(self):
-        self.assertTrue(any(item.startswith("io.ktor:ktor-client-cio-jvm:")
-                            for item in self.classpaths[":application:testRuntimeClasspath"]))
 
     def test_desktop_retains_runtime_logging_backend(self):
         self.assertTrue(any(item.startswith("org.slf4j:slf4j-nop:")

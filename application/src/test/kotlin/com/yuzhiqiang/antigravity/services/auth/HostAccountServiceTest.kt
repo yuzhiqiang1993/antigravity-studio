@@ -1,18 +1,16 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.contracts.port.FakeAccountPersistence
+import com.yuzhiqiang.antigravity.contracts.port.FakeConfigRepository
 import com.yuzhiqiang.antigravity.contracts.port.HostAccountProbePort
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.domain.model.account.*
-import java.io.File
-import java.nio.file.Files
 import kotlinx.coroutines.*
 import kotlin.test.*
 
 class HostAccountServiceTest {
-    private class Fixture(root: File) {
-        val config = ConfigStore(root)
-        val accounts = AccountStore(root)
+    private class Fixture {
+        val config = FakeConfigRepository()
+        val accounts = FakeAccountPersistence()
         val state = HostActiveStateHolder()
         var now = 100_000L
         var appProbes = emptyList<HostAccountProbe>()
@@ -62,10 +60,9 @@ class HostAccountServiceTest {
     }
 
     private fun withFixture(test: suspend CoroutineScope.(Fixture) -> Unit) = runBlocking {
-        val root = Files.createTempDirectory("host-accounts-").toFile()
-        val fixture = Fixture(root)
+        val fixture = Fixture()
         try { withTimeout(5_000) { test(fixture) } }
-        finally { fixture.service.closeAndJoin(); root.deleteRecursively() }
+        finally { fixture.service.closeAndJoin() }
     }
 
     private fun probe(email: String, source: HostAccountProbeSource, name: String? = null, tier: String? = null) =

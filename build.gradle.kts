@@ -260,7 +260,7 @@ val architectureDependencies = mapOf(
     ":data" to listOf(":core:model", ":core:runtime", ":core:contracts", ":core:network"),
     ":host" to listOf(":core:model", ":core:runtime", ":core:contracts"),
     ":proxy" to listOf(":core:model", ":core:runtime", ":core:contracts", ":core:network"),
-    ":application" to listOf(":host", ":proxy", ":core:network", ":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":data"),
+    ":application" to listOf(":core:model", ":core:contracts", ":core:runtime", ":core:i18n"),
     ":ui" to listOf(":core:model", ":core:contracts", ":core:runtime", ":core:i18n"),
     ":desktopApp" to listOf(":host", ":proxy", ":core:network", ":core:model", ":core:contracts", ":core:runtime", ":core:i18n", ":data", ":application", ":ui")
 )
@@ -328,9 +328,18 @@ subprojects {
                 "androidx.room", "org.koin"
             )
             ":application" -> noUi + listOf(
-                "org.koin", "io.ktor.server", "com.sun.jna", "java.sql",
+                "org.koin", "io.ktor.server", "io.ktor.client", "com.sun.jna", "java.sql",
                 "$applicationPackage.update.engine",
-                "$applicationPackage.data.storage.AccountStore", "$applicationPackage.data.storage.ConfigStore"
+                "$applicationPackage.data",
+                "$applicationPackage.host.app", "$applicationPackage.host.cli",
+                "$applicationPackage.host.ide", "$applicationPackage.host.extension",
+                "$applicationPackage.host.credentials", "$applicationPackage.host.ipc",
+                "$applicationPackage.host.process", "$applicationPackage.host.ownership",
+                "$applicationPackage.host.version", "$applicationPackage.host.macos",
+                "$applicationPackage.host.windows", "$applicationPackage.host.HostStatusInspector",
+                "$applicationPackage.host.HostProcessOperations", "$applicationPackage.host.HostTestEnvironment",
+                "$applicationPackage.proxy",
+                "$applicationPackage.network"
             )
             ":core:i18n", ":core:runtime" -> noUi
             ":ui" -> listOf(

@@ -1,11 +1,12 @@
 package com.yuzhiqiang.antigravity.services.account
 
+import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
+import com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher
 import com.yuzhiqiang.antigravity.contracts.port.ClaudeScreeningPort
 import com.yuzhiqiang.antigravity.contracts.port.ClaudeTestExecutor
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.contracts.port.FakeAccountPersistence
 import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
 import com.yuzhiqiang.antigravity.domain.model.account.*
-import com.yuzhiqiang.antigravity.services.auth.GoogleAuthService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
@@ -17,13 +18,13 @@ import kotlin.test.*
 class ClaudeScreeningServiceTest {
 
     private lateinit var tempDir: File
-    private lateinit var accountStore: AccountStore
+    private lateinit var accountStore: FakeAccountPersistence
     private lateinit var service: ClaudeScreeningService
-    private lateinit var auth: GoogleAuthService
+    private lateinit var auth: AccountTokenRefresher
     private val services = mutableListOf<ClaudeScreeningService>()
 
     private fun createService(
-        store: AccountStore,
+        store: AccountPersistence,
         testExecutor: ClaudeTestExecutor? = null,
         officialModelsFlow: kotlinx.coroutines.flow.StateFlow<List<OfficialCatalogModel>> = MutableStateFlow(testClaudeModels.map {
             OfficialCatalogModel(catalogModelId = it.id, displayName = it.displayName, providerVendor = "MODEL_PROVIDER_ANTHROPIC")
@@ -85,8 +86,12 @@ class ClaudeScreeningServiceTest {
         tempDir.delete()
         tempDir.mkdirs()
 
-        auth = GoogleAuthService()
-        accountStore = AccountStore(customRootDir = tempDir)
+        auth = object : AccountTokenRefresher {
+            override suspend fun refreshAccessToken(refreshToken: String, account: AccountInfo?): Result<OAuthTokens> {
+                return Result.success(OAuthTokens("new-access", refreshToken, 3600L))
+            }
+        }
+        accountStore = FakeAccountPersistence()
         accountStore.upsertAccount(account1)
         accountStore.upsertAccount(account2)
         accountStore.upsertAccount(account3)
@@ -101,7 +106,6 @@ class ClaudeScreeningServiceTest {
     @After
     fun tearDown() = runBlocking {
         services.forEach { it.closeAndJoin() }
-        auth.close()
         tempDir.deleteRecursively()
         Unit
     }

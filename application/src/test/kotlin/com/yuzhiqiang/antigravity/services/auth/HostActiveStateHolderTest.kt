@@ -1,22 +1,18 @@
 package com.yuzhiqiang.antigravity.services.auth
 
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
+import com.yuzhiqiang.antigravity.contracts.port.FakeAccountPersistence
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import kotlinx.coroutines.runBlocking
-import org.junit.After
-import org.junit.Before
 import org.junit.Test
-import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class HostActiveStateHolderTest {
 
-    private lateinit var tempDir: File
-    private lateinit var accountStore: AccountStore
-    private lateinit var holder: HostActiveStateHolder
+    private val accountStore = FakeAccountPersistence()
+    private val holder = HostActiveStateHolder()
 
     private fun buildAccount(id: String, email: String, isActive: Boolean = false): AccountInfo {
         return AccountInfo(
@@ -25,20 +21,6 @@ class HostActiveStateHolderTest {
             tokens = OAuthTokens("at", "rt", 2000000000L),
             isActive = isActive
         )
-    }
-
-    @Before
-    fun setUp() {
-        tempDir = File.createTempFile("host_active_test_", "")
-        tempDir.delete()
-        tempDir.mkdirs()
-        accountStore = AccountStore(customRootDir = tempDir)
-        holder = HostActiveStateHolder()
-    }
-
-    @After
-    fun tearDown() {
-        tempDir.deleteRecursively()
     }
 
     @Test

@@ -1,17 +1,15 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.contracts.port.FakeAccountPersistence
 import com.yuzhiqiang.antigravity.contracts.port.FakeAccountSwitchCredentialOperations
 import com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher
 import com.yuzhiqiang.antigravity.contracts.port.FakeAccountSwitchHostOperations
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.HostAccountObservation
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
-import java.io.File
-import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,26 +18,15 @@ import kotlin.test.assertTrue
 
 class AccountSwitchHostLifecycleTest {
 
-    private lateinit var tempDir: File
-    private lateinit var accountStore: AccountStore
+    private val accountStore = FakeAccountPersistence()
     private lateinit var credentialOps: FakeAccountSwitchCredentialOperations
 
     @BeforeTest
     fun setUp() {
-        tempDir = File.createTempFile("account_switch_lifecycle_", "_dir").apply {
-            delete()
-            mkdirs()
-        }
-        accountStore = AccountStore(customRootDir = tempDir)
         credentialOps = FakeAccountSwitchCredentialOperations(
             ideObservations = HostAccountObservation(runtimeEmail = "target@example.com", configuredEmail = "target@example.com"),
             appCliObservations = HostAccountObservation(runtimeEmail = "target@example.com", configuredEmail = "target@example.com")
         )
-    }
-
-    @AfterTest
-    fun tearDown() {
-        tempDir.deleteRecursively()
     }
 
     private fun createTargetAccount(id: String = "acc_target"): AccountInfo {

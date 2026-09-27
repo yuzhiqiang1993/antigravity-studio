@@ -4,8 +4,6 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
-import com.yuzhiqiang.antigravity.proxy.pool.AccountRelayEvent
-import com.yuzhiqiang.antigravity.proxy.model.RelayReason
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,7 +20,7 @@ class AccountQuotaRuntimeTest {
 
     @Test
     fun engineSubscriptionsStartOnceAndStopWithoutUi() = runBlocking {
-        val events = MutableSharedFlow<AccountRelayEvent>()
+        val events = MutableSharedFlow<Any>()
         val quotas = MutableStateFlow<Map<String, AccountQuotaSnapshot>>(emptyMap())
         var starts = 0
         var stops = 0
@@ -41,7 +39,7 @@ class AccountQuotaRuntimeTest {
             assertEquals(1, starts)
             assertEquals(1, events.subscriptionCount.value)
             assertEquals(1, restores)
-            events.emit(AccountRelayEvent(host, backup, RelayReason.RateLimited))
+            events.emit("relay-event-1")
             assertEquals(1, refreshes)
             quotas.value = mapOf(host.id to AccountQuotaSnapshot(host.id, host.email))
             assertEquals(2, restores)
@@ -49,7 +47,7 @@ class AccountQuotaRuntimeTest {
             runtime.closeAndJoin()
             runtime.closeAndJoin()
             runtime.start()
-            events.emit(AccountRelayEvent(backup, host, RelayReason.RateLimited))
+            events.emit("relay-event-2")
             quotas.value = emptyMap()
             assertEquals(1, starts)
             assertEquals(1, stops)
@@ -64,10 +62,10 @@ class AccountQuotaRuntimeTest {
 
     @Test
     fun relaySubscriptionExistsBeforePollingStarts() = runBlocking {
-        val events = MutableSharedFlow<AccountRelayEvent>(extraBufferCapacity = 1)
+        val events = MutableSharedFlow<Any>(extraBufferCapacity = 1)
         val quotas = MutableStateFlow<Map<String, AccountQuotaSnapshot>>(emptyMap())
         var refreshes = 0
-        val event = AccountRelayEvent(account("host"), account("backup"), RelayReason.RateLimited)
+        val event = "relay-event"
         val runtime = AccountQuotaRuntime(
             events, quotas, { check(events.tryEmit(event)) }, {}, { refreshes++ }, {},
             { emptyList() }, Dispatchers.Unconfined
@@ -82,7 +80,7 @@ class AccountQuotaRuntimeTest {
 
     @Test
     fun failedStartCanRetryWithoutDuplicateSubscriptions() = runBlocking {
-        val events = MutableSharedFlow<AccountRelayEvent>()
+        val events = MutableSharedFlow<Any>()
         val quotas = MutableStateFlow<Map<String, AccountQuotaSnapshot>>(emptyMap())
         var attempts = 0
         val runtime = AccountQuotaRuntime(

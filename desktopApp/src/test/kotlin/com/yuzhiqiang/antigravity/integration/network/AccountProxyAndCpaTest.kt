@@ -15,6 +15,7 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 class AccountProxyAndCpaTest {
 
     @org.junit.After

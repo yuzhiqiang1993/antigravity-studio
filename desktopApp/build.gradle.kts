@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.kotlinJvm)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
+    alias(libs.plugins.kotlinSerialization)
 }
 
 kotlin {
@@ -37,6 +38,7 @@ dependencies {
     testImplementation(libs.bundles.jvm.test)
     testImplementation(testFixtures(project(":core:contracts")))
     testImplementation(libs.androidx.lifecycle.viewmodelCompose)
+    testImplementation(libs.kotlinx.serialization.json)
 }
 
 val studioJvmArgs = listOf(

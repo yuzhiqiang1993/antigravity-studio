@@ -565,3 +565,4 @@ class AccountStoreTest {
         assertEquals(ClaudeStatus.RESTRICTED, reloadedStore.currentAccounts().first { it.id == "acc_2" }.claudeStatus)
     }
 }
+

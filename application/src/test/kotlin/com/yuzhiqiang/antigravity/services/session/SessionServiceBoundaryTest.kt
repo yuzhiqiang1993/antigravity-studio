@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.services.session
 
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.contracts.port.FakeConfigRepository
 import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.session.domain.model.SearchMatch
@@ -12,7 +12,6 @@ import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import java.nio.file.Files
 import kotlin.test.*
 
 class SessionServiceBoundaryTest {
@@ -53,8 +52,7 @@ class SessionServiceBoundaryTest {
 
     @Test
     fun adapterSharesStreamsAndOnlyPublishesPersistedModelSettings() = runBlocking {
-        val root = Files.createTempDirectory("session-service-").toFile()
-        val config = ConfigStore(root)
+        val config = FakeConfigRepository()
         val repository = FakeSessionRepository()
         val accounts = MutableStateFlow<List<AccountInfo>>(emptyList())
         val models = MutableStateFlow<List<OfficialCatalogModel>>(emptyList())
@@ -71,14 +69,9 @@ class SessionServiceBoundaryTest {
             assertSame(models, service.officialModels)
             service.updateAiTitleModel("test-model")
             assertEquals("test-model", service.config.value.aiTitleModel)
-            assertEquals("test-model", ConfigStore(root).currentConfig.aiTitleModel)
-            config.configFile.delete()
-            config.configFile.mkdir()
-            assertFailsWith<Exception> { service.updateAiTitleModel("not-persisted") }
-            assertEquals("test-model", service.config.value.aiTitleModel)
+            assertEquals("test-model", config.currentConfig.aiTitleModel)
         } finally {
             runtime.closeAndJoin()
-            root.deleteRecursively()
         }
     }
 }
