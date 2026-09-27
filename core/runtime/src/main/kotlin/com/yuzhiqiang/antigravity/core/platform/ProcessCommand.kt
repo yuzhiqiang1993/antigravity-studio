@@ -80,6 +80,9 @@ object ProcessCommand {
                 CommandResult(exitCode = p.exitValue(), output = output, errorOutput = errorOutput)
             }
         } catch (e: Exception) {
+            if (e is InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
             AppLog.w(TAG) { "命令执行异常: ${command.joinToString(" ")} -> ${e.message}" }
             CommandResult(exitCode = -1, output = "", error = e)
         } finally {
@@ -169,7 +172,10 @@ object ProcessCommand {
                 !exited || p.exitValue() == 0
             }
         } catch (e: Exception) {
-            if (waitForExit && process?.isAlive == true) {
+            if (e is InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+            if ((waitForExit || e is InterruptedException) && process?.isAlive == true) {
                 process.destroyForcibly()
             }
             AppLog.w(TAG) { "启动进程失败: ${command.joinToString(" ")} -> ${e.message}" }
@@ -210,11 +216,11 @@ object ProcessCommand {
                     process.destroyForcibly()
                     process.waitFor(1_000L, TimeUnit.MILLISECONDS)
                 }
-                error("系统凭据命令执行超时")
+                error("外部命令执行超时")
             }
             reader.join(1_000L)
-            check(!reader.isAlive) { "系统凭据命令输出读取超时" }
-            outputError?.let { throw IllegalStateException("系统凭据命令输出读取失败", it) }
+            check(!reader.isAlive) { "外部命令输出读取超时" }
+            outputError?.let { throw IllegalStateException("外部命令输出读取失败", it) }
             return BinaryCommandResult(process.exitValue(), output.toByteArray())
         } finally {
             if (process.isAlive) {

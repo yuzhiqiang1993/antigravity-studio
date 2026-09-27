@@ -14,17 +14,12 @@ import com.yuzhiqiang.antigravity.domain.model.proxy.RelayReason
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -156,20 +151,6 @@ class AccountPoolManager(
 
     // 记录会话隔离模式下各会话绑定的账号 ("sessionKey:family" -> servingAccountId)
     override val sessionServingAccounts: StateFlow<Map<String, String>> get() = stickySessionSelector.sessionServingAccounts
-
-    // 兼容单出口摘要；作为 hostServingAccounts 的衍生状态保持单一真实源 (SSOT)
-    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
-    val servingAccountId: StateFlow<String?> = object : StateFlow<String?> {
-        override val value: String? get() = hostServingAccounts.value.values.firstOrNull()
-        override val replayCache: List<String?> get() = listOf(value)
-        override suspend fun collect(collector: FlowCollector<String?>): Nothing {
-            hostServingAccounts
-                .map { it.values.firstOrNull() }
-                .distinctUntilChanged()
-                .collect(collector)
-            awaitCancellation()
-        }
-    }
 
     // 单元测试中可临时覆盖冷却时间 (为 0L 时即时响应配额版本恢复)
     var testCooldownMsOverride: Long?

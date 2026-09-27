@@ -37,6 +37,12 @@ class AccountPoolManagerTest {
     private lateinit var poolManager: AccountPoolManager
     private var quotasProviderLambda: () -> Map<String, AccountQuotaSnapshot> = { emptyMap() }
 
+    private class ServingAccountIdSnapshot(private val manager: AccountPoolManager) {
+        val value: String? get() = manager.hostServingAccounts.value.values.firstOrNull()
+    }
+    private val AccountPoolManager.servingAccountId: ServingAccountIdSnapshot
+        get() = ServingAccountIdSnapshot(this)
+
     @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
     private val dynamicQuotaSnapshots = object : StateFlow<Map<String, AccountQuotaSnapshot>> {
         override val value: Map<String, AccountQuotaSnapshot> get() = quotasProviderLambda()
