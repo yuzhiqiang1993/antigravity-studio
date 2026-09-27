@@ -134,8 +134,8 @@ interface CoreStrings {
     val relayDialogStrategyRoundRobinDesc: String
     val relayDialogSelectionHelpTitle: String
     val relayDialogSelectionHelpTooltip: String
-    val relayDialogNotifyLabel: String
-    val relayDialogNotifyDesc: String
+    val relayDialogCandidateThresholdLabel: String
+    val relayDialogCandidateThresholdTooltip: String
     val relayDialogCandidateSectionTitle: String
     fun relayDialogCandidateCount(selected: Int, total: Int): String
     val relayDialogSelectAll: String

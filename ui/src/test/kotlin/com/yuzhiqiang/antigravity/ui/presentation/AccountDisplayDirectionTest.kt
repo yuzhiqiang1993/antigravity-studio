@@ -13,6 +13,7 @@ import com.yuzhiqiang.antigravity.ui.screens.AccountsSortMode
 import com.yuzhiqiang.antigravity.i18n.StringsZh
 import com.yuzhiqiang.antigravity.i18n.StringsEn
 import com.yuzhiqiang.antigravity.ui.screens.label
+import com.yuzhiqiang.antigravity.ui.screens.fieldLabel
 import com.yuzhiqiang.antigravity.ui.screens.directionLabel
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -73,7 +74,7 @@ class AccountDisplayDirectionTest {
             "d" to snapshot("d", slot(50, 0.4), slot(15, 0.6, QuotaWindow.WEEKLY))
         )
         val ascending = mapOf(
-            AccountsSortMode.DEFAULT to listOf("a", "d", "c", "b"),
+            AccountsSortMode.DEFAULT to listOf("b", "d", "c", "a"),
             AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC to listOf("b", "d", "c", "a"),
             AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC to listOf("a", "c", "d", "b"),
             AccountsSortMode.GEMINI_FIVE_HOUR_RESET_ASC to listOf("c", "b", "a", "d"),
@@ -98,8 +99,9 @@ class AccountDisplayDirectionTest {
             "restricted" to snapshot("restricted", slot(1, 1.0), slot(1, 1.0, QuotaWindow.WEEKLY), restricted = true)
         )
         for (mode in windowModes) {
-            assertEquals(listOf("a", "b", "unknown", "restricted"), sort(accounts, quotas, mode, AccountsSortDirection.ASC), mode.name)
-            assertEquals(listOf("b", "a", "unknown", "restricted"), sort(accounts, quotas, mode, AccountsSortDirection.DESC), mode.name)
+            val ascKnown = if (mode == AccountsSortMode.DEFAULT) listOf("b", "a") else listOf("a", "b")
+            assertEquals(ascKnown + listOf("unknown", "restricted"), sort(accounts, quotas, mode, AccountsSortDirection.ASC), mode.name)
+            assertEquals(ascKnown.reversed() + listOf("unknown", "restricted"), sort(accounts, quotas, mode, AccountsSortDirection.DESC), mode.name)
         }
     }
 
@@ -114,8 +116,9 @@ class AccountDisplayDirectionTest {
             acc.id to snapshot(acc.id, *slots.toTypedArray())
         }
         for (mode in windowModes) {
-            assertEquals(listOf("a", "b"), sort(accounts, quotas, mode, AccountsSortDirection.ASC), mode.name)
-            assertEquals(listOf("b", "a"), sort(accounts, quotas, mode, AccountsSortDirection.DESC), mode.name)
+            val ascOrder = if (mode == AccountsSortMode.DEFAULT) listOf("b", "a") else listOf("a", "b")
+            assertEquals(ascOrder, sort(accounts, quotas, mode, AccountsSortDirection.ASC), mode.name)
+            assertEquals(ascOrder.reversed(), sort(accounts, quotas, mode, AccountsSortDirection.DESC), mode.name)
             val selected = AccountDisplaySorter.sortingQuota(quotas["a"], mode, now)
             assertEquals(now + 10, selected?.resetTimeEpochSeconds)
             assertEquals(0.1, selected?.remainingFraction)
@@ -156,14 +159,16 @@ class AccountDisplayDirectionTest {
     }
     @Test
     fun everyModeHasExactChineseAndEnglishLabelsInBothDirections() {
-        val zhAsc = listOf("默认排序 · 最早重置", "Gemini 5小时余量最少", "Gemini 周余量最少", "Gemini 5小时最早重置", "Gemini 周最早重置", "Claude · 可用优先", "按邮箱排序 · A → Z")
-        val zhDesc = listOf("默认排序 · 最晚重置", "Gemini 5小时余量最多", "Gemini 周余量最多", "Gemini 5小时最晚重置", "Gemini 周最晚重置", "Claude · 不可用优先", "按邮箱排序 · Z → A")
-        val enAsc = listOf("Default Order · Earliest reset", "Gemini 5-hour · Least remaining", "Gemini weekly · Least remaining", "Gemini 5-hour · Earliest reset", "Gemini weekly · Earliest reset", "Claude · Available first", "Sort by Email · A → Z")
-        val enDesc = listOf("Default Order · Latest reset", "Gemini 5-hour · Most remaining", "Gemini weekly · Most remaining", "Gemini 5-hour · Latest reset", "Gemini weekly · Latest reset", "Claude · Unavailable first", "Sort by Email · Z → A")
-        val zhAscOrder = listOf("最早重置", "余量最少", "余量最少", "最早重置", "最早重置", "可用优先", "A → Z")
-        val zhDescOrder = listOf("最晚重置", "余量最多", "余量最多", "最晚重置", "最晚重置", "不可用优先", "Z → A")
-        val enAscOrder = listOf("Earliest reset", "Least remaining", "Least remaining", "Earliest reset", "Earliest reset", "Available first", "A → Z")
-        val enDescOrder = listOf("Latest reset", "Most remaining", "Most remaining", "Latest reset", "Latest reset", "Unavailable first", "Z → A")
+        val zhField = listOf("默认排序", "Gemini 5小时余量", "Gemini 周余量", "Gemini 5小时重置时间", "Gemini 周重置时间", "Claude 可用性", "邮箱字母")
+        val enField = listOf("Default Order", "Gemini 5-hour remaining", "Gemini weekly remaining", "Gemini 5-hour reset", "Gemini weekly reset", "Claude Availability", "Email")
+        val zhAsc = zhField.map { "$it · 升序" }
+        val zhDesc = zhField.map { "$it · 降序" }
+        val enAsc = enField.map { "$it · Ascending" }
+        val enDesc = enField.map { "$it · Descending" }
+        val zhAscOrder = List(zhField.size) { "升序" }
+        val zhDescOrder = List(zhField.size) { "降序" }
+        val enAscOrder = List(enField.size) { "Ascending" }
+        val enDescOrder = List(enField.size) { "Descending" }
         AccountsSortMode.entries.forEachIndexed { index, mode ->
             assertEquals(zhAsc[index], mode.label(StringsZh, AccountsSortDirection.ASC))
             assertEquals(zhDesc[index], mode.label(StringsZh, AccountsSortDirection.DESC))
@@ -173,6 +178,8 @@ class AccountDisplayDirectionTest {
             assertEquals(zhDescOrder[index], mode.directionLabel(AccountsSortDirection.DESC, StringsZh))
             assertEquals(enAscOrder[index], mode.directionLabel(AccountsSortDirection.ASC, StringsEn))
             assertEquals(enDescOrder[index], mode.directionLabel(AccountsSortDirection.DESC, StringsEn))
+            assertEquals(zhField[index], mode.fieldLabel(StringsZh))
+            assertEquals(enField[index], mode.fieldLabel(StringsEn))
             assertEquals(if (mode in quotaModes) zhDesc[index] else zhAsc[index], mode.label(StringsZh))
             assertEquals(if (mode in quotaModes) enDesc[index] else enAsc[index], mode.label(StringsEn))
         }

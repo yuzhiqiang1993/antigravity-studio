@@ -104,7 +104,7 @@ class AccountDisplaySorterTest {
 
         assertEquals("app@example.com", sorted[0].email, "第 1 位应为当前已登录的宿主账号")
         assertEquals("serving@example.com", sorted[1].email, "第 2 位应为正在执行接力消耗额度的账号")
-        assertEquals(listOf("normal1", "normal2", "standby"), sorted.drop(2).map { it.id }, "无重置时间的空闲账号按稳定兜底排序，待命不抢先")
+        assertEquals(listOf("standby", "normal1", "normal2"), sorted.drop(2).map { it.id }, "默认排序下待命候补紧随其后，其余空闲账号按稳定兜底排序")
     }
 
     @Test
@@ -285,8 +285,8 @@ class AccountDisplaySorterTest {
         )
 
         assertEquals("host@example.com", sorted[0].email, "宿主排第 1")
-        // 默认展示不再按在池资格分层；没有重置时间时按添加时间兜底。
-        assertEquals(listOf("excluded", "pool1", "pool2", "pool3"), sorted.drop(1).map { it.id })
+        // 默认排序按选号策略将池内候选排在手动排除出池的账号之前。
+        assertEquals(listOf("pool1", "pool2", "pool3", "excluded"), sorted.drop(1).map { it.id })
     }
 
     @Test
@@ -316,8 +316,8 @@ class AccountDisplaySorterTest {
 
         assertEquals("host@example.com", sorted[0].email, "宿主账号永远排第 1")
         assertEquals("bound@example.com", sorted[1].email, "已绑定会话、正在消耗额度的账号紧随宿主之后排第 2")
-        assertEquals("ex@example.com", sorted[2].email, "空闲账号不按调度资格分组，无时间时按添加时间兜底")
-        assertEquals("idle@example.com", sorted[3].email)
+        assertEquals("idle@example.com", sorted[2].email, "池内待分配候选排在池外排除账号之前")
+        assertEquals("ex@example.com", sorted[3].email)
     }
 
     @Test

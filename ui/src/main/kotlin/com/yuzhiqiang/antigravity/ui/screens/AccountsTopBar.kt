@@ -99,6 +99,9 @@ internal fun AccountsTopBar(
     onTogglePrivacyMode: () -> Unit,
     viewModel: AccountViewModel,
     s: Strings,
+    totalCount: Int? = null,
+    normalCount: Int? = null,
+    restrictedCount: Int? = null,
     onOpenClaudeScreeningDialog: () -> Unit = {},
     tourManager: SpotlightTourManager = LocalSpotlightTourManager.current,
     poolRelayContent: (@Composable () -> Unit)? = null,
@@ -123,7 +126,7 @@ internal fun AccountsTopBar(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 左侧工具组: [搜索框] + [排序 Chip 胶囊]
+                    // 左侧工具组: [搜索框] + [排序双热区胶囊]
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.sm)
@@ -140,7 +143,7 @@ internal fun AccountsTopBar(
 
                         // 排序与筛选复用一个入口，避免让展示偏好混入请求调度。
                         var sortMenuExpanded by remember { mutableStateOf(false) }
-                        val sortLabel = sortMode.label(s, direction) + if (scope != AccountsScope.ALL) " · ${scope.label(s)}" else ""
+                        val sortLabel = sortMode.label(s, direction)
                         val sortHint = when (sortMode) {
                             AccountsSortMode.DEFAULT -> "${s.accountsDefaultSortHint}\n${s.accountsSortBasisHint}"
                             AccountsSortMode.CLAUDE_AVAILABILITY -> s.accountsSortByClaudeAvailabilityTooltip
@@ -148,25 +151,58 @@ internal fun AccountsTopBar(
                             else -> s.accountsSortBasisHint
                         }
                         val sortTooltip = listOfNotNull(
-                            sortLabel, sortHint, s.accountsPinActiveHint.takeIf { pinActive }, s.accountsDisplayOnlyHint
+                            sortLabel, sortHint, s.accountsDisplayOnlyHint
                         ).joinToString("\n")
-                        val hasDisplayPreference = sortMode != AccountsSortMode.DEFAULT || scope != AccountsScope.ALL || !pinActive || direction != sortMode.defaultDirection
+                        val reverseDirectionTooltip =
+                            "${s.accountsDirectionSection}: ${sortMode.directionLabel(direction, s)} → ${sortMode.directionLabel(direction.opposite, s)}"
+                        val hasDisplayPreference = sortMode != AccountsSortMode.DEFAULT || direction != sortMode.defaultDirection
+
+                        val chipShape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm)
+                        val chipContainerColor = if (hasDisplayPreference) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                        }
+                        val chipBorderColor = if (hasDisplayPreference) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        }
+                        val chipContentColor = if (hasDisplayPreference) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
+                        val chipIconColor = if (hasDisplayPreference) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
 
                         Box {
-                            StudioTooltip(text = sortTooltip) {
-                                FilterChip(
-                                    selected = hasDisplayPreference,
-                                    onClick = { sortMenuExpanded = true },
-                                    label = {
-                                        Text(
-                                            text = sortLabel,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            fontSize = StudioDesignTokens.TextSize.label,
-                                            fontWeight = if (hasDisplayPreference) FontWeight.Bold else FontWeight.Medium
-                                        )
-                                    },
-                                    leadingIcon = {
+                            Row(
+                                modifier = Modifier
+                                    .widthIn(max = 310.dp)
+                                    .height(StudioDesignTokens.Sizes.chipHeight)
+                                    .clip(chipShape)
+                                    .background(chipContainerColor)
+                                    .border(1.dp, chipBorderColor, chipShape),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // 左侧主热区：展开排序与筛选菜单
+                                StudioTooltip(
+                                    text = sortTooltip,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxHeight()
+                                            .pointerHoverIcon(PointerIcon.Hand)
+                                            .clickable { sortMenuExpanded = true }
+                                            .padding(start = 10.dp, end = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
                                         if (sortMode == AccountsSortMode.CLAUDE_AVAILABILITY) {
                                             Icon(
                                                 painter = painterResource(Res.drawable.ic_claude),
@@ -178,40 +214,64 @@ internal fun AccountsTopBar(
                                             Icon(
                                                 imageVector = Icons.Outlined.Email,
                                                 contentDescription = null,
-                                                modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize)
+                                                modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
+                                                tint = chipIconColor
                                             )
                                         } else {
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Outlined.Sort,
                                                 contentDescription = null,
-                                                modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize)
+                                                modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
+                                                tint = chipIconColor
                                             )
                                         }
-                                    },
-                                    trailingIcon = {
+                                        Text(
+                                            text = sortLabel,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            fontSize = StudioDesignTokens.TextSize.label,
+                                            fontWeight = if (hasDisplayPreference) FontWeight.Bold else FontWeight.Medium,
+                                            color = chipContentColor
+                                        )
                                         Icon(
                                             imageVector = Icons.Outlined.ArrowDropDown,
                                             contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(15.dp),
+                                            tint = chipIconColor
                                         )
-                                    },
-                                    shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
-                                    modifier = Modifier.widthIn(max = 280.dp).height(StudioDesignTokens.Sizes.chipHeight),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = hasDisplayPreference,
-                                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                        selectedBorderColor = MaterialTheme.colorScheme.primary
-                                    ),
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                        labelColor = MaterialTheme.colorScheme.onSurface,
-                                        iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
+                                    }
+                                }
+
+                                // 竖向细分割线
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(16.dp)
+                                        .background(chipBorderColor.copy(alpha = 0.65f))
                                 )
+
+                                // 右侧快切热区：一键反转升/降序
+                                StudioTooltip(text = reverseDirectionTooltip) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxHeight()
+                                            .width(28.dp)
+                                            .pointerHoverIcon(PointerIcon.Hand)
+                                            .clickable { onDirectionChange(direction.opposite) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (direction == AccountsSortDirection.ASC) {
+                                                Icons.Outlined.ArrowUpward
+                                            } else {
+                                                Icons.Outlined.ArrowDownward
+                                            },
+                                            contentDescription = reverseDirectionTooltip,
+                                            modifier = Modifier.size(14.dp),
+                                            tint = chipIconColor
+                                        )
+                                    }
+                                }
                             }
 
                             StudioDropdownMenu(
@@ -221,14 +281,17 @@ internal fun AccountsTopBar(
                             ) {
                                 AccountsSortMenuContent(
                                     sortMode = sortMode,
-                                    onSortModeChange = { onSortModeChange(it); sortMenuExpanded = false },
+                                    onSortModeChange = onSortModeChange,
                                     direction = direction,
                                     onDirectionChange = onDirectionChange,
                                     scope = scope,
-                                    onScopeChange = { onScopeChange(it); sortMenuExpanded = false },
+                                    onScopeChange = onScopeChange,
                                     pinActive = pinActive,
                                     onPinActiveChange = onPinActiveChange,
-                                    s = s
+                                    s = s,
+                                    totalCount = totalCount,
+                                    normalCount = normalCount,
+                                    restrictedCount = restrictedCount
                                 )
                             }
                         }

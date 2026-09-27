@@ -45,7 +45,10 @@ class AccountsSortMenuSnapshotTest {
                                             onScopeChange = {},
                                             pinActive = true,
                                             onPinActiveChange = {},
-                                            s = strings
+                                            s = strings,
+                                            totalCount = 3,
+                                            normalCount = 2,
+                                            restrictedCount = 1
                                         )
                                     }
                                 }

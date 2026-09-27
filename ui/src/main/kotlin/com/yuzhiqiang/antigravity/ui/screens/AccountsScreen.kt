@@ -111,7 +111,13 @@ enum class AccountsSortMode {
         } else AccountsSortDirection.ASC
 }
 
-enum class AccountsSortDirection { ASC, DESC }
+enum class AccountsSortDirection {
+    ASC,
+    DESC;
+
+    val opposite: AccountsSortDirection
+        get() = if (this == ASC) DESC else ASC
+}
 
 enum class AccountsScope { ALL, UNRESTRICTED, RESTRICTED }
 
@@ -283,6 +289,9 @@ fun AccountsScreen(
     val excludedAccountIds = remember(config.accountPoolRelayConfig.excludedAccountIds) {
         config.accountPoolRelayConfig.excludedAccountIds.toSet()
     }
+    val poolAccountIds = remember(accounts, excludedAccountIds) {
+        accounts.asSequence().map { it.id }.filterNot { it in excludedAccountIds }.toSet()
+    }
 
     // 过滤与排序 (交由纯函数计算，解耦 UI 渲染层)
     val displayAccounts = remember(
@@ -298,6 +307,8 @@ fun AccountsScreen(
         ideActiveEmail,
         isRelayEnabled,
         servingAccountIds,
+        topRelayAccounts,
+        poolAccountIds,
         boundCounts,
         config.accountPoolRelayConfig.strategy,
         activeServingAccountIds,
@@ -315,6 +326,8 @@ fun AccountsScreen(
             appCliActiveEmail = appCliActiveEmail,
             isRelayEnabled = isRelayEnabled,
             servingAccountIds = servingAccountIds,
+            topRelayAccounts = topRelayAccounts,
+            poolAccountIds = poolAccountIds,
             strategy = config.accountPoolRelayConfig.strategy,
             boundAccountIds = boundCounts.keys,
             boundAccountCounts = boundCounts,
@@ -348,17 +361,89 @@ fun AccountsScreen(
                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
                         ) {
-                            Text(
-                                text = buildAnnotatedString {
-                                    append("${counts.badge} · ${s.accountsCountNormal} ${counts.normalCount} · ")
-                                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.error)) {
-                                        append("${s.accountsBadgeRestricted} ${counts.restrictedCount}")
-                                    }
-                                },
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = counts.badge,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(AppTokens.Radius.pill))
+                                        .then(
+                                            if (scope != AccountsScope.ALL) {
+                                                Modifier
+                                                    .pointerHoverIcon(PointerIcon.Hand)
+                                                    .clickable { accountViewModel.updateScope(AccountsScope.ALL) }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .padding(horizontal = 3.dp),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "·",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                                )
+                                val normalSelected = scope == AccountsScope.UNRESTRICTED
+                                val normalInteractive = counts.normalCount > 0 || normalSelected
+                                Text(
+                                    text = "${s.accountsCountNormal} ${counts.normalCount}",
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(AppTokens.Radius.pill))
+                                        .background(
+                                            if (normalSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                            else Color.Transparent
+                                        )
+                                        .then(
+                                            if (normalInteractive) {
+                                                Modifier
+                                                    .pointerHoverIcon(PointerIcon.Hand)
+                                                    .clickable {
+                                                        accountViewModel.updateScope(
+                                                            if (normalSelected) AccountsScope.ALL else AccountsScope.UNRESTRICTED
+                                                        )
+                                                    }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .padding(horizontal = 4.dp),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
+                                    color = MaterialTheme.colorScheme.primary.copy(
+                                        alpha = if (scope == AccountsScope.RESTRICTED) 0.55f else 1f
+                                    )
+                                )
+                                Text(
+                                    text = "·",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                                )
+                                val restrictedSelected = scope == AccountsScope.RESTRICTED
+                                Text(
+                                    text = "${s.accountsBadgeRestricted} ${counts.restrictedCount}",
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(AppTokens.Radius.pill))
+                                        .background(
+                                            if (restrictedSelected) MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
+                                            else Color.Transparent
+                                        )
+                                        .pointerHoverIcon(PointerIcon.Hand)
+                                        .clickable {
+                                            accountViewModel.updateScope(
+                                                if (restrictedSelected) AccountsScope.ALL else AccountsScope.RESTRICTED
+                                            )
+                                        }
+                                        .padding(horizontal = 4.dp),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
+                                    color = MaterialTheme.colorScheme.error.copy(
+                                        alpha = if (scope == AccountsScope.UNRESTRICTED) 0.55f else 1f
+                                    )
+                                )
+                            }
                         }
                     }
                 } else null
@@ -401,6 +486,9 @@ fun AccountsScreen(
                 onTogglePrivacyMode = { activityViewModel.togglePrivacyMode() },
                 viewModel = accountViewModel,
                 s = s,
+                totalCount = accounts.size,
+                normalCount = counts.normalCount,
+                restrictedCount = counts.restrictedCount,
                 onOpenClaudeScreeningDialog = { showClaudeScreeningDialog = true },
                 tourManager = tourManager,
                 poolRelayContent = if (shouldShowRelayDashboard) {
@@ -519,7 +607,7 @@ fun AccountsScreen(
                                 val isFallbackHost = !hasExplicitHost && ((effectiveHostAccount != null && acc.id == effectiveHostAccount.id) || acc.isActive)
                                 val isHostAccount = matchesIde || matchesAppCli || isFallbackHost
                                 val isHostSuspended = isRelayEnabled && isFailoverRelay && isHostAccount &&
-                                        ((hostServingAccounts[acc.id] != null && hostServingAccounts[acc.id] != acc.id) || (allServingAccountIds.isNotEmpty() && acc.id !in allServingAccountIds))
+                                        (hostServingAccounts[acc.id] != null && hostServingAccounts[acc.id] != acc.id)
 
                                 val suspendedTooltip = if (isHostSuspended) {
                                     val isRateLimited = accountViewModel.accountPoolManager.isAccountRateLimited(acc.id, null)
