@@ -3,7 +3,7 @@ package com.yuzhiqiang.antigravity.services.host
 import com.yuzhiqiang.antigravity.contracts.app.host.HostService
 import com.yuzhiqiang.antigravity.contracts.port.HostOperations
 import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
-import com.yuzhiqiang.antigravity.host.model.*
+import com.yuzhiqiang.antigravity.domain.model.host.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.StateFlow
 

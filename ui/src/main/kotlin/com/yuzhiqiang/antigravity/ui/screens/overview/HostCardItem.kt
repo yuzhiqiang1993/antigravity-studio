@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -74,7 +75,7 @@ data class HostCardData(
     val customPath: String? = null,
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
-    val hostType: com.yuzhiqiang.antigravity.host.model.HostType? = null
+    val hostType: com.yuzhiqiang.antigravity.domain.model.host.HostType? = null
 )
 
 /**
@@ -145,22 +146,22 @@ fun HostCardItem(
     // 根据宿主类型确定官方专属矢量图标与品牌色彩
     val (hostDrawableRes, hostIconTint, hostIconBg) = remember(data.hostType, data.title, isDark, primaryColor, tertiaryColor, secondaryColor) {
         when (data.hostType) {
-            com.yuzhiqiang.antigravity.host.model.HostType.APP -> Triple(
+            com.yuzhiqiang.antigravity.domain.model.host.HostType.APP -> Triple(
                 Res.drawable.ic_host_antigravity_app,
                 primaryColor,
                 primaryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
             )
-            com.yuzhiqiang.antigravity.host.model.HostType.CLI -> Triple(
+            com.yuzhiqiang.antigravity.domain.model.host.HostType.CLI -> Triple(
                 Res.drawable.ic_host_antigravity_cli,
                 secondaryColor,
                 secondaryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
             )
-            com.yuzhiqiang.antigravity.host.model.HostType.EXTENSION -> Triple(
+            com.yuzhiqiang.antigravity.domain.model.host.HostType.EXTENSION -> Triple(
                 Res.drawable.ic_host_antigravity_extension,
                 StudioThemeColors.HostExtension,
                 StudioThemeColors.HostExtension.copy(alpha = if (isDark) 0.18f else 0.10f)
             )
-            com.yuzhiqiang.antigravity.host.model.HostType.IDE -> Triple(
+            com.yuzhiqiang.antigravity.domain.model.host.HostType.IDE -> Triple(
                 Res.drawable.ic_host_antigravity_ide,
                 tertiaryColor,
                 tertiaryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
@@ -349,7 +350,7 @@ fun HostCardItem(
 
                                             if (targetOfficialUrl != null) {
                                                 Icon(
-                                                    imageVector = Icons.Outlined.OpenInNew,
+                                                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                                                     contentDescription = null,
                                                     tint = versionTextColor.copy(alpha = if (isVersionHovered) 0.90f else 0.50f),
                                                     modifier = Modifier.size(10.dp)
@@ -608,7 +609,7 @@ fun HostCardItem(
                 }
 
                 // 3. 核心主操作按钮 (重启 / 启动 / 复制启动命令 / 配置路径)
-                val isCli = data.hostType == com.yuzhiqiang.antigravity.host.model.HostType.CLI
+                val isCli = data.hostType == com.yuzhiqiang.antigravity.domain.model.host.HostType.CLI
                 val isActionEnabled = when {
                     data.isLoading -> false
                     isCli -> data.isProxyActive

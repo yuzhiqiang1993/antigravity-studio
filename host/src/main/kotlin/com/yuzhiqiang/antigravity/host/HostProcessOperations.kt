@@ -6,7 +6,7 @@ import com.yuzhiqiang.antigravity.host.cli.CliHostManager
 import com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager
 import com.yuzhiqiang.antigravity.host.ide.IdeHostManager
 import com.yuzhiqiang.antigravity.host.ide.CockpitPluginDetector
-import com.yuzhiqiang.antigravity.host.model.*
+import com.yuzhiqiang.antigravity.domain.model.host.*
 import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore
 import com.yuzhiqiang.antigravity.host.version.HostVersionChecker
 import java.io.File

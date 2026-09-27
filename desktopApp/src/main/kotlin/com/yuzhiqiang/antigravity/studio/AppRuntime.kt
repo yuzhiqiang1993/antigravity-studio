@@ -23,8 +23,8 @@ import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.services.quota.AccountQuotaRuntime
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import com.yuzhiqiang.antigravity.services.usage.UsageRuntime
-import com.yuzhiqiang.antigravity.session.ui.presentation.SessionDelegate
-import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
+import com.yuzhiqiang.antigravity.ui.session.presentation.SessionDelegate
+import com.yuzhiqiang.antigravity.ui.session.presentation.SessionIntent
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.ui.presentation.AccountDelegate
 import com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel

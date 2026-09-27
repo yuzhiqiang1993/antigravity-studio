@@ -166,22 +166,13 @@ internal object MacSystemProxyDetector {
 
     private fun detectSnapshot(): MacSystemProxySnapshot = runCatching {
         if (!isMacOs()) return@runCatching MacSystemProxySnapshot()
-        var process: Process? = null
-        try {
-            val p = ProcessBuilder("/usr/sbin/scutil", "--proxy")
-                .redirectErrorStream(true)
-                .start()
-            process = p
-            if (!p.waitFor(1_500L, TimeUnit.MILLISECONDS)) {
-                p.destroyForcibly()
-                throw IllegalStateException("scutil --proxy timed out")
-            }
-            parse(p.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
-        } finally {
-            if (process?.isAlive == true) {
-                process.destroyForcibly()
-            }
-        }
+        val result = com.yuzhiqiang.antigravity.core.platform.ProcessCommand.runCommand(
+            "/usr/sbin/scutil", "--proxy",
+            timeoutSeconds = 2,
+            mergeStderr = true
+        )
+        check(!result.timedOut) { "scutil --proxy timed out" }
+        parse(result.output)
     }.getOrDefault(MacSystemProxySnapshot())
 
     private fun isMacOs(): Boolean =

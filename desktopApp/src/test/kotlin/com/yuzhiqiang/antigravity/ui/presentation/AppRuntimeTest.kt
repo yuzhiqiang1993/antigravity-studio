@@ -8,8 +8,8 @@ import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
 import com.yuzhiqiang.antigravity.data.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.data.quota.QuotaFetchService
-import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
-import com.yuzhiqiang.antigravity.session.ui.presentation.SessionViewModel
+import com.yuzhiqiang.antigravity.host.session.repository.SessionRepositoryImpl
+import com.yuzhiqiang.antigravity.ui.session.presentation.SessionViewModel
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.*
 import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder

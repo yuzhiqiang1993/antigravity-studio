@@ -3,7 +3,7 @@ package com.yuzhiqiang.antigravity.proxy
 import com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityStatisticsWorker
-import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralUsage
 import com.yuzhiqiang.antigravity.proxy.tokenizer.PerformanceTextBuffer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking

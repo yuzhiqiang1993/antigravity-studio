@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
-import com.yuzhiqiang.antigravity.host.model.*
+import com.yuzhiqiang.antigravity.domain.model.host.*
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first

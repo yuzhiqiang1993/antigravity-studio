@@ -53,9 +53,13 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -504,7 +508,7 @@ internal fun resolveAccountAnomaly(
     // 1. 优先判定 Google 403 Forbidden（安全验证/风控拦截）
     if (snapshot?.isForbidden == true) {
         val specificError = snapshot.errorMessage?.takeIf { it.isNotBlank() }
-            ?: "HTTP 403 Forbidden: Verify your account to continue. (VALIDATION_REQUIRED)"
+            ?: "HTTP 403 Forbidden"
         return AccountAnomaly(
             badgeLabel = s.accountsBadgeRestricted,
             title = s.accountsAnomalyRestrictedTitle,
@@ -569,7 +573,9 @@ internal fun AccountAnomalyBadge(
                         fontSize = 11.5.sp,
                         lineHeight = 16.sp
                     ),
-                    color = contentColor
+                    color = contentColor,
+                    maxLines = 6,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = s.accountsAnomalyViewMoreHint,
@@ -698,7 +704,10 @@ internal fun AccountAnomalyDialog(
                             lineHeight = 16.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(12.dp)
+                        modifier = Modifier
+                            .padding(12.dp)
+                            .heightIn(max = 240.dp)
+                            .verticalScroll(rememberScrollState())
                     )
                 }
             }

@@ -7,7 +7,7 @@ import com.yuzhiqiang.antigravity.contracts.port.UsageScannerPort
 import com.yuzhiqiang.antigravity.domain.model.usage.ConversationUsageData
 import com.yuzhiqiang.antigravity.domain.model.usage.TokenEntry
 import com.yuzhiqiang.antigravity.logging.AppLog
-import com.yuzhiqiang.antigravity.session.data.source.IdeSessionStorageHelper
+import com.yuzhiqiang.antigravity.host.session.source.IdeSessionStorageHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll

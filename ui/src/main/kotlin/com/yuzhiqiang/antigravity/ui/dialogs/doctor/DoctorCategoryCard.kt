@@ -11,8 +11,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuzhiqiang.antigravity.doctor.model.DoctorCheckItem
-import com.yuzhiqiang.antigravity.doctor.model.DoctorFixAction
+import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorCheckItem
+import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorFixAction
 
 /**
  * 诊断分类区块卡片 (DoctorCategoryCard)：

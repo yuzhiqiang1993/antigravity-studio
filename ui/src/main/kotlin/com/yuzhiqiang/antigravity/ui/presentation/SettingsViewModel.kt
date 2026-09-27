@@ -9,9 +9,9 @@ import com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
-import com.yuzhiqiang.antigravity.update.model.AppUpdateDownloadState
-import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
-import com.yuzhiqiang.antigravity.update.model.UpdateState
+import com.yuzhiqiang.antigravity.domain.model.update.AppUpdateDownloadState
+import com.yuzhiqiang.antigravity.domain.model.update.ReleaseInfo
+import com.yuzhiqiang.antigravity.domain.model.update.UpdateState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException

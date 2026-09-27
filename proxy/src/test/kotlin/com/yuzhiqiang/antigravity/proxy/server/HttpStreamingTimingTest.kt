@@ -7,8 +7,8 @@ import com.yuzhiqiang.antigravity.proxy.adapters.OpenAiChatCompletionsCodec
 import com.yuzhiqiang.antigravity.proxy.adapters.OpenAiResponsesCodec
 import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
 import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
-import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
-import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
+import com.yuzhiqiang.antigravity.domain.model.proxy.ObservedChunk
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.cio.CIO as ClientCIO

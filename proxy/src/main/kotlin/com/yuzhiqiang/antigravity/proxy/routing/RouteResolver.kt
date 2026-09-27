@@ -15,8 +15,8 @@ import com.yuzhiqiang.antigravity.domain.model.ReasoningLevel
 import com.yuzhiqiang.antigravity.domain.model.ReasoningMapping
 import com.yuzhiqiang.antigravity.domain.model.ReasoningMappingSupport
 import com.yuzhiqiang.antigravity.domain.model.ReasoningProfile
-import com.yuzhiqiang.antigravity.proxy.model.NeutralChatRequest
-import com.yuzhiqiang.antigravity.proxy.model.NeutralContent
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralChatRequest
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralContent
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject

@@ -25,7 +25,7 @@ class ArchitectureRulesTest(unittest.TestCase):
                 self.assert_rejected(result, imported)
 
     def test_application_cannot_import_update_engine(self):
-        imported = "com.yuzhiqiang.antigravity.update.engine.AppUpdateDownloader"
+        imported = "com.yuzhiqiang.antigravity.data.update.AppUpdateDownloader"
         result = self.run_gate("", f"package com.yuzhiqiang.antigravity.services\nimport {imported}\n",
                                package="services", module=":application")
         self.assert_rejected(result, imported)
@@ -33,7 +33,7 @@ class ArchitectureRulesTest(unittest.TestCase):
     def test_update_service_package_cannot_import_io_or_network_or_update_engine(self):
         for imported in ("java.io.File", "java.nio.file.Path", "java.net.URI",
                          "io.ktor.client.HttpClient", "okhttp3.OkHttpClient",
-                         "com.yuzhiqiang.antigravity.update.engine.UpdateChecker"):
+                         "com.yuzhiqiang.antigravity.data.update.UpdateChecker"):
             with self.subTest(imported=imported):
                 result = self.run_gate("", f"package com.yuzhiqiang.antigravity.services.update\nimport {imported}\n",
                                        package="services.update", module=":application",
@@ -108,7 +108,7 @@ class ArchitectureRulesTest(unittest.TestCase):
         self.assertIn(diagnostic, result.stdout)
 
     def test_model_and_data_cannot_import_global_identity_runtime(self):
-        imported = "com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistryHolder"
+        imported = "com.yuzhiqiang.antigravity.services.models.ModelIdentityRegistryHolder"
         for module, package in ((":core:model", "domain.service"), (":data", "data.storage")):
             with self.subTest(module=module):
                 result = self.run_gate("", f"package com.yuzhiqiang.antigravity.{package}\n"
@@ -128,8 +128,10 @@ class ArchitectureRulesTest(unittest.TestCase):
 
     def test_main_packages_have_exclusive_module_ownership(self):
         import re
+        base_prefix = "com.yuzhiqiang.antigravity."
         pkg_pattern = re.compile(r'^\s*package\s+([\w.]+)')
         pkg_owners = {}
+        top_prefix_owners = {}
         modules = [path for path in ROOT.iterdir() if path.is_dir()]
         modules += list((ROOT / "core").iterdir())
         for module in modules:
@@ -145,6 +147,11 @@ class ArchitectureRulesTest(unittest.TestCase):
                             if pkg in pkg_owners and pkg_owners[pkg] != module.name:
                                 self.fail(f"Split package detected: {pkg} is declared in both {pkg_owners[pkg]} and {module.name} ({path.name})")
                             pkg_owners[pkg] = module.name
+                            if pkg.startswith(base_prefix):
+                                top_seg = pkg[len(base_prefix):].split(".", 1)[0]
+                                if top_seg in top_prefix_owners and top_prefix_owners[top_seg] != module.name:
+                                    self.fail(f"Namespace prefix overlap: {base_prefix}{top_seg}.* is shared by {top_prefix_owners[top_seg]} and {module.name} ({path.name})")
+                                top_prefix_owners[top_seg] = module.name
                             break
 
     def test_host_cannot_depend_on_application(self):
@@ -257,6 +264,13 @@ class ArchitectureRulesTest(unittest.TestCase):
                                f"import {imported}\n", package="ui.presentation", module=":ui")
         self.assert_rejected(result, imported)
 
+    def test_ui_presentation_cannot_import_composition_root_di(self):
+        imported = "com.yuzhiqiang.antigravity.studio.di.ApplicationModule"
+        result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.presentation\n"
+                               f"import {imported}\n", package="ui.presentation", module=":ui",
+                               task="checkActivityPresentationArchitecture")
+        self.assert_rejected(result, imported)
+
     def test_ui_cannot_import_account_screening_implementation(self):
         imported = "com.yuzhiqiang.antigravity.services.account.ClaudeScreeningService"
         result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.presentation\n"
@@ -276,8 +290,8 @@ class ArchitectureRulesTest(unittest.TestCase):
         self.assert_rejected(result, imported)
 
     def test_ui_cannot_import_authentication_implementations(self):
-        for name in ("GoogleAuthService", "DefaultAccountAuthenticationService"):
-            imported = f"com.yuzhiqiang.antigravity.services.auth.{name}"
+        for imported in ("com.yuzhiqiang.antigravity.data.auth.GoogleAuthService",
+                         "com.yuzhiqiang.antigravity.services.auth.DefaultAccountAuthenticationService"):
             with self.subTest(imported=imported):
                 result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.presentation\n"
                                        f"import {imported}\n", package="ui.presentation", module=":ui")
@@ -302,7 +316,7 @@ class ArchitectureRulesTest(unittest.TestCase):
         self.assert_rejected(result, imported)
 
     def test_ui_cannot_own_host_observers(self):
-        for name in ("services.events.HostFileWatcher", "services.events.HostEventHub",
+        for name in ("host.events.HostFileWatcher", "host.events.HostEventHub",
                      "services.host.HostObservationRuntime"):
             imported = f"com.yuzhiqiang.antigravity.{name}"
             with self.subTest(imported=imported):
@@ -311,8 +325,9 @@ class ArchitectureRulesTest(unittest.TestCase):
                 self.assert_rejected(result, imported)
 
     def test_ui_cannot_manage_host_account_synchronization(self):
-        for name in ("HostAccountDetector", "HostActiveStateHolder", "DefaultHostAccountService"):
-            imported = f"com.yuzhiqiang.antigravity.services.auth.{name}"
+        for imported in ("com.yuzhiqiang.antigravity.host.credentials.HostAccountDetector",
+                         "com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder",
+                         "com.yuzhiqiang.antigravity.services.auth.DefaultHostAccountService"):
             with self.subTest(imported=imported):
                 result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.presentation\n"
                                        f"import {imported}\n", package="ui.presentation", module=":ui")
@@ -331,14 +346,14 @@ class ArchitectureRulesTest(unittest.TestCase):
 
     def test_session_presentation_cannot_import_engine_implementations(self):
         for imported in ("com.yuzhiqiang.antigravity.services.session.SessionRefreshRuntime",
-                         "com.yuzhiqiang.antigravity.session.data.source.SessionTitleGenerator",
-                         "com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl",
+                         "com.yuzhiqiang.antigravity.host.session.source.SessionTitleGenerator",
+                         "com.yuzhiqiang.antigravity.host.session.repository.SessionRepositoryImpl",
                          "com.yuzhiqiang.antigravity.data.storage.AccountStore",
                          "com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe",
-                         "com.yuzhiqiang.antigravity.ui.presentation.AppRuntime"):
+                         "com.yuzhiqiang.antigravity.studio.AppRuntime"):
             with self.subTest(imported=imported):
-                result = self.run_gate("", "package com.yuzhiqiang.antigravity.session.ui.presentation\n"
-                                       f"import {imported}\n", package="session.ui.presentation", module=":ui",
+                result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.session.presentation\n"
+                                       f"import {imported}\n", package="ui.session.presentation", module=":ui",
                                        task="checkSessionPresentationArchitecture")
                 self.assert_rejected(result, imported)
 
@@ -357,9 +372,9 @@ class ArchitectureRulesTest(unittest.TestCase):
     def test_update_presentation_cannot_import_io_or_engine(self):
         for imported in ("java.io.File",
                          "com.yuzhiqiang.antigravity.data.storage.ConfigStore",
-                         "com.yuzhiqiang.antigravity.update.engine.AppUpdateDownloader",
-                         "com.yuzhiqiang.antigravity.update.engine.AppUpdateInstaller",
-                         "com.yuzhiqiang.antigravity.ui.presentation.AppRuntime"):
+                         "com.yuzhiqiang.antigravity.data.update.AppUpdateDownloader",
+                         "com.yuzhiqiang.antigravity.data.update.UpdateChecker",
+                         "com.yuzhiqiang.antigravity.studio.AppRuntime"):
             with self.subTest(imported=imported):
                 result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.presentation\n"
                                        f"import {imported}\n", package="ui.presentation", module=":ui",
@@ -367,13 +382,13 @@ class ArchitectureRulesTest(unittest.TestCase):
                 self.assert_rejected(result, imported)
 
     def test_model_cannot_leak_file_handles(self):
-        result = self.run_gate("", "package com.yuzhiqiang.antigravity.update.model\n"
-                               "import java.io.File\n", package="update.model", module=":core:model")
+        result = self.run_gate("", "package com.yuzhiqiang.antigravity.domain.model.update\n"
+                               "import java.io.File\n", package="domain.model.update", module=":core:model")
         self.assert_rejected(result, "java.io.File")
 
     def test_host_presentation_cannot_import_implementations(self):
         for imported in ("com.yuzhiqiang.antigravity.services.host.DefaultHostService",
-                         "com.yuzhiqiang.antigravity.ui.presentation.AppRuntime",
+                         "com.yuzhiqiang.antigravity.studio.AppRuntime",
                          "com.yuzhiqiang.antigravity.data.storage.ConfigStore",
                          "com.yuzhiqiang.antigravity.host.HostProcessOperations",
                          "com.yuzhiqiang.antigravity.host.app.AppHostManager",
@@ -385,7 +400,7 @@ class ArchitectureRulesTest(unittest.TestCase):
                 self.assert_rejected(result, imported)
 
     def test_doctor_presentation_cannot_import_engine_or_host(self):
-        for imported in ("com.yuzhiqiang.antigravity.doctor.engine.DoctorEngine",
+        for imported in ("com.yuzhiqiang.antigravity.services.doctor.DoctorEngine",
                          "com.yuzhiqiang.antigravity.host.app.AppHostManager",
                          "com.yuzhiqiang.antigravity.network.ConnectionTester",
                          "com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer"):
@@ -401,7 +416,7 @@ class ArchitectureRulesTest(unittest.TestCase):
                          "com.yuzhiqiang.antigravity.proxy.adapters.AdapterFactory",
                          "com.yuzhiqiang.antigravity.network.ConnectionTester",
                          "com.yuzhiqiang.antigravity.domain.service.ProviderModelSynchronizer",
-                         "com.yuzhiqiang.antigravity.ui.presentation.AppRuntime"):
+                         "com.yuzhiqiang.antigravity.studio.AppRuntime"):
             with self.subTest(imported=imported):
                 result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.dialogs.provider\n"
                                        f"import {imported}\n", package="ui.dialogs.provider", module=":ui",
@@ -412,12 +427,45 @@ class ArchitectureRulesTest(unittest.TestCase):
         for imported in ("com.yuzhiqiang.antigravity.data.usage.UsageRepository",
                          "com.yuzhiqiang.antigravity.data.storage.ConfigStore",
                          "com.yuzhiqiang.antigravity.services.usage.UsageRuntime",
-                         "com.yuzhiqiang.antigravity.ui.presentation.AppRuntime"):
+                         "com.yuzhiqiang.antigravity.studio.AppRuntime"):
             with self.subTest(imported=imported):
                 result = self.run_gate("", "package com.yuzhiqiang.antigravity.ui.presentation\n"
                                        f"import {imported}\n", package="ui.presentation", module=":ui",
                                        task="checkUsagePresentationArchitecture")
                 self.assert_rejected(result, imported)
+
+    def test_desktop_app_cannot_import_testing_frameworks_in_production(self):
+        for imported in ("org.junit.Test", "org.testng.annotations.Test", "kotlin.test.Test", "io.mockk.mockk"):
+            with self.subTest(imported=imported):
+                result = self.run_gate("", f"package com.yuzhiqiang.antigravity.studio\nimport {imported}\n",
+                                       package="studio", module=":desktopApp")
+                self.assert_rejected(result, imported)
+
+    def test_tray_cannot_import_data_or_proxy(self):
+        for imported in ("com.yuzhiqiang.antigravity.data.storage.ConfigStore",
+                         "com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer",
+                         "com.yuzhiqiang.antigravity.host.ide.IdeHostManager"):
+            with self.subTest(imported=imported):
+                result = self.run_gate("", f"package com.yuzhiqiang.antigravity.studio.tray\nimport {imported}\n",
+                                       package="studio.tray", module=":desktopApp", task="checkTrayArchitecture")
+                self.assert_rejected(result, imported)
+
+    def test_desktop_shell_cannot_import_business_services_or_concrete_stores(self):
+        for imported in ("com.yuzhiqiang.antigravity.data.storage.AccountStore",
+                         "com.yuzhiqiang.antigravity.data.storage.ConfigStore",
+                         "com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager",
+                         "com.yuzhiqiang.antigravity.host.ide.IdeHostManager",
+                         "com.yuzhiqiang.antigravity.services.update.DefaultUpdateService"):
+            with self.subTest(imported=imported):
+                result = self.run_gate("", f"package com.yuzhiqiang.antigravity.studio\nimport {imported}\n",
+                                       package="studio", module=":desktopApp", task="checkDesktopShellArchitecture")
+                self.assert_rejected(result, imported)
+
+    def test_non_runtime_modules_cannot_use_bare_process_builder(self):
+        result = self.run_gate("", "package com.yuzhiqiang.antigravity.host.process\n"
+                               "val p = ProcessBuilder(\"ls\").start()\n",
+                               package="host.process", module=":host")
+        self.assert_rejected(result, "ProcessBuilder(")
 
 
 class ResolvedClasspathTest(unittest.TestCase):
@@ -518,8 +566,8 @@ gradle.projectsEvaluated {
 
     def test_network_has_no_business_or_server_dependencies(self):
         components = self.classpaths[":core:network:runtimeClasspath"]
-        projects = [item for item in components if item.startswith("project ")]
-        self.assertEqual(["project :core:model", "project :core:network"], projects)
+        projects = sorted([item for item in components if item.startswith("project ")])
+        self.assertEqual(["project :core:model", "project :core:network", "project :core:runtime"], projects)
         forbidden = ("androidx.room:", "io.ktor:ktor-server-", "io.insert-koin:", "androidx.compose.")
         self.assertEqual([], [item for item in components if item.startswith(forbidden)])
 

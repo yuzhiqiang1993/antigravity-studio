@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.host
 
 import com.yuzhiqiang.antigravity.host.app.AppHostManager
-import com.yuzhiqiang.antigravity.host.model.ClientIntegrationState
+import com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState
 import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore
 import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore.EnvironmentOwner
 import java.io.File
@@ -266,7 +266,7 @@ class AppHostManagerTest {
             val status = AppHostManager.inspect(8330, isProxyRunning = true, customInstallation = nonExistentPath)
             assertFalse(status.isInstalled)
             assertEquals(ClientIntegrationState.OFFICIAL, status.integrationState)
-            assertEquals(com.yuzhiqiang.antigravity.host.model.ClientConfigurationState.UNAVAILABLE, status.configurationState)
+            assertEquals(com.yuzhiqiang.antigravity.domain.model.host.ClientConfigurationState.UNAVAILABLE, status.configurationState)
             assertFalse(status.needsUpdate)
             assertFalse(status.canDisable)
         } finally {
@@ -296,7 +296,7 @@ class AppHostManagerTest {
             val status = AppHostManager.inspect(8330, isProxyRunning = true, customInstallation = tempAppDir.absolutePath)
             assertTrue(status.isInstalled)
             assertEquals(ClientIntegrationState.OFFICIAL, status.integrationState)
-            assertEquals(com.yuzhiqiang.antigravity.host.model.ClientConfigurationState.NOT_ENABLED, status.configurationState)
+            assertEquals(com.yuzhiqiang.antigravity.domain.model.host.ClientConfigurationState.NOT_ENABLED, status.configurationState)
             assertFalse(status.needsUpdate)
             assertFalse(status.canDisable)
         } finally {

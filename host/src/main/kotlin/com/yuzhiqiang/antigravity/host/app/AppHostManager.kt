@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.host.app
 
-import com.yuzhiqiang.antigravity.host.model.HostType
+import com.yuzhiqiang.antigravity.domain.model.host.HostType
 import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore
 import com.yuzhiqiang.antigravity.host.process.HostProcessManager
 import com.yuzhiqiang.antigravity.host.ipc.LanguageServerRpcNotifier
@@ -24,7 +24,7 @@ object AppHostManager {
      * 宿主配置写入权限不足异常。
      */
     class HostPermissionDeniedException(
-        val hostType: com.yuzhiqiang.antigravity.host.model.HostType,
+        val hostType: com.yuzhiqiang.antigravity.domain.model.host.HostType,
         val targetPath: String,
         val isMacAppBundle: Boolean = false,
         cause: Throwable? = null
@@ -138,7 +138,7 @@ object AppHostManager {
             HostOwnershipStore.EnvironmentOwner.APP,
             proxyPort
         )
-        return integration.state == com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.MANAGED && integration.endpointMatches
+        return integration.state == com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.MANAGED && integration.endpointMatches
     }
 
 
@@ -146,7 +146,7 @@ object AppHostManager {
         proxyPort: Int,
         isProxyRunning: Boolean = false,
         customInstallation: String? = null
-    ): com.yuzhiqiang.antigravity.host.model.HostDetailedStatus {
+    ): com.yuzhiqiang.antigravity.domain.model.host.HostDetailedStatus {
         val installed = AppHostLocator.isInstalled(customInstallation)
         val running = installed && isRunning(customInstallation)
         val version = if (installed) runCatching { AppHostLocator.detectVersion(customInstallation) }.getOrNull() else null
@@ -160,28 +160,28 @@ object AppHostManager {
         val target = "http://127.0.0.1:$proxyPort"
 
         val finalState = when {
-            !installed -> com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.OFFICIAL
+            !installed -> com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.OFFICIAL
             // 独立启动前必须恢复历史包装器，不能把旧共享接入误报为新接入已生效。
-            shimResidue || shimReady -> com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.MISMATCH
+            shimResidue || shimReady -> com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.MISMATCH
             else -> inspect.state
         }
 
         val configState = when {
-            !installed -> com.yuzhiqiang.antigravity.host.model.ClientConfigurationState.UNAVAILABLE
-            finalState == com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.OFFICIAL ->
-                com.yuzhiqiang.antigravity.host.model.ClientConfigurationState.NOT_ENABLED
-            finalState == com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.CONFLICT ||
-                    finalState == com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.UNAVAILABLE ->
-                com.yuzhiqiang.antigravity.host.model.ClientConfigurationState.UNAVAILABLE
-            finalState == com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.MISMATCH ->
-                com.yuzhiqiang.antigravity.host.model.ClientConfigurationState.NEEDS_UPDATE
-            !isProxyRunning -> com.yuzhiqiang.antigravity.host.model.ClientConfigurationState.SERVICE_STOPPED
-            !running -> com.yuzhiqiang.antigravity.host.model.ClientConfigurationState.NOT_RUNNING
-            else -> com.yuzhiqiang.antigravity.host.model.ClientConfigurationState.MATCHED
+            !installed -> com.yuzhiqiang.antigravity.domain.model.host.ClientConfigurationState.UNAVAILABLE
+            finalState == com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.OFFICIAL ->
+                com.yuzhiqiang.antigravity.domain.model.host.ClientConfigurationState.NOT_ENABLED
+            finalState == com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.CONFLICT ||
+                    finalState == com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.UNAVAILABLE ->
+                com.yuzhiqiang.antigravity.domain.model.host.ClientConfigurationState.UNAVAILABLE
+            finalState == com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.MISMATCH ->
+                com.yuzhiqiang.antigravity.domain.model.host.ClientConfigurationState.NEEDS_UPDATE
+            !isProxyRunning -> com.yuzhiqiang.antigravity.domain.model.host.ClientConfigurationState.SERVICE_STOPPED
+            !running -> com.yuzhiqiang.antigravity.domain.model.host.ClientConfigurationState.NOT_RUNNING
+            else -> com.yuzhiqiang.antigravity.domain.model.host.ClientConfigurationState.MATCHED
         }
         val configured = inspect.configuredEndpoint ?: shimEndpoint ?: target.takeIf { shimReady }
-        return com.yuzhiqiang.antigravity.host.model.HostDetailedStatus(
-            type = com.yuzhiqiang.antigravity.host.model.HostType.APP,
+        return com.yuzhiqiang.antigravity.domain.model.host.HostDetailedStatus(
+            type = com.yuzhiqiang.antigravity.domain.model.host.HostType.APP,
             isInstalled = installed,
             isRunning = running,
             integrationState = finalState,
@@ -191,7 +191,7 @@ object AppHostManager {
             configPath = "Studio · App launch",
             canEnable = installed,
             canDisable = installed && (inspect.canDisable || shimResidue || shimReady),
-            canLaunch = installed && (finalState == com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.OFFICIAL || (finalState.isReady && isProxyRunning)),
+            canLaunch = installed && (finalState == com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.OFFICIAL || (finalState.isReady && isProxyRunning)),
             customPath = customInstallation,
             version = version,
             externalEndpoint = HostOwnershipStore.sharedEnvironmentEndpoint().getOrNull()

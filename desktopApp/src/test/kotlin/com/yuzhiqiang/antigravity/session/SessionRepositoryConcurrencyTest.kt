@@ -1,9 +1,9 @@
 package com.yuzhiqiang.antigravity.session
 
 import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
-import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
-import com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType
-import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
+import com.yuzhiqiang.antigravity.host.session.repository.SessionRepositoryImpl
+import com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType
+import com.yuzhiqiang.antigravity.domain.model.session.SessionSummary
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import java.io.File

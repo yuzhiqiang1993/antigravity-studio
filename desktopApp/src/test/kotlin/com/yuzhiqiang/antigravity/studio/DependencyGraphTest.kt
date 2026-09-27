@@ -11,16 +11,16 @@ import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.data.usage.UsageRepository
 import com.yuzhiqiang.antigravity.studio.di.applicationModule
 import com.yuzhiqiang.antigravity.ui.di.uiModule
-import com.yuzhiqiang.antigravity.proxy.activity.db.ActivityDatabaseManager
-import com.yuzhiqiang.antigravity.proxy.activity.db.coreDatabaseModule
-import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
+import com.yuzhiqiang.antigravity.data.activity.db.ActivityDatabaseManager
+import com.yuzhiqiang.antigravity.data.activity.db.coreDatabaseModule
+import com.yuzhiqiang.antigravity.host.session.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
 import com.yuzhiqiang.antigravity.contracts.app.settings.SettingsService
 import com.yuzhiqiang.antigravity.contracts.app.usage.UsageService
 import com.yuzhiqiang.antigravity.services.usage.UsageRuntime
 import com.yuzhiqiang.antigravity.contracts.app.update.UpdateService
-import com.yuzhiqiang.antigravity.session.ui.presentation.SessionViewModel
+import com.yuzhiqiang.antigravity.ui.session.presentation.SessionViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.*
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
@@ -54,7 +54,7 @@ class DependencyGraphTest {
             val shell = app.koin.get<AppShellViewModel>()
             pages += shell
             assertSame(app.koin.get<com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService>(), shell.doctorService)
-            assertSame(app.koin.get<com.yuzhiqiang.antigravity.doctor.engine.DoctorEngine>(), shell.doctorService)
+            assertSame(app.koin.get<com.yuzhiqiang.antigravity.services.doctor.DoctorEngine>(), shell.doctorService)
             val usage = app.koin.get<UsageViewModel>()
             pages += usage
             assertSame(runtime.usageDelegate, usage.delegate)

@@ -59,7 +59,7 @@ class SettingsViewModelTest {
                 testScope,
                 DefaultUpdateService(
                     configStore = configStore,
-                    downloader = com.yuzhiqiang.antigravity.update.engine.AppUpdateDownloader,
+                    downloader = com.yuzhiqiang.antigravity.data.update.AppUpdateDownloader,
                     installer = com.yuzhiqiang.antigravity.studio.update.AppUpdateInstaller
                 )
             ),

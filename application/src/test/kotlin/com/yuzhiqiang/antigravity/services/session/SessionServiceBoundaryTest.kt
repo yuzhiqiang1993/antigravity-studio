@@ -4,11 +4,11 @@ import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.contracts.port.FakeConfigRepository
 import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
-import com.yuzhiqiang.antigravity.session.domain.model.SearchMatch
-import com.yuzhiqiang.antigravity.session.domain.model.SessionDetail
-import com.yuzhiqiang.antigravity.session.domain.model.SessionMessage
-import com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType
-import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
+import com.yuzhiqiang.antigravity.domain.model.session.SearchMatch
+import com.yuzhiqiang.antigravity.domain.model.session.SessionDetail
+import com.yuzhiqiang.antigravity.domain.model.session.SessionMessage
+import com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType
+import com.yuzhiqiang.antigravity.domain.model.session.SessionSummary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking

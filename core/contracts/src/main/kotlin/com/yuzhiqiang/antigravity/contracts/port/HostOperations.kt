@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.contracts.port
 
-import com.yuzhiqiang.antigravity.host.model.*
+import com.yuzhiqiang.antigravity.domain.model.host.*
 import kotlinx.coroutines.flow.StateFlow
 
 /** Platform operations. Application policy and UI presentation belong to callers. */

@@ -1,11 +1,11 @@
 package com.yuzhiqiang.antigravity.proxy.adapters
 
 import com.yuzhiqiang.antigravity.domain.model.Provider
-import com.yuzhiqiang.antigravity.proxy.model.NeutralChatRequest
-import com.yuzhiqiang.antigravity.proxy.model.NeutralContent
-import com.yuzhiqiang.antigravity.proxy.model.NeutralRole
-import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
-import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralChatRequest
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralContent
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralRole
+import com.yuzhiqiang.antigravity.domain.model.proxy.ObservedChunk
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
 import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType

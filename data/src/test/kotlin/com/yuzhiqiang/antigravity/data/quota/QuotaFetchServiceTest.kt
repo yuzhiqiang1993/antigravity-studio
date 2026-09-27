@@ -69,5 +69,23 @@ class QuotaFetchServiceTest {
         job.join()
         assertTrue(job.isCancelled)
     }
+
+    @Test
+    fun testFormatRawErrorResponse() {
+        val service = QuotaFetchService()
+        val compactJson = """{"error":{"code":403,"message":"Verify your account to continue.","status":"PERMISSION_DENIED","details":[{"reason":"VALIDATION_REQUIRED"}]}}"""
+        val formatted = service.formatRawErrorResponse(compactJson)
+        assertTrue(formatted.contains("\n"))
+        assertTrue(formatted.contains("\"code\": 403"))
+        assertTrue(formatted.contains("\"message\": \"Verify your account to continue.\""))
+        assertTrue(formatted.contains("\"reason\": \"VALIDATION_REQUIRED\""))
+        assertFalse(formatted.contains("Google 提示需安全验证"))
+
+        val plainText = "Custom upstream 403 forbidden error text"
+        assertEquals(plainText, service.formatRawErrorResponse(plainText))
+
+        assertEquals("HTTP 403 Forbidden", service.formatRawErrorResponse(""))
+        assertEquals("HTTP 403 Forbidden", service.formatRawErrorResponse("   "))
+    }
 }
 

@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.proxy.server
 
-import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
-import com.yuzhiqiang.antigravity.proxy.model.normalizedNeutralUsage
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralUsage
+import com.yuzhiqiang.antigravity.domain.model.proxy.normalizedNeutralUsage
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement

@@ -452,42 +452,12 @@ object SystemCredentialInjector : SystemCredentialOperations {
         command: List<String>,
         standardInput: ByteArray? = null
     ): ProcessExecutionResult {
-        val process = ProcessBuilder(command).redirectErrorStream(true).start()
-        val output = ByteArrayOutputStream()
-        var outputError: Throwable? = null
-        val reader = thread(name = "system-credential-output", isDaemon = true) {
-            try {
-                process.inputStream.use { input -> input.copyTo(output) }
-            } catch (error: Throwable) {
-                outputError = error
-            }
-        }
-
-        try {
-            process.outputStream.use { stream ->
-                if (standardInput != null) {
-                    stream.write(standardInput)
-                    stream.flush()
-                }
-            }
-            val exited = process.waitFor(COMMAND_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
-            if (!exited) {
-                process.destroy()
-                if (!process.waitFor(250L, TimeUnit.MILLISECONDS)) {
-                    process.destroyForcibly()
-                    process.waitFor(1_000L, TimeUnit.MILLISECONDS)
-                }
-                error("系统凭据命令执行超时")
-            }
-            reader.join(1_000L)
-            check(!reader.isAlive) { "系统凭据命令输出读取超时" }
-            outputError?.let { throw IllegalStateException("系统凭据命令输出读取失败", it) }
-            return ProcessExecutionResult(process.exitValue(), output.toByteArray())
-        } finally {
-            if (process.isAlive) {
-                process.destroyForcibly()
-            }
-        }
+        val result = com.yuzhiqiang.antigravity.core.platform.ProcessCommand.runWithInput(
+            command = command,
+            standardInput = standardInput,
+            timeoutMillis = COMMAND_TIMEOUT_MILLIS
+        )
+        return ProcessExecutionResult(result.exitCode, result.output)
     }
 
     private fun ByteArray.removeSingleLineEnding(): ByteArray {

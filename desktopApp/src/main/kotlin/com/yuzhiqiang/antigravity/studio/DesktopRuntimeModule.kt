@@ -11,7 +11,7 @@ import com.yuzhiqiang.antigravity.ui.presentation.ModelViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.SettingsViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.UpdateViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.UsageViewModel
-import com.yuzhiqiang.antigravity.session.ui.presentation.SessionViewModel
+import com.yuzhiqiang.antigravity.ui.session.presentation.SessionViewModel
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 

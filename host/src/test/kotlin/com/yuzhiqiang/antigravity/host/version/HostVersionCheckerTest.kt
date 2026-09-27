@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.host.version
 
-import com.yuzhiqiang.antigravity.update.model.SemVer
+import com.yuzhiqiang.antigravity.domain.model.update.SemVer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking

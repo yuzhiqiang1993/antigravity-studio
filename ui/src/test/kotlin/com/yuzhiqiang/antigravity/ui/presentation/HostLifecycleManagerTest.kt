@@ -1,10 +1,10 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
-import com.yuzhiqiang.antigravity.host.model.ClientConfigurationState
-import com.yuzhiqiang.antigravity.host.model.ClientIntegrationState
-import com.yuzhiqiang.antigravity.host.model.HostDetailedStatus
-import com.yuzhiqiang.antigravity.host.model.HostType
-import com.yuzhiqiang.antigravity.host.model.HostProcessResult
+import com.yuzhiqiang.antigravity.domain.model.host.ClientConfigurationState
+import com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState
+import com.yuzhiqiang.antigravity.domain.model.host.HostDetailedStatus
+import com.yuzhiqiang.antigravity.domain.model.host.HostType
+import com.yuzhiqiang.antigravity.domain.model.host.HostProcessResult
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow

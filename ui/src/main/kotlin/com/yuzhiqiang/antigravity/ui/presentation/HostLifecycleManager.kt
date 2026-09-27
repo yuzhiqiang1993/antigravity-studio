@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
-import com.yuzhiqiang.antigravity.host.model.HostDetailedStatus
-import com.yuzhiqiang.antigravity.host.model.HostProcessResult
+import com.yuzhiqiang.antigravity.domain.model.host.HostDetailedStatus
+import com.yuzhiqiang.antigravity.domain.model.host.HostProcessResult
 import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind

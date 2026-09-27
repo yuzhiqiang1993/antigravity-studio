@@ -1,14 +1,14 @@
 package com.yuzhiqiang.antigravity.proxy.adapters
 
 import com.yuzhiqiang.antigravity.domain.model.ReasoningMappingSupport
-import com.yuzhiqiang.antigravity.proxy.model.NeutralChatRequest
-import com.yuzhiqiang.antigravity.proxy.model.NeutralContent
-import com.yuzhiqiang.antigravity.proxy.model.NeutralMessage
-import com.yuzhiqiang.antigravity.proxy.model.NeutralRole
-import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
-import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
-import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
-import com.yuzhiqiang.antigravity.proxy.model.normalizedNeutralUsage
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralChatRequest
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralContent
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralMessage
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralRole
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
+import com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralUsage
+import com.yuzhiqiang.antigravity.domain.model.proxy.normalizedNeutralUsage
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -33,7 +33,7 @@ internal object OpenAiChatCompletionsCodec {
     private val schemaCache = java.util.concurrent.ConcurrentHashMap<JsonElement, JsonObject>()
 
     fun buildRequestBody(request: NeutralChatRequest): Result<JsonObject> {
-        val tools = mutableListOf<Pair<com.yuzhiqiang.antigravity.proxy.model.NeutralToolDefinition, JsonObject>>()
+        val tools = mutableListOf<Pair<com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolDefinition, JsonObject>>()
         for (tool in request.tools) {
             val cached = schemaCache[tool.parametersJson]
             val normalized = if (cached != null) {

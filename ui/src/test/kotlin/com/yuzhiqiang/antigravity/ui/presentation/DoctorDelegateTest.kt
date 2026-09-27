@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
-import com.yuzhiqiang.antigravity.doctor.model.*
+import com.yuzhiqiang.antigravity.domain.model.doctor.*
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow

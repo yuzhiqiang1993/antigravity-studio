@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.services.host
 
 import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
-import com.yuzhiqiang.antigravity.host.model.HostEvent
+import com.yuzhiqiang.antigravity.domain.model.host.HostEvent
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow

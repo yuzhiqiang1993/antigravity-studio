@@ -37,8 +37,8 @@ import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.logging.AppLog
-import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
-import com.yuzhiqiang.antigravity.session.domain.model.displayName
+import com.yuzhiqiang.antigravity.domain.model.session.SessionSummary
+import com.yuzhiqiang.antigravity.domain.model.session.displayName
 import com.yuzhiqiang.antigravity.ui.animation.StudioCircularGauge
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.presentation.PoolFamilyQuotaSummary

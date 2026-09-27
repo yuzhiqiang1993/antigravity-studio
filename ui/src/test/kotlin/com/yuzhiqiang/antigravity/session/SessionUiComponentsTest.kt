@@ -1,11 +1,11 @@
 package com.yuzhiqiang.antigravity.session
 
-import com.yuzhiqiang.antigravity.session.domain.model.*
+import com.yuzhiqiang.antigravity.domain.model.session.*
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
-import com.yuzhiqiang.antigravity.session.ui.components.cleanDisplayTitle
-import com.yuzhiqiang.antigravity.session.ui.components.formatBytes
-import com.yuzhiqiang.antigravity.session.ui.components.formatDisplayPath
-import com.yuzhiqiang.antigravity.session.ui.components.formatDuration
+import com.yuzhiqiang.antigravity.ui.session.components.cleanDisplayTitle
+import com.yuzhiqiang.antigravity.ui.session.components.formatBytes
+import com.yuzhiqiang.antigravity.ui.session.components.formatDisplayPath
+import com.yuzhiqiang.antigravity.ui.session.components.formatDuration
 import kotlin.test.*
 
 class SessionUiComponentsTest {

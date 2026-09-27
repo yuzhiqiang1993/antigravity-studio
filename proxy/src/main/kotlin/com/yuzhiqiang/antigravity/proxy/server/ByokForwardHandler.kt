@@ -8,10 +8,10 @@ import com.yuzhiqiang.antigravity.proxy.activity.ContextCompressionDetector
 import com.yuzhiqiang.antigravity.proxy.adapters.AdapterFactory
 import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
 import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
-import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
-import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
-import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
-import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
+import com.yuzhiqiang.antigravity.domain.model.proxy.ObservedChunk
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralUsage
+import com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource
 import com.yuzhiqiang.antigravity.proxy.routing.ResolvedRoute
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode

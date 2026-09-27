@@ -40,7 +40,7 @@ class ProviderSseReaderTest {
         }.getOrThrow())
         val chunks = OpenAiChatCompletionsCodec
             .parseChunk(event.data).getOrThrow()
-            .map { com.yuzhiqiang.antigravity.proxy.model.ObservedChunk(it, event.observedAtMs) }
+            .map { com.yuzhiqiang.antigravity.domain.model.proxy.ObservedChunk(it, event.observedAtMs) }
         kotlin.test.assertTrue(chunks.size >= 2)
         assertEquals(1, samples)
         assertEquals(setOf(123L), chunks.map { it.observedAtMs }.toSet())
@@ -72,8 +72,8 @@ class ProviderSseReaderTest {
         val channel = ByteReadChannel("data: {\"error\":{\"message\":\"overloaded\",\"type\":\"server_error\"}}\n\n")
         val event = requireNotNull(ProviderAdapter.readObservedSseDataEvent(channel) { 321L }.getOrThrow())
         val chunks = OpenAiChatCompletionsCodec.parseChunk(event.data).getOrThrow()
-            .map { com.yuzhiqiang.antigravity.proxy.model.ObservedChunk(it, event.observedAtMs) }
-        kotlin.test.assertTrue(chunks.any { it.chunk is com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk.Error })
+            .map { com.yuzhiqiang.antigravity.domain.model.proxy.ObservedChunk(it, event.observedAtMs) }
+        kotlin.test.assertTrue(chunks.any { it.chunk is com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk.Error })
         assertEquals(setOf(321L), chunks.map { it.observedAtMs }.toSet())
     }
 }

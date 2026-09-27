@@ -1,12 +1,12 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.contracts.app.update.UpdateService
-import com.yuzhiqiang.antigravity.update.model.DownloadProgress
-import com.yuzhiqiang.antigravity.update.model.AppUpdateDownloadState
-import com.yuzhiqiang.antigravity.update.model.AppVersion
+import com.yuzhiqiang.antigravity.domain.model.update.DownloadProgress
+import com.yuzhiqiang.antigravity.domain.model.update.AppUpdateDownloadState
+import com.yuzhiqiang.antigravity.domain.model.update.AppVersion
 import com.yuzhiqiang.antigravity.ui.utils.currentPlatformAsset
-import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
-import com.yuzhiqiang.antigravity.update.model.UpdateState
+import com.yuzhiqiang.antigravity.domain.model.update.ReleaseInfo
+import com.yuzhiqiang.antigravity.domain.model.update.UpdateState
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -218,7 +218,7 @@ class UpdateDelegate(
         _downloadState.value = AppUpdateDownloadState.Idle
     }
 
-    fun installUpdate(artifact: com.yuzhiqiang.antigravity.update.model.DownloadedUpdateArtifact) {
+    fun installUpdate(artifact: com.yuzhiqiang.antigravity.domain.model.update.DownloadedUpdateArtifact) {
         scope.launch(ioDispatcher) {
             val result = service.install(artifact)
             result.onFailure { error ->

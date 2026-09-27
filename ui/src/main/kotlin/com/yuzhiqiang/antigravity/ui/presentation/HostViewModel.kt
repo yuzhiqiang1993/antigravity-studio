@@ -3,9 +3,10 @@ package com.yuzhiqiang.antigravity.ui.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
+import com.yuzhiqiang.antigravity.domain.model.ProxySummaryMetrics
 import com.yuzhiqiang.antigravity.contracts.app.host.HostService
 import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository
-import com.yuzhiqiang.antigravity.host.model.HostDetailedStatus
+import com.yuzhiqiang.antigravity.domain.model.host.HostDetailedStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch

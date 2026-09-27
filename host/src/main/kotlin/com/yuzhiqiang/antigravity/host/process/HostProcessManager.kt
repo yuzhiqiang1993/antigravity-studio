@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.host.process
 
+import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
 import kotlinx.coroutines.delay
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -426,61 +427,25 @@ object HostProcessManager {
         waitForExit: Boolean,
         workingDir: File? = null
     ): Boolean {
-        return try {
-            val processBuilder = ProcessBuilder(command)
-            processBuilder.redirectOutput(ProcessBuilder.Redirect.DISCARD)
-            processBuilder.redirectError(ProcessBuilder.Redirect.DISCARD)
-            if (workingDir != null && workingDir.isDirectory) {
-                processBuilder.directory(workingDir)
-            }
-            processBuilder.environment().remove("CLOUD_CODE_URL")
-            environment?.forEach { (key, value) -> processBuilder.environment()[key] = value }
-            val process = processBuilder.start()
-            val success = if (waitForExit) {
-                val exited = process.waitFor(COMMAND_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
-                if (!exited) {
-                    process.destroy()
-                    if (process.isAlive) {
-                        process.destroyForcibly()
-                    }
-                    false
-                } else {
-                    process.exitValue() == 0
-                }
-            } else {
-                val exited = process.waitFor(300, TimeUnit.MILLISECONDS)
-                !exited || process.exitValue() == 0
-            }
-            if (success) {
-                invalidateSnapshotCache()
-            }
-            success
-        } catch (_: Exception) {
-            false
+        val env = buildMap<String, String?> {
+            put("CLOUD_CODE_URL", null)
+            environment?.forEach { (key, value) -> put(key, value) }
         }
+        val success = ProcessCommand.launchProcess(
+            command = command,
+            environment = env,
+            workingDir = workingDir,
+            waitForExit = waitForExit,
+            timeoutMillis = COMMAND_TIMEOUT_MILLIS
+        )
+        if (success) {
+            invalidateSnapshotCache()
+        }
+        return success
     }
 
     private fun runCommand(vararg command: String): Boolean {
-        var process: Process? = null
-        return try {
-            val processBuilder = ProcessBuilder(*command)
-            processBuilder.redirectOutput(ProcessBuilder.Redirect.DISCARD)
-            processBuilder.redirectError(ProcessBuilder.Redirect.DISCARD)
-            process = processBuilder.start()
-            val completed = process.waitFor(COMMAND_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
-            if (!completed) {
-                process.destroy()
-                if (process.isAlive) {
-                    process.destroyForcibly()
-                }
-                false
-            } else {
-                process.exitValue() == 0
-            }
-        } catch (_: Exception) {
-            process?.destroyForcibly()
-            false
-        }
+        return ProcessCommand.runCommand(*command, timeoutSeconds = 5).isSuccess
     }
 
     private data class ProcessSnapshot(

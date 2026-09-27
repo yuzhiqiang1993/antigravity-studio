@@ -25,7 +25,7 @@ import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.statusColors
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.contracts.app.host.HostService
-import com.yuzhiqiang.antigravity.host.model.HostPathCandidate
+import com.yuzhiqiang.antigravity.domain.model.host.HostPathCandidate
 
 /**
  * 自定义宿主安装路径配置对话框。

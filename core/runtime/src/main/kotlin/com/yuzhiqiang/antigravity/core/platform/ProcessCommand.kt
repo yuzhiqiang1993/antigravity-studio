@@ -115,6 +115,119 @@ object ProcessCommand {
         }
     }
 
+    /**
+     * 启动外部宿主或命令进程（默认丢弃标准输出与错误流，避免管道阻塞）。
+     *
+     * @param command 命令及参数列表
+     * @param environment 环境变量覆盖（值为 null 表示从子进程环境中移除该键）
+     * @param workingDir 工作目录
+     * @param waitForExit true 表示等待进程退出并校验 exitCode == 0；false 表示等待 300ms 校验进程未异常秒退
+     * @param timeoutMillis 当 waitForExit 为 true 时的最大等待毫秒数
+     */
+    fun launchProcess(
+        command: List<String>,
+        environment: Map<String, String?> = emptyMap(),
+        workingDir: java.io.File? = null,
+        waitForExit: Boolean = false,
+        timeoutMillis: Long = 5_000L
+    ): Boolean {
+        var process: Process? = null
+        return try {
+            val processBuilder = ProcessBuilder(command)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+            if (workingDir != null && workingDir.isDirectory) {
+                processBuilder.directory(workingDir)
+            }
+            val env = processBuilder.environment()
+            environment.forEach { (key, value) ->
+                if (value == null) {
+                    env.remove(key)
+                } else {
+                    env[key] = value
+                }
+            }
+            val p = processBuilder.start()
+            process = p
+            try {
+                p.outputStream.close()
+            } catch (_: Exception) {
+            }
+            if (waitForExit) {
+                val exited = p.waitFor(timeoutMillis, TimeUnit.MILLISECONDS)
+                if (!exited) {
+                    p.destroy()
+                    if (p.isAlive) {
+                        p.destroyForcibly()
+                    }
+                    false
+                } else {
+                    p.exitValue() == 0
+                }
+            } else {
+                val exited = p.waitFor(300L, TimeUnit.MILLISECONDS)
+                !exited || p.exitValue() == 0
+            }
+        } catch (e: Exception) {
+            if (waitForExit && process?.isAlive == true) {
+                process.destroyForcibly()
+            }
+            AppLog.w(TAG) { "启动进程失败: ${command.joinToString(" ")} -> ${e.message}" }
+            false
+        }
+    }
+
+    /**
+     * 执行需要标准输入字节流并采集原始字节输出的命令（合并 stderr，带异步排空与超时强杀）。
+     */
+    fun runWithInput(
+        command: List<String>,
+        standardInput: ByteArray? = null,
+        timeoutMillis: Long = 5_000L
+    ): BinaryCommandResult {
+        val process = ProcessBuilder(command).redirectErrorStream(true).start()
+        val output = java.io.ByteArrayOutputStream()
+        var outputError: Throwable? = null
+        val reader = kotlin.concurrent.thread(name = "process-command-output", isDaemon = true) {
+            try {
+                process.inputStream.use { input -> input.copyTo(output) }
+            } catch (error: Throwable) {
+                outputError = error
+            }
+        }
+
+        try {
+            process.outputStream.use { stream ->
+                if (standardInput != null) {
+                    stream.write(standardInput)
+                    stream.flush()
+                }
+            }
+            val exited = process.waitFor(timeoutMillis, TimeUnit.MILLISECONDS)
+            if (!exited) {
+                process.destroy()
+                if (!process.waitFor(250L, TimeUnit.MILLISECONDS)) {
+                    process.destroyForcibly()
+                    process.waitFor(1_000L, TimeUnit.MILLISECONDS)
+                }
+                error("系统凭据命令执行超时")
+            }
+            reader.join(1_000L)
+            check(!reader.isAlive) { "系统凭据命令输出读取超时" }
+            outputError?.let { throw IllegalStateException("系统凭据命令输出读取失败", it) }
+            return BinaryCommandResult(process.exitValue(), output.toByteArray())
+        } finally {
+            if (process.isAlive) {
+                process.destroyForcibly()
+            }
+        }
+    }
+
+    data class BinaryCommandResult(
+        val exitCode: Int,
+        val output: ByteArray
+    )
+
     data class CommandResult(
         val exitCode: Int,
         val output: String = "",

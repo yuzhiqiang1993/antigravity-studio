@@ -162,7 +162,7 @@ object CliHostManager {
         proxyPort: Int,
         isProxyRunning: Boolean = false,
         customInstallation: String? = null
-    ): com.yuzhiqiang.antigravity.host.model.HostDetailedStatus {
+    ): com.yuzhiqiang.antigravity.domain.model.host.HostDetailedStatus {
         val installed = isInstalled(customInstallation)
         val version = if (installed) runCatching { detectVersion(customInstallation) }.getOrNull() else null
         val inspect = HostOwnershipStore.inspectLaunchIntegration(
@@ -170,18 +170,18 @@ object CliHostManager {
             proxyPort
         )
         val configState = when (inspect.state) {
-            com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.OFFICIAL -> com.yuzhiqiang.antigravity.host.model.ClientConfigurationState.NOT_ENABLED
-            com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.CONFLICT,
-            com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.UNAVAILABLE -> com.yuzhiqiang.antigravity.host.model.ClientConfigurationState.UNAVAILABLE
+            com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.OFFICIAL -> com.yuzhiqiang.antigravity.domain.model.host.ClientConfigurationState.NOT_ENABLED
+            com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.CONFLICT,
+            com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.UNAVAILABLE -> com.yuzhiqiang.antigravity.domain.model.host.ClientConfigurationState.UNAVAILABLE
             else -> when {
-                !inspect.endpointMatches -> com.yuzhiqiang.antigravity.host.model.ClientConfigurationState.NEEDS_UPDATE
-                !isProxyRunning -> com.yuzhiqiang.antigravity.host.model.ClientConfigurationState.SERVICE_STOPPED
-                else -> com.yuzhiqiang.antigravity.host.model.ClientConfigurationState.MATCHED
+                !inspect.endpointMatches -> com.yuzhiqiang.antigravity.domain.model.host.ClientConfigurationState.NEEDS_UPDATE
+                !isProxyRunning -> com.yuzhiqiang.antigravity.domain.model.host.ClientConfigurationState.SERVICE_STOPPED
+                else -> com.yuzhiqiang.antigravity.domain.model.host.ClientConfigurationState.MATCHED
             }
         }
         val target = "http://127.0.0.1:$proxyPort"
-        return com.yuzhiqiang.antigravity.host.model.HostDetailedStatus(
-            type = com.yuzhiqiang.antigravity.host.model.HostType.CLI,
+        return com.yuzhiqiang.antigravity.domain.model.host.HostDetailedStatus(
+            type = com.yuzhiqiang.antigravity.domain.model.host.HostType.CLI,
             isInstalled = installed,
             isRunning = false,
             integrationState = inspect.state,

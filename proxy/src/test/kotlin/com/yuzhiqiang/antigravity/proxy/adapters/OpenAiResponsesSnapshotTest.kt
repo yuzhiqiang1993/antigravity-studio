@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.proxy.adapters
 
-import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
-import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
+import com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

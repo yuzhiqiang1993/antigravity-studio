@@ -49,6 +49,12 @@ class QuotaFetchService(
         isLenient = true
     }
 
+    private val prettyJson = Json {
+        prettyPrint = true
+        isLenient = true
+        ignoreUnknownKeys = true
+    }
+
     /**
      * 直接通过官方 REST API 拉取账号实时配额与订阅层级数据
      */
@@ -143,6 +149,27 @@ class QuotaFetchService(
                     return Result.failure(IllegalStateException("HTTP 401 Unauthorized: Access Token 已失效"))
                 }
 
+                if (response.status == HttpStatusCode.Forbidden) {
+                    val responseText = response.bodyAsText()
+                    val rawErrorResponse = formatRawErrorResponse(responseText)
+                    return Result.success(
+                        AccountQuotaSnapshot(
+                            accountId = account.id,
+                            email = account.email,
+                            fetchedAt = System.currentTimeMillis(),
+                            tierName = tierName,
+                            tier = detectedTier,
+                            isPro = isPro,
+                            aiCredits = aiCredits,
+                            models = emptyList(),
+                            groups = emptyList(),
+                            isForbidden = true,
+                            isError = false,
+                            errorMessage = rawErrorResponse
+                        )
+                    )
+                }
+
                 val responseText = response.bodyAsText()
                 val root = json.parseToJsonElement(responseText) as? JsonObject
                 if (root != null) {
@@ -230,8 +257,8 @@ class QuotaFetchService(
 
                 if (response.status == HttpStatusCode.Forbidden) {
                     val responseText = response.bodyAsText()
-                    val forbiddenErrorMsg = parseForbiddenErrorMessage(responseText)
-                    // 403 Forbidden 权限不足/需安全验证，返回受限标记与详细错误
+                    val rawErrorResponse = formatRawErrorResponse(responseText)
+                    // 403 Forbidden 权限不足/需安全验证，返回受限标记与详细原始错误响应体
                     return Result.success(
                         AccountQuotaSnapshot(
                             accountId = account.id,
@@ -245,7 +272,7 @@ class QuotaFetchService(
                             groups = emptyList(),
                             isForbidden = true,
                             isError = false,
-                            errorMessage = forbiddenErrorMsg
+                            errorMessage = rawErrorResponse
                         )
                     )
                 }
@@ -276,6 +303,27 @@ class QuotaFetchService(
 
                 if (response.status == HttpStatusCode.Unauthorized) {
                     return Result.failure(IllegalStateException("HTTP 401 Unauthorized: Access Token 已失效"))
+                }
+
+                if (response.status == HttpStatusCode.Forbidden) {
+                    val responseText = response.bodyAsText()
+                    val rawErrorResponse = formatRawErrorResponse(responseText)
+                    return Result.success(
+                        AccountQuotaSnapshot(
+                            accountId = account.id,
+                            email = account.email,
+                            fetchedAt = System.currentTimeMillis(),
+                            tierName = tierName,
+                            tier = detectedTier,
+                            isPro = isPro,
+                            aiCredits = aiCredits,
+                            models = emptyList(),
+                            groups = quotaGroups,
+                            isForbidden = true,
+                            isError = false,
+                            errorMessage = rawErrorResponse
+                        )
+                    )
                 }
 
                 val responseText = response.bodyAsText()
@@ -478,42 +526,14 @@ class QuotaFetchService(
         }
     }
 
-    private fun parseForbiddenErrorMessage(responseText: String): String {
+    internal fun formatRawErrorResponse(responseText: String): String {
+        val trimmed = responseText.trim()
+        if (trimmed.isEmpty()) return "HTTP 403 Forbidden"
         return try {
-            val root = json.parseToJsonElement(responseText) as? JsonObject ?: return "Google API 接口返回 403 Forbidden"
-            val errorObj = root["error"] as? JsonObject ?: root
-            val message = errorObj["message"]?.jsonPrimitive?.contentOrNull
-            val details = errorObj["details"] as? JsonArray
-            var errorReason: String? = null
-            var validationMsg: String? = null
-
-            if (details != null) {
-                for (detail in details) {
-                    val detailObj = detail as? JsonObject ?: continue
-                    val reason = detailObj["reason"]?.jsonPrimitive?.contentOrNull
-                    if (!reason.isNullOrBlank()) {
-                        errorReason = reason
-                    }
-                    val metadata = detailObj["metadata"] as? JsonObject
-                    val valMsg = metadata?.get("validation_error_message")?.jsonPrimitive?.contentOrNull
-                    if (!valMsg.isNullOrBlank()) {
-                        validationMsg = valMsg
-                    }
-                }
-            }
-
-            when {
-                errorReason == "VALIDATION_REQUIRED" || message?.contains("Verify your account", ignoreCase = true) == true ->
-                    "Google 提示需安全验证 (VALIDATION_REQUIRED): ${validationMsg ?: message ?: "Verify your account to continue."}"
-                !errorReason.isNullOrBlank() && !message.isNullOrBlank() ->
-                    "HTTP 403 Forbidden ($errorReason): $message"
-                !message.isNullOrBlank() ->
-                    "HTTP 403 Forbidden: $message"
-                else ->
-                    "HTTP 403 Forbidden: Google API 访问受限"
-            }
+            val element = json.parseToJsonElement(trimmed)
+            prettyJson.encodeToString(JsonElement.serializer(), element)
         } catch (_: Exception) {
-            "HTTP 403 Forbidden: Google API 访问受限"
+            trimmed
         }
     }
 }

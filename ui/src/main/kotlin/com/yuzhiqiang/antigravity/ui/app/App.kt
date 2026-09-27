@@ -25,7 +25,7 @@ import com.yuzhiqiang.antigravity.ui.dialogs.ConfirmDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.CustomHostPathDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.DoctorDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.UpdateDialog
-import com.yuzhiqiang.antigravity.update.model.AppVersion
+import com.yuzhiqiang.antigravity.domain.model.update.AppVersion
 import com.yuzhiqiang.antigravity.ui.presentation.AppShellViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.presentation.NavTab
@@ -35,7 +35,7 @@ import com.yuzhiqiang.antigravity.ui.screens.ModelsScreen
 import com.yuzhiqiang.antigravity.ui.screens.OverviewScreen
 import com.yuzhiqiang.antigravity.ui.screens.SettingsScreen
 import com.yuzhiqiang.antigravity.ui.screens.UsageScreen
-import com.yuzhiqiang.antigravity.session.ui.screens.SessionScreen
+import com.yuzhiqiang.antigravity.ui.session.screens.SessionScreen
 
 import com.yuzhiqiang.antigravity.ui.theme.AntigravityTheme
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens

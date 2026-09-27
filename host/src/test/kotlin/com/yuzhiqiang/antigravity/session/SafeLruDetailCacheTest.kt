@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.session
 
-import com.yuzhiqiang.antigravity.session.data.cache.SafeLruDetailCache
-import com.yuzhiqiang.antigravity.session.domain.model.*
+import com.yuzhiqiang.antigravity.host.session.cache.SafeLruDetailCache
+import com.yuzhiqiang.antigravity.domain.model.session.*
 import kotlinx.coroutines.*
 import kotlin.test.*
 

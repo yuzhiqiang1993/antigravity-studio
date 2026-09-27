@@ -1,9 +1,9 @@
 package com.yuzhiqiang.antigravity.session
 
 import com.yuzhiqiang.antigravity.core.protobuf.ProtobufLite
-import com.yuzhiqiang.antigravity.session.data.source.IdeSessionStorageHelper
-import com.yuzhiqiang.antigravity.session.domain.model.MessageRole
-import com.yuzhiqiang.antigravity.session.domain.model.StepType
+import com.yuzhiqiang.antigravity.host.session.source.IdeSessionStorageHelper
+import com.yuzhiqiang.antigravity.domain.model.session.MessageRole
+import com.yuzhiqiang.antigravity.domain.model.session.StepType
 import java.io.File
 import java.sql.DriverManager
 import kotlin.test.*

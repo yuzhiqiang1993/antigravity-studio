@@ -3,9 +3,9 @@ package com.yuzhiqiang.antigravity.proxy.adapters
 import com.yuzhiqiang.antigravity.domain.model.ModelModality
 import com.yuzhiqiang.antigravity.domain.model.Provider
 import com.yuzhiqiang.antigravity.domain.model.ProviderProtocol
-import com.yuzhiqiang.antigravity.proxy.model.NeutralChatRequest
-import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
-import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralChatRequest
+import com.yuzhiqiang.antigravity.domain.model.proxy.ObservedChunk
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.preparePost

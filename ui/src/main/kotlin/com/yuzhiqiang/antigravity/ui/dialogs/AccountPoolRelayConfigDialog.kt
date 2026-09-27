@@ -18,7 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Computer
-import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.automirrored.outlined.AltRoute
@@ -406,7 +406,7 @@ internal fun AccountPoolRelayPanel(
                                                 .padding(horizontal = 4.dp, vertical = 1.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Outlined.HelpOutline,
+                                                imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
                                                 contentDescription = s.relayDialogSelectionHelpTitle,
                                                 modifier = Modifier.size(12.5.dp),
                                                 tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)

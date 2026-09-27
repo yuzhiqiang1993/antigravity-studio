@@ -1,10 +1,10 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
-import com.yuzhiqiang.antigravity.host.model.ClientConfigurationState
-import com.yuzhiqiang.antigravity.host.model.ClientIntegrationState
-import com.yuzhiqiang.antigravity.host.model.HostDetailedStatus
-import com.yuzhiqiang.antigravity.host.model.HostType
-import com.yuzhiqiang.antigravity.host.model.HostProcessAction
+import com.yuzhiqiang.antigravity.domain.model.host.ClientConfigurationState
+import com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState
+import com.yuzhiqiang.antigravity.domain.model.host.HostDetailedStatus
+import com.yuzhiqiang.antigravity.domain.model.host.HostType
+import com.yuzhiqiang.antigravity.domain.model.host.HostProcessAction
 import com.yuzhiqiang.antigravity.contracts.app.host.HostService
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind

@@ -36,8 +36,8 @@ import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.components.BrandMark
 import com.yuzhiqiang.antigravity.ui.components.StudioCard
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
-import com.yuzhiqiang.antigravity.update.model.AppVersion
-import com.yuzhiqiang.antigravity.update.model.UpdateState
+import com.yuzhiqiang.antigravity.domain.model.update.AppVersion
+import com.yuzhiqiang.antigravity.domain.model.update.UpdateState
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep

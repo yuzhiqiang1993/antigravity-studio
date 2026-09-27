@@ -332,7 +332,7 @@ internal object AppHostShimManager {
 
             if (!binDir.canWrite() && isMac) {
                 lastPermissionFailure = HostPermissionDeniedException(
-                    hostType = com.yuzhiqiang.antigravity.host.model.HostType.APP,
+                    hostType = com.yuzhiqiang.antigravity.domain.model.host.HostType.APP,
                     targetPath = files.languageServer.absolutePath,
                     isMacAppBundle = true
                 )
@@ -368,7 +368,7 @@ internal object AppHostShimManager {
                     AppLog.e("Host/App") { "备份 language_server 失败：${lsFile.absolutePath}" }
                     if (!binDir.canWrite()) {
                         lastPermissionFailure = HostPermissionDeniedException(
-                            hostType = com.yuzhiqiang.antigravity.host.model.HostType.APP,
+                            hostType = com.yuzhiqiang.antigravity.domain.model.host.HostType.APP,
                             targetPath = lsFile.absolutePath,
                             isMacAppBundle = isMac
                         )
@@ -394,7 +394,7 @@ internal object AppHostShimManager {
                     val ex = writeEndpointResult.exceptionOrNull()
                     if (isPermissionException(ex)) {
                         lastPermissionFailure = HostPermissionDeniedException(
-                            hostType = com.yuzhiqiang.antigravity.host.model.HostType.APP,
+                            hostType = com.yuzhiqiang.antigravity.domain.model.host.HostType.APP,
                             targetPath = files.endpointConfig.absolutePath,
                             isMacAppBundle = false,
                             cause = ex
@@ -424,7 +424,7 @@ internal object AppHostShimManager {
                     val ex = writeResult.exceptionOrNull()
                     if (isPermissionException(ex) || !binDir.canWrite()) {
                         lastPermissionFailure = HostPermissionDeniedException(
-                            hostType = com.yuzhiqiang.antigravity.host.model.HostType.APP,
+                            hostType = com.yuzhiqiang.antigravity.domain.model.host.HostType.APP,
                             targetPath = lsFile.absolutePath,
                             isMacAppBundle = true,
                             cause = ex

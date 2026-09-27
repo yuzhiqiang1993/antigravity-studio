@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.host.ipc
 
-import com.yuzhiqiang.antigravity.host.model.HostType
+import com.yuzhiqiang.antigravity.domain.model.host.HostType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

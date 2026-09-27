@@ -24,8 +24,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuzhiqiang.antigravity.doctor.model.DoctorCheckStatus
-import com.yuzhiqiang.antigravity.doctor.model.DoctorReport
+import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorCheckStatus
+import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorReport
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import java.text.SimpleDateFormat
 import java.util.Date

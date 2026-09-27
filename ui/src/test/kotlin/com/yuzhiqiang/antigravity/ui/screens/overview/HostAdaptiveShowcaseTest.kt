@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens.overview
 
-import com.yuzhiqiang.antigravity.host.model.HostType
+import com.yuzhiqiang.antigravity.domain.model.host.HostType
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
 import kotlin.test.Test
 import kotlin.test.assertEquals

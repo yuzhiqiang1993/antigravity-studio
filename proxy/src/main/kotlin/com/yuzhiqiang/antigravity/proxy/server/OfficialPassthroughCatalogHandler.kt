@@ -7,8 +7,8 @@ import com.yuzhiqiang.antigravity.domain.service.resolveActivityIdentity
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
 import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
-import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
-import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
+import com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource
 import io.ktor.client.request.preparePost
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode

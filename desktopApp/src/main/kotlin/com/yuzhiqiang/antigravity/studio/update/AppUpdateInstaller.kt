@@ -2,8 +2,8 @@ package com.yuzhiqiang.antigravity.studio.update
 
 import com.yuzhiqiang.antigravity.contracts.port.UpdateInstallerPort
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
-import com.yuzhiqiang.antigravity.update.engine.UpdateArtifactVerifier
-import com.yuzhiqiang.antigravity.update.model.DownloadedUpdateArtifact
+import com.yuzhiqiang.antigravity.data.update.UpdateArtifactVerifier
+import com.yuzhiqiang.antigravity.domain.model.update.DownloadedUpdateArtifact
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

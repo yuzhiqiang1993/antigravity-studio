@@ -31,10 +31,10 @@ import antigravity_studio.shared.generated.resources.Res
 import antigravity_studio.shared.generated.resources.ic_logo_transparent
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
-import com.yuzhiqiang.antigravity.update.model.AppUpdateDownloadState
+import com.yuzhiqiang.antigravity.domain.model.update.AppUpdateDownloadState
 import com.yuzhiqiang.antigravity.ui.utils.currentPlatformAsset
-import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
-import com.yuzhiqiang.antigravity.update.model.DownloadedUpdateArtifact
+import com.yuzhiqiang.antigravity.domain.model.update.ReleaseInfo
+import com.yuzhiqiang.antigravity.domain.model.update.DownloadedUpdateArtifact
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
 import com.yuzhiqiang.antigravity.ui.components.StudioMarkdownViewer
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
@@ -64,7 +64,7 @@ fun UpdateDialog(
 
     var hasLaunchedInstaller by remember { mutableStateOf(false) }
     val parsedChangelog = remember(release.body) {
-        com.yuzhiqiang.antigravity.update.model.UpdateChangelogParser.parse(release.body)
+        com.yuzhiqiang.antigravity.domain.model.update.UpdateChangelogParser.parse(release.body)
     }
     var selectedLangTab by remember {
         mutableStateOf(if (s === com.yuzhiqiang.antigravity.i18n.StringsZh) "zh" else "en")

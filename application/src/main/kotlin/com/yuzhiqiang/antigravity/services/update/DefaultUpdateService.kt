@@ -4,10 +4,10 @@ import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.contracts.app.update.UpdateService
 import com.yuzhiqiang.antigravity.contracts.port.UpdateDownloaderPort
 import com.yuzhiqiang.antigravity.contracts.port.UpdateInstallerPort
-import com.yuzhiqiang.antigravity.update.model.DownloadProgress
-import com.yuzhiqiang.antigravity.update.model.DownloadedUpdateArtifact
-import com.yuzhiqiang.antigravity.update.model.ReleaseAsset
-import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
+import com.yuzhiqiang.antigravity.domain.model.update.DownloadProgress
+import com.yuzhiqiang.antigravity.domain.model.update.DownloadedUpdateArtifact
+import com.yuzhiqiang.antigravity.domain.model.update.ReleaseAsset
+import com.yuzhiqiang.antigravity.domain.model.update.ReleaseInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext

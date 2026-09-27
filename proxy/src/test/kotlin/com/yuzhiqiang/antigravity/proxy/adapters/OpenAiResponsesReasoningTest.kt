@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.proxy.adapters
 
 import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
-import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -150,19 +150,19 @@ class OpenAiResponsesReasoningTest {
 
     @Test
     fun buildRequestBodyIncludesThinkingAsReasoningItem() {
-        val request = com.yuzhiqiang.antigravity.proxy.model.NeutralChatRequest(
+        val request = com.yuzhiqiang.antigravity.domain.model.proxy.NeutralChatRequest(
             originalModelId = "deepseek-flash",
             targetUpstreamModelId = "deepseek-flash",
             messages = listOf(
-                com.yuzhiqiang.antigravity.proxy.model.NeutralMessage(
-                    role = com.yuzhiqiang.antigravity.proxy.model.NeutralRole.USER,
-                    contents = listOf(com.yuzhiqiang.antigravity.proxy.model.NeutralContent.Text("9.8 和 9.11 哪个大？"))
+                com.yuzhiqiang.antigravity.domain.model.proxy.NeutralMessage(
+                    role = com.yuzhiqiang.antigravity.domain.model.proxy.NeutralRole.USER,
+                    contents = listOf(com.yuzhiqiang.antigravity.domain.model.proxy.NeutralContent.Text("9.8 和 9.11 哪个大？"))
                 ),
-                com.yuzhiqiang.antigravity.proxy.model.NeutralMessage(
-                    role = com.yuzhiqiang.antigravity.proxy.model.NeutralRole.ASSISTANT,
+                com.yuzhiqiang.antigravity.domain.model.proxy.NeutralMessage(
+                    role = com.yuzhiqiang.antigravity.domain.model.proxy.NeutralRole.ASSISTANT,
                     contents = listOf(
-                        com.yuzhiqiang.antigravity.proxy.model.NeutralContent.Thinking("先比较十分位，8大于1，所以9.8更大。"),
-                        com.yuzhiqiang.antigravity.proxy.model.NeutralContent.Text("9.8 比 9.11 大。")
+                        com.yuzhiqiang.antigravity.domain.model.proxy.NeutralContent.Thinking("先比较十分位，8大于1，所以9.8更大。"),
+                        com.yuzhiqiang.antigravity.domain.model.proxy.NeutralContent.Text("9.8 比 9.11 大。")
                     )
                 )
             )

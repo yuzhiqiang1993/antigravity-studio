@@ -2,10 +2,10 @@ package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.contracts.app.update.UpdateService
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
-import com.yuzhiqiang.antigravity.update.model.DownloadProgress
-import com.yuzhiqiang.antigravity.update.model.DownloadedUpdateArtifact
-import com.yuzhiqiang.antigravity.update.model.ReleaseAsset
-import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
+import com.yuzhiqiang.antigravity.domain.model.update.DownloadProgress
+import com.yuzhiqiang.antigravity.domain.model.update.DownloadedUpdateArtifact
+import com.yuzhiqiang.antigravity.domain.model.update.ReleaseAsset
+import com.yuzhiqiang.antigravity.domain.model.update.ReleaseInfo
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 

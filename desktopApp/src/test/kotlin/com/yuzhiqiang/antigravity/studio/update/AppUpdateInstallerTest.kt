@@ -1,8 +1,8 @@
 package com.yuzhiqiang.antigravity.studio.update
 
-import com.yuzhiqiang.antigravity.update.engine.UpdateArtifactVerifier
-import com.yuzhiqiang.antigravity.update.model.DownloadedUpdateArtifact
-import com.yuzhiqiang.antigravity.update.model.UpdateManifest
+import com.yuzhiqiang.antigravity.data.update.UpdateArtifactVerifier
+import com.yuzhiqiang.antigravity.domain.model.update.DownloadedUpdateArtifact
+import com.yuzhiqiang.antigravity.domain.model.update.UpdateManifest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import java.io.File

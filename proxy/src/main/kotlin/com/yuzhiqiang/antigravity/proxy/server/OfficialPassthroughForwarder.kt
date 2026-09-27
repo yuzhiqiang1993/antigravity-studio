@@ -11,8 +11,8 @@ import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.activity.ContextCompressionDetector
 import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
 import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
-import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
-import com.yuzhiqiang.antigravity.proxy.model.StreamErrorSource
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
+import com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource
 import io.ktor.client.HttpClient
 import io.ktor.client.request.prepareRequest
 import io.ktor.http.ContentType
@@ -24,7 +24,7 @@ import io.ktor.server.request.queryString
 import io.ktor.server.response.respondTextWriter
 import kotlinx.coroutines.delay
 import com.yuzhiqiang.antigravity.logging.AppLog
-import com.yuzhiqiang.antigravity.proxy.model.RelayReason
+import com.yuzhiqiang.antigravity.domain.model.proxy.RelayReason
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 
 internal class OfficialPassthroughForwarder(

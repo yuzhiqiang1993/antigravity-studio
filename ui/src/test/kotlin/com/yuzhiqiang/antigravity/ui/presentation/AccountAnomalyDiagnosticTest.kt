@@ -43,7 +43,20 @@ class AccountAnomalyDiagnosticTest {
             email = account.email,
             isForbidden = true,
             isError = false,
-            errorMessage = "Google 提示需安全验证 (VALIDATION_REQUIRED): Verify your account to continue."
+            errorMessage = """
+                {
+                  "error": {
+                    "code": 403,
+                    "message": "Verify your account to continue.",
+                    "status": "PERMISSION_DENIED",
+                    "details": [
+                      {
+                        "reason": "VALIDATION_REQUIRED"
+                      }
+                    ]
+                  }
+                }
+            """.trimIndent()
         )
 
         val anomaly = resolveAccountAnomaly(account, snapshot, s)
@@ -69,7 +82,7 @@ class AccountAnomalyDiagnosticTest {
         val anomaly = resolveAccountAnomaly(account, snapshot, s)
         assertNotNull(anomaly)
         assertEquals("受限", anomaly.badgeLabel)
-        assertTrue(anomaly.rawError.contains("403 Forbidden"))
+        assertEquals("HTTP 403 Forbidden", anomaly.rawError)
         assertTrue(anomaly.suggestion.contains("Antigravity"))
     }
 
@@ -133,7 +146,20 @@ class AccountAnomalyDiagnosticTest {
             email = account.email,
             isForbidden = true,
             isError = false,
-            errorMessage = "Google 提示需安全验证 (VALIDATION_REQUIRED): Verify your account to continue."
+            errorMessage = """
+                {
+                  "error": {
+                    "code": 403,
+                    "message": "Verify your account to continue.",
+                    "status": "PERMISSION_DENIED",
+                    "details": [
+                      {
+                        "reason": "VALIDATION_REQUIRED"
+                      }
+                    ]
+                  }
+                }
+            """.trimIndent()
         )
 
         val anomaly = resolveAccountAnomaly(account, snapshot, enStrings)

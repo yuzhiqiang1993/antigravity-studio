@@ -2,7 +2,7 @@ package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.contracts.app.host.HostService
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
-import com.yuzhiqiang.antigravity.host.model.*
+import com.yuzhiqiang.antigravity.domain.model.host.*
 import kotlinx.coroutines.flow.MutableStateFlow
 
 class FakeHostService : HostService {

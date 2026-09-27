@@ -1,13 +1,13 @@
 package com.yuzhiqiang.antigravity.session
 
 import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
-import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
-import com.yuzhiqiang.antigravity.session.data.source.CliHistoryReader
-import com.yuzhiqiang.antigravity.session.data.source.SessionTitleGenerator
-import com.yuzhiqiang.antigravity.session.domain.model.WorkspacePathUtils
+import com.yuzhiqiang.antigravity.host.session.repository.SessionRepositoryImpl
+import com.yuzhiqiang.antigravity.host.session.source.CliHistoryReader
+import com.yuzhiqiang.antigravity.host.session.source.SessionTitleGenerator
+import com.yuzhiqiang.antigravity.domain.model.session.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector
-import com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType
-import com.yuzhiqiang.antigravity.session.domain.model.displayName
+import com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType
+import com.yuzhiqiang.antigravity.domain.model.session.displayName
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -109,11 +109,11 @@ class SessionRepositoryTest {
     @Test
     fun testSessionTitleGenerator() {
         val rawPrompt1 = "<USER_REQUEST>\n/boost 优化网络连接超时与断线重试策略\n详细描述...\n</USER_REQUEST>"
-        val cleaned1 = com.yuzhiqiang.antigravity.session.data.source.SessionTitleGenerator.cleanRawPrompt(rawPrompt1)
+        val cleaned1 = com.yuzhiqiang.antigravity.host.session.source.SessionTitleGenerator.cleanRawPrompt(rawPrompt1)
         assertEquals("优化网络连接超时与断线重试策略", cleaned1)
 
         val rawPrompt2 = "<USER_REQUEST>\n/teamwork-preview 仔细分析cockpit 插件中关于会话管理模块的代码和实现\n</USER_REQUEST>"
-        val cleaned2 = com.yuzhiqiang.antigravity.session.data.source.SessionTitleGenerator.cleanRawPrompt(rawPrompt2)
+        val cleaned2 = com.yuzhiqiang.antigravity.host.session.source.SessionTitleGenerator.cleanRawPrompt(rawPrompt2)
         assertEquals("仔细分析cockpit 插件中关于会话管理模块的代码和实现", cleaned2)
 
         // 验证 trivial words 识别
@@ -125,7 +125,7 @@ class SessionRepositoryTest {
             {"type":"USER_INPUT","content":"<USER_REQUEST>\n/boost 深度重构会话管理架构并对齐插件能力\n</USER_REQUEST>"}
             """.trimIndent()
         )
-        val extracted = com.yuzhiqiang.antigravity.session.data.source.SessionTitleGenerator.generateTitle(
+        val extracted = com.yuzhiqiang.antigravity.host.session.source.SessionTitleGenerator.generateTitle(
             transcriptFile = testFile,
             taskFile = null,
             cliHistoryFile = null,
@@ -401,7 +401,7 @@ class SessionRepositoryTest {
 
     @Test
     fun testSessionAiTitleServiceLocalSemanticRefinement() {
-        val aiService = com.yuzhiqiang.antigravity.session.domain.service.title.SessionAiTitleService()
+        val aiService = com.yuzhiqiang.antigravity.data.session.title.SessionAiTitleService()
 
         // 1. 验证长错误堆栈智能定位核心类名
         val errorContext = """
@@ -426,7 +426,7 @@ class SessionRepositoryTest {
 
     @Test
     fun testSessionAiTitleServiceLlmResponseParsing() {
-        val aiService = com.yuzhiqiang.antigravity.session.domain.service.title.SessionAiTitleService()
+        val aiService = com.yuzhiqiang.antigravity.data.session.title.SessionAiTitleService()
 
         // 1. 标准单 JSON 响应测试
         val standardJson = """
@@ -594,7 +594,7 @@ class SessionRepositoryTest {
         }
         assertTrue(testFile.length() > 128 * 1024L, "测试文件体积必须超过 128KB 触发双向探测")
 
-        val summary = com.yuzhiqiang.antigravity.session.data.source.TranscriptMetadataReader.readTranscript(testFile)
+        val summary = com.yuzhiqiang.antigravity.host.session.source.TranscriptMetadataReader.readTranscript(testFile)
         assertNotNull(summary)
         assertTrue(summary.title.contains("如何设计高并发网络连接池"), "标题必须从头部精准提取首条用户请求")
         val expectedLatestEpoch = java.time.Instant.parse("2026-08-05T18:30:00Z").toEpochMilli()
@@ -606,8 +606,8 @@ class SessionRepositoryTest {
     fun testConcurrentMetaUpdateConsistency() {
         kotlinx.coroutines.runBlocking {
             val ideDir = File(tempUserHome, ".gemini/antigravity-ide").apply { mkdirs() }
-            val ds = com.yuzhiqiang.antigravity.session.data.source.SessionDataSource(
-                sourceType = com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType.IDE,
+            val ds = com.yuzhiqiang.antigravity.host.session.source.SessionDataSource(
+                sourceType = com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType.IDE,
                 rootDir = ideDir
             )
             val sessionId = "concurrent-meta-test-id"
@@ -656,12 +656,12 @@ class SessionRepositoryTest {
             // 模拟将该会话标记为 VSCODE 来源（例如前端显示的 Plugin）
             val flowField = SessionRepositoryImpl::class.java.getDeclaredField("_sessionsFlow").apply { isAccessible = true }
             @Suppress("UNCHECKED_CAST")
-            val stateFlow = flowField.get(repository) as kotlinx.coroutines.flow.MutableStateFlow<List<com.yuzhiqiang.antigravity.session.domain.model.SessionSummary>>
-            stateFlow.value = stateFlow.value.map { it.copy(sourceType = com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType.VSCODE) }
+            val stateFlow = flowField.get(repository) as kotlinx.coroutines.flow.MutableStateFlow<List<com.yuzhiqiang.antigravity.domain.model.session.SessionSummary>>
+            stateFlow.value = stateFlow.value.map { it.copy(sourceType = com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType.VSCODE) }
 
             val session = repository.sessionsFlow.first().find { it.id == vsCodeSessionId }
             assertNotNull(session)
-            assertEquals(com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType.VSCODE, session.sourceType)
+            assertEquals(com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType.VSCODE, session.sourceType)
 
             // 1. 测试 VSCODE 来源重命名（不得抛出“未找到数据源”）
             val renameResult = repository.renameSession(vsCodeSessionId, "重命名后的 VS Code 会话")

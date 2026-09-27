@@ -1,10 +1,10 @@
 package com.yuzhiqiang.antigravity.session
 
 import com.yuzhiqiang.antigravity.core.protobuf.ProtobufLite
-import com.yuzhiqiang.antigravity.session.data.source.AgyHubSummariesDecoder
-import com.yuzhiqiang.antigravity.session.data.source.IdeSessionStorageHelper
-import com.yuzhiqiang.antigravity.session.data.source.TrajectorySummariesDecoder
-import com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService
+import com.yuzhiqiang.antigravity.host.session.source.AgyHubSummariesDecoder
+import com.yuzhiqiang.antigravity.host.session.source.IdeSessionStorageHelper
+import com.yuzhiqiang.antigravity.host.session.source.TrajectorySummariesDecoder
+import com.yuzhiqiang.antigravity.host.session.sync.SessionHostSyncService
 import java.io.File
 import java.sql.DriverManager
 import java.util.Base64

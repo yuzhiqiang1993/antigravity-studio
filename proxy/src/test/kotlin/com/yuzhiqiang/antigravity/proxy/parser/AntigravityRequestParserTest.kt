@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.parser
 
-import com.yuzhiqiang.antigravity.proxy.model.NeutralContent
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralContent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

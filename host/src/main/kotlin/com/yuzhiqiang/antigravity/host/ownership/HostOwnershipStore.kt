@@ -109,7 +109,7 @@ object HostOwnershipStore {
     )
 
     data class IntegrationInspectResult(
-        val state: com.yuzhiqiang.antigravity.host.model.ClientIntegrationState,
+        val state: com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState,
         val configuredEndpoint: String?,
         val endpointMatches: Boolean,
         val canDisable: Boolean
@@ -119,7 +119,7 @@ object HostOwnershipStore {
     fun inspectLaunchIntegration(owner: EnvironmentOwner, proxyPort: Int): IntegrationInspectResult {
         val endpoint = configuredLaunchEndpoint(owner).getOrElse {
             return IntegrationInspectResult(
-                com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.UNAVAILABLE,
+                com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.UNAVAILABLE,
                 null,
                 false,
                 false
@@ -127,9 +127,9 @@ object HostOwnershipStore {
         }
         val matches = endpoint != null && endpoint == localEndpoint(proxyPort)
         val state = when {
-            endpoint == null -> com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.OFFICIAL
-            matches -> com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.MANAGED
-            else -> com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.MISMATCH
+            endpoint == null -> com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.OFFICIAL
+            matches -> com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.MANAGED
+            else -> com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.MISMATCH
         }
         return IntegrationInspectResult(state, endpoint, matches, endpoint != null)
     }
@@ -183,14 +183,14 @@ object HostOwnershipStore {
         val target = localEndpoint(proxyPort)
         val content = readText(settingsFile).getOrNull()
             ?: return IntegrationInspectResult(
-                com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.OFFICIAL,
+                com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.OFFICIAL,
                 null,
                 false,
                 false
             )
         val endpoint = extractIdeEndpoint(content)
             ?: return IntegrationInspectResult(
-                com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.OFFICIAL,
+                com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.OFFICIAL,
                 null,
                 false,
                 false
@@ -200,9 +200,9 @@ object HostOwnershipStore {
         val isManaged = receipt?.managedEndpoint == endpoint &&
                 receipt.settingsPath == settingsFile.absoluteFile.normalize().path
         val state = when {
-            matches && isManaged -> com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.MANAGED
-            matches -> com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.EXTERNAL
-            else -> com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.MISMATCH
+            matches && isManaged -> com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.MANAGED
+            matches -> com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.EXTERNAL
+            else -> com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.MISMATCH
         }
         return IntegrationInspectResult(
             state = state,
@@ -219,9 +219,9 @@ object HostOwnershipStore {
         if (receipt != null) {
             val matches = receipt.managedEndpoint == target
             val state = if (matches) {
-                com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.MANAGED
+                com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.MANAGED
             } else {
-                com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.MISMATCH
+                com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.MISMATCH
             }
             return IntegrationInspectResult(
                 state = state,
@@ -237,9 +237,9 @@ object HostOwnershipStore {
                 if (legacyEndpoint != null) {
                     val matches = legacyEndpoint == target
                     val state = if (matches) {
-                        com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.EXTERNAL
+                        com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.EXTERNAL
                     } else {
-                        com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.MISMATCH
+                        com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.MISMATCH
                     }
                     return IntegrationInspectResult(
                         state = state,
@@ -251,7 +251,7 @@ object HostOwnershipStore {
             }
         }
         return IntegrationInspectResult(
-            com.yuzhiqiang.antigravity.host.model.ClientIntegrationState.OFFICIAL,
+            com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState.OFFICIAL,
             null,
             false,
             false

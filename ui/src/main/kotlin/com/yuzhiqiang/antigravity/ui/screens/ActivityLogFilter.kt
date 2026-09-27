@@ -1,6 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
-import com.yuzhiqiang.antigravity.core.util.toggle
+import com.yuzhiqiang.antigravity.domain.util.toggle
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.AgentActionClassifier
 import com.yuzhiqiang.antigravity.domain.model.AgentActionType

@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
-import com.yuzhiqiang.antigravity.doctor.model.*
+import com.yuzhiqiang.antigravity.domain.model.doctor.*
 
 class FakeDoctorService : DoctorService {
     var diagnosis: suspend () -> DoctorReport = { DoctorReport(emptyList(), DoctorCheckStatus.PASSED) }

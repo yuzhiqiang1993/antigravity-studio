@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.host.ownership
 
 import com.yuzhiqiang.antigravity.core.platform.AppDataPaths
-import com.yuzhiqiang.antigravity.host.model.ClientIntegrationState
+import com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState
 import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore.EnvironmentOwner.APP
 import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore.EnvironmentOwner.CLI
 import java.io.File

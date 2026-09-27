@@ -15,9 +15,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuzhiqiang.antigravity.doctor.model.DoctorCheckItem
-import com.yuzhiqiang.antigravity.doctor.model.DoctorCheckStatus
-import com.yuzhiqiang.antigravity.doctor.model.DoctorFixAction
+import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorCheckItem
+import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorCheckStatus
+import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorFixAction
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
 import com.yuzhiqiang.antigravity.ui.components.StatusBadge
 import com.yuzhiqiang.antigravity.ui.components.StudioTonalButton

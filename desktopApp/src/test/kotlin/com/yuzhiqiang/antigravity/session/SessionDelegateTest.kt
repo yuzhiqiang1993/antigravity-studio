@@ -1,10 +1,10 @@
 package com.yuzhiqiang.antigravity.session
 
 import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
-import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
-import com.yuzhiqiang.antigravity.session.domain.model.SessionSourceType
-import com.yuzhiqiang.antigravity.session.ui.presentation.SessionDelegate
-import com.yuzhiqiang.antigravity.session.ui.presentation.SessionIntent
+import com.yuzhiqiang.antigravity.host.session.repository.SessionRepositoryImpl
+import com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType
+import com.yuzhiqiang.antigravity.ui.session.presentation.SessionDelegate
+import com.yuzhiqiang.antigravity.ui.session.presentation.SessionIntent
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first

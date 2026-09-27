@@ -1,9 +1,9 @@
 package com.yuzhiqiang.antigravity.contracts.app.session
 
-import com.yuzhiqiang.antigravity.session.domain.model.SearchMatch
-import com.yuzhiqiang.antigravity.session.domain.model.SessionDetail
-import com.yuzhiqiang.antigravity.session.domain.model.SessionMessage
-import com.yuzhiqiang.antigravity.session.domain.model.SessionSummary
+import com.yuzhiqiang.antigravity.domain.model.session.SearchMatch
+import com.yuzhiqiang.antigravity.domain.model.session.SessionDetail
+import com.yuzhiqiang.antigravity.domain.model.session.SessionMessage
+import com.yuzhiqiang.antigravity.domain.model.session.SessionSummary
 import kotlinx.coroutines.flow.Flow
 
 /**

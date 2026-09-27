@@ -17,11 +17,11 @@ import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
 import com.yuzhiqiang.antigravity.contracts.app.host.HostService
 import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
 import com.yuzhiqiang.antigravity.services.host.HostObservationRuntime
-import com.yuzhiqiang.antigravity.services.events.HostEventHub
+import com.yuzhiqiang.antigravity.host.events.HostEventHub
 import com.yuzhiqiang.antigravity.contracts.port.HostOperations
 import com.yuzhiqiang.antigravity.host.HostProcessOperations
 import com.yuzhiqiang.antigravity.services.host.DefaultHostService
-import com.yuzhiqiang.antigravity.doctor.engine.DoctorEngine
+import com.yuzhiqiang.antigravity.services.doctor.DoctorEngine
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.data.network.AccountHttpClientRegistry
 import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
@@ -34,14 +34,14 @@ import com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService
 import com.yuzhiqiang.antigravity.services.auth.DefaultHostAccountService
 import com.yuzhiqiang.antigravity.host.credentials.HostAccountDetector
 import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
-import com.yuzhiqiang.antigravity.services.events.HostFileWatcher
-import com.yuzhiqiang.antigravity.services.events.HostProcessWatcher
+import com.yuzhiqiang.antigravity.host.events.HostFileWatcher
+import com.yuzhiqiang.antigravity.host.events.HostProcessWatcher
 import com.yuzhiqiang.antigravity.data.quota.QuotaFetchService
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import com.yuzhiqiang.antigravity.services.quota.AccountQuotaRuntime
 import com.yuzhiqiang.antigravity.services.quota.selectActiveQuotaAccounts
-import com.yuzhiqiang.antigravity.session.data.repository.SessionRepositoryImpl
-import com.yuzhiqiang.antigravity.session.data.sync.SessionHostSyncService
+import com.yuzhiqiang.antigravity.host.session.repository.SessionRepositoryImpl
+import com.yuzhiqiang.antigravity.host.session.sync.SessionHostSyncService
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
 import com.yuzhiqiang.antigravity.contracts.app.models.ModelService
@@ -313,11 +313,11 @@ val applicationModule = module {
     }
     single<com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery> {
         val query = com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery {
-            com.yuzhiqiang.antigravity.session.data.source.ParentSessionResolver.resolveCached(it)
+            com.yuzhiqiang.antigravity.host.session.source.ParentSessionResolver.resolveCached(it)
         }
         com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.parentSessionQuery = query
         com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.vsCodeSessionChecker = {
-            com.yuzhiqiang.antigravity.session.data.source.IdeSessionStorageHelper
+            com.yuzhiqiang.antigravity.host.session.source.IdeSessionStorageHelper
                 .loadVsCodeExtensionSessionIds()
                 .contains(it)
         }
@@ -413,7 +413,7 @@ val applicationModule = module {
     }
     single<DoctorService> { get<DoctorEngine>() }
     single {
-        com.yuzhiqiang.antigravity.session.domain.service.title.SessionAiTitleService(
+        com.yuzhiqiang.antigravity.data.session.title.SessionAiTitleService(
             accountStore = get(),
             googleAuthService = get(),
             configStore = get(),
@@ -421,7 +421,7 @@ val applicationModule = module {
         )
     }
     single<SessionRepository> {
-        val titleService = get<com.yuzhiqiang.antigravity.session.domain.service.title.SessionAiTitleService>()
+        val titleService = get<com.yuzhiqiang.antigravity.data.session.title.SessionAiTitleService>()
         SessionRepositoryImpl(
             dispatchers = get(),
             aiTitleSuggester = { sessionId, currentTitle, transcriptFile, taskFile, dbFile, cliHistoryFile, planFile, walkthroughFile, workspaceName, languageCode ->
@@ -441,7 +441,7 @@ val applicationModule = module {
         )
     }
     single<com.yuzhiqiang.antigravity.contracts.port.UpdateDownloaderPort> {
-        com.yuzhiqiang.antigravity.update.engine.AppUpdateDownloader
+        com.yuzhiqiang.antigravity.data.update.AppUpdateDownloader
     }
     single<com.yuzhiqiang.antigravity.contracts.port.UpdateInstallerPort> {
         com.yuzhiqiang.antigravity.studio.update.AppUpdateInstaller

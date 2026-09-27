@@ -198,7 +198,7 @@ private fun SettingsContent(
     onUpdateAiTitleModel: (String) -> Unit = {},
     onUpdateDeveloperMode: (Boolean) -> Unit,
     onToggleDeveloperMode: () -> Unit,
-    updateState: com.yuzhiqiang.antigravity.update.model.UpdateState,
+    updateState: com.yuzhiqiang.antigravity.domain.model.update.UpdateState,
     onCheckUpdate: () -> Unit,
     onOpenUpdateDialog: () -> Unit,
     onPortInputChange: (String) -> Unit,

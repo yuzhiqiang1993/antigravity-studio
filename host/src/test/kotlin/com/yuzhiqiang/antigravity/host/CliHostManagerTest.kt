@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.host
 
 import com.yuzhiqiang.antigravity.host.cli.CliHostManager
-import com.yuzhiqiang.antigravity.host.model.ClientIntegrationState
+import com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState
 import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore
 import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore.EnvironmentOwner
 import kotlin.test.AfterTest

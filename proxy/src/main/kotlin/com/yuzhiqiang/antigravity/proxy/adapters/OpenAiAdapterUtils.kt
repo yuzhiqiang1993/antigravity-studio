@@ -1,8 +1,8 @@
 package com.yuzhiqiang.antigravity.proxy.adapters
 
 import com.yuzhiqiang.antigravity.domain.model.Provider
-import com.yuzhiqiang.antigravity.proxy.model.ObservedChunk
-import com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk
+import com.yuzhiqiang.antigravity.domain.model.proxy.ObservedChunk
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
 import io.ktor.client.statement.HttpResponse
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.serialization.json.Json

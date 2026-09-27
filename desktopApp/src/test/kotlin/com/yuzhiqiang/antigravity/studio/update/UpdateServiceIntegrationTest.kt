@@ -2,10 +2,10 @@ package com.yuzhiqiang.antigravity.studio.update
 
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.services.update.DefaultUpdateService
-import com.yuzhiqiang.antigravity.update.model.DownloadProgress
-import com.yuzhiqiang.antigravity.update.model.DownloadedUpdateArtifact
-import com.yuzhiqiang.antigravity.update.model.ReleaseAsset
-import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
+import com.yuzhiqiang.antigravity.domain.model.update.DownloadProgress
+import com.yuzhiqiang.antigravity.domain.model.update.DownloadedUpdateArtifact
+import com.yuzhiqiang.antigravity.domain.model.update.ReleaseAsset
+import com.yuzhiqiang.antigravity.domain.model.update.ReleaseInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList

@@ -172,7 +172,7 @@ fun OverviewScreen(
                 HostCardData(
                     title = s.hostAppTitle,
                     subtitle = s.hostAppSubtitle,
-                    hostType = com.yuzhiqiang.antigravity.host.model.HostType.APP,
+                    hostType = com.yuzhiqiang.antigravity.domain.model.host.HostType.APP,
                     statusLabel = when {
                         appDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
                         isAppRunning -> s.hostStatusRunning
@@ -197,7 +197,7 @@ fun OverviewScreen(
                     latestVersion = appVer?.latestVersion,
                     hasVersionUpdate = appVer?.hasUpdate == true,
                     versionUpdateUrl = appVer?.releaseUrl,
-                    officialUrl = com.yuzhiqiang.antigravity.host.model.HostType.APP.officialUrl,
+                    officialUrl = com.yuzhiqiang.antigravity.domain.model.host.HostType.APP.officialUrl,
                     configuredEndpoint = appDetailedStatus.configuredEndpoint,
                     targetEndpoint = appDetailedStatus.targetEndpoint,
                     integrationDetail = when {
@@ -221,7 +221,7 @@ fun OverviewScreen(
                 HostCardData(
                     title = s.hostIdeTitle,
                     subtitle = s.hostIdeSubtitle,
-                    hostType = com.yuzhiqiang.antigravity.host.model.HostType.IDE,
+                    hostType = com.yuzhiqiang.antigravity.domain.model.host.HostType.IDE,
                     statusLabel = when {
                         ideDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
                         isIdeRunning -> s.hostStatusRunning
@@ -246,7 +246,7 @@ fun OverviewScreen(
                     latestVersion = ideVer?.latestVersion,
                     hasVersionUpdate = ideVer?.hasUpdate == true,
                     versionUpdateUrl = ideVer?.releaseUrl,
-                    officialUrl = com.yuzhiqiang.antigravity.host.model.HostType.IDE.officialUrl,
+                    officialUrl = com.yuzhiqiang.antigravity.domain.model.host.HostType.IDE.officialUrl,
                     configuredEndpoint = ideDetailedStatus.configuredEndpoint,
                     targetEndpoint = ideDetailedStatus.targetEndpoint,
                     integrationDetail = when {
@@ -270,7 +270,7 @@ fun OverviewScreen(
                 HostCardData(
                     title = s.hostExtensionTitle,
                     subtitle = s.hostExtensionSubtitle,
-                    hostType = com.yuzhiqiang.antigravity.host.model.HostType.EXTENSION,
+                    hostType = com.yuzhiqiang.antigravity.domain.model.host.HostType.EXTENSION,
                     statusLabel = when {
                         extensionDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
                         isExtensionRunning -> s.hostStatusRunning
@@ -295,7 +295,7 @@ fun OverviewScreen(
                     latestVersion = extVer?.latestVersion,
                     hasVersionUpdate = extVer?.hasUpdate == true,
                     versionUpdateUrl = extVer?.releaseUrl,
-                    officialUrl = com.yuzhiqiang.antigravity.host.model.HostType.EXTENSION.officialUrl,
+                    officialUrl = com.yuzhiqiang.antigravity.domain.model.host.HostType.EXTENSION.officialUrl,
                     configuredEndpoint = extensionDetailedStatus.configuredEndpoint,
                     targetEndpoint = extensionDetailedStatus.targetEndpoint,
                     integrationDetail = when {
@@ -319,7 +319,7 @@ fun OverviewScreen(
                 HostCardData(
                     title = s.hostCliTitle,
                     subtitle = s.hostCliSubtitle,
-                    hostType = com.yuzhiqiang.antigravity.host.model.HostType.CLI,
+                    hostType = com.yuzhiqiang.antigravity.domain.model.host.HostType.CLI,
                     statusLabel = when {
                         cliDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
                         isCliInstalled -> s.hostStatusInstalled
@@ -341,7 +341,7 @@ fun OverviewScreen(
                     latestVersion = cliVer?.latestVersion,
                     hasVersionUpdate = cliVer?.hasUpdate == true,
                     versionUpdateUrl = cliVer?.releaseUrl,
-                    officialUrl = com.yuzhiqiang.antigravity.host.model.HostType.CLI.officialUrl,
+                    officialUrl = com.yuzhiqiang.antigravity.domain.model.host.HostType.CLI.officialUrl,
                     configuredEndpoint = cliDetailedStatus.configuredEndpoint,
                     targetEndpoint = cliDetailedStatus.targetEndpoint,
                     integrationDetail = when {

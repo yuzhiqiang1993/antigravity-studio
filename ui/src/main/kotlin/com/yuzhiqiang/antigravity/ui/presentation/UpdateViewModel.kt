@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import androidx.lifecycle.ViewModel
-import com.yuzhiqiang.antigravity.update.model.ReleaseInfo
+import com.yuzhiqiang.antigravity.domain.model.update.ReleaseInfo
 
 class UpdateViewModel(
     val delegate: UpdateDelegate
@@ -21,7 +21,7 @@ class UpdateViewModel(
     fun openUpdateDialog() = delegate.openUpdateDialog()
     fun startDownloadUpdate(release: ReleaseInfo) = delegate.startDownloadUpdate(release)
     fun cancelDownloadUpdate() = delegate.cancelDownloadUpdate()
-    fun installUpdate(artifact: com.yuzhiqiang.antigravity.update.model.DownloadedUpdateArtifact) =
+    fun installUpdate(artifact: com.yuzhiqiang.antigravity.domain.model.update.DownloadedUpdateArtifact) =
         delegate.installUpdate(artifact)
     fun quitAppForInstallation() = delegate.quitAppForInstallation()
     fun showDownloadedFileInFolder(filePath: String) = delegate.showDownloadedFileInFolder(filePath)

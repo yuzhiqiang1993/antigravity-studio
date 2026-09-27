@@ -22,8 +22,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.yuzhiqiang.antigravity.doctor.model.DoctorCheckCategory
-import com.yuzhiqiang.antigravity.doctor.model.DoctorCheckStatus
+import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorCheckCategory
+import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorCheckStatus
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
 import com.yuzhiqiang.antigravity.ui.dialogs.doctor.DoctorBanner
 import com.yuzhiqiang.antigravity.ui.dialogs.doctor.DoctorCategoryCard

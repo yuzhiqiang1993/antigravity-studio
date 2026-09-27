@@ -2,9 +2,9 @@ package com.yuzhiqiang.antigravity.proxy.parser
 
 import com.yuzhiqiang.antigravity.proxy.adapters.OpenAiChatCompletionsCodec
 import com.yuzhiqiang.antigravity.proxy.adapters.OpenAiResponsesCodec
-import com.yuzhiqiang.antigravity.proxy.model.NeutralContent
-import com.yuzhiqiang.antigravity.proxy.model.NeutralMessage
-import com.yuzhiqiang.antigravity.proxy.model.NeutralRole
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralContent
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralMessage
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralRole
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray

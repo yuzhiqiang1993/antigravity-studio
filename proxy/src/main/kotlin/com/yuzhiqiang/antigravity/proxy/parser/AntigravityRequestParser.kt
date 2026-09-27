@@ -2,11 +2,11 @@ package com.yuzhiqiang.antigravity.proxy.parser
 
 import com.yuzhiqiang.antigravity.domain.model.ReasoningLevel
 import com.yuzhiqiang.antigravity.domain.model.ModelModality
-import com.yuzhiqiang.antigravity.proxy.model.NeutralChatRequest
-import com.yuzhiqiang.antigravity.proxy.model.NeutralContent
-import com.yuzhiqiang.antigravity.proxy.model.NeutralMessage
-import com.yuzhiqiang.antigravity.proxy.model.NeutralRole
-import com.yuzhiqiang.antigravity.proxy.model.NeutralToolDefinition
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralChatRequest
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralContent
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralMessage
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralRole
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralToolDefinition
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement

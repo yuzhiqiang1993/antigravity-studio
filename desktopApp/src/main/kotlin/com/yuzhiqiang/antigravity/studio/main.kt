@@ -14,14 +14,14 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import com.yuzhiqiang.antigravity.data.storage.AccountStore
-import com.yuzhiqiang.antigravity.data.storage.ConfigStore
+import com.yuzhiqiang.antigravity.contracts.app.account.AccountPoolService
+import com.yuzhiqiang.antigravity.contracts.app.account.AccountRepository
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.data.storage.WindowStateStore
 import com.yuzhiqiang.antigravity.studio.di.applicationModule
 import com.yuzhiqiang.antigravity.ui.di.uiModule
 import com.yuzhiqiang.antigravity.ui.app.App
-import com.yuzhiqiang.antigravity.proxy.activity.db.coreDatabaseModule
-import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
+import com.yuzhiqiang.antigravity.data.activity.db.coreDatabaseModule
 import com.yuzhiqiang.antigravity.studio.tray.AppTray
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -138,9 +138,9 @@ internal fun configureDesktopSystemProperties() {
 
 private object DesktopAppController : org.koin.core.component.KoinComponent {
     val windowStateStore: WindowStateStore by inject()
-    val configStore: ConfigStore by inject()
-    val poolManager: AccountPoolManager by inject()
-    val accountStore: AccountStore by inject()
+    val configStore: ConfigRepository by inject()
+    val poolManager: AccountPoolService by inject()
+    val accountStore: AccountRepository by inject()
 }
 
 private const val MIN_WINDOW_WIDTH = 1280
@@ -323,7 +323,8 @@ fun main() {
             }
         }
 
-        val servingAccountId by poolManager.servingAccountId.collectAsState()
+        val hostServingAccounts by poolManager.hostServingAccounts.collectAsState()
+        val servingAccountId = hostServingAccounts.values.firstOrNull()
         val configState by configStore.configState.collectAsState()
         val accounts by accountStore.accountsState.collectAsState()
         val activeAccount by accountStore.activeAccountState.collectAsState()

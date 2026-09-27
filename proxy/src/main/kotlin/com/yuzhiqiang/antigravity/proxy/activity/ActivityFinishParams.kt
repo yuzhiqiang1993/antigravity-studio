@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.proxy.activity
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
-import com.yuzhiqiang.antigravity.proxy.model.NeutralUsage
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralUsage
 
 /**
  * 封装完成活动日志所需的全部指标与元数据参数。

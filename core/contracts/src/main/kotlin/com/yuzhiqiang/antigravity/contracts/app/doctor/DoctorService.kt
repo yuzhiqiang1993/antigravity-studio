@@ -1,7 +1,7 @@
 package com.yuzhiqiang.antigravity.contracts.app.doctor
 
-import com.yuzhiqiang.antigravity.doctor.model.DoctorFixAction
-import com.yuzhiqiang.antigravity.doctor.model.DoctorReport
+import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorFixAction
+import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorReport
 
 /** Diagnostic operations; cancellation must propagate without further repair actions. */
 interface DoctorService {

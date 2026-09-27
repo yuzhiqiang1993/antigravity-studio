@@ -1,9 +1,9 @@
 package com.yuzhiqiang.antigravity.host.extension
 
-import com.yuzhiqiang.antigravity.host.model.ClientConfigurationState
-import com.yuzhiqiang.antigravity.host.model.ClientIntegrationState
-import com.yuzhiqiang.antigravity.host.model.HostDetailedStatus
-import com.yuzhiqiang.antigravity.host.model.HostType
+import com.yuzhiqiang.antigravity.domain.model.host.ClientConfigurationState
+import com.yuzhiqiang.antigravity.domain.model.host.ClientIntegrationState
+import com.yuzhiqiang.antigravity.domain.model.host.HostDetailedStatus
+import com.yuzhiqiang.antigravity.domain.model.host.HostType
 import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore
 import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
 import com.yuzhiqiang.antigravity.host.ipc.LanguageServerRpcNotifier
@@ -532,29 +532,19 @@ object ExtensionHostManager {
             }
             isWindows -> {
                 val exePath = app?.absolutePath ?: "code"
-                val pb = ProcessBuilder("cmd.exe", "/c", "start", "", exePath)
-                if (endpoint != null) {
-                    pb.environment()["CLOUD_CODE_URL"] = endpoint
-                } else {
-                    pb.environment().remove("CLOUD_CODE_URL")
-                }
-                runCatching {
-                    pb.start()
-                    true
-                }.getOrDefault(false)
+                ProcessCommand.launchProcess(
+                    command = listOf("cmd.exe", "/c", "start", "", exePath),
+                    environment = mapOf("CLOUD_CODE_URL" to endpoint),
+                    waitForExit = false
+                )
             }
             else -> {
                 val binPath = app?.absolutePath ?: "code"
-                val pb = ProcessBuilder(binPath)
-                if (endpoint != null) {
-                    pb.environment()["CLOUD_CODE_URL"] = endpoint
-                } else {
-                    pb.environment().remove("CLOUD_CODE_URL")
-                }
-                runCatching {
-                    pb.start()
-                    true
-                }.getOrDefault(false)
+                ProcessCommand.launchProcess(
+                    command = listOf(binPath),
+                    environment = mapOf("CLOUD_CODE_URL" to endpoint),
+                    waitForExit = false
+                )
             }
         }
     }

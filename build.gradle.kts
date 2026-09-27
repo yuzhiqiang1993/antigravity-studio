@@ -96,7 +96,8 @@ abstract class CheckUnusedTask : DefaultTask() {
             "proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/ProxyAccessTokenStore.kt",
             "proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/ProxyEndpoint.kt",
             "proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/checkpoint/Checkpointer.kt",
-            "host/src/main/kotlin/com/yuzhiqiang/antigravity/host/process/ProcessDetector.kt"
+            "host/src/main/kotlin/com/yuzhiqiang/antigravity/host/process/ProcessDetector.kt",
+            "ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageComponents.kt"
         )
         val orphanFiles = mutableListOf<File>()
         for (relPath in forbiddenRemovedFiles) {
@@ -116,7 +117,7 @@ abstract class CheckUnusedTask : DefaultTask() {
         val deadCodeSignatures = listOf(
             Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/theme/StudioThemeColors.kt", "claudeStatusBadge", "未使用的 Claude 状态徽章计算方法"),
             Triple("data/src/main/kotlin/com/yuzhiqiang/antigravity/data/network/AccountHttpClientRegistry.kt", "invalidate", "未使用的代理失效清理方法"),
-            Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/model/NeutralTypes.kt", "NeutralToolCall", "未使用的冗余中立 ToolCall 数据模型"),
+            Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/proxy/NeutralTypes.kt", "NeutralToolCall", "未使用的冗余中立 ToolCall 数据模型"),
             Triple("core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/usage/UsageModels.kt", "WeekdayUsageBucket", "未使用的星期分布聚合桶模型"),
             Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/app/AppHostManager.kt", "buildWindowsShimScript", "废弃的 Windows 命令脚本生成（已由 WindowsShimBinary 替代）"),
             Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/ownership/HostOwnershipStore.kt", "buildEnvironmentReceipt", "未使用的私有收据构建方法（已内联构建）"),
@@ -130,14 +131,11 @@ abstract class CheckUnusedTask : DefaultTask() {
             Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/credentials/HostAccountDetector.kt", "isMacOs", "未使用的私有操作系统探测方法"),
             Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/credentials/HostAccountDetector.kt", "detectIdeActiveEmail", "未使用的废弃 IDE 邮箱探测方法"),
             Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/credentials/HostAccountDetector.kt", "resolveSharedExternalCredentialsFile", "废弃的共享凭据文件定位方法"),
-            Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/session/data/source/AgyHubSummariesDecoder.kt", "fun sanitizeWorkspace(", "未使用的私有工作空间净化方法"),
-            Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/session/data/sync/SessionHostSyncService.kt", "val httpClient", "未使用的私有 HTTP 客户端实例"),
+            Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/session/source/AgyHubSummariesDecoder.kt", "fun sanitizeWorkspace(", "未使用的私有工作空间净化方法"),
+            Triple("host/src/main/kotlin/com/yuzhiqiang/antigravity/host/session/sync/SessionHostSyncService.kt", "val httpClient", "未使用的私有 HTTP 客户端实例"),
             Triple("proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/adapters/ProviderAdapter.kt", "readLimitedResponseBytes", "已废弃未使用的响应读取包装方法"),
             Triple("proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/encoder/ResponseEncoder.kt", "encodeChunkToGeminiSse", "已废弃未使用的无状态流编码方法（已由 newStreamEncoder 替代）"),
             Triple("proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/OfficialPassthroughUsage.kt", "extractUsageFromSseBuffer", "已废弃未使用的包装方法"),
-            Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageComponents.kt", "TokenCompositionCard", "旧版用量五维构成卡片（已整合入 KPI 概览）"),
-            Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageComponents.kt", "TopConversationsCard", "旧版会话消耗排行卡片"),
-            Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageComponents.kt", "CustomDateRangeDialog", "旧版自定义日期弹窗（已由 UsageDateRangePicker 替代）"),
             Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageKpiGrid.kt", "TokenCompositionBar", "未使用的废弃 Token 构成条组件"),
             Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageSkeletonDashboard.kt", "ActivityHeatmapSkeleton", "废弃的热力图骨架"),
             Triple("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/usage/UsageSkeletonDashboard.kt", "TopConversationsSkeleton", "废弃的会话排行骨架")
@@ -261,21 +259,16 @@ val architectureDependencies = mapOf(
 )
 val applicationPackage = "com.yuzhiqiang.antigravity"
 val corePackageOwnership = mapOf(
-    ":core:model" to listOf("domain", "doctor.model", "host.model", "proxy.model", "session.domain.model", "update.model", "core.util"),
+    ":core:model" to listOf("domain"),
     ":core:contracts" to listOf("contracts"),
-    ":core:runtime" to listOf("core.concurrency", "core.file", "core.lifecycle", "core.platform", "core.protobuf", "logging"),
+    ":core:runtime" to listOf("core", "logging"),
     ":core:network" to listOf("network"),
     ":core:i18n" to listOf("i18n"),
-    ":data" to listOf("data", "proxy.activity.db", "session.domain.service.title", "update.engine"),
-    ":host" to listOf("host", "services.events", "session.data"),
+    ":data" to listOf("data"),
+    ":host" to listOf("host"),
     ":proxy" to listOf("proxy"),
-    ":application" to listOf(
-        "doctor.engine",
-        "services.account", "services.activity", "services.auth", "services.host",
-        "services.models", "services.proxy", "services.quota", "services.session",
-        "services.settings", "services.update", "services.usage"
-    ),
-    ":ui" to listOf("ui", "session.ui"),
+    ":application" to listOf("services"),
+    ":ui" to listOf("ui"),
     ":desktopApp" to listOf("studio")
 )
 val checkArchitecture = tasks.register("checkArchitecture") { group = "verification" }
@@ -288,51 +281,56 @@ subprojects {
         allowedProjects.set(allowed)
         allowedPackages.set(corePackageOwnership[project.path]?.map { "$applicationPackage.$it" }
             ?: listOf(applicationPackage))
+        // ProcessBuilder 仅允许出现在 :core:runtime 的 ProcessCommand。
+        // 注意：本门禁只扫描生产源码（src/main/kotlin）；测试源码为保真度可直接使用 ProcessBuilder。
+        if (project.path != ":core:runtime") {
+            forbiddenPatterns.set(listOf("ProcessBuilder("))
+        }
         val noUi = listOf(
                 "androidx.compose", "org.jetbrains.compose", "com.yuzhiqiang.antigravity.ui",
-                "com.yuzhiqiang.antigravity.session.ui", "com.yuzhiqiang.antigravity.studio"
+                "com.yuzhiqiang.antigravity.studio"
         )
         forbiddenImports.set(when (project.path) {
             ":core:contracts" -> noUi + listOf(
                 "java.io", "java.nio", "java.net", "java.awt", "javax.swing", "io.ktor", "okhttp3",
                 "androidx.room", "org.koin", "com.sun.jna", "co.touchlab",
                 "$applicationPackage.data", "$applicationPackage.services", "$applicationPackage.network",
-                "$applicationPackage.logging", "$applicationPackage.i18n", "$applicationPackage.di",
+                "$applicationPackage.logging", "$applicationPackage.i18n",
                 "$applicationPackage.core.platform", "$applicationPackage.core.file",
                 "$applicationPackage.core.lifecycle", "$applicationPackage.core.concurrency"
             )
             ":core:model" -> noUi + listOf(
-                "$applicationPackage.domain.service.ModelIdentityRegistryHolder",
+                "$applicationPackage.services.models.ModelIdentityRegistryHolder",
                 "java.awt", "javax.swing", "java.io", "java.nio", "io.ktor", "androidx.room", "org.koin", "co.touchlab",
                 "$applicationPackage.logging", "$applicationPackage.i18n", "$applicationPackage.core.platform",
                 "$applicationPackage.core.file", "$applicationPackage.core.lifecycle", "$applicationPackage.core.concurrency"
             )
             ":core:network" -> noUi + listOf(
                 "$applicationPackage.data", "$applicationPackage.services", "$applicationPackage.proxy",
-                "$applicationPackage.host", "$applicationPackage.di", "$applicationPackage.i18n",
+                "$applicationPackage.host", "$applicationPackage.i18n",
                 "$applicationPackage.domain.model.account", "$applicationPackage.domain.model.Provider",
                 "$applicationPackage.domain.model.AppConfig", "io.ktor.server", "androidx.room", "org.koin"
             )
             ":data" -> noUi + listOf(
                 "$applicationPackage.host.credentials.OfficialCredentialsStore",
-                "$applicationPackage.domain.service.ModelIdentityRegistryHolder",
+                "$applicationPackage.services.models.ModelIdentityRegistryHolder",
                 "$applicationPackage.services", "$applicationPackage.host.app",
                 "$applicationPackage.proxy.server", "$applicationPackage.proxy.pool",
                 "$applicationPackage.proxy.adapters", "$applicationPackage.proxy.activity.ActivityRecorder"
             )
             ":host" -> noUi + listOf(
-                "$applicationPackage.data", "$applicationPackage.proxy", "$applicationPackage.di",
+                "$applicationPackage.data", "$applicationPackage.proxy",
                 "$applicationPackage.services.auth", "$applicationPackage.services.host",
-                "$applicationPackage.update.engine", "io.ktor.server", "androidx.room", "org.koin"
+                "$applicationPackage.data.update", "io.ktor.server", "androidx.room", "org.koin"
             )
             ":proxy" -> noUi + listOf(
                 "$applicationPackage.host", "$applicationPackage.data", "$applicationPackage.services",
-                "$applicationPackage.ui", "$applicationPackage.i18n", "$applicationPackage.engine",
+                "$applicationPackage.ui", "$applicationPackage.i18n",
                 "androidx.room", "org.koin"
             )
             ":application" -> noUi + listOf(
                 "org.koin", "io.ktor.server", "io.ktor.client", "com.sun.jna", "java.sql",
-                "$applicationPackage.update.engine",
+                "$applicationPackage.data.update",
                 "$applicationPackage.data",
                 "$applicationPackage.host.app", "$applicationPackage.host.cli",
                 "$applicationPackage.host.ide", "$applicationPackage.host.extension",
@@ -340,7 +338,7 @@ subprojects {
                 "$applicationPackage.host.process", "$applicationPackage.host.ownership",
                 "$applicationPackage.host.version", "$applicationPackage.host.macos",
                 "$applicationPackage.host.windows", "$applicationPackage.host.HostStatusInspector",
-                "$applicationPackage.host.HostProcessOperations", "$applicationPackage.host.HostTestEnvironment",
+                "$applicationPackage.host.HostProcessOperations",
                 "$applicationPackage.proxy",
                 "$applicationPackage.network"
             )
@@ -353,6 +351,7 @@ subprojects {
                 "$applicationPackage.host.ownership", "$applicationPackage.host.version",
                 "$applicationPackage.host.macos", "$applicationPackage.host.windows",
                 "$applicationPackage.host.HostStatusInspector", "$applicationPackage.host.HostProcessOperations",
+                "$applicationPackage.host.events",
                 "$applicationPackage.network.PlatformNetworkConfig",
                 "$applicationPackage.network.StudioHttpClientFactory",
                 "$applicationPackage.data.storage.AccountStore",
@@ -366,20 +365,21 @@ subprojects {
                 "$applicationPackage.services.account",
                 "$applicationPackage.services.auth.HotSwitchCoordinator",
                 "$applicationPackage.services.auth.TokenRenewalManager",
-                "$applicationPackage.services.auth.GoogleAuthService",
+                "$applicationPackage.data.auth.GoogleAuthService",
                 "$applicationPackage.services.auth.DefaultAccountAuthenticationService",
-                "$applicationPackage.services.events",
                 "$applicationPackage.services.auth.DefaultHostAccountService",
-                "$applicationPackage.services.auth.HostAccountDetector",
                 "$applicationPackage.services.auth.HostActiveStateHolder",
-                "$applicationPackage.doctor.engine",
+                "$applicationPackage.services.doctor",
                 "$applicationPackage.services.update",
                 "$applicationPackage.services.usage.DefaultUsageService",
-                "$applicationPackage.update.engine",
-                "$applicationPackage.session.domain.repository",
-                "com.yuzhiqiang.antigravity.proxy.activity.db", "androidx.room",
+                "$applicationPackage.data.update",
+                "$applicationPackage.host.session.repository",
+                "com.yuzhiqiang.antigravity.data.activity.db", "androidx.room",
                 "$applicationPackage.data.activity.DefaultActivityRepository",
                 "$applicationPackage.data.activity.ManagedActivityRepository"
+            )
+            ":desktopApp" -> listOf(
+                "org.junit", "org.testng", "kotlin.test", "io.mockk"
             )
             else -> emptyList()
         })
@@ -405,7 +405,7 @@ subprojects {
             actualProjects.set(emptyList())
             forbiddenImports.set(listOf(
                 "java.io", "java.nio", "java.net", "io.ktor", "okhttp3",
-                "$applicationPackage.update.engine"
+                "$applicationPackage.data.update"
             ))
         }
         val accountSwitchCheck = tasks.register<CheckModuleArchitecture>("checkAccountSwitchArchitecture") {
@@ -442,23 +442,22 @@ subprojects {
             actualProjects.set(emptyList())
             forbiddenImports.set(listOf(
                 "$applicationPackage.data", "$applicationPackage.proxy", "$applicationPackage.host",
-                "$applicationPackage.services", "$applicationPackage.network", "$applicationPackage.di",
-                "$applicationPackage.contracts.port", "$applicationPackage.ui.presentation.AppRuntime"
+                "$applicationPackage.services", "$applicationPackage.network", "$applicationPackage.studio.di",
+                "$applicationPackage.contracts.port", "$applicationPackage.studio.AppRuntime"
             ))
         }
         moduleCheck.configure { dependsOn(activityCheck) }
         val sessionCheck = tasks.register<CheckModuleArchitecture>("checkSessionPresentationArchitecture") {
             group = "verification"
-            sources.from(fileTree("src/main/kotlin") { include("**/session/ui/**/*.kt") })
-            allowedPackages.set(listOf("$applicationPackage.session.ui"))
+            sources.from(fileTree("src/main/kotlin") { include("**/ui/session/**/*.kt") })
+            allowedPackages.set(listOf("$applicationPackage.ui.session"))
             allowedProjects.set(emptyList())
             actualProjects.set(emptyList())
             forbiddenImports.set(listOf(
                 "$applicationPackage.data", "$applicationPackage.proxy", "$applicationPackage.host",
-                "$applicationPackage.services", "$applicationPackage.network", "$applicationPackage.di",
-                "$applicationPackage.session.data", "$applicationPackage.session.domain.service",
-                "$applicationPackage.session.domain.repository", "$applicationPackage.contracts.port",
-                "$applicationPackage.ui.presentation.AppRuntime"
+                "$applicationPackage.services", "$applicationPackage.network", "$applicationPackage.studio.di",
+                "$applicationPackage.host.session", "$applicationPackage.contracts.port",
+                "$applicationPackage.studio.AppRuntime"
             ))
         }
         moduleCheck.configure { dependsOn(sessionCheck) }
@@ -472,8 +471,8 @@ subprojects {
             actualProjects.set(emptyList())
             forbiddenImports.set(listOf(
                 "$applicationPackage.data", "$applicationPackage.proxy", "$applicationPackage.host",
-                "$applicationPackage.services", "$applicationPackage.network", "$applicationPackage.di",
-                "$applicationPackage.contracts.port", "$applicationPackage.ui.presentation.AppRuntime"
+                "$applicationPackage.services", "$applicationPackage.network", "$applicationPackage.studio.di",
+                "$applicationPackage.contracts.port", "$applicationPackage.studio.AppRuntime"
             ))
         }
         moduleCheck.configure { dependsOn(settingsCheck) }
@@ -487,8 +486,8 @@ subprojects {
             actualProjects.set(emptyList())
             forbiddenImports.set(listOf(
                 "java.io", "java.nio",
-                "$applicationPackage.data", "$applicationPackage.services", "$applicationPackage.update.engine",
-                "$applicationPackage.contracts.port", "$applicationPackage.ui.presentation.AppRuntime"
+                "$applicationPackage.data", "$applicationPackage.services",
+                "$applicationPackage.contracts.port", "$applicationPackage.studio.AppRuntime"
             ))
         }
         moduleCheck.configure { dependsOn(updateCheck) }
@@ -502,8 +501,8 @@ subprojects {
             actualProjects.set(emptyList())
             forbiddenImports.set(listOf(
                 "$applicationPackage.data", "$applicationPackage.proxy", "$applicationPackage.host",
-                "$applicationPackage.services", "$applicationPackage.network", "$applicationPackage.doctor.engine",
-                "$applicationPackage.di", "$applicationPackage.contracts.port", "$applicationPackage.ui.presentation.AppRuntime"
+                "$applicationPackage.services", "$applicationPackage.network",
+                "$applicationPackage.studio.di", "$applicationPackage.contracts.port", "$applicationPackage.studio.AppRuntime"
             ))
         }
         moduleCheck.configure { dependsOn(doctorCheck) }
@@ -517,11 +516,11 @@ subprojects {
             actualProjects.set(emptyList())
             forbiddenImports.set(listOf(
                 "$applicationPackage.data", "$applicationPackage.proxy", "$applicationPackage.services",
-                "$applicationPackage.network", "$applicationPackage.di", "$applicationPackage.contracts.port",
+                "$applicationPackage.network", "$applicationPackage.studio.di", "$applicationPackage.contracts.port",
                 "$applicationPackage.host.HostProcessOperations", "$applicationPackage.host.HostStatusInspector",
                 "$applicationPackage.host.app", "$applicationPackage.host.cli", "$applicationPackage.host.ide",
                 "$applicationPackage.host.extension", "$applicationPackage.host.ownership", "$applicationPackage.host.version",
-                "$applicationPackage.ui.presentation.AppRuntime"
+                "$applicationPackage.studio.AppRuntime"
             ))
         }
         moduleCheck.configure { dependsOn(hostPresentationCheck) }
@@ -537,8 +536,8 @@ subprojects {
             forbiddenImports.set(listOf(
                 "$applicationPackage.data.storage", "$applicationPackage.data.usage", "$applicationPackage.data.activity",
                 "$applicationPackage.proxy", "$applicationPackage.host", "$applicationPackage.services",
-                "$applicationPackage.network", "$applicationPackage.di", "$applicationPackage.domain.service",
-                "$applicationPackage.contracts.port", "$applicationPackage.ui.presentation.AppRuntime"
+                "$applicationPackage.network", "$applicationPackage.studio.di", "$applicationPackage.domain.service",
+                "$applicationPackage.contracts.port", "$applicationPackage.studio.AppRuntime"
             ))
         }
         moduleCheck.configure { dependsOn(modelCheck) }
@@ -553,10 +552,48 @@ subprojects {
             forbiddenImports.set(listOf(
                 "$applicationPackage.data", "$applicationPackage.services", "$applicationPackage.proxy",
                 "$applicationPackage.network", "$applicationPackage.host", "$applicationPackage.contracts.port",
-                "$applicationPackage.ui.presentation.AppRuntime"
+                "$applicationPackage.studio.AppRuntime"
             ))
         }
         moduleCheck.configure { dependsOn(usageCheck) }
+    }
+    if (path == ":desktopApp") {
+        val trayCheck = tasks.register<CheckModuleArchitecture>("checkTrayArchitecture") {
+            group = "verification"
+            sources.from(fileTree("src/main/kotlin") {
+                include("**/studio/tray/**/*.kt")
+            })
+            allowedPackages.set(listOf("$applicationPackage.studio.tray"))
+            allowedProjects.set(emptyList())
+            actualProjects.set(emptyList())
+            forbiddenImports.set(listOf(
+                "$applicationPackage.data", "$applicationPackage.proxy", "$applicationPackage.host",
+                "$applicationPackage.services", "$applicationPackage.network"
+            ))
+        }
+        val shellCheck = tasks.register<CheckModuleArchitecture>("checkDesktopShellArchitecture") {
+            group = "verification"
+            sources.from(fileTree("src/main/kotlin") {
+                include("**/studio/main.kt", "**/studio/tray/**/*.kt", "**/studio/update/**/*.kt")
+            })
+            allowedPackages.set(listOf("$applicationPackage.studio"))
+            allowedProjects.set(emptyList())
+            actualProjects.set(emptyList())
+            forbiddenImports.set(listOf(
+                "$applicationPackage.host",
+                "$applicationPackage.proxy",
+                "$applicationPackage.services",
+                "$applicationPackage.data.storage.AccountStore",
+                "$applicationPackage.data.storage.ConfigStore",
+                "$applicationPackage.data.auth",
+                "$applicationPackage.data.quota",
+                "$applicationPackage.data.session",
+                "$applicationPackage.data.usage",
+                "$applicationPackage.data.activity.DefaultActivityRepository",
+                "$applicationPackage.data.activity.ManagedActivityRepository"
+            ))
+        }
+        moduleCheck.configure { dependsOn(trayCheck, shellCheck) }
     }
 }
 
@@ -575,10 +612,28 @@ abstract class CheckExclusivePackageOwnership : DefaultTask() {
 
     @TaskAction
     fun check() {
+        val basePrefix = "com.yuzhiqiang.antigravity."
         val packagePattern = Regex("""^\s*package\s+([\w.]+)""")
         val packageToModules = mutableMapOf<String, MutableSet<String>>()
+        val topLevelPrefixToModules = mutableMapOf<String, MutableSet<String>>()
         val fileLocations = mutableMapOf<String, MutableList<String>>()
 
+        // 1. 校验 ownershipMap 声明中的顶层包前缀是否跨模块重叠
+        val configuredPrefixToModules = mutableMapOf<String, MutableSet<String>>()
+        ownershipMap.get().forEach { (mod, prefixes) ->
+            prefixes.forEach { p ->
+                val topSeg = p.substringBefore('.')
+                configuredPrefixToModules.getOrPut(topSeg) { mutableSetOf() }.add(mod)
+            }
+        }
+        val configuredOverlaps = configuredPrefixToModules.filter { it.value.size > 1 }
+        if (configuredOverlaps.isNotEmpty()) {
+            throw GradleException(
+                "❌ 架构门禁失败：corePackageOwnership 配置存在跨模块顶层前缀重叠：$configuredOverlaps"
+            )
+        }
+
+        // 2. 扫描全量生产源文件，校验精确包名独占与顶层命名空间前缀独占
         sourceFiles.files.forEach { file ->
             val path = file.invariantSeparatorsPath
             val moduleMatch = ownershipMap.get().keys.firstOrNull { mod ->
@@ -593,6 +648,10 @@ abstract class CheckExclusivePackageOwnership : DefaultTask() {
                         val pkg = match.groupValues[1]
                         packageToModules.getOrPut(pkg) { mutableSetOf() }.add(moduleMatch)
                         fileLocations.getOrPut(pkg) { mutableListOf() }.add("${file.name} ($moduleMatch)")
+                        if (pkg.startsWith(basePrefix)) {
+                            val topSeg = pkg.removePrefix(basePrefix).substringBefore('.')
+                            topLevelPrefixToModules.getOrPut(topSeg) { mutableSetOf() }.add(moduleMatch)
+                        }
                         break
                     }
                 }
@@ -600,25 +659,32 @@ abstract class CheckExclusivePackageOwnership : DefaultTask() {
         }
 
         val splitPackages = packageToModules.filter { it.value.size > 1 }
-        if (splitPackages.isNotEmpty()) {
+        val overlappingPrefixes = topLevelPrefixToModules.filter { it.value.size > 1 }
+        if (splitPackages.isNotEmpty() || overlappingPrefixes.isNotEmpty()) {
             val errorMsg = buildString {
-                appendLine("❌ 架构门禁失败：发现跨模块分裂包 (Split Packages)！")
-                splitPackages.forEach { (pkg, modules) ->
-                    appendLine("  - 冲突包名: $pkg")
-                    appendLine("    涉及模块: ${modules.joinToString(", ")}")
-                    appendLine("    具体文件: ${fileLocations[pkg]?.joinToString(", ")}")
+                if (splitPackages.isNotEmpty()) {
+                    appendLine("❌ 架构门禁失败：发现跨模块分裂包 (Split Packages)！")
+                    splitPackages.forEach { (pkg, modules) ->
+                        appendLine("  - 冲突包名: $pkg -> ${modules.joinToString(", ")} (${fileLocations[pkg]?.joinToString(", ")})")
+                    }
                 }
-                appendLine("Kotlin internal 可见性按模块生效，跨模块同名包会破坏封装性并导致实现归属混乱。必须使各模块包名互斥。")
+                if (overlappingPrefixes.isNotEmpty()) {
+                    appendLine("❌ 架构门禁失败：发现跨模块命名空间前缀重叠 (Namespace Prefix Overlap)！")
+                    overlappingPrefixes.forEach { (prefix, modules) ->
+                        appendLine("  - 冲突顶层前缀: $basePrefix$prefix.* -> ${modules.joinToString(", ")}")
+                    }
+                }
+                appendLine("各模块必须独占其顶层包命名空间与子包，严禁跨模块同名包或共享顶层前缀。")
             }
             throw GradleException(errorMsg)
         }
-        println("✅ 独占包所有权门禁检查通过：全工程 0 分裂包 (${packageToModules.size} 个独立包均被独占声明)！")
+        println("✅ 独占包与命名空间前缀门禁检查通过：全工程 0 分裂包、0 前缀重叠 (${packageToModules.size} 个独立包，${topLevelPrefixToModules.size} 个独占顶层域)！")
     }
 }
 
 val checkExclusivePackageOwnership = tasks.register<CheckExclusivePackageOwnership>("checkExclusivePackageOwnership") {
     group = "verification"
-    description = "验证所有生产代码包名具有独占排他性，禁止任何跨模块分裂包"
+    description = "验证所有生产代码包名与顶层命名空间前缀均具有模块独占排他性"
     ownershipMap.set(corePackageOwnership)
     sourceFiles.from(subprojects.map { it.fileTree("src/main/kotlin") { include("**/*.kt") } })
 }

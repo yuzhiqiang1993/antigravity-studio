@@ -1,9 +1,9 @@
 package com.yuzhiqiang.antigravity.proxy.adapters
 
-import com.yuzhiqiang.antigravity.proxy.model.NeutralChatRequest
-import com.yuzhiqiang.antigravity.proxy.model.NeutralContent
-import com.yuzhiqiang.antigravity.proxy.model.NeutralMessage
-import com.yuzhiqiang.antigravity.proxy.model.NeutralRole
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralChatRequest
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralContent
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralMessage
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralRole
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray

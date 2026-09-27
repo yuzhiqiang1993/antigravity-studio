@@ -1,8 +1,8 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
-import com.yuzhiqiang.antigravity.doctor.model.DoctorReport
-import com.yuzhiqiang.antigravity.doctor.model.DoctorFixAction
+import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorReport
+import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorFixAction
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext

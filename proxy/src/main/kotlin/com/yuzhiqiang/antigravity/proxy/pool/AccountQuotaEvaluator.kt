@@ -4,7 +4,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
-import com.yuzhiqiang.antigravity.proxy.model.RelayReason
+import com.yuzhiqiang.antigravity.domain.model.proxy.RelayReason
 
 /**
  * 账号配额评估器。
