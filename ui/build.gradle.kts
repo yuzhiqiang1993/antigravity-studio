@@ -9,6 +9,10 @@ kotlin {
     jvmToolchain(21)
 }
 
+composeCompiler {
+    stabilityConfigurationFiles.add(project.layout.projectDirectory.file("compose_compiler_config.conf"))
+}
+
 compose.resources {
     packageOfResClass = "antigravity_studio.shared.generated.resources"
     generateResClass = always

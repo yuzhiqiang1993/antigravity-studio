@@ -368,7 +368,7 @@ object ResponseEncoder {
                     emptyList()
                 }
 
-                is NeutralStreamChunk.TextDelta -> listOf(sse(wrapIfNeeded(textPayload(chunk.choiceIndex, chunk.text))))
+                is NeutralStreamChunk.TextDelta -> listOf(encodeTextDeltaFast(chunk.choiceIndex, chunk.text))
                 is NeutralStreamChunk.ReasoningDelta -> {
                     if (chunk.thinkingText.isNotBlank()) hasReasoningContent = true
                     listOf(
@@ -555,6 +555,22 @@ object ResponseEncoder {
 
         private fun wrapIfNeeded(payload: JsonObject): JsonObject {
             return if (cloudCodeEnvelope) wrapEnvelope(payload) else payload
+        }
+
+        private fun encodeTextDeltaFast(choiceIndex: Int, text: String): String {
+            val escapedText = kotlinx.serialization.json.JsonPrimitive(text).toString()
+            val escapedModel = modelVersion?.takeIf { it.isNotBlank() }?.let { kotlinx.serialization.json.JsonPrimitive(it).toString() }
+            val inner = if (escapedModel != null) {
+                "{\"candidates\":[{\"index\":$choiceIndex,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":$escapedText}]}}],\"modelVersion\":$escapedModel}"
+            } else {
+                "{\"candidates\":[{\"index\":$choiceIndex,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":$escapedText}]}}]}"
+            }
+            val formatted = if (cloudCodeEnvelope) {
+                "{\"response\":$inner}"
+            } else {
+                inner
+            }
+            return "data: $formatted\n\n"
         }
 
         private fun textPayload(index: Int, text: String): JsonObject = buildJsonObject {

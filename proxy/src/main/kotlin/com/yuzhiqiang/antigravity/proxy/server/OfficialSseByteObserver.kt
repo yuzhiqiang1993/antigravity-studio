@@ -47,7 +47,7 @@ internal class OfficialSseByteObserver(
     }
 
     private fun emit(deliveredAt: Long, deliveryId: Long, onEvent: (OfficialSseObservation, Long, Long) -> Unit) {
-        val text = event.toByteArray().toString(Charsets.UTF_8)
+        val text = event.toString(Charsets.UTF_8.name())
         event.reset()
         previous = 0
         beforePrevious = 0

@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.services.quota
 
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,8 +71,18 @@ class QuotaPoller(
     private val _refreshingAccountIds = MutableStateFlow<Set<String>>(emptySet())
     override val refreshingAccountIds: StateFlow<Set<String>> = _refreshingAccountIds.asStateFlow()
 
+    private val persistMutex = Mutex()
+    private var lastPersistedSnapshots: Map<String, AccountQuotaSnapshot>? = null
+    private val persistChannel = Channel<Unit>(Channel.CONFLATED)
+
     init {
         loadCachedSnapshots()
+        coroutineScope.launch(Dispatchers.IO) {
+            for (req in persistChannel) {
+                delay(100) // 汇聚 100ms 内突发并发刷新，批量单次落盘
+                doPersist()
+            }
+        }
     }
 
     private fun loadCachedSnapshots() {
@@ -89,10 +100,15 @@ class QuotaPoller(
         }
     }
 
-    private val persistMutex = Mutex()
-    private var lastPersistedSnapshots: Map<String, AccountQuotaSnapshot>? = null
+    suspend fun flush() {
+        doPersist()
+    }
 
     internal fun persistSnapshots(): Job = coroutineScope.launch(Dispatchers.IO) {
+        doPersist()
+    }
+
+    private suspend fun doPersist() {
         persistMutex.withLock {
             try {
                 val latestSnapshots = _quotaSnapshots.value

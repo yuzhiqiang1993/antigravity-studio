@@ -26,73 +26,101 @@ class AccountUtilityComparator(
     // 同一轮比较必须使用同一个时刻，避免跨重置边界时排序键发生变化。
     private val nowEpochSeconds = nowEpochSecondsProvider()
 
+    private class AccountMetrics(
+        val isNearDeath: Boolean,
+        val isWeeklyUrgent: Boolean,
+        val weeklyScore: Double,
+        val weeklyResetSec: Long?,
+        val isFiveHourUrgent: Boolean,
+        val combinedScore: Double,
+        val fiveHourScore: Double,
+        val fiveHourResetSec: Long?,
+        val weeklyFraction: Double,
+        val fiveHourFraction: Double
+    )
+
+    private val metricsCache = java.util.concurrent.ConcurrentHashMap<String, AccountMetrics>()
+
+    private fun getOrComputeMetrics(account: AccountInfo): AccountMetrics {
+        return metricsCache.computeIfAbsent(account.id) {
+            val nearDeath = isNearDeath(account)
+            val weeklyUrgent = if (nearDeath) false else isWeeklyUrgent(account)
+            val fiveHourUrgent = if (nearDeath) false else isFiveHourUrgent(account)
+            val weeklyScore = if (nearDeath) 0.0 else getWeeklyUrgencyScore(account)
+            val fiveHourScore = if (nearDeath) 0.0 else getFiveHourUrgencyScore(account)
+            val combinedScore = if (nearDeath) 0.0 else getCombinedUrgencyScore(account)
+            val weeklyResetSec = secondsUntilWeeklyReset(account)
+            val fiveHourResetSec = secondsUntilFiveHourReset(account)
+            val weeklyFrac = quotaEvaluator.getWeeklyFraction(quotas, account.id, family)
+            val fiveHourFrac = quotaEvaluator.getFiveHourFraction(quotas, account.id, family, modelId)
+
+            AccountMetrics(
+                isNearDeath = nearDeath,
+                isWeeklyUrgent = weeklyUrgent,
+                weeklyScore = weeklyScore,
+                weeklyResetSec = weeklyResetSec,
+                isFiveHourUrgent = fiveHourUrgent,
+                combinedScore = combinedScore,
+                fiveHourScore = fiveHourScore,
+                fiveHourResetSec = fiveHourResetSec,
+                weeklyFraction = weeklyFrac,
+                fiveHourFraction = fiveHourFrac
+            )
+        }
+    }
+
     override fun compare(a: AccountInfo, b: AccountInfo): Int {
+        val ma = getOrComputeMetrics(a)
+        val mb = getOrComputeMetrics(b)
+
         // 1. 安全红线：当前模型族濒死账号 (<=5% 或已耗尽) 严格后置，一票否决 (B2)
-        val aNearDeath = isNearDeath(a)
-        val bNearDeath = isNearDeath(b)
-        if (aNearDeath != bNearDeath) {
-            return if (aNearDeath) 1 else -1
+        if (ma.isNearDeath != mb.isNearDeath) {
+            return if (ma.isNearDeath) 1 else -1
         }
 
         // 若双方均处于濒死区，直接按常规配额比较保底
-        if (aNearDeath && bNearDeath) {
-            return compareNormalQuotas(a, b)
+        if (ma.isNearDeath && mb.isNearDeath) {
+            return compareNormalQuotas(a, b, ma, mb)
         }
 
         // 2. 周配额急迫临期抢占 (周倒计时 <= 24h 且余量 > 5%)
-        val aWeeklyUrgent = isWeeklyUrgent(a)
-        val bWeeklyUrgent = isWeeklyUrgent(b)
-        if (aWeeklyUrgent != bWeeklyUrgent) {
-            return if (aWeeklyUrgent) -1 else 1
+        if (ma.isWeeklyUrgent != mb.isWeeklyUrgent) {
+            return if (ma.isWeeklyUrgent) -1 else 1
         }
-        if (aWeeklyUrgent && bWeeklyUrgent) {
-            val aScore = getWeeklyUrgencyScore(a)
-            val bScore = getWeeklyUrgencyScore(b)
-            if (aScore != bScore) {
-                return bScore.compareTo(aScore)
+        if (ma.isWeeklyUrgent && mb.isWeeklyUrgent) {
+            if (ma.weeklyScore != mb.weeklyScore) {
+                return mb.weeklyScore.compareTo(ma.weeklyScore)
             }
-            val aSec = secondsUntilWeeklyReset(a) ?: Long.MAX_VALUE
-            val bSec = secondsUntilWeeklyReset(b) ?: Long.MAX_VALUE
+            val aSec = ma.weeklyResetSec ?: Long.MAX_VALUE
+            val bSec = mb.weeklyResetSec ?: Long.MAX_VALUE
             val timeDiff = aSec.compareTo(bSec)
             if (timeDiff != 0) return timeDiff
         }
 
         // 3. 双窗口综合紧迫度冲刺 (5h 滚动窗口且有效)
-        val aFiveHourUrgent = isFiveHourUrgent(a)
-        val bFiveHourUrgent = isFiveHourUrgent(b)
-        if (aFiveHourUrgent != bFiveHourUrgent) {
-            return if (aFiveHourUrgent) -1 else 1
+        if (ma.isFiveHourUrgent != mb.isFiveHourUrgent) {
+            return if (ma.isFiveHourUrgent) -1 else 1
         }
-        if (aFiveHourUrgent && bFiveHourUrgent) {
-            // 双窗口综合紧迫度得分 (平滑融合 5h 冲刺与周消耗紧迫度)
-            val aCombined = getCombinedUrgencyScore(a)
-            val bCombined = getCombinedUrgencyScore(b)
-            if (aCombined != bCombined) {
-                return bCombined.compareTo(aCombined)
+        if (ma.isFiveHourUrgent && mb.isFiveHourUrgent) {
+            if (ma.combinedScore != mb.combinedScore) {
+                return mb.combinedScore.compareTo(ma.combinedScore)
             }
-
-            // 5h 真实紧迫度得分
-            val aScore = getFiveHourUrgencyScore(a)
-            val bScore = getFiveHourUrgencyScore(b)
-            if (aScore != bScore) {
-                return bScore.compareTo(aScore)
+            if (ma.fiveHourScore != mb.fiveHourScore) {
+                return mb.fiveHourScore.compareTo(ma.fiveHourScore)
             }
-
-            // 得分相同时：优先看周重置时间（周重置更早到来，周资产贬值更快）
-            val aWeeklySec = secondsUntilWeeklyReset(a) ?: Long.MAX_VALUE
-            val bWeeklySec = secondsUntilWeeklyReset(b) ?: Long.MAX_VALUE
+            val aWeeklySec = ma.weeklyResetSec ?: Long.MAX_VALUE
+            val bWeeklySec = mb.weeklyResetSec ?: Long.MAX_VALUE
             val weeklyDiff = aWeeklySec.compareTo(bWeeklySec)
             if (weeklyDiff != 0) return weeklyDiff
 
-            // 周重置时间也相同时：按 5h 最早截止时间 (EDF) 升序
-            val aSec = secondsUntilFiveHourReset(a) ?: Long.MAX_VALUE
-            val bSec = secondsUntilFiveHourReset(b) ?: Long.MAX_VALUE
+            val aSec = ma.fiveHourResetSec ?: Long.MAX_VALUE
+            val bSec = mb.fiveHourResetSec ?: Long.MAX_VALUE
             val timeDiff = aSec.compareTo(bSec)
             if (timeDiff != 0) return timeDiff
         }
 
         // 4. 常规降级保底 (周额度高 -> 周倒计时短 -> 5h额度高)
-        return compareNormalQuotas(a, b)
+        return compareNormalQuotas(a, b, ma, mb)
     }
 
     fun isNearDeath(account: AccountInfo): Boolean {
@@ -287,26 +315,29 @@ class AccountUtilityComparator(
         )
     }
 
-    private fun compareNormalQuotas(a: AccountInfo, b: AccountInfo): Int {
-        val aWeekly = quotaEvaluator.getWeeklyFraction(quotas, a.id, family)
-        val bWeekly = quotaEvaluator.getWeeklyFraction(quotas, b.id, family)
+    private fun compareNormalQuotas(a: AccountInfo, b: AccountInfo, ma: AccountMetrics? = null, mb: AccountMetrics? = null): Int {
+        val aMetrics = ma ?: getOrComputeMetrics(a)
+        val bMetrics = mb ?: getOrComputeMetrics(b)
+
+        val aWeekly = aMetrics.weeklyFraction
+        val bWeekly = bMetrics.weeklyFraction
         if (aWeekly != bWeekly) {
             return bWeekly.compareTo(aWeekly)
         }
         // 周余量打平时：优先考虑周重置时间（越早重置越优先开荒消耗）
-        val aWeeklySec = secondsUntilWeeklyReset(a)?.takeIf { it > 0L } ?: Long.MAX_VALUE
-        val bWeeklySec = secondsUntilWeeklyReset(b)?.takeIf { it > 0L } ?: Long.MAX_VALUE
+        val aWeeklySec = aMetrics.weeklyResetSec?.takeIf { it > 0L } ?: Long.MAX_VALUE
+        val bWeeklySec = bMetrics.weeklyResetSec?.takeIf { it > 0L } ?: Long.MAX_VALUE
         val weeklyTimeDiff = aWeeklySec.compareTo(bWeeklySec)
         if (weeklyTimeDiff != 0) return weeklyTimeDiff
 
-        val a5h = quotaEvaluator.getFiveHourFraction(quotas, a.id, family, modelId)
-        val b5h = quotaEvaluator.getFiveHourFraction(quotas, b.id, family, modelId)
+        val a5h = aMetrics.fiveHourFraction
+        val b5h = bMetrics.fiveHourFraction
         if (a5h != b5h) {
             return b5h.compareTo(a5h)
         }
 
-        val a5hSec = secondsUntilFiveHourReset(a)?.takeIf { it > 0L } ?: Long.MAX_VALUE
-        val b5hSec = secondsUntilFiveHourReset(b)?.takeIf { it > 0L } ?: Long.MAX_VALUE
+        val a5hSec = aMetrics.fiveHourResetSec?.takeIf { it > 0L } ?: Long.MAX_VALUE
+        val b5hSec = bMetrics.fiveHourResetSec?.takeIf { it > 0L } ?: Long.MAX_VALUE
         val fiveHourTimeDiff = a5hSec.compareTo(b5hSec)
         if (fiveHourTimeDiff != 0) return fiveHourTimeDiff
 

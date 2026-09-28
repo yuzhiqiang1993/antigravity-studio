@@ -22,8 +22,11 @@ class TokenRenewalManager(
 ) : TokenRenewalService {
     private val runtimeJob = SupervisorJob()
     private val coroutineScope = CoroutineScope(runtimeJob + dispatcher)
-    private val mutex = Mutex()
+    private val accountLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
     private var renewalJob: Job? = null
+
+    private fun getAccountLock(email: String): Mutex =
+        accountLocks.computeIfAbsent(email.lowercase()) { Mutex() }
 
     companion object {
         private const val TAG = "TokenRenewalManager"
@@ -69,9 +72,10 @@ class TokenRenewalManager(
         runtimeJob.join()
     }
 
-    private suspend fun <T> serializedRefresh(block: suspend () -> T): T {
+    private suspend fun <T> serializedRefresh(email: String, block: suspend () -> T): T {
         currentCoroutineContext().ensureActive()
-        val task = coroutineScope.async { mutex.withLock { block() } }
+        val lock = getAccountLock(email)
+        val task = coroutineScope.async { lock.withLock { block() } }
         try {
             return task.await()
         } finally {
@@ -89,41 +93,46 @@ class TokenRenewalManager(
     /**
      * 手动触发对指定或所有账号的 Token 检查与续期
      */
-    override suspend fun refreshAllNow(): Result<Int> = serializedRefresh {
+    override suspend fun refreshAllNow(): Result<Int> {
         var refreshedCount = 0
         val accounts = accountStore.currentAccounts()
         for (account in accounts) {
             if (account.tokens.refreshToken.isBlank()) continue
-            try {
-                val newTokensResult = requestTokens(account.tokens.refreshToken)
-                if (newTokensResult.isSuccess) {
-                    val newTokens = newTokensResult.getOrThrow()
-                    accountStore.updateTokens(account.email, newTokens)
-                    refreshedCount++
-                } else {
-                    if (tryRecoverFromExternalCredentials(account.email, account.tokens.refreshToken)) {
-                        refreshedCount++
+            val count = serializedRefresh(account.email) {
+                try {
+                    val newTokensResult = requestTokens(account.tokens.refreshToken)
+                    if (newTokensResult.isSuccess) {
+                        val newTokens = newTokensResult.getOrThrow()
+                        accountStore.updateTokens(account.email, newTokens)
+                        1
                     } else {
-                        val errorMsg = newTokensResult.exceptionOrNull()?.message ?: "刷新 Token 失败"
-                        accountStore.markAccountError(account.email, errorMsg)
+                        if (tryRecoverFromExternalCredentials(account.email, account.tokens.refreshToken)) {
+                            1
+                        } else {
+                            val errorMsg = newTokensResult.exceptionOrNull()?.message ?: "刷新 Token 失败"
+                            accountStore.markAccountError(account.email, errorMsg)
+                            0
+                        }
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    if (tryRecoverFromExternalCredentials(account.email, account.tokens.refreshToken)) {
+                        1
+                    } else {
+                        accountStore.markAccountError(account.email, e.message ?: "刷新 Token 发生异常")
+                        0
                     }
                 }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                if (tryRecoverFromExternalCredentials(account.email, account.tokens.refreshToken)) {
-                    refreshedCount++
-                } else {
-                    accountStore.markAccountError(account.email, e.message ?: "刷新 Token 发生异常")
-                }
             }
+            refreshedCount += count
         }
-        Result.success(refreshedCount)
+        return Result.success(refreshedCount)
     }
 
     /**
      * 刷新单个指定账号
      */
-    override suspend fun refreshAccount(email: String): Result<Unit> = serializedRefresh {
+    override suspend fun refreshAccount(email: String): Result<Unit> = serializedRefresh(email) {
         val account = accountStore.currentAccounts().firstOrNull { it.email.equals(email, ignoreCase = true) }
             ?: return@serializedRefresh Result.failure(IllegalArgumentException("未找到账号: $email"))
 
@@ -157,21 +166,24 @@ class TokenRenewalManager(
         }
     }
 
-    private suspend fun checkAndRenewTokens() = mutex.withLock {
+    private suspend fun checkAndRenewTokens() {
         val accounts = accountStore.currentAccounts()
         for (account in accounts) {
             if (account.tokens.refreshToken.isNotBlank() && account.tokens.isExpiringSoon(EXPIRY_BUFFER_SECONDS)) {
-                try {
-                    val newTokensResult = requestTokens(account.tokens.refreshToken)
-                    if (newTokensResult.isSuccess) {
-                        accountStore.updateTokens(account.email, newTokensResult.getOrThrow())
-                    } else if (!tryRecoverFromExternalCredentials(account.email, account.tokens.refreshToken)) {
-                        accountStore.markAccountError(account.email, newTokensResult.exceptionOrNull()?.message ?: "自动续期失败")
-                    }
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    if (!tryRecoverFromExternalCredentials(account.email, account.tokens.refreshToken)) {
-                        accountStore.markAccountError(account.email, e.message ?: "自动续期异常")
+                val lock = getAccountLock(account.email)
+                lock.withLock {
+                    try {
+                        val newTokensResult = requestTokens(account.tokens.refreshToken)
+                        if (newTokensResult.isSuccess) {
+                            accountStore.updateTokens(account.email, newTokensResult.getOrThrow())
+                        } else if (!tryRecoverFromExternalCredentials(account.email, account.tokens.refreshToken)) {
+                            accountStore.markAccountError(account.email, newTokensResult.exceptionOrNull()?.message ?: "自动续期失败")
+                        }
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        if (!tryRecoverFromExternalCredentials(account.email, account.tokens.refreshToken)) {
+                            accountStore.markAccountError(account.email, e.message ?: "自动续期异常")
+                        }
                     }
                 }
             }

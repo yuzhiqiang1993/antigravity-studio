@@ -12,10 +12,14 @@ import com.yuzhiqiang.antigravity.domain.model.usage.DeepUsageStats
 import com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange
 import com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistry
 import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -53,7 +57,8 @@ class UsageRepository(
     private val clock: Clock = Clock.systemUTC(),
     private val zoneIdProvider: () -> ZoneId = { ZoneId.systemDefault() },
     private val identityRegistryRevisionProvider: () -> Long = { 0L },
-    private val identityRegistryProvider: () -> ModelIdentityRegistry = { ModelIdentityRegistry.empty() }
+    private val identityRegistryProvider: () -> ModelIdentityRegistry = { ModelIdentityRegistry.empty() },
+    private val coroutineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) : UsageRepositoryContract {
     val exchangeRateService = exchangeRateService ?: ExchangeRateService(customRootDir = customRootDir)
 
@@ -67,15 +72,13 @@ class UsageRepository(
     private val rootDir: File by lazy { customRootDir ?: AppDataPaths.rootDir() }
     private val cacheFile: File by lazy { File(rootDir, ".deep_stats_cache.json") }
     private val scanMutex = Mutex()
+    private val initBarrier = CompletableDeferred<Unit>()
 
     private val _conversations = MutableStateFlow<List<ConversationUsageData>>(emptyList())
     val conversations: StateFlow<List<ConversationUsageData>> = _conversations.asStateFlow()
     private val sourceMtimes = mutableMapOf<String, Long>()
     private var diskCacheDirty = false
     private val aggregationMutex = Mutex()
-    // loadDiskCache 在 init 中调用，无法使用 suspend 的 Mutex.withLock，
-    // init 阶段尚无并发访问，此处 synchronized 仅保证内存可见性。
-    private val aggregationSyncLock = Any()
     private var maxEntryTimestamp = -1L
 
     private val _usageStats = MutableStateFlow(DeepUsageStats())
@@ -126,13 +129,20 @@ class UsageRepository(
     override val selectedModel: StateFlow<String?> = _selectedModel.asStateFlow()
 
     init {
-        loadDiskCache()
+        coroutineScope.launch {
+            try {
+                loadDiskCache()
+            } finally {
+                initBarrier.complete(Unit)
+            }
+        }
     }
 
     /**
      * 切换时间范围：顶部选中状态立即生效，底部数据在后台异步极速聚合后顺滑刷新。
      */
     override suspend fun setTimeRange(timeRange: UsageTimeRange, customRange: CustomDateRange?) {
+        initBarrier.await()
         val (rev, request) = aggregationMutex.withLock {
             _selectedTimeRange.value = timeRange
             _customDateRange.value = customRange
@@ -151,6 +161,7 @@ class UsageRepository(
      * 切换数据来源筛选：顶部选中状态立即生效，底部数据在后台异步极速聚合后顺滑刷新。
      */
     override suspend fun setSelectedSources(sources: Set<String>) {
+        initBarrier.await()
         val nextSources = if (sources.isEmpty()) setOf("all") else sources.toSet()
         val (rev, request) = aggregationMutex.withLock {
             _selectedSources.value = nextSources
@@ -169,6 +180,7 @@ class UsageRepository(
      * 切换模型筛选：顶部选中状态立即生效，底部数据在后台异步极速聚合后顺滑刷新。
      */
     override suspend fun setSelectedModel(model: String?) {
+        initBarrier.await()
         val nextModel = if (model.isNullOrBlank() || model == "all") "all" else model
         val (rev, request) = aggregationMutex.withLock {
             _selectedModel.value = nextModel
@@ -183,8 +195,10 @@ class UsageRepository(
         AppLog.i("Usage/Repository") { "模型筛选切换完成: $nextModel, 当前总Token=${_usageStats.value.totalTokens}, 调用=${_usageStats.value.totalCalls}" }
     }
 
-    override suspend fun refresh(force: Boolean): Result<DeepUsageStats> = scanMutex.withLock {
-        withContext(Dispatchers.IO) {
+    override suspend fun refresh(force: Boolean): Result<DeepUsageStats> {
+        initBarrier.await()
+        return scanMutex.withLock {
+            withContext(Dispatchers.IO) {
             val startMs = System.currentTimeMillis()
             AppLog.i("Usage/Repository") { "开始刷新用量统计 (force=$force, 当前已缓存会话=${_conversations.value.size})" }
             _isRefreshing.value = true
@@ -295,8 +309,10 @@ class UsageRepository(
             }
         }
     }
+}
 
     override suspend fun recomputeStats() {
+        initBarrier.await()
         val (rev, request) = aggregationMutex.withLock {
             aggregationRevision.incrementAndGet() to captureAggregationRequest()
         }
@@ -407,11 +423,11 @@ class UsageRepository(
         }
     }
 
-    private fun loadDiskCache() {
+    private suspend fun loadDiskCache() = withContext(Dispatchers.IO) {
         try {
             if (!cacheFile.exists()) {
                 AppLog.d("Usage/Repository") { "未发现本地磁盘用量缓存: ${cacheFile.absolutePath}" }
-                return
+                return@withContext
             }
             val startMs = System.currentTimeMillis()
             val cache = json.decodeFromString<UsageDiskCache>(cacheFile.readText(Charsets.UTF_8))
@@ -421,12 +437,11 @@ class UsageRepository(
                 if (!backup.exists()) cacheFile.copyTo(backup)
                 diskCacheDirty = true
                 AppLog.d("Usage/Repository") { "磁盘用量缓存版本过期 (cache.version=${cache.version}, current=$USAGE_DISK_CACHE_VERSION), 忽略旧缓存" }
-                return
+                return@withContext
             }
             val restoredConversations = cache.conversations
                 .distinctBy { sourceKey(it.appSource, it.conversationId) }
-            // loadDiskCache 在 init 中调用 (非 suspend)，无法使用 Mutex.withLock，使用 synchronized 保证内存可见性
-            val request = synchronized(aggregationSyncLock) {
+            val request = aggregationMutex.withLock {
                 _conversations.value = restoredConversations
                 maxEntryTimestamp = findMaxEntryTimestamp(restoredConversations)
                 if (restoredConversations.isNotEmpty()) {
@@ -437,7 +452,7 @@ class UsageRepository(
             sourceMtimes.clear()
             sourceMtimes.putAll(cache.sourceMtimes)
             val stats = aggregate(request)
-            synchronized(aggregationSyncLock) {
+            aggregationMutex.withLock {
                 _usageStats.value = stats
                 lastAggregationInput = request.input
                 lastAggregationAt = stats.generatedAt

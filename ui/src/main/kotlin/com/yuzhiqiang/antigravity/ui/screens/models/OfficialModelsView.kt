@@ -256,38 +256,15 @@ fun OfficialModelsView(
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         groupedModels.forEach { group ->
                             key(group.baseItem.catalogModelId) {
-                                UniversalModelCard(
-                                    state = createOfficialCardState(
-                                        group = group,
-                                        disabledCatalogModelIds = disabledCatalogModelIds,
-                                        compressionPolicyAssignments = compressionPolicyAssignments,
-                                        onToggle = { onToggleGroup(group) },
-                                        onEditPolicy = { onEditPolicy(group.baseItem.catalogModelId) },
-                                        onOpenVisionDetail = {
-                                            onOpenVisionDetail(
-                                                group.baseName,
-                                                group.baseItem.supportsVision
-                                            )
-                                        },
-                                        onOpenReasoningDetail = {
-                                            onOpenReasoningDetail(
-                                                group.baseName,
-                                                group.variants.map { it.label }
-                                            )
-                                        },
-                                        onOpenInfoDetail = {
-                                            onOpenInfoDetail(
-                                                ModelMetaInfo(
-                                                    name = group.baseName,
-                                                    id = group.baseItem.catalogModelId,
-                                                    contextLimit = group.baseItem.inputTokenLimit
-                                                        ?: group.baseItem.maxTokens,
-                                                    outputLimit = group.baseItem.outputTokenLimit,
-                                                    roles = group.baseItem.roles
-                                                )
-                                            )
-                                        }
-                                    )
+                                OfficialModelCardItem(
+                                    group = group,
+                                    disabledCatalogModelIds = disabledCatalogModelIds,
+                                    compressionPolicyAssignments = compressionPolicyAssignments,
+                                    onToggleGroup = onToggleGroup,
+                                    onEditPolicy = onEditPolicy,
+                                    onOpenVisionDetail = onOpenVisionDetail,
+                                    onOpenReasoningDetail = onOpenReasoningDetail,
+                                    onOpenInfoDetail = onOpenInfoDetail
                                 )
                             }
                         }
@@ -301,38 +278,15 @@ fun OfficialModelsView(
                             ) {
                                 rowGroups.forEach { group ->
                                     key(group.baseItem.catalogModelId) {
-                                        UniversalModelCard(
-                                            state = createOfficialCardState(
-                                                group = group,
-                                                disabledCatalogModelIds = disabledCatalogModelIds,
-                                                compressionPolicyAssignments = compressionPolicyAssignments,
-                                                onToggle = { onToggleGroup(group) },
-                                                onEditPolicy = { onEditPolicy(group.baseItem.catalogModelId) },
-                                                onOpenVisionDetail = {
-                                                    onOpenVisionDetail(
-                                                        group.baseName,
-                                                        group.baseItem.supportsVision
-                                                    )
-                                                },
-                                                onOpenReasoningDetail = {
-                                                    onOpenReasoningDetail(
-                                                        group.baseName,
-                                                        group.variants.map { it.label }
-                                                    )
-                                                },
-                                                onOpenInfoDetail = {
-                                                    onOpenInfoDetail(
-                                                        ModelMetaInfo(
-                                                            name = group.baseName,
-                                                            id = group.baseItem.catalogModelId,
-                                                            contextLimit = group.baseItem.inputTokenLimit
-                                                                ?: group.baseItem.maxTokens,
-                                                            outputLimit = group.baseItem.outputTokenLimit,
-                                                            roles = group.baseItem.roles
-                                                        )
-                                                    )
-                                                }
-                                            ),
+                                        OfficialModelCardItem(
+                                            group = group,
+                                            disabledCatalogModelIds = disabledCatalogModelIds,
+                                            compressionPolicyAssignments = compressionPolicyAssignments,
+                                            onToggleGroup = onToggleGroup,
+                                            onEditPolicy = onEditPolicy,
+                                            onOpenVisionDetail = onOpenVisionDetail,
+                                            onOpenReasoningDetail = onOpenReasoningDetail,
+                                            onOpenInfoDetail = onOpenInfoDetail,
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
@@ -348,4 +302,55 @@ fun OfficialModelsView(
             }
         }
     }
+}
+
+@Composable
+private fun OfficialModelCardItem(
+    group: GroupedOfficialModel,
+    disabledCatalogModelIds: List<String>,
+    compressionPolicyAssignments: List<ModelCompressionPolicyAssignment>,
+    onToggleGroup: (GroupedOfficialModel) -> Unit,
+    onEditPolicy: (String) -> Unit,
+    onOpenVisionDetail: (String, Boolean) -> Unit,
+    onOpenReasoningDetail: (String, List<String>) -> Unit,
+    onOpenInfoDetail: (ModelMetaInfo) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val state = androidx.compose.runtime.remember(group, disabledCatalogModelIds, compressionPolicyAssignments) {
+        createOfficialCardState(
+            group = group,
+            disabledCatalogModelIds = disabledCatalogModelIds,
+            compressionPolicyAssignments = compressionPolicyAssignments,
+            onToggle = { onToggleGroup(group) },
+            onEditPolicy = { onEditPolicy(group.baseItem.catalogModelId) },
+            onOpenVisionDetail = {
+                onOpenVisionDetail(
+                    group.baseName,
+                    group.baseItem.supportsVision
+                )
+            },
+            onOpenReasoningDetail = {
+                onOpenReasoningDetail(
+                    group.baseName,
+                    group.variants.map { it.label }
+                )
+            },
+            onOpenInfoDetail = {
+                onOpenInfoDetail(
+                    ModelMetaInfo(
+                        name = group.baseName,
+                        id = group.baseItem.catalogModelId,
+                        contextLimit = group.baseItem.inputTokenLimit
+                            ?: group.baseItem.maxTokens,
+                        outputLimit = group.baseItem.outputTokenLimit,
+                        roles = group.baseItem.roles
+                    )
+                )
+            }
+        )
+    }
+    UniversalModelCard(
+        state = state,
+        modifier = modifier
+    )
 }
