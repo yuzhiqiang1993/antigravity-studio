@@ -160,6 +160,10 @@ object StudioHttpClientFactory {
                 gatewayClient.prepareRequest(url) {
                     method = io.ktor.http.HttpMethod.Head
                 }.execute { /* 仅完成 TLS 协商即返回，长连接自动留存于 sharedConnectionPool 中复用 */ }
+            }.onFailure { error ->
+                if (error !is kotlinx.coroutines.CancellationException) {
+                    // 弱网或无网络环境下预热失败属正常预期，安静降级
+                }
             }
         }
     }

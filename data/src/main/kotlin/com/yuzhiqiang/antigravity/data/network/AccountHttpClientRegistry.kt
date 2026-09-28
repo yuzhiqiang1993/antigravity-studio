@@ -158,6 +158,34 @@ object AccountHttpClientRegistry {
         }
     }
 
+    /**
+     * 注销并释放指定代理配置对应的客户端与底层线程池、连接池资源。
+     */
+    fun unregisterProxyClient(config: AccountProxyConfig) {
+        val key = cacheKey(config)
+        removeKey(key)
+    }
+
+    /**
+     * 批量清理当前已不被任何活跃账号引用的孤儿代理网络客户端。
+     */
+    fun evictUnusedClients(activeConfigs: Collection<AccountProxyConfig>) {
+        val validKeys = activeConfigs.filter { it.isValid() }.map { cacheKey(it) }.toSet()
+        val existingKeys = (apiClientCache.keys + gatewayClientCache.keys + connectionPools.keys + dispatchers.keys).toSet()
+        for (key in existingKeys) {
+            if (key !in validKeys) {
+                removeKey(key)
+            }
+        }
+    }
+
+    private fun removeKey(key: String) {
+        apiClientCache.remove(key)?.let { runCatching { it.close() } }
+        gatewayClientCache.remove(key)?.let { runCatching { it.close() } }
+        dispatchers.remove(key)?.let { runCatching { it.executorService.shutdown() } }
+        connectionPools.remove(key)?.let { runCatching { it.evictAll() } }
+    }
+
     fun closeAll() {
         apiClientCache.values.forEach { runCatching { it.close() } }
         gatewayClientCache.values.forEach { runCatching { it.close() } }

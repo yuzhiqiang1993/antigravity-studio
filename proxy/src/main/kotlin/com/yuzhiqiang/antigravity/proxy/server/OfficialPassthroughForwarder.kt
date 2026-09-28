@@ -51,7 +51,7 @@ internal class OfficialPassthroughForwarder(
         val resolvedModelId = modelId ?: extractPathModelId(path)
         val shouldRecord = isAiChatOrCompletion(path, resolvedModelId) || configRepository.currentConfig.collectNonChatLogs
         val compressionDetection = ContextCompressionDetector.detect(rawBody, path)
-        val sessionId = extractSessionId(call, null as CharSequence?) ?: compressionDetection.extractedSessionId
+        val sessionId = extractSessionId(call, rawBody) ?: compressionDetection.extractedSessionId
 
         val incomingAuth = call.request.headers[HttpHeaders.Authorization]
         val incomingToken = incomingAuth?.removePrefix("Bearer ")?.removePrefix("bearer ")?.trim()
@@ -513,9 +513,9 @@ internal class OfficialPassthroughForwarder(
             if (!responseStarted && logId != null) {
                 ActivityRecorder.finishActivity(
                     id = logId,
-                    statusCode = 502,
+                    statusCode = 499,
                     durationMs = timing.elapsedMs(),
-                    errorMessage = error.message,
+                    errorMessage = error.message ?: "客户端主动中断或取消请求",
                     errorSource = StreamErrorSource.STUDIO_PROXY.name,
                     retryCount = attempt - 1
                 )
@@ -688,15 +688,9 @@ private val SESSION_ID_JSON_REGEX = Regex("""["'](?:conversationId|sessionId|ses
 private val CONVERSATION_PROMPT_REGEX = Regex("""Conversation ID:\s*([0-9a-fA-F\-]{36})""")
 private const val MAX_SESSION_SNIPPET_CHARS = 8192
 
-internal fun extractSessionId(call: ApplicationCall, rawBodySnippet: CharSequence?): String? {
-    val fromHeader = call.request.headers["X-Conversation-Id"]
-        ?: call.request.headers["X-Session-Id"]
-        ?: call.request.headers["conversation-id"]
-        ?: call.request.headers["session-id"]
-        ?: call.request.queryParameters["session_id"]
-        ?: call.request.queryParameters["sessionId"]
-    if (!fromHeader.isNullOrBlank()) {
-        return fromHeader.trim()
+internal fun extractSessionIdFromContent(headerSessionId: String?, rawBodySnippet: CharSequence?): String? {
+    if (!headerSessionId.isNullOrBlank()) {
+        return headerSessionId.trim()
     }
     if (!rawBodySnippet.isNullOrEmpty()) {
         val snippet = if (rawBodySnippet.length > MAX_SESSION_SNIPPET_CHARS) rawBodySnippet.subSequence(0, MAX_SESSION_SNIPPET_CHARS) else rawBodySnippet
@@ -709,6 +703,16 @@ internal fun extractSessionId(call: ApplicationCall, rawBodySnippet: CharSequenc
         }
     }
     return null
+}
+
+internal fun extractSessionId(call: ApplicationCall, rawBodySnippet: CharSequence?): String? {
+    val fromHeader = call.request.headers["X-Conversation-Id"]
+        ?: call.request.headers["X-Session-Id"]
+        ?: call.request.headers["conversation-id"]
+        ?: call.request.headers["session-id"]
+        ?: call.request.queryParameters["session_id"]
+        ?: call.request.queryParameters["sessionId"]
+    return extractSessionIdFromContent(fromHeader, rawBodySnippet)
 }
 
 internal fun extractSessionId(call: ApplicationCall, rawBody: ByteArray): String? {

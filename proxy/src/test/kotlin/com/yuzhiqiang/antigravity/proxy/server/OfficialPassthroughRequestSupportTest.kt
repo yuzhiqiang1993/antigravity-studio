@@ -94,4 +94,35 @@ class OfficialPassthroughRequestSupportTest {
         assertEquals(20L, obs.usage?.cacheReadTokens)
         assertEquals(30L, obs.usage?.outputTokens)
     }
+
+    @Test
+    fun extractSessionIdExtractsFromHeadersAndRawBodyBytes() {
+        // 1. Header 优先
+        val fromHeader = extractSessionIdFromContent(
+            headerSessionId = "session-from-header",
+            rawBodySnippet = """{"conversationId":"session-from-body"}"""
+        )
+        assertEquals("session-from-header", fromHeader)
+
+        // 2. 从 JSON conversationId 提取
+        val fromConvId = extractSessionIdFromContent(
+            headerSessionId = null,
+            rawBodySnippet = """{"conversationId":"conv-12345"}"""
+        )
+        assertEquals("conv-12345", fromConvId)
+
+        // 3. 从 JSON sessionId 提取
+        val fromSessId = extractSessionIdFromContent(
+            headerSessionId = null,
+            rawBodySnippet = """{"sessionId":"sess-abc-789"}"""
+        )
+        assertEquals("sess-abc-789", fromSessId)
+
+        // 4. 从 Prompt Conversation ID 提取
+        val fromPrompt = extractSessionIdFromContent(
+            headerSessionId = null,
+            rawBodySnippet = """{"contents":[{"parts":[{"text":"Conversation ID: 12345678-1234-1234-1234-123456789abc\nHello"}]}]}"""
+        )
+        assertEquals("12345678-1234-1234-1234-123456789abc", fromPrompt)
+    }
 }

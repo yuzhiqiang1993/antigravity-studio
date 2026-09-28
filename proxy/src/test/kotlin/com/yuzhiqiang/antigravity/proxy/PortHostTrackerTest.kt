@@ -236,6 +236,34 @@ class PortHostTrackerTest {
         PortHostTracker.registerPort(45555, ClientSourceDetector.CLIENT_VSCODE)
         assertEquals(false, callbackInvoked, "未知客户端扫描后监听器必须已被清理移除，不再残留触发")
     }
+
+    @Test
+    fun boundedCachePrunesExpiredAndLimitsSize() {
+        val now = System.currentTimeMillis()
+        // 注册 2500 个端口条目
+        for (i in 1..2500) {
+            PortHostTracker.registerPort(port = i, clientName = "TestClient_$i")
+        }
+        PortHostTracker.pruneCaches(now)
+        // 验证条目数不会无限增长，被限制在 MAX_CACHE_ENTRIES
+        var liveCount = 0
+        for (i in 1..2500) {
+            if (PortHostTracker.getClientFast(i) != null) {
+                liveCount++
+            }
+        }
+        assertEquals(PortHostTracker.MAX_CACHE_ENTRIES, liveCount)
+
+        // 验证过期清理
+        PortHostTracker.pruneCaches(now + PortHostTracker.PORT_CACHE_TTL_MS + 1000L)
+        var remainingCount = 0
+        for (i in 1..2500) {
+            if (PortHostTracker.getClientFast(i) != null) {
+                remainingCount++
+            }
+        }
+        assertEquals(0, remainingCount)
+    }
 }
 
 

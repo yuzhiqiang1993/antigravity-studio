@@ -247,7 +247,11 @@ interface ProviderAdapter {
                     )
                 }
                 val channel: ByteReadChannel = response.body()
-                val output = ByteArrayOutputStream()
+                val output = if (contentLength != null && contentLength > 0L) {
+                    ByteArrayOutputStream(minOf(contentLength, maxBytes).toInt())
+                } else {
+                    ByteArrayOutputStream()
+                }
                 val buffer = ByteArray(16 * 1024)
                 var totalBytes = 0L
                 while (true) {

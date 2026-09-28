@@ -23,6 +23,7 @@ object PortHostTracker {
     private const val TAG = "Proxy/PortHostTracker"
     const val PORT_CACHE_TTL_MS = 120_000L
     const val PID_CACHE_TTL_MS = 300_000L
+    const val MAX_CACHE_ENTRIES = 2048
 
     @Volatile
     var currentProxyPort: Int = 8321
@@ -160,6 +161,46 @@ object PortHostTracker {
         if (clientName != ClientSourceDetector.CLIENT_UNKNOWN && listeners != null) {
             listeners.forEach { runCatching { it.callback(clientName) } }
         }
+        if (portCache.size > MAX_CACHE_ENTRIES * 2) {
+            pruneCaches()
+        }
+    }
+
+    /**
+     * 淘汰过期与超限的端口与 PID 缓存条目，保障长时间运行下内存有界。
+     */
+    internal fun pruneCaches(now: Long = System.currentTimeMillis()) {
+        val stalePortCutoff = now - PORT_CACHE_TTL_MS
+        val portIterator = portCache.entries.iterator()
+        while (portIterator.hasNext()) {
+            if (portIterator.next().value.timestamp < stalePortCutoff) {
+                portIterator.remove()
+            }
+        }
+        if (portCache.size > MAX_CACHE_ENTRIES) {
+            val toRemove = portCache.entries
+                .sortedBy { it.value.timestamp }
+                .take(portCache.size - MAX_CACHE_ENTRIES)
+            for (entry in toRemove) {
+                portCache.remove(entry.key)
+            }
+        }
+
+        val stalePidCutoff = now - PID_CACHE_TTL_MS
+        val pidIterator = pidInfoCache.entries.iterator()
+        while (pidIterator.hasNext()) {
+            if (pidIterator.next().value.second < stalePidCutoff) {
+                pidIterator.remove()
+            }
+        }
+        if (pidInfoCache.size > MAX_CACHE_ENTRIES) {
+            val toRemove = pidInfoCache.entries
+                .sortedBy { it.value.second }
+                .take(pidInfoCache.size - MAX_CACHE_ENTRIES)
+            for (entry in toRemove) {
+                pidInfoCache.remove(entry.key)
+            }
+        }
     }
 
     /**
@@ -268,6 +309,8 @@ object PortHostTracker {
                 iterator.remove()
             }
         }
+
+        pruneCaches(now)
     }
 
     /**

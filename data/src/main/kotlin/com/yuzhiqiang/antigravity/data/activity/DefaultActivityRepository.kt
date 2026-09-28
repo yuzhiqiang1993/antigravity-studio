@@ -44,15 +44,19 @@ class DefaultActivityRepository(
 
     override val totalCount: Flow<Int> = databaseManager.observeTotalCount()
 
-    @OptIn(FlowPreview::class)
-    override val proxySummaryMetrics: StateFlow<ProxySummaryMetrics> = liveActivityBuffer.logs
-        .debounce(300L)
-        .map { logs -> calculateProxySummaryMetrics(logs) }
-        .stateIn(
-            scope = repositoryScope,
-            started = SharingStarted.Eagerly,
-            initialValue = calculateProxySummaryMetrics(liveActivityBuffer.logs.value)
-        )
+    private val _proxySummaryMetrics = MutableStateFlow(calculateProxySummaryMetrics(liveActivityBuffer.logs.value))
+    override val proxySummaryMetrics: StateFlow<ProxySummaryMetrics> = _proxySummaryMetrics.asStateFlow()
+
+    init {
+        repositoryScope.launch {
+            @OptIn(FlowPreview::class)
+            liveActivityBuffer.logs
+                .debounce(300L)
+                .collect { logs ->
+                    _proxySummaryMetrics.value = calculateProxySummaryMetrics(logs)
+                }
+        }
+    }
 
     override fun togglePrivacyMode() {
         _isPrivacyMode.value = !_isPrivacyMode.value
@@ -71,11 +75,13 @@ class DefaultActivityRepository(
             databaseManager.flush()
             databaseManager.clearAll()
             liveActivityBuffer.clear()
+            _proxySummaryMetrics.value = calculateProxySummaryMetrics(emptyList())
         }
     }
 
     override suspend fun flush() {
         databaseManager.flush()
+        _proxySummaryMetrics.value = calculateProxySummaryMetrics(liveActivityBuffer.logs.value)
     }
 
     override suspend fun getDatabaseFileSizeFormatted(): String {

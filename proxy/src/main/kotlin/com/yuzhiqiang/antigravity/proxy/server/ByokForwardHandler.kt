@@ -59,7 +59,7 @@ class ByokForwardHandler(
         )
 
         val compressionDetection = ContextCompressionDetector.detect(rawBody, path)
-        val sessionId = extractSessionId(call, null as CharSequence?) ?: compressionDetection.extractedSessionId
+        val sessionId = extractSessionId(call, rawBody) ?: compressionDetection.extractedSessionId
         val clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call, sessionId)
 
         val logId = ActivityRecorder.startActivity(

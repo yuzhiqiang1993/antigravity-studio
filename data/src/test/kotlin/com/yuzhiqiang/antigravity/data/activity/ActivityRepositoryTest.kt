@@ -184,4 +184,21 @@ class ActivityRepositoryTest {
         }
         assertEquals(0, repository.proxySummaryMetrics.value.totalRequests)
     }
+
+    @Test
+    fun flushImmediatelyRefreshesProxySummaryMetrics() = runBlocking {
+        val log = ActivityLog(
+            id = "flush-test-log",
+            method = "POST",
+            path = "/v1/chat/completions",
+            statusCode = 200,
+            durationMs = 120L
+        )
+        liveBuffer.emitLog(log)
+        // 显式触发 flush，应立即刷新 metrics，无需等待 300ms
+        repository.flush()
+        val metrics = repository.proxySummaryMetrics.value
+        assertEquals(1, metrics.totalRequests)
+        assertEquals("120 ms", metrics.avgLatencyText)
+    }
 }

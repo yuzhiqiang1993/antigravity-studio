@@ -43,16 +43,18 @@ class OfficialSseByteObserverTest {
     }
 
     @Test
-    fun malformedJsonUtf8AndOversizedEventAreExplicitObservationFailures() {
+    fun malformedJsonAndOversizedEventFailWhileLenientUtf8DecodesSafely() {
         assertFails {
             OfficialSseByteObserver().accept("data: {invalid\n\n".toByteArray(), 10L, 1L) { _, _, _ -> }
         }
         assertFails {
-            OfficialSseByteObserver().accept(byteArrayOf(0xc3.toByte(), 0x28, 10, 10), 10L, 1L) { _, _, _ -> }
-        }
-        assertFails {
             OfficialSseByteObserver(maxEventBytes = 10).accept("data: unfinished".toByteArray(), 10L, 1L) { _, _, _ -> }
         }
+        // 宽容 UTF-8 解码：畸形字节序列自动安全替换为 \uFFFD，不抛异常崩溃
+        var rawText: String? = null
+        val observer = OfficialSseByteObserver(onRawEvent = { rawText = it })
+        observer.accept(byteArrayOf(0xc3.toByte(), 0x28, 10, 10), 10L, 1L) { _, _, _ -> }
+        assertTrue(rawText != null)
     }
 
     @Test

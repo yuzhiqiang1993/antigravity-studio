@@ -128,13 +128,14 @@ internal class OfficialPassthroughResponseHandler(
             if (logId != null) {
                 val durationMs = timing.elapsedMs()
                 val failure = deliveryError
+                val isCancelled = isClientCancellationException(failure)
                 ActivityStatisticsWorker.observationScope.launch {
                     val json = responseBodyString?.let { text ->
                         runCatching { OfficialPassthroughJson.catalog.parseToJsonElement(text) }.getOrNull()
                     }
                     ActivityRecorder.finishActivity(
                         id = logId,
-                        statusCode = if (failure == null) status else 502,
+                        statusCode = if (failure == null) status else if (isCancelled) 499 else 502,
                         durationMs = durationMs,
                         errorMessage = failure?.message,
                         errorSource = failure?.let { StreamErrorSource.STUDIO_PROXY.name },
@@ -315,7 +316,7 @@ internal class OfficialPassthroughResponseHandler(
                             stallCount = streamTiming.stallCount, stallDurationMs = streamTiming.stallDurationMs,
                             meaningfulChunkCount = streamTiming.meaningfulEventCount,
                             speedUnmeasurableReason = reason, isStreaming = true,
-                            usage = latestUsage.takeUnless { observationLost.get() }, responseModelId = latestResponseModelId,
+                            usage = latestUsage, responseModelId = latestResponseModelId,
                             retryCount = attempt - 1, sessionId = sessionId, hostAccountEmail = hostAccountEmail,
                             routedAccountId = routedAccountId, routedAccountEmail = routedAccountEmail,
                             isRelayed = isRelayed, responseHeaders = responseHeaders,
@@ -373,9 +374,11 @@ internal class OfficialPassthroughResponseHandler(
                     observationChannel.close()
                 }
             }
-            finishStatistics(if (streamErrorCaught != null) 502 else status, streamErrorCaught)
+            val isCancelled = isClientCancellationException(streamErrorCaught)
+            finishStatistics(if (streamErrorCaught != null) (if (isCancelled) 499 else 502) else status, streamErrorCaught)
         } catch (error: Exception) {
-            finishStatistics(502, streamErrorCaught ?: error)
+            val isCancelled = isClientCancellationException(error) || isClientCancellationException(streamErrorCaught)
+            finishStatistics(if (isCancelled) 499 else 502, streamErrorCaught ?: error)
             if (error is kotlinx.coroutines.CancellationException) throw error
         }
 
@@ -384,4 +387,15 @@ internal class OfficialPassthroughResponseHandler(
             responseStarted = true
         )
     }
+}
+
+internal fun isClientCancellationException(error: Throwable?): Boolean {
+    if (error == null) return false
+    if (error is kotlinx.coroutines.CancellationException) return true
+    val msg = error.message?.lowercase().orEmpty()
+    return msg.contains("cannot write to channel") ||
+            msg.contains("closedwritechannelexception") ||
+            msg.contains("connection reset") ||
+            msg.contains("broken pipe") ||
+            msg.contains("client closed request")
 }
