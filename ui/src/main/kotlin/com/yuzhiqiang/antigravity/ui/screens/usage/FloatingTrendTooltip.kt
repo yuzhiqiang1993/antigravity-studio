@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.domain.model.usage.DailyUsageBucket
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 
@@ -27,6 +28,7 @@ internal fun FloatingTrendTooltip(
     colors: UsageTokenColors,
     anchorX: Dp,
     containerWidth: Dp,
+    language: AppLanguage,
     modifier: Modifier = Modifier
 ) {
     val s = strings()
@@ -69,7 +71,7 @@ internal fun FloatingTrendTooltip(
             ) {
                 // 时间标题
                 Text(
-                    text = formatDateLabel(bucket.date),
+                    text = formatDateLabel(bucket.date, language),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontSize = UsageVisualTokens.Typography.tooltipTitle,
                         fontWeight = FontWeight.Bold
@@ -89,7 +91,7 @@ internal fun FloatingTrendTooltip(
                         color = Color.White.copy(alpha = 0.8f)
                     )
                     Text(
-                        text = UsageNumberFormatter.formatTokens(bucket.totalTokens),
+                        text = UsageNumberFormatter.formatTokens(bucket.totalTokens, language),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = UsageVisualTokens.Typography.tooltipValue,
                             fontWeight = FontWeight.Bold
@@ -123,32 +125,32 @@ internal fun FloatingTrendTooltip(
                     // 输入
                     TooltipLine(
                         label = s.usageTokenPromptInput,
-                        value = UsageNumberFormatter.formatTokens(bucket.input + bucket.cacheWrite)
+                        value = UsageNumberFormatter.formatTokens(bucket.input + bucket.cacheWrite, language)
                     )
 
                     TooltipLine(
                         label = s.usageTokenCacheRead,
-                        value = UsageNumberFormatter.formatTokens(bucket.cacheRead)
+                        value = UsageNumberFormatter.formatTokens(bucket.cacheRead, language)
                     )
 
                     // 输出
                     TooltipLine(
                         label = s.usageTokenModelOutput,
-                        value = UsageNumberFormatter.formatTokens(bucket.output)
+                        value = UsageNumberFormatter.formatTokens(bucket.output, language)
                     )
 
                     // 思考推理 (if > 0)
                     if (bucket.reasoning > 0L) {
                         TooltipLine(
                             label = s.usageTokenThinking,
-                            value = UsageNumberFormatter.formatTokens(bucket.reasoning)
+                            value = UsageNumberFormatter.formatTokens(bucket.reasoning, language)
                         )
                     }
 
                     if (bucket.unattributed > 0L) {
                         TooltipLine(
                             label = s.usageTokenUnattributed,
-                            value = UsageNumberFormatter.formatTokens(bucket.unattributed)
+                            value = UsageNumberFormatter.formatTokens(bucket.unattributed, language)
                         )
                     }
                 }
@@ -219,4 +221,3 @@ private fun TooltipLine(
         )
     }
 }
-

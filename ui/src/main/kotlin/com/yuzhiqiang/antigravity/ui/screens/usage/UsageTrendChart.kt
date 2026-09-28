@@ -56,8 +56,11 @@ import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.usage.DailyUsageBucket
 import com.yuzhiqiang.antigravity.domain.model.usage.HourlyUsageBucket
 import com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange
+import com.yuzhiqiang.antigravity.i18n.AppLanguage
+import com.yuzhiqiang.antigravity.i18n.I18nManager
 import kotlin.math.roundToLong
 import com.yuzhiqiang.antigravity.ui.i18n.strings
+import com.yuzhiqiang.antigravity.ui.i18n.LocalAppLanguage
 import com.yuzhiqiang.antigravity.ui.components.StudioGlassCard
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import androidx.compose.ui.graphics.luminance
@@ -77,6 +80,7 @@ fun UsageTrendChart(
     modifier: Modifier = Modifier
 ) {
     val s = strings()
+    val language = LocalAppLanguage.current
     val colors = usageTokenColors()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val isHourlyTrend = timeRange == UsageTimeRange.ROLLING_24H || timeRange == UsageTimeRange.CALENDAR_TODAY
@@ -167,7 +171,7 @@ fun UsageTrendChart(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = s.usageTokensCount(UsageNumberFormatter.formatTokens(buckets.sumOf { it.totalTokens })),
+                        text = s.usageTokensCount(UsageNumberFormatter.formatTokens(buckets.sumOf { it.totalTokens }, language)),
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontSize = UsageVisualTokens.Typography.legendText,
                             fontWeight = FontWeight.SemiBold
@@ -202,10 +206,11 @@ fun UsageTrendChart(
                             buckets = buckets,
                             maxTokens = maxTokens,
                             selectedIndex = selectedIndex,
+                            language = language,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
-                    UsageAxisLabels(buckets = buckets, selectedIndex = selectedIndex)
+                    UsageAxisLabels(buckets = buckets, selectedIndex = selectedIndex, language = language)
                 }
             }
         }
@@ -224,7 +229,8 @@ fun UsageTrendChart(
                         bucket = bucket,
                         colors = colors,
                         anchorX = xPos,
-                        containerWidth = containerWidth
+                        containerWidth = containerWidth,
+                        language = language
                     )
                 }
             }
@@ -237,6 +243,7 @@ private fun SmoothUsagePlot(
     buckets: List<DailyUsageBucket>,
     maxTokens: Long,
     selectedIndex: Int?,
+    language: AppLanguage,
     modifier: Modifier = Modifier,
     lineColor: Color = MaterialTheme.colorScheme.primary
 ) {
@@ -337,11 +344,11 @@ private fun SmoothUsagePlot(
     val activeMaxTokensValue = currentAnimatedMaxTokens.value
     val label1Tokens = (activeMaxTokensValue * 2.0 / 3.0).roundToLong()
     val label2Tokens = (activeMaxTokensValue * 1.0 / 3.0).roundToLong()
-    val measuredText1 = remember(label1Tokens, yAxisTextStyle) {
-        textMeasurer.measure(text = UsageNumberFormatter.formatTokens(label1Tokens), style = yAxisTextStyle)
+    val measuredText1 = remember(label1Tokens, yAxisTextStyle, language) {
+        textMeasurer.measure(text = UsageNumberFormatter.formatTokens(label1Tokens, language), style = yAxisTextStyle)
     }
-    val measuredText2 = remember(label2Tokens, yAxisTextStyle) {
-        textMeasurer.measure(text = UsageNumberFormatter.formatTokens(label2Tokens), style = yAxisTextStyle)
+    val measuredText2 = remember(label2Tokens, yAxisTextStyle, language) {
+        textMeasurer.measure(text = UsageNumberFormatter.formatTokens(label2Tokens, language), style = yAxisTextStyle)
     }
 
     val density = LocalDensity.current
@@ -362,14 +369,14 @@ private fun SmoothUsagePlot(
             .sortedByDescending { buckets[it].totalTokens }
     }
 
-    val cachedMeasuredBadges = remember(buckets, peakBadgeStyle, nodeBadgeStyle) {
+    val cachedMeasuredBadges = remember(buckets, peakBadgeStyle, nodeBadgeStyle, language) {
         val peakIdx = buckets.indices.maxByOrNull { buckets[it].totalTokens }?.takeIf { buckets[it].totalTokens > 0L }
         buckets.mapIndexed { idx, bucket ->
             if (bucket.totalTokens <= 0L) null
             else {
                 val isPeak = idx == peakIdx
                 textMeasurer.measure(
-                    text = UsageNumberFormatter.formatTokens(bucket.totalTokens),
+                    text = UsageNumberFormatter.formatTokens(bucket.totalTokens, language),
                     style = if (isPeak) peakBadgeStyle else nodeBadgeStyle
                 )
             }
@@ -573,7 +580,8 @@ private fun buildSmoothPath(points: List<Offset>): Path = Path().apply {
 @Composable
 private fun UsageAxisLabels(
     buckets: List<DailyUsageBucket>,
-    selectedIndex: Int?
+    selectedIndex: Int?,
+    language: AppLanguage
 ) {
     if (buckets.isEmpty()) return
 
@@ -615,7 +623,7 @@ private fun UsageAxisLabels(
                     verticalArrangement = Arrangement.spacedBy(UsageVisualTokens.Chart.axisSpacing)
                 ) {
                     Text(
-                        text = formatDateLabel(bucket.date),
+                        text = formatDateLabel(bucket.date, language),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = UsageVisualTokens.Typography.axisTime,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
@@ -627,7 +635,7 @@ private fun UsageAxisLabels(
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
                     Text(
-                        text = UsageNumberFormatter.formatTokens(bucket.totalTokens),
+                        text = UsageNumberFormatter.formatTokens(bucket.totalTokens, language),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = UsageVisualTokens.Typography.axisTokens,
                             fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold
@@ -658,12 +666,12 @@ internal fun calculateVisibleAxisIndices(
     minLabelSpacingDp: Float = 76f
 ): Set<Int> = ChartGeometryCalculator.calculateVisibleAxisIndices(bucketCount, plotWidthDp, minLabelSpacingDp)
 
-internal fun formatDateLabel(date: String): String {
+internal fun formatDateLabel(date: String, language: AppLanguage = I18nManager.currentLanguage): String {
     val range = date.split('~')
     return if (range.size == 2) {
-        "${UsageNumberFormatter.formatShortDate(range.first())}~${UsageNumberFormatter.formatShortDate(range.last())}"
+        "${UsageNumberFormatter.formatShortDate(range.first(), language)}~${UsageNumberFormatter.formatShortDate(range.last(), language)}"
     } else {
-        UsageNumberFormatter.formatShortDate(date)
+        UsageNumberFormatter.formatShortDate(date, language)
     }
 }
 

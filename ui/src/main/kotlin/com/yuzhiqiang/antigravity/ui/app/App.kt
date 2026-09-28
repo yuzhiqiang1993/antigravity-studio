@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.toArgb
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
+import com.yuzhiqiang.antigravity.ui.i18n.LocalAppLanguage
 import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
 import com.yuzhiqiang.antigravity.i18n.StringsEn
 import com.yuzhiqiang.antigravity.i18n.StringsZh
@@ -52,10 +53,9 @@ fun App(
     window: AwtWindow? = null
 ) {
     val config by viewModel.config.collectAsState()
-    val currentLang = remember(config.language) {
-        val lang = AppLanguage.fromCode(config.language)
-        I18nManager.currentLanguage = lang
-        lang
+    val currentLang = AppLanguage.fromCode(config.language)
+    SideEffect {
+        I18nManager.currentLanguage = currentLang
     }
     val currentStrings = if (currentLang == AppLanguage.ZH_CN) StringsZh else StringsEn
     val currentTab by viewModel.currentTab.collectAsState()
@@ -111,6 +111,7 @@ fun App(
 
     KoinContext {
     CompositionLocalProvider(
+        LocalAppLanguage provides currentLang,
         LocalStrings provides currentStrings,
         com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager provides tourManager
     ) {

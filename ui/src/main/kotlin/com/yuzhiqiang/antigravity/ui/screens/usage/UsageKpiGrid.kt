@@ -27,8 +27,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.yuzhiqiang.antigravity.domain.model.usage.*
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
-import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.ui.i18n.strings
+import com.yuzhiqiang.antigravity.ui.i18n.LocalAppLanguage
 import com.yuzhiqiang.antigravity.ui.animation.*
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
 import com.yuzhiqiang.antigravity.ui.components.StudioGlassCard
@@ -53,7 +53,8 @@ fun UsageKpiGrid(
     modifier: Modifier = Modifier
 ) {
     val s = strings()
-    val isZh = s === com.yuzhiqiang.antigravity.i18n.StringsZh
+    val language = LocalAppLanguage.current
+    val isZh = language == AppLanguage.ZH_CN
     val colors = usageTokenColors()
     val tokenFormatter = UsageNumberFormatter
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -144,7 +145,7 @@ fun UsageKpiGrid(
                             if (totalTokens >= 10_000L) {
                                 StudioAnimatedCounterText(
                                     value = stats.totalTokens,
-                                    formatter = { "≈ ${tokenFormatter.formatTokens(it)}" },
+                                    formatter = { "≈ ${tokenFormatter.formatTokens(it, language)}" },
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.Medium
@@ -322,7 +323,7 @@ fun UsageKpiGrid(
 
                         StudioAnimatedCounterText(
                             value = totalInputTokens,
-                            formatter = { tokenFormatter.formatTokens(it) },
+                            formatter = { tokenFormatter.formatTokens(it, language) },
                             style = MaterialTheme.typography.headlineSmall.copy(
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold
@@ -338,7 +339,7 @@ fun UsageKpiGrid(
                         ) {
                             SubmetricTag(
                                 label = s.usageUncachedInputLabel,
-                                value = tokenFormatter.formatTokens(stats.totalInput),
+                                value = tokenFormatter.formatTokens(stats.totalInput, language),
                                 dotColor = colors.input
                             )
 
@@ -403,7 +404,7 @@ fun UsageKpiGrid(
 
                         StudioAnimatedCounterText(
                             value = totalOutputTokens,
-                            formatter = { tokenFormatter.formatTokens(it) },
+                            formatter = { tokenFormatter.formatTokens(it, language) },
                             style = MaterialTheme.typography.headlineSmall.copy(
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold
@@ -419,20 +420,20 @@ fun UsageKpiGrid(
                         ) {
                             SubmetricTag(
                                 label = s.usageGenerationLabel,
-                                value = tokenFormatter.formatTokens(stats.totalOutput),
+                                value = tokenFormatter.formatTokens(stats.totalOutput, language),
                                 dotColor = colors.output
                             )
                             if (stats.totalReasoning > 0L) {
                                 SubmetricTag(
                                     label = s.usageTokenThinking,
-                                    value = tokenFormatter.formatTokens(stats.totalReasoning),
+                                    value = tokenFormatter.formatTokens(stats.totalReasoning, language),
                                     dotColor = colors.reasoning
                                 )
                             }
                             if (stats.totalUnattributed > 0L) {
                                 SubmetricTag(
                                     label = s.usageTokenUnattributed,
-                                    value = tokenFormatter.formatTokens(stats.totalUnattributed),
+                                    value = tokenFormatter.formatTokens(stats.totalUnattributed, language),
                                     dotColor = colors.unattributed
                                 )
                             }
@@ -497,7 +498,7 @@ fun UsageKpiGrid(
 
                         StudioAnimatedCounterText(
                             value = stats.totalCacheRead,
-                            formatter = { tokenFormatter.formatTokens(it) },
+                            formatter = { tokenFormatter.formatTokens(it, language) },
                             style = MaterialTheme.typography.headlineSmall.copy(
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold
@@ -520,7 +521,7 @@ fun UsageKpiGrid(
                             }
                             SubmetricTag(
                                 label = s.usageCacheHitLabel,
-                                value = tokenFormatter.formatTokens(stats.totalCacheRead),
+                                value = tokenFormatter.formatTokens(stats.totalCacheRead, language),
                                 dotColor = colors.cacheRead
                             )
                         }

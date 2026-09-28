@@ -27,8 +27,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.yuzhiqiang.antigravity.domain.model.usage.*
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
-import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.ui.i18n.strings
+import com.yuzhiqiang.antigravity.ui.i18n.LocalAppLanguage
 import com.yuzhiqiang.antigravity.ui.animation.*
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
 import com.yuzhiqiang.antigravity.ui.components.StudioGlassCard
@@ -50,6 +50,7 @@ fun TopModelsBreakdownCard(
     modifier: Modifier = Modifier
 ) {
     val s = strings()
+    val language = LocalAppLanguage.current
     val tokenColors = usageTokenColors()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
@@ -117,13 +118,14 @@ fun TopModelsBreakdownCard(
                             rank = index + 1,
                             bucket = item,
                             costFormatted = modelCostLabel(item, s),
-                            tokensFormatted = UsageNumberFormatter.formatTokens(item.totalTokens),
-                            inputFormatted = formatUsageValue(item.input + item.cacheWrite),
-                            outputFormatted = formatUsageValue(item.output),
-                            cacheFormatted = formatUsageValue(item.cacheRead),
-                            reasoningFormatted = formatUsageValue(item.reasoning),
+                            tokensFormatted = UsageNumberFormatter.formatTokens(item.totalTokens, language),
+                            inputFormatted = formatUsageValue(item.input + item.cacheWrite, language),
+                            outputFormatted = formatUsageValue(item.output, language),
+                            cacheFormatted = formatUsageValue(item.cacheRead, language),
+                            reasoningFormatted = formatUsageValue(item.reasoning, language),
                             cnyRate = cnyRate,
-                            tokenColors = tokenColors
+                            tokenColors = tokenColors,
+                            language = language
                         )
                     }
                 }
@@ -152,7 +154,7 @@ internal fun usageBucketCostLabel(
     }
 }
 
-private fun formatUsageValue(value: Long): String = UsageNumberFormatter.formatTokens(value)
+private fun formatUsageValue(value: Long, language: AppLanguage): String = UsageNumberFormatter.formatTokens(value, language)
 
 @Composable
 private fun ModelBreakdownRow(
@@ -165,10 +167,11 @@ private fun ModelBreakdownRow(
     cacheFormatted: String,
     reasoningFormatted: String,
     cnyRate: Double,
-    tokenColors: UsageTokenColors
+    tokenColors: UsageTokenColors,
+    language: AppLanguage
 ) {
     val s = strings()
-    val isZh = s === com.yuzhiqiang.antigravity.i18n.StringsZh
+    val isZh = language == AppLanguage.ZH_CN
 
     Surface(
         modifier = Modifier
@@ -324,7 +327,7 @@ private fun ModelBreakdownRow(
                 if (bucket.unattributed > 0L) {
                     ModelTokenDimensionItem(
                         label = s.usageTokenUnattributed,
-                        value = UsageNumberFormatter.formatTokens(bucket.unattributed),
+                        value = UsageNumberFormatter.formatTokens(bucket.unattributed, language),
                         dotColor = tokenColors.unattributed
                     )
                 }
