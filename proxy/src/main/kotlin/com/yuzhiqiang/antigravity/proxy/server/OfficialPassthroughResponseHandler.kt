@@ -392,10 +392,11 @@ internal class OfficialPassthroughResponseHandler(
 internal fun isClientCancellationException(error: Throwable?): Boolean {
     if (error == null) return false
     if (error is kotlinx.coroutines.CancellationException) return true
-    val msg = error.message?.lowercase().orEmpty()
-    return msg.contains("cannot write to channel") ||
-            msg.contains("closedwritechannelexception") ||
-            msg.contains("connection reset") ||
-            msg.contains("broken pipe") ||
-            msg.contains("client closed request")
+    val msg = error.message ?: return false
+    return msg.contains("cannot write to channel", ignoreCase = true) ||
+            msg.contains("closedwritechannelexception", ignoreCase = true) ||
+            msg.contains("connection reset", ignoreCase = true) ||
+            msg.contains("broken pipe", ignoreCase = true) ||
+            msg.contains("client closed request", ignoreCase = true)
 }
+

@@ -15,6 +15,14 @@ import kotlin.math.round
 object UsageNumberFormatter {
     private val decimalSymbols = DecimalFormatSymbols(Locale.US)
 
+    private val COUNT_FORMAT = ThreadLocal.withInitial { DecimalFormat("#,##0", decimalSymbols) }
+    private val FIXED_1_FORMAT = ThreadLocal.withInitial { DecimalFormat("0.0", decimalSymbols) }
+    private val FIXED_2_FORMAT = ThreadLocal.withInitial { DecimalFormat("0.00", decimalSymbols) }
+    private val MONTH_NAMES_EN = arrayOf(
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+    )
+
     fun formatTokens(value: Long, language: AppLanguage = AppLanguage.ZH_CN): String {
         val safeValue = value.coerceAtLeast(0L)
         return if (language == AppLanguage.ZH_CN) {
@@ -46,7 +54,7 @@ object UsageNumberFormatter {
 
     /** 调用次数等整数使用本地化千位分组，但不使用 Token 缩写。 */
     fun formatCount(value: Long): String =
-        DecimalFormat("#,##0", decimalSymbols).format(value.coerceAtLeast(0L))
+        COUNT_FORMAT.get().format(value.coerceAtLeast(0L))
 
     /** 百分比默认保留一位小数，与插件的 cache-rate 展示精度一致。 */
     fun formatPercent(value: Double, decimals: Int = 1): String {
@@ -73,17 +81,20 @@ object UsageNumberFormatter {
         return if (language == AppLanguage.ZH_CN) {
             "${month}月${day}日"
         } else {
-            val months = arrayOf(
-                "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
-            )
-            "${months.getOrNull(month - 1) ?: month} $day"
+            "${MONTH_NAMES_EN.getOrNull(month - 1) ?: month} $day"
         }
     }
 
     private fun fixed(value: Double, decimals: Int): String {
-        val pattern = if (decimals <= 0) "0" else "0.${"0".repeat(decimals)}"
-        return DecimalFormat(pattern, decimalSymbols).format(value)
+        return when (decimals) {
+            0 -> DecimalFormat("0", decimalSymbols).format(value)
+            1 -> FIXED_1_FORMAT.get().format(value)
+            2 -> FIXED_2_FORMAT.get().format(value)
+            else -> {
+                val pattern = "0.${"0".repeat(decimals)}"
+                DecimalFormat(pattern, decimalSymbols).format(value)
+            }
+        }
     }
 
     private fun trimFixed(value: Double, decimals: Int): String =

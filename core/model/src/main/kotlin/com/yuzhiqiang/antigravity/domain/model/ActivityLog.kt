@@ -63,9 +63,11 @@ enum class ContextCompressionState {
     @SerialName("web_search") WEB_SEARCH;
 
     companion object {
+        private val LOOKUP = entries.associateBy { it.name.lowercase() }
+
         fun fromString(value: String?): ContextCompressionState {
             if (value.isNullOrBlank()) return NONE
-            return entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: NONE
+            return LOOKUP[value.trim().lowercase()] ?: NONE
         }
     }
 }

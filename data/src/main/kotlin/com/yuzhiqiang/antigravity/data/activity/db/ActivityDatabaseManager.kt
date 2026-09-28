@@ -501,7 +501,7 @@ object ActivityDatabaseManager {
             hostAccountEmail = hostAccountEmail,
             routedAccountId = routedAccountId,
             routedAccountEmail = routedAccountEmail,
-            routingStrategy = routingStrategy?.let { runCatching { com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.valueOf(it) }.getOrNull() },
+            routingStrategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.fromString(routingStrategy),
             isRelayed = isRelayed,
             compressionState = ContextCompressionState.fromString(compressionState),
             checkpointIndex = checkpointIndex,

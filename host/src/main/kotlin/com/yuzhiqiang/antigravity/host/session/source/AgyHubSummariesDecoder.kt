@@ -15,6 +15,9 @@ data class AgyHubSummaryItem(
     val isSubagent: Boolean = false
 )
 
+private val URI_REGEX = Regex("""(?:file|vscode-remote|ssh)://[^\x00-\x1F\x7F]+""")
+private val TIME_FIELD_NUMBERS = intArrayOf(3, 10, 7)
+
 /**
  * 独立 App 端 agyhub_summaries_proto.pb 解码器
  */
@@ -35,7 +38,6 @@ object AgyHubSummariesDecoder {
     fun decodeBytes(bytes: ByteArray, fallbackMtime: Long = 0L): Map<String, AgyHubSummaryItem> {
         val result = mutableMapOf<String, AgyHubSummaryItem>()
         val fields = ProtobufLite.readFields(bytes)
-        val uriRegex = Regex("""(?:file|vscode-remote|ssh)://[^\x00-\x1F\x7F]+""")
 
         for (field in fields) {
             val fBytes = field.bytes
@@ -57,7 +59,7 @@ object AgyHubSummariesDecoder {
                     val sfBytes = sf.bytes
                     if (sf.wireType == 2 && sfBytes != null) {
                         val text = sf.asString().trim()
-                        val match = uriRegex.find(text)
+                        val match = URI_REGEX.find(text)
                         if (match != null) {
                             allWorkspaces.add(WorkspacePathUtils.sanitizeWorkspacePath(match.value))
                         } else if (text.startsWith("file://") || text.startsWith("/")) {
@@ -68,7 +70,7 @@ object AgyHubSummariesDecoder {
                 val workspacePath = allWorkspaces.firstOrNull().orEmpty()
 
                 var timestamp = 0L
-                for (timeFieldNum in listOf(3, 10, 7)) {
+                for (timeFieldNum in TIME_FIELD_NUMBERS) {
                     val timeField = ProtobufLite.findField(sumFields, timeFieldNum, 2)
                     val tfBytes = timeField?.bytes
                     if (tfBytes != null) {

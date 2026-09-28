@@ -16,6 +16,12 @@ object ParentSessionResolver : ParentSessionQuery {
     private const val NO_PARENT_SENTINEL = ""
     private const val MAX_CACHE_SIZE = 5000
 
+    private val SQLITE_PROPS = java.util.Properties().apply {
+        setProperty("open_mode", "1") // SQLITE_OPEN_READONLY
+        setProperty("busy_timeout", "2000")
+        setProperty("query_only", "true")
+    }
+
     /**
      * 内存高速缓存：childSessionId -> parentSessionId (或 NO_PARENT_SENTINEL 表示确认为顶级无父会话)
      * 设置 5000 容量上限并按 LRU 顺序自动淘汰，防止长期运行内存无限增长。
@@ -79,12 +85,7 @@ object ParentSessionResolver : ParentSessionQuery {
         }
 
         try {
-            val props = java.util.Properties().apply {
-                setProperty("open_mode", "1") // SQLITE_OPEN_READONLY
-                setProperty("busy_timeout", "2000")
-                setProperty("query_only", "true")
-            }
-            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}", props).use { conn ->
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}", SQLITE_PROPS).use { conn ->
                 runCatching {
                     conn.createStatement().use { stmt ->
                         stmt.queryTimeout = 2

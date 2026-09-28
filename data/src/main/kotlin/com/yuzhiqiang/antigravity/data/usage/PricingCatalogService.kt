@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.data.usage
 
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.core.platform.AppDataPaths
+import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
@@ -76,7 +77,7 @@ data class CostCalculationResult(
  * display、日期、variant、provider 补全与 slug 都不参与查询。
  */
 class PricingCatalogService(
-    private val httpClient: HttpClient? = null,
+    private val httpClient: HttpClient = StudioHttpClientFactory.apiClient,
     private val customRootDir: File? = null
 ) {
     companion object {
@@ -94,6 +95,10 @@ class PricingCatalogService(
             "perplexity", "perplexity-agent", "minimax", "minimax-cn", "minimax-coding-plan",
             "minimax-cn-coding-plan", "kimi-for-coding", "v0", "vercel", "cloudflare-workers-ai"
         )
+        private val SLUG_WHITESPACE_REGEX = Regex("[\\s_]+")
+        private val DASH_COLLAPSE_REGEX = Regex("-+")
+        private val DATE_SUFFIX_REGEX = Regex("-\\d{8}$")
+        private val COMMON_PROVIDERS = listOf("google", "anthropic", "openai", "deepseek", "meta-llama", "mistralai", "xai")
     }
 
     private val json = Json {
@@ -160,14 +165,7 @@ class PricingCatalogService(
                 }
 
                 com.yuzhiqiang.antigravity.logging.AppLog.d("Usage/Pricing") { "开始从远端拉取最新价格目录: $remoteUrl (force=$force)" }
-                val client = httpClient ?: HttpClient {
-                    install(io.ktor.client.plugins.HttpTimeout) {
-                        requestTimeoutMillis = 4000L
-                        connectTimeoutMillis = 3000L
-                        socketTimeoutMillis = 4000L
-                    }
-                }
-                val ownsClient = httpClient == null
+                val client = httpClient
 
                 try {
                     kotlinx.coroutines.withTimeout(5000L) {
@@ -195,8 +193,6 @@ class PricingCatalogService(
                     ) { "远端价格目录更新失败/超时，安全回退至本地磁盘缓存快照并进入退避: ${error.message}" }
                     loadFromLocalCache()
                     Result.failure(error)
-                } finally {
-                    if (ownsClient) client.close()
                 }
             }
         }
@@ -351,7 +347,6 @@ class PricingCatalogService(
     }.distinct()
 
     internal fun generateFallbackLookupCandidates(vararg inputs: String?): List<String> = buildList {
-        val commonProviders = listOf("google", "anthropic", "openai", "deepseek", "meta-llama", "mistralai", "xai")
         for (input in inputs) {
             val raw = input?.trim()?.lowercase()?.removePrefix("models/") ?: continue
             if (raw.isBlank()) continue
@@ -360,8 +355,8 @@ class PricingCatalogService(
             val slug = raw
                 .replace('（', '(')
                 .replace('）', ')')
-                .replace(Regex("[\\s_]+"), "-")
-                .replace(Regex("-+"), "-")
+                .replace(SLUG_WHITESPACE_REGEX, "-")
+                .replace(DASH_COLLAPSE_REGEX, "-")
 
             add(slug)
 
@@ -371,19 +366,19 @@ class PricingCatalogService(
                 add(bareModel)
             } else {
                 // 3. 若不带前缀，尝试补充主流官方厂商前缀探测（如 "gemini-2.5-pro" -> "google/gemini-2.5-pro"）
-                for (provider in commonProviders) {
+                for (provider in COMMON_PROVIDERS) {
                     add("$provider/$slug")
                 }
             }
 
             // 4. 尝试剥离尾部日期快照版本后缀 (如 "claude-3-7-sonnet-20250219" -> "claude-3-7-sonnet")
-            val strippedDate = slug.replace(Regex("-\\d{8}$"), "")
+            val strippedDate = slug.replace(DATE_SUFFIX_REGEX, "")
             if (strippedDate != slug) {
                 add(strippedDate)
                 if (strippedDate.contains('/')) {
                     add(strippedDate.substringAfterLast('/'))
                 } else {
-                    for (provider in commonProviders) {
+                    for (provider in COMMON_PROVIDERS) {
                         add("$provider/$strippedDate")
                     }
                 }

@@ -548,6 +548,7 @@ class AccountStore(
         backupInvalidAccountsBeforeOverwrite()
         writeTextAtomically(accountsFile, text)
         requiresInvalidAccountsBackup = false
+        com.yuzhiqiang.antigravity.data.network.AccountHttpClientRegistry.evictUnusedClients(accounts.mapNotNull { it.proxyConfig })
     }
 
     /** 所有写入均经过此处，避免加载失败后以空列表静默覆盖原始凭据。 */

@@ -6,6 +6,9 @@ import io.ktor.server.application.ApplicationCall
 import java.net.URI
 
 internal object OfficialPassthroughRouting {
+    private val VALID_SCHEMES = setOf("http", "https")
+    private val TEXTUAL_SUBTYPES = setOf("json", "javascript", "xml", "x-www-form-urlencoded", "grpc+json")
+
     private data class CachedBaseEndpoint(
         val raw: String,
         val normalizedBase: String,
@@ -27,7 +30,7 @@ internal object OfficialPassthroughRouting {
         } == true
         val error = when {
             parsed == null -> "Official Cloud Code endpoint is invalid"
-            parsed.scheme !in setOf("http", "https") || parsed.host.isNullOrBlank() -> "Official Cloud Code endpoint must be an absolute HTTP(S) URL"
+            parsed.scheme !in VALID_SCHEMES || parsed.host.isNullOrBlank() -> "Official Cloud Code endpoint must be an absolute HTTP(S) URL"
             !parsed.query.isNullOrBlank() || !parsed.fragment.isNullOrBlank() || !parsed.userInfo.isNullOrBlank() ->
                 "Official Cloud Code endpoint cannot contain embedded credentials, query or fragment"
             parsed.scheme.equals("http", ignoreCase = true) && !isLoopback -> "非回环官方 Cloud Code 地址必须使用 HTTPS"
@@ -83,8 +86,6 @@ internal object OfficialPassthroughRouting {
     fun isTextualContentType(contentType: ContentType): Boolean {
         return contentType.contentType.equals("text", ignoreCase = true) ||
                 contentType.contentType.equals("application", ignoreCase = true) &&
-                contentType.contentSubtype.lowercase() in setOf(
-            "json", "javascript", "xml", "x-www-form-urlencoded", "grpc+json"
-        )
+                contentType.contentSubtype.lowercase() in TEXTUAL_SUBTYPES
     }
 }

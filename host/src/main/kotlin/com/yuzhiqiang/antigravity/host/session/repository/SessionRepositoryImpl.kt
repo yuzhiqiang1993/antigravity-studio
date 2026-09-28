@@ -133,12 +133,20 @@ class SessionRepositoryImpl(
     }
 
     override suspend fun getAvailableWorkspaces(): List<String> = withContext(dispatchers.default) {
-        _sessionsFlow.value
-            .flatMap { it.workspacePaths.ifEmpty { listOf(it.workspacePath) } }
-            .map { WorkspacePathUtils.sanitizeWorkspacePath(it) }
-            .filter { it.isNotBlank() }
-            .distinct()
-            .sorted()
+        buildSet {
+            for (summary in _sessionsFlow.value) {
+                val paths = summary.workspacePaths
+                if (paths.isNotEmpty()) {
+                    for (p in paths) {
+                        val sanitized = WorkspacePathUtils.sanitizeWorkspacePath(p)
+                        if (sanitized.isNotBlank()) add(sanitized)
+                    }
+                } else {
+                    val sanitized = WorkspacePathUtils.sanitizeWorkspacePath(summary.workspacePath)
+                    if (sanitized.isNotBlank()) add(sanitized)
+                }
+            }
+        }.sorted()
     }
 
     override suspend fun getSessionDetail(sessionId: String): Result<SessionDetail> = withSessionLock {

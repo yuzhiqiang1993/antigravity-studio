@@ -51,19 +51,20 @@ fun SessionRelativeTimeText(
     )
 }
 
+private val BYTE_UNITS = arrayOf("B", "KB", "MB", "GB", "TB")
+
 /**
  * 格式化字节数大小为紧凑人类可读字符串 (B / KB / MB / GB)
  */
 fun formatBytes(bytes: Long): String {
     if (bytes <= 0L) return "0 B"
-    val units = arrayOf("B", "KB", "MB", "GB", "TB")
     var value = bytes.toDouble()
     var unitIndex = 0
-    while (value >= 1024.0 && unitIndex < units.lastIndex) {
+    while (value >= 1024.0 && unitIndex < BYTE_UNITS.lastIndex) {
         value /= 1024.0
         unitIndex++
     }
-    return if (unitIndex == 0) "$bytes B" else "${(value * 10).toLong() / 10.0} ${units[unitIndex]}"
+    return if (unitIndex == 0) "$bytes B" else "${(value * 10).toLong() / 10.0} ${BYTE_UNITS[unitIndex]}"
 }
 
 /**

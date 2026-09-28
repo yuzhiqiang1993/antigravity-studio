@@ -17,16 +17,19 @@ fun interface SessionDbStepReader {
  * 默认 SQLite 步骤读取器实现
  */
 class DefaultSessionDbStepReader : SessionDbStepReader {
+    companion object {
+        private val SQLITE_PROPS = java.util.Properties().apply {
+            setProperty("open_mode", "1") // SQLITE_OPEN_READONLY
+            setProperty("busy_timeout", "3000")
+            setProperty("query_only", "true")
+        }
+    }
+
     override fun readStepContents(dbFile: File, stepType: Int): List<String> {
         if (!dbFile.exists()) return emptyList()
         val results = mutableListOf<String>()
         try {
-            val props = java.util.Properties().apply {
-                setProperty("open_mode", "1") // SQLITE_OPEN_READONLY
-                setProperty("busy_timeout", "3000")
-                setProperty("query_only", "true")
-            }
-            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}", props).use { conn ->
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}", SQLITE_PROPS).use { conn ->
                 runCatching {
                     conn.createStatement().use { stmt ->
                         stmt.queryTimeout = 3
@@ -63,6 +66,10 @@ class ConversationContextExtractor(
 ) {
     companion object {
         private const val TAG = "ConversationContextExtractor"
+        private val CODE_BLOCK_REGEX = Regex("""```[\s\S]*?```""")
+        private val HTML_TAG_REGEX = Regex("""<[^>]+>""")
+        private val GIT_COMMIT_MSG_REGEX = Regex("""commit\s+-m\s+["']([^"'\r\n]+)["']""")
+        private val CODE_FILE_EXT_REGEX = Regex("""([A-Za-z0-9_]+\.(?:kt|java|xml|json|ts|tsx|py|rs|go))""")
     }
 
     fun extractConversationContext(
@@ -114,8 +121,8 @@ class ConversationContextExtractor(
                                 val content = jsonElement["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
                                 if (content.isNotBlank() && !content.startsWith("<")) {
                                     val sanitized = content
-                                        .replace(Regex("""```[\s\S]*?```"""), "")
-                                        .replace(Regex("""<[^>]+>"""), "")
+                                        .replace(CODE_BLOCK_REGEX, "")
+                                        .replace(HTML_TAG_REGEX, "")
                                         .lines()
                                         .map { it.trim() }
                                         .filter {
@@ -161,7 +168,7 @@ class ConversationContextExtractor(
                                             val commandLine = args["CommandLine"]?.jsonPrimitive?.contentOrNull
                                             if (!commandLine.isNullOrBlank()) {
                                                 val unescapedCmd = commandLine.replace("\\", "")
-                                                val commitMsgMatch = Regex("""commit\s+-m\s+["']([^"'\r\n]+)["']""").find(unescapedCmd)
+                                                val commitMsgMatch = GIT_COMMIT_MSG_REGEX.find(unescapedCmd)
                                                 if (commitMsgMatch != null) {
                                                     val msg = commitMsgMatch.groupValues[1].trim()
                                                     if (msg.isNotBlank()) {
@@ -172,7 +179,7 @@ class ConversationContextExtractor(
                                                         }
                                                     }
                                                 }
-                                                Regex("""([A-Za-z0-9_]+\.(?:kt|java|xml|json|ts|tsx|py|rs|go))""").findAll(unescapedCmd).forEach { match ->
+                                                CODE_FILE_EXT_REGEX.findAll(unescapedCmd).forEach { match ->
                                                     val fn = match.groupValues[1].trim('"', '\'', ' ', '`')
                                                     if (touchedFiles.size < 20 && !fn.endsWith(".log") && !fn.endsWith(".jsonl") && fn != "transcript.json" && fn.isNotBlank()) {
                                                         touchedFiles.add(fn)

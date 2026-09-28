@@ -14,6 +14,8 @@ import kotlinx.serialization.json.put
 object ResponseEncoder {
     internal data class EncodedToolContent(val name: String, val arguments: JsonObject, val rawArgumentChars: Int)
     private val json = Json { ignoreUnknownKeys = true }
+    private val EXPLICITLY_FAILED_REASONS = setOf("FAILED", "ERROR", "CANCELLED", "CANCELED")
+    private val NORMAL_FINISH_REASONS = setOf("STOP", "TOOL_CALL")
 
     class ResponseValidationException(val error: NeutralStreamChunk.Error) : IllegalArgumentException(error.message)
 
@@ -165,7 +167,7 @@ object ResponseEncoder {
         finishReasons: Collection<String?>,
         hasReasoning: Boolean = false
     ): NeutralStreamChunk.Error? {
-        val explicitlyFailed = finishReasons.any { it?.uppercase() in setOf("FAILED", "ERROR", "CANCELLED", "CANCELED") }
+        val explicitlyFailed = finishReasons.any { it?.uppercase() in EXPLICITLY_FAILED_REASONS }
         if (hasDeliverable && !explicitlyFailed) return null
         val reasons = finishReasons.map(::finishReasonValue)
         val message = when {
@@ -183,7 +185,7 @@ object ResponseEncoder {
         )
     }
 
-    private fun isNormalFinishReason(reason: String?): Boolean = finishReasonValue(reason) in setOf("STOP", "TOOL_CALL")
+    private fun isNormalFinishReason(reason: String?): Boolean = finishReasonValue(reason) in NORMAL_FINISH_REASONS
 
     // Anthropic 的 message_stop 可能再次给出通用 stop，不能覆盖先前的截断或安全阻断。
     private fun mergeFinishReason(previous: String?, next: String?): String? =

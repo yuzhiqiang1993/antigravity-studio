@@ -53,6 +53,9 @@ class CloudCodeAiTitleClient(
         val CANDIDATE_MODELS = AppConfig.OFFICIAL_GEMINI_TITLE_MODELS
 
         private const val USER_AGENT = "Antigravity/4.1.29 Chrome/132.0.6834.160 Electron/39.2.3"
+        private val TAG_BLOCK_REGEX = Regex("""<(identity|customizations|user_rules|artifacts|skills|mcp_servers)\b[^>]*>[\s\S]*?<\/\1>""", RegexOption.IGNORE_CASE)
+        private val CODE_BLOCK_REGEX = Regex("""```[\s\S]*?```""")
+        private val NEWLINE_CONSECUTIVE_REGEX = Regex("""\n{3,}""")
         private const val CLIENT_HEADER = "antigravity-cockpit"
 
         private const val TITLE_SYSTEM_PROMPT_ZH = """你负责为研发会话提炼自然、地道、具备具体模块指向的中文标题。深度遵循 humanizer-zh 准则，彻底剔除 AI 腔调与公文大词。
@@ -276,9 +279,9 @@ class CloudCodeAiTitleClient(
         val codeBlockPlaceholder = if (isZh) "\n[代码块已省略]\n" else "\n[Code block omitted]\n"
         val middleOmittedText = if (isZh) "……中间内容已省略……" else "...Middle content omitted..."
         val sanitized = raw
-            .replace(Regex("""<(identity|customizations|user_rules|artifacts|skills|mcp_servers)\b[^>]*>[\s\S]*?<\/\1>""", RegexOption.IGNORE_CASE), " ")
-            .replace(Regex("""```[\s\S]*?```"""), codeBlockPlaceholder)
-            .replace(Regex("""\n{3,}"""), "\n\n")
+            .replace(TAG_BLOCK_REGEX, " ")
+            .replace(CODE_BLOCK_REGEX, codeBlockPlaceholder)
+            .replace(NEWLINE_CONSECUTIVE_REGEX, "\n\n")
             .trim()
         if (sanitized.length <= 8000) return sanitized
         val head = sanitized.take(2000)

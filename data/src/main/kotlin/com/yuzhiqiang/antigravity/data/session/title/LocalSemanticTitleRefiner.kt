@@ -9,19 +9,37 @@ import java.io.File
  */
 class LocalSemanticTitleRefiner {
 
+    companion object {
+        private val SLASH_COMMAND_SUFFIX_REGEX = Regex("""(?:\s+/[a-zA-Z0-9_\-]+)+$""")
+        private val SLASH_COMMAND_INLINE_REGEX = Regex("""/[a-zA-Z0-9_\-]+""")
+        private val ZH_SPOKEN_PREFIX_REGEX = Regex("""^(?:在运行.*?期间，出现了下面的提示[：:]?\s*|这里的|这个|请帮我|帮我|麻烦帮我|请问|我想|请|看一下|看下|仔细分析一下原因[，,]?\s*|分析一下|分析下)\s*""")
+        private val ZH_POLITE_PREFIX_REGEX = Regex("""^(?:麻烦|能否|可以帮我|帮我把|把)\s*""")
+        private val ZH_NEED_ACTION_REGEX = Regex("""(?:需要|想要)?\s*(调整|修改|优化|修复|更新|重构)\s*一下""")
+        private val SUB_SEGMENT_DELIMITER_REGEX = Regex("""[，,。！？!\s不是而是、]+""")
+        private val WHITESPACE_REGEX = Regex("""\s+""")
+        private val ERROR_CLASS_REGEX = Regex("""([A-Za-z0-9_]+Service|[A-Za-z0-9_]+Manager|[A-Za-z0-9_]+ViewModel|[A-Za-z0-9_]+Exception)""")
+        private val RUNTIME_PROMPT_PREFIX_REGEX = Regex("""^在运行.*?期间，出现了下面的提示[：:]?\s*""")
+        private val UI_COPY_CHANGE_PREFIX_REGEX = Regex("""^这里的\s*UI\s*文案调整一下[，,]?\s*改成[：:]?\s*""")
+        private val ANALYZE_REASON_PREFIX_REGEX = Regex("""^[请帮我想]?仔细分析一下原因[，,]?\s*""")
+        private val TROUBLESHOOT_PREFIX_REGEX = Regex("""^[请帮我]?排查一下[，,]?\s*""")
+        private val LOOK_PREFIX_REGEX = Regex("""^[请帮我]?看一下[，,]?\s*""")
+        private val EN_POLITE_PREFIX_REGEX = Regex("""^(?:please|can you|help me|could you)\s+""", RegexOption.IGNORE_CASE)
+        private val SENTENCE_SPLIT_REGEX = Regex("""[，,、：:\s]+""")
+    }
+
     /**
      * 智能动宾与关键词短语提取器，将口语或长句抽象为干练的标题（如：“会话卡片调整请求量文案”、“修复弹窗抖动”）
      */
     fun distillVerbObject(rawText: String, isZh: Boolean, contextText: String = ""): String? {
         var s = rawText
-            .replace(Regex("""(?:\s+/[a-zA-Z0-9_\-]+)+$"""), "") // 清理尾部 /hur
-            .replace(Regex("""/[a-zA-Z0-9_\-]+"""), "")
+            .replace(SLASH_COMMAND_SUFFIX_REGEX, "") // 清理尾部 /hur
+            .replace(SLASH_COMMAND_INLINE_REGEX, "")
             .trim()
 
         if (isZh) {
             // 剥离口语前导
-            s = s.replace(Regex("""^(?:在运行.*?期间，出现了下面的提示[：:]?\s*|这里的|这个|请帮我|帮我|麻烦帮我|请问|我想|请|看一下|看下|仔细分析一下原因[，,]?\s*|分析一下|分析下)\s*"""), "")
-            s = s.replace(Regex("""^(?:麻烦|能否|可以帮我|帮我把|把)\s*"""), "")
+            s = s.replace(ZH_SPOKEN_PREFIX_REGEX, "")
+            s = s.replace(ZH_POLITE_PREFIX_REGEX, "")
 
             // 识别上下文涉及的具体业务模块定语
             val detectedModule = when {
@@ -50,7 +68,7 @@ class LocalSemanticTitleRefiner {
 
             // 如果句子包含“需要...一下”，例如“文案需要调整一下”
             if (foundAction == null && s.contains("需要") && s.contains("一下")) {
-                val actionMatch = Regex("""(?:需要|想要)?\s*(调整|修改|优化|修复|更新|重构)\s*一下""").find(s)
+                val actionMatch = ZH_NEED_ACTION_REGEX.find(s)
                 if (actionMatch != null) {
                     foundAction = actionMatch.groupValues[1]
                 }
@@ -69,7 +87,7 @@ class LocalSemanticTitleRefiner {
                     }
                 } else {
                     val afterAction = s.substringAfter(foundAction).trim().trimStart('：', ':', ' ')
-                    val subSegment = afterAction.split(Regex("""[，,。！？!\s不是而是、]+""")).firstOrNull { it.isNotBlank() }
+                    val subSegment = afterAction.split(SUB_SEGMENT_DELIMITER_REGEX).firstOrNull { it.isNotBlank() }
                     if (!subSegment.isNullOrBlank() && subSegment.length in 2..8) {
                         "${foundAction}$subSegment"
                     } else null
@@ -98,7 +116,7 @@ class LocalSemanticTitleRefiner {
             )
             val matchedAction = actionVerbs.find { s.contains(it, ignoreCase = true) }
             if (matchedAction != null) {
-                val words = s.split(Regex("""\s+""")).filter { it.isNotBlank() }
+                val words = s.split(WHITESPACE_REGEX).filter { it.isNotBlank() }
                 if (words.size in 2..6) {
                     return words.joinToString(" ")
                 }
@@ -135,7 +153,7 @@ class LocalSemanticTitleRefiner {
             contextText.contains("Error", ignoreCase = true) ||
             contextText.contains("com.yuzhiqiang", ignoreCase = true)
         ) {
-            val errorClass = Regex("""([A-Za-z0-9_]+Service|[A-Za-z0-9_]+Manager|[A-Za-z0-9_]+ViewModel|[A-Za-z0-9_]+Exception)""").find(contextText)?.value
+            val errorClass = ERROR_CLASS_REGEX.find(contextText)?.value
             if (!errorClass.isNullOrBlank()) {
                 return if (isZh) "分析 $errorClass 报错原因与排查" else "Troubleshoot and analyze $errorClass error"
             }
@@ -214,16 +232,16 @@ class LocalSemanticTitleRefiner {
         }
 
         var text = textToProcess
-            .replace(Regex("""(?:\s+/[a-zA-Z0-9_\-]+)+$"""), "") // 清理句尾如 " /hur"
-            .replace(Regex("""/[a-zA-Z0-9_\-]+"""), "")
+            .replace(SLASH_COMMAND_SUFFIX_REGEX, "") // 清理句尾如 " /hur"
+            .replace(SLASH_COMMAND_INLINE_REGEX, "")
 
         // 剥离口语与包裹前缀
-        text = text.replace(Regex("""^在运行.*?期间，出现了下面的提示[：:]?\s*"""), "")
-        text = text.replace(Regex("""^这里的\s*UI\s*文案调整一下[，,]?\s*改成[：:]?\s*"""), if (isZh) "调整 UI 文案为：" else "Update UI copy: ")
-        text = text.replace(Regex("""^[请帮我想]?仔细分析一下原因[，,]?\s*"""), "")
-        text = text.replace(Regex("""^[请帮我]?排查一下[，,]?\s*"""), if (isZh) "排查" else "Troubleshoot ")
-        text = text.replace(Regex("""^[请帮我]?看一下[，,]?\s*"""), if (isZh) "分析" else "Analyze ")
-        text = text.replace(Regex("""^(?:please|can you|help me|could you)\s+""", RegexOption.IGNORE_CASE), "")
+        text = text.replace(RUNTIME_PROMPT_PREFIX_REGEX, "")
+        text = text.replace(UI_COPY_CHANGE_PREFIX_REGEX, if (isZh) "调整 UI 文案为：" else "Update UI copy: ")
+        text = text.replace(ANALYZE_REASON_PREFIX_REGEX, "")
+        text = text.replace(TROUBLESHOOT_PREFIX_REGEX, if (isZh) "排查" else "Troubleshoot ")
+        text = text.replace(LOOK_PREFIX_REGEX, if (isZh) "分析" else "Analyze ")
+        text = text.replace(EN_POLITE_PREFIX_REGEX, "")
 
         // 提炼关键词与动作
         val clean = SessionTitleRules.cleanRawPrompt(text)
@@ -244,7 +262,7 @@ class LocalSemanticTitleRefiner {
 
         // 如果提炼结果与当前标题一模一样，执行深度结构重组，赋予差异化辨识度
         if (formatted.equals(currentTitle?.trim(), ignoreCase = true)) {
-            val sentences = formatted.split(Regex("""[，,、：:\s]+""")).filter { it.isNotBlank() }
+            val sentences = formatted.split(SENTENCE_SPLIT_REGEX).filter { it.isNotBlank() }
             if (sentences.size >= 2) {
                 return if (isZh) "${sentences.first()}与${sentences.last()}" else "${sentences.first()} & ${sentences.last()}"
             }

@@ -53,7 +53,8 @@ class CrossProcessAccountSwitchLock(
         val sessionId = UUID.randomUUID().toString()
         val currentPid = runCatching { ProcessHandle.current().pid() }.getOrDefault(0L)
         acquireLock(owner, sessionId, currentPid)
-        val heartbeatJob = CoroutineScope(Dispatchers.IO).launch {
+        val heartbeatScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val heartbeatJob = heartbeatScope.launch {
             while (isActive) {
                 delay(heartbeatIntervalMs)
                 updateHeartbeat(owner, sessionId, currentPid)
@@ -64,6 +65,7 @@ class CrossProcessAccountSwitchLock(
         } finally {
             withContext(NonCancellable) {
                 heartbeatJob.cancelAndJoin()
+                heartbeatScope.cancel()
                 releaseLock(sessionId)
             }
         }

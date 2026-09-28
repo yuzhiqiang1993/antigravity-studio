@@ -34,18 +34,26 @@ object TranscriptMetadataReader {
                         if (cleanedLine.isBlank()) continue
 
                         val isUserInput = cleanedLine.contains("\"USER_INPUT\"")
+                        val hasTokens = cleanedLine.contains("tokens") || cleanedLine.contains("usage")
+                        val hasTimestamp = cleanedLine.contains("created_at") || cleanedLine.contains("timestamp")
+                        if (!isUserInput && !hasTokens && !hasTimestamp) continue
+
+                        val jsonObj = parseLineJsonObject(cleanedLine) ?: continue
+
                         if (isUserInput) {
                             stepCount++
                             if (title.isBlank()) {
-                                title = extractTitleFromLine(cleanedLine)
+                                title = extractTitleFromJsonObject(jsonObj)
                             }
                         }
 
-                        val ts = extractTimestampFromLine(cleanedLine)
-                        if (ts > 0L) lastTimestamp = maxOf(lastTimestamp, ts)
+                        if (hasTimestamp) {
+                            val ts = extractTimestampFromJsonObject(jsonObj)
+                            if (ts > 0L) lastTimestamp = maxOf(lastTimestamp, ts)
+                        }
 
-                        if (cleanedLine.contains("tokens") || cleanedLine.contains("usage")) {
-                            totalTokens += extractTokensFromLine(cleanedLine)
+                        if (hasTokens) {
+                            totalTokens += extractTokensFromJsonObject(jsonObj)
                         }
                     }
                 }
@@ -56,53 +64,37 @@ object TranscriptMetadataReader {
             }
         } else {
             // 2. 大文件模式 (> 128KB)：采用 Head-Tail Dual Probe 首尾双向探测架构
-            // 2.1 头部极速探测：扫描前 100 行提取首条用户提问作为会话标题
-            try {
-                transcriptFile.useLines { lines ->
-                    var headIdx = 0
-                    for (line in lines) {
-                        if (headIdx >= 100) break
-                        val cleanedLine = line.removePrefix("\uFEFF").trim()
-                        if (cleanedLine.isNotBlank()) {
-                            if (cleanedLine.contains("\"USER_INPUT\"")) {
-                                stepCount++
-                                if (title.isBlank()) {
-                                    title = extractTitleFromLine(cleanedLine)
-                                }
-                            }
-                            val ts = extractTimestampFromLine(cleanedLine)
-                            if (ts > 0L && lastTimestamp == 0L) lastTimestamp = ts
-                        }
-                        headIdx++
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {}
-
-            // 2.2 尾部逆向探测：使用 RandomAccessFile 读取最后 64KB，精准提取最新交互时间戳
-            val tailLines = readTailLines(transcriptFile, 64 * 1024L)
-            for (line in tailLines) {
-                val cleanedLine = line.removePrefix("\uFEFF").trim()
-                if (cleanedLine.isBlank()) continue
-                val ts = extractTimestampFromLine(cleanedLine)
-                if (ts > 0L) {
-                    lastTimestamp = maxOf(lastTimestamp, ts)
-                }
-                if (cleanedLine.contains("tokens") || cleanedLine.contains("usage")) {
-                    totalTokens += extractTokensFromLine(cleanedLine)
-                }
-            }
-
-            // 2.3 真实步数快速计算
+            // 2.1 头部探测与全文件步数计算
             if (fileLength <= 5 * 1024 * 1024L) {
+                // 中小文件 (<= 5MB)：单遍顺序流式扫描，前 100 行提取标题与时间戳，全量累计 stepCount
                 try {
                     var localSteps = 0
                     transcriptFile.useLines { lines ->
+                        var headIdx = 0
                         for (line in lines) {
-                            if (line.contains("\"USER_INPUT\"")) {
+                            val isUserInput = line.contains("\"USER_INPUT\"")
+                            if (isUserInput) {
                                 localSteps++
                             }
+                            if (headIdx < 100) {
+                                val cleanedLine = line.removePrefix("\uFEFF").trim()
+                                if (cleanedLine.isNotBlank()) {
+                                    val hasTimestamp = cleanedLine.contains("created_at") || cleanedLine.contains("timestamp")
+                                    if (isUserInput || hasTimestamp) {
+                                        val jsonObj = parseLineJsonObject(cleanedLine)
+                                        if (jsonObj != null) {
+                                            if (isUserInput && title.isBlank()) {
+                                                title = extractTitleFromJsonObject(jsonObj)
+                                            }
+                                            if (hasTimestamp) {
+                                                val ts = extractTimestampFromJsonObject(jsonObj)
+                                                if (ts > 0L && lastTimestamp == 0L) lastTimestamp = ts
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            headIdx++
                         }
                     }
                     if (localSteps > 0) stepCount = localSteps
@@ -110,6 +102,63 @@ object TranscriptMetadataReader {
                     throw e
                 } catch (_: Throwable) {}
             } else {
+                // 超大文件 (> 5MB)：仅扫描前 100 行探测标题
+                try {
+                    transcriptFile.useLines { lines ->
+                        var headIdx = 0
+                        for (line in lines) {
+                            if (headIdx >= 100) break
+                            val cleanedLine = line.removePrefix("\uFEFF").trim()
+                            if (cleanedLine.isNotBlank()) {
+                                val isUserInput = cleanedLine.contains("\"USER_INPUT\"")
+                                val hasTimestamp = cleanedLine.contains("created_at") || cleanedLine.contains("timestamp")
+                                if (isUserInput || hasTimestamp) {
+                                    val jsonObj = parseLineJsonObject(cleanedLine)
+                                    if (jsonObj != null) {
+                                        if (isUserInput) {
+                                            stepCount++
+                                            if (title.isBlank()) {
+                                                title = extractTitleFromJsonObject(jsonObj)
+                                            }
+                                        }
+                                        if (hasTimestamp) {
+                                            val ts = extractTimestampFromJsonObject(jsonObj)
+                                            if (ts > 0L && lastTimestamp == 0L) lastTimestamp = ts
+                                        }
+                                    }
+                                }
+                            }
+                            headIdx++
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {}
+            }
+
+            // 2.2 尾部逆向探测：使用 RandomAccessFile 读取最后 64KB，精准提取最新交互时间戳与用量
+            val tailLines = readTailLines(transcriptFile, 64 * 1024L)
+            for (line in tailLines) {
+                val cleanedLine = line.removePrefix("\uFEFF").trim()
+                if (cleanedLine.isBlank()) continue
+                val hasTokens = cleanedLine.contains("tokens") || cleanedLine.contains("usage")
+                val hasTimestamp = cleanedLine.contains("created_at") || cleanedLine.contains("timestamp")
+                if (hasTokens || hasTimestamp) {
+                    val jsonObj = parseLineJsonObject(cleanedLine)
+                    if (jsonObj != null) {
+                        if (hasTimestamp) {
+                            val ts = extractTimestampFromJsonObject(jsonObj)
+                            if (ts > 0L) lastTimestamp = maxOf(lastTimestamp, ts)
+                        }
+                        if (hasTokens) {
+                            totalTokens += extractTokensFromJsonObject(jsonObj)
+                        }
+                    }
+                }
+            }
+
+            // 2.3 超大文件步数估算
+            if (fileLength > 5 * 1024 * 1024L) {
                 val tailSteps = tailLines.count { it.contains("\"USER_INPUT\"") }
                 stepCount = maxOf(stepCount, (fileLength / (8 * 1024L)).toInt().coerceAtLeast(tailSteps + 1))
             }
@@ -123,10 +172,18 @@ object TranscriptMetadataReader {
         )
     }
 
-    private fun extractTokensFromLine(line: String): Long {
+    private fun parseLineJsonObject(cleanedLine: String): JsonObject? {
+        if (!cleanedLine.startsWith("{") || !cleanedLine.endsWith("}")) return null
         return try {
-            val json = (Json.parseToJsonElement(line) as? JsonObject)
-            val usage = json?.get("usage")?.jsonObject ?: json?.get("modelUsage")?.jsonObject ?: return 0L
+            Json.parseToJsonElement(cleanedLine) as? JsonObject
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun extractTokensFromJsonObject(json: JsonObject): Long {
+        return try {
+            val usage = json["usage"]?.jsonObject ?: json["modelUsage"]?.jsonObject ?: return 0L
             val input = usage["input_tokens"]?.jsonPrimitive?.longOrNull
                 ?: usage["prompt_tokens"]?.jsonPrimitive?.longOrNull ?: 0L
             val output = usage["output_tokens"]?.jsonPrimitive?.longOrNull
@@ -137,6 +194,11 @@ object TranscriptMetadataReader {
         } catch (_: Throwable) {
             0L
         }
+    }
+
+    private fun extractTokensFromLine(line: String): Long {
+        val jsonObj = parseLineJsonObject(line.removePrefix("\uFEFF").trim()) ?: return 0L
+        return extractTokensFromJsonObject(jsonObj)
     }
 
     private fun readTailLines(file: File, maxBytesToRead: Long = 64 * 1024L): List<String> {
@@ -166,10 +228,8 @@ object TranscriptMetadataReader {
         }
     }
 
-    private fun extractTitleFromLine(line: String): String {
+    private fun extractTitleFromJsonObject(json: JsonObject): String {
         return try {
-            val cleanedLine = line.removePrefix("\uFEFF").trim()
-            val json = (Json.parseToJsonElement(cleanedLine) as? JsonObject) ?: return ""
             val content = json["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val cleaned = SessionTitleGenerator.cleanRawPrompt(content).ifBlank {
                 content.replace("<USER_REQUEST>", "").replace("</USER_REQUEST>", "").trim()
@@ -188,10 +248,13 @@ object TranscriptMetadataReader {
         }
     }
 
-    private fun extractTimestampFromLine(line: String): Long {
+    private fun extractTitleFromLine(line: String): String {
+        val jsonObj = parseLineJsonObject(line.removePrefix("\uFEFF").trim()) ?: return ""
+        return extractTitleFromJsonObject(jsonObj)
+    }
+
+    private fun extractTimestampFromJsonObject(json: JsonObject): Long {
         return try {
-            val cleanedLine = line.removePrefix("\uFEFF").trim()
-            val json = (Json.parseToJsonElement(cleanedLine) as? JsonObject) ?: return 0L
             val created = json["created_at"]?.jsonPrimitive?.contentOrNull
                 ?: json["timestamp"]?.jsonPrimitive?.contentOrNull
             if (created != null) {
@@ -210,5 +273,10 @@ object TranscriptMetadataReader {
         } catch (_: Throwable) {
             0L
         }
+    }
+
+    private fun extractTimestampFromLine(line: String): Long {
+        val jsonObj = parseLineJsonObject(line.removePrefix("\uFEFF").trim()) ?: return 0L
+        return extractTimestampFromJsonObject(jsonObj)
     }
 }

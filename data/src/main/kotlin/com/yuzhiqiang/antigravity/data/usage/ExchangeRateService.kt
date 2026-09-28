@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.data.usage
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.core.platform.AppDataPaths
 import com.yuzhiqiang.antigravity.logging.AppLog
+import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
@@ -23,7 +24,7 @@ import java.io.File
  * 网络受限时安全回退至本地磁盘缓存或基准汇率。
  */
 class ExchangeRateService(
-    private val httpClient: HttpClient? = null,
+    private val httpClient: HttpClient = StudioHttpClientFactory.apiClient,
     private val customRootDir: File? = null
 ) {
     companion object {
@@ -64,14 +65,7 @@ class ExchangeRateService(
                 return@withLock usdToCnyRate
             }
 
-            val client = httpClient ?: HttpClient {
-                install(io.ktor.client.plugins.HttpTimeout) {
-                    requestTimeoutMillis = 4000L
-                    connectTimeoutMillis = 3000L
-                    socketTimeoutMillis = 4000L
-                }
-            }
-            val ownsClient = httpClient == null
+            val client = httpClient
 
             val urls = listOf(PRIMARY_EXCHANGE_URL, FALLBACK_EXCHANGE_URL)
             var fetchedRate: Double? = null
@@ -94,10 +88,6 @@ class ExchangeRateService(
                 } catch (error: Exception) {
                     AppLog.d("Usage/ExchangeRate") { "从汇率接口 $url 获取失败: ${error.message}" }
                 }
-            }
-
-            if (ownsClient) {
-                try { client.close() } catch (_: Exception) {}
             }
 
             if (fetchedRate != null) {

@@ -7,11 +7,24 @@ import kotlinx.serialization.json.*
  * 专职解析 SSE 响应流与标准 JSON 数组，剥离 Thought 思考块，提取并规范化标题字段。
  */
 class LlmTitleResponseParser(
-    private val json: Json = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-    }
+    private val json: Json = DEFAULT_JSON
 ) {
+    companion object {
+        private val DEFAULT_JSON = Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+        }
+        private val THOUGHT_BLOCK_REGEX = Regex("""<(?:thought|thinking)\b[^>]*>[\s\S]*?<\/(?:thought|thinking)>""", RegexOption.IGNORE_CASE)
+        private val MD_PREFIX_REGEX = Regex("""^[#*\->\d.\s]+""")
+        private val TITLE_LABEL_PREFIX_REGEX = Regex("""^(?:最终标题|最终答案|建议标题|推荐标题|会话标题|新标题|标题|Title|Suggested Title|Session Title|Final Title|Recommended Title|Proposed Title)[：:]\s*""", RegexOption.IGNORE_CASE)
+        private val BRACKET_PREFIX_REGEX = Regex("""^[【\[].*?[】\]][:：]?\s*""")
+        private val SYMBOL_CLEAN_REGEX = Regex("""[#*"'“'”`]""")
+        private val GENERIC_LABELS = setOf(
+            "建议标题", "最终标题", "推荐标题", "会话标题", "新标题", "最终答案", "参考标题", "标题",
+            "Title", "Suggested Title", "Session Title", "Final Title", "Recommended Title", "Proposed Title"
+        )
+    }
+
     /**
      * 解析云端大模型响应文本（支持 SSE 流式协议与标准 JSON 数组，过滤 Thought 思考过程）
      */
@@ -66,34 +79,29 @@ class LlmTitleResponseParser(
 
         // 剥离思考块与说明前缀
         val cleanLines = rawText
-            .replace(Regex("""<(?:thought|thinking)\b[^>]*>[\s\S]*?<\/(?:thought|thinking)>""", RegexOption.IGNORE_CASE), "")
+            .replace(THOUGHT_BLOCK_REGEX, "")
             .lines()
             .map { it.trim() }
             .filter { it.isNotBlank() }
-
-        val genericLabels = setOf(
-            "建议标题", "最终标题", "推荐标题", "会话标题", "新标题", "最终答案", "参考标题", "标题",
-            "Title", "Suggested Title", "Session Title", "Final Title", "Recommended Title", "Proposed Title"
-        )
 
         for (line in cleanLines) {
             // 过滤明显的说明性前缀
             if (line.startsWith("思考过程") || line.startsWith("分析过程") || line.startsWith("Thinking", ignoreCase = true)) continue
 
             var candidate = line
-                .replace(Regex("""^[#*\->\d.\s]+"""), "") // 先去除开头的 Markdown 标记、引用、序号
-                .replace(Regex("""^(?:最终标题|最终答案|建议标题|推荐标题|会话标题|新标题|标题|Title|Suggested Title|Session Title|Final Title|Recommended Title|Proposed Title)[：:]\s*""", RegexOption.IGNORE_CASE), "")
-                .replace(Regex("""^[【\[].*?[】\]][:：]?\s*"""), "")
-                .replace(Regex("""[#*"'“'”`]"""), "")
+                .replace(MD_PREFIX_REGEX, "") // 先去除开头的 Markdown 标记、引用、序号
+                .replace(TITLE_LABEL_PREFIX_REGEX, "")
+                .replace(BRACKET_PREFIX_REGEX, "")
+                .replace(SYMBOL_CLEAN_REGEX, "")
                 .trim()
 
-            if (candidate in genericLabels || candidate.isBlank()) continue
+            if (candidate in GENERIC_LABELS || candidate.isBlank()) continue
 
             candidate = SessionTitleRules.cleanRawPrompt(candidate)
             val formatted = SessionTitleRules.formatCleanTitle(candidate, isZh)
 
             val cleanLabel = formatted.trimEnd('：', ':', ' ')
-            if (cleanLabel in genericLabels || cleanLabel.startsWith("【初始诉求") || cleanLabel.startsWith("【用户指令")) continue
+            if (cleanLabel in GENERIC_LABELS || cleanLabel.startsWith("【初始诉求") || cleanLabel.startsWith("【用户指令")) continue
 
             // 过滤明显的口语长句复读特征
             val isSpokenEcho = formatted.contains("不是") && formatted.contains("而是") ||

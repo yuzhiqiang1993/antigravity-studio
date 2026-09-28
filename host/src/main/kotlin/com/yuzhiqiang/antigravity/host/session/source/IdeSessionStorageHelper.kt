@@ -13,7 +13,14 @@ import java.sql.DriverManager
 
 object IdeSessionStorageHelper {
 
+    private val DEFAULT_SQLITE_READONLY_PROPS = java.util.Properties().apply {
+        setProperty("open_mode", "1") // SQLITE_OPEN_READONLY
+        setProperty("busy_timeout", "3000")
+        setProperty("query_only", "true")
+    }
+
     private fun sqliteReadOnlyProperties(busyTimeoutMs: Int = 3000): java.util.Properties {
+        if (busyTimeoutMs == 3000) return DEFAULT_SQLITE_READONLY_PROPS
         return java.util.Properties().apply {
             setProperty("open_mode", "1") // SQLITE_OPEN_READONLY
             setProperty("busy_timeout", busyTimeoutMs.toString())

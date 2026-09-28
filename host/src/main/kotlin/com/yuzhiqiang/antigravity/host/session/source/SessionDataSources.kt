@@ -763,7 +763,9 @@ class SessionDataSource(
                 if (!trashRoot.exists()) trashRoot.mkdirs()
                 val marker = File(trashRoot, "deleted_sessions.txt")
                 val current = if (marker.exists()) {
-                    marker.readLines().map { it.trim() }.filter { it.isNotBlank() }.toMutableSet()
+                    marker.useLines { lines ->
+                        lines.map { it.trim() }.filter { it.isNotBlank() }.toMutableSet()
+                    }
                 } else mutableSetOf()
                 current.addAll(sessionIds)
                 AtomicFileWriter.writeText(marker, current.joinToString("\n", postfix = "\n"))
@@ -777,7 +779,9 @@ class SessionDataSource(
         val marker = File(rootDir, ".trash/deleted_sessions.txt")
         if (!marker.exists() || !marker.isFile) return emptySet()
         return try {
-            marker.readLines().map { it.trim() }.filter { it.isNotBlank() }.toSet()
+            marker.useLines { lines ->
+                lines.map { it.trim() }.filter { it.isNotBlank() }.toSet()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {

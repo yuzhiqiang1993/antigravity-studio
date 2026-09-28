@@ -28,6 +28,11 @@ import kotlinx.serialization.json.put
 /** OpenAI Responses 上游协议的请求编码与响应解码。 */
 object OpenAiResponsesCodec {
     private val json = Json { ignoreUnknownKeys = true }
+    private val SNAPSHOT_EVENT_TYPES = setOf("response.completed", "response.incomplete")
+    private val SUPPORTED_OUTPUT_TYPES = setOf("message", "reasoning", "function_call")
+    private val INCOMPLETE_STATUSES = setOf("incomplete", "in_progress", "failed")
+    private val REASONING_KINDS = setOf("reasoning_summary_text", "reasoning_text")
+    private val MESSAGE_KINDS = setOf("output_text", "refusal")
 
     /** 每个流独立记录已发前缀；增量仍立即下发，不缓存整条响应。 */
     class StreamState {
@@ -216,7 +221,7 @@ object OpenAiResponsesCodec {
                 }
             }
             state.eventCounts[category] = (state.eventCounts[category] ?: 0) + 1
-            val snapshot = type.endsWith(".done") || type in setOf("response.completed", "response.incomplete")
+            val snapshot = type.endsWith(".done") || type in SNAPSHOT_EVENT_TYPES
             state.hasSnapshot = state.hasSnapshot || snapshot
             val error = responseError(root)
             if (error != null) {
@@ -450,11 +455,11 @@ object OpenAiResponsesCodec {
         allowTools: Boolean = true
     ): List<NeutralStreamChunk> {
         val type = item.stringValue("type")?.lowercase().orEmpty()
-        if (type !in setOf("message", "reasoning", "function_call")) return listOf(unsupportedOutput(type))
+        if (type !in SUPPORTED_OUTPUT_TYPES) return listOf(unsupportedOutput(type))
         // 整体截断不代表每个工具都未完成；仅放行明确完成的单项，再校验身份与参数。
         if (type == "function_call" && done) {
             if (!allowTools && item.stringValue("status") != "completed") return emptyList()
-            if (item.stringValue("status") in setOf("incomplete", "in_progress", "failed")) {
+            if (item.stringValue("status") in INCOMPLETE_STATUSES) {
                 state.item(root, item, type, fallbackIndex).tool.incomplete = true
                 return emptyList()
             }
@@ -501,8 +506,8 @@ object OpenAiResponsesCodec {
             parts.forEachIndexed { index, element ->
                 val part = element as? JsonObject ?: return@forEachIndexed
                 val kind = if (field == "summary") "reasoning_summary_text" else part.stringValue("type").orEmpty()
-                if (type == "reasoning" && kind !in setOf("reasoning_summary_text", "reasoning_text")) return@forEachIndexed
-                if (type == "message" && kind !in setOf("output_text", "refusal")) return listOf(unsupportedOutput(kind))
+                if (type == "reasoning" && kind !in REASONING_KINDS) return@forEachIndexed
+                if (type == "message" && kind !in MESSAGE_KINDS) return listOf(unsupportedOutput(kind))
                 val text = part.stringValue(if (kind == "refusal") "refusal" else "text") ?: return@forEachIndexed
                 // 省略 content_index 的兼容流，只在快照确实只有一个内容项时关联。
                 val unindexed = output.texts[kind to null]

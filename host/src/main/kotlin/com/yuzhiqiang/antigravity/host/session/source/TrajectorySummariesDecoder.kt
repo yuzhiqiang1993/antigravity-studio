@@ -13,6 +13,8 @@ data class TrajectorySummaryItem(
     val branch: String = ""
 )
 
+private val URI_REGEX = Regex("""(?:file|vscode-remote|ssh)://[^\x00-\x1F\x7F]+""")
+
 /**
  * VS Code state.vscdb 中的 antigravityUnifiedStateSync.trajectorySummaries 解码器
  */
@@ -70,11 +72,10 @@ object TrajectorySummariesDecoder {
 
                     // 2) 若无则正则扫描所有 proto 字段匹配 URI
                     if (workspaceUri.isBlank()) {
-                        val uriRegex = Regex("""(?:file|vscode-remote|ssh)://[^\x00-\x1F\x7F]+""")
                         for (f in innerFields) {
                             val fBytes = f.bytes
                             if (f.wireType == 2 && fBytes != null) {
-                                val match = uriRegex.find(f.asString())
+                                val match = URI_REGEX.find(f.asString())
                                 if (match != null) {
                                     workspaceUri = match.value
                                     break

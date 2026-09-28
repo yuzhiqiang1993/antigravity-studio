@@ -20,6 +20,15 @@ enum class AccountPoolRelayStrategy {
             STICKY_SESSION -> "会话隔离 (同端分配独立账号)"
             ROUND_ROBIN -> "负载均衡 (多号平摊并发流量)"
         }
+
+    companion object {
+        private val LOOKUP = entries.associateBy { it.name.uppercase() }
+
+        fun fromString(value: String?): AccountPoolRelayStrategy? {
+            if (value.isNullOrBlank()) return null
+            return LOOKUP[value.trim().uppercase()]
+        }
+    }
 }
 
 /**

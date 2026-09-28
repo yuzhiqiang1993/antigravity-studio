@@ -14,6 +14,9 @@ import java.net.URISyntaxException
  */
 object ProxySecurityInterceptor {
 
+    private val HTTP_SCHEMES = setOf("http", "https")
+    private val LOCAL_ORIGIN_HOSTS = setOf("localhost", "127.0.0.1", "[::1]")
+
     /**
      * 校验请求并注入 CORS 头。
      * 若校验失败，将直接向客户端回复 403 Forbidden 并返回 false。
@@ -60,11 +63,11 @@ object ProxySecurityInterceptor {
         } catch (_: URISyntaxException) {
             return false
         }
-        if (uri.scheme !in setOf("http", "https") || uri.rawUserInfo != null ||
+        if (uri.scheme !in HTTP_SCHEMES || uri.rawUserInfo != null ||
             !uri.rawPath.isNullOrEmpty() || uri.rawQuery != null || uri.rawFragment != null ||
             uri.port != -1 && uri.port !in 1..65535 || uri.rawAuthority?.endsWith(':') == true
         ) return false
-        return uri.host in setOf("localhost", "127.0.0.1", "[::1]")
+        return uri.host in LOCAL_ORIGIN_HOSTS
     }
 
     /**
