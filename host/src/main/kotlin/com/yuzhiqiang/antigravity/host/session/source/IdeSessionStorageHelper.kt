@@ -13,13 +13,25 @@ import java.sql.DriverManager
 
 object IdeSessionStorageHelper {
 
+    private fun sqliteReadOnlyProperties(busyTimeoutMs: Int = 3000): java.util.Properties {
+        return java.util.Properties().apply {
+            setProperty("open_mode", "1") // SQLITE_OPEN_READONLY
+            setProperty("busy_timeout", busyTimeoutMs.toString())
+            setProperty("query_only", "true")
+        }
+    }
+
     fun parseStepsFromDb(dbFile: File, offset: Int, limit: Int): List<SessionMessage> {
         val result = mutableListOf<SessionMessage>()
         try {
-            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}", sqliteReadOnlyProperties(3000)).use { conn ->
+                runCatching {
+                    conn.createStatement().use { stmt ->
+                        stmt.queryTimeout = 3
+                        stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
+                    }
+                }
                 conn.createStatement().use { stmt ->
-                    stmt.queryTimeout = 3
-                    stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
                     val sql = "SELECT idx, step_type, status FROM steps ORDER BY idx LIMIT $limit OFFSET $offset"
                     stmt.executeQuery(sql).use { rs ->
                         while (rs.next()) {
@@ -51,10 +63,14 @@ object IdeSessionStorageHelper {
 
     fun readWorkspaceFromDb(dbFile: File): String {
         return try {
-            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}", sqliteReadOnlyProperties(3000)).use { conn ->
+                runCatching {
+                    conn.createStatement().use { stmt ->
+                        stmt.queryTimeout = 3
+                        stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
+                    }
+                }
                 conn.createStatement().use { stmt ->
-                    stmt.queryTimeout = 3
-                    stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
                     stmt.executeQuery("SELECT data FROM trajectory_metadata_blob WHERE id = 'main'").use { rs ->
                         if (rs.next()) {
                             val blob = rs.getBytes("data")
@@ -86,10 +102,14 @@ object IdeSessionStorageHelper {
 
     fun readStepCountFromDb(dbFile: File): Int {
         return try {
-            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}", sqliteReadOnlyProperties(3000)).use { conn ->
+                runCatching {
+                    conn.createStatement().use { stmt ->
+                        stmt.queryTimeout = 3
+                        stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
+                    }
+                }
                 conn.createStatement().use { stmt ->
-                    stmt.queryTimeout = 3
-                    stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
                     stmt.executeQuery("SELECT COUNT(*) as cnt FROM steps WHERE step_type = 14").use { rs ->
                         if (rs.next()) rs.getInt("cnt") else 0
                     }
@@ -209,10 +229,14 @@ object IdeSessionStorageHelper {
     fun loadIdeStateDbSummaries(stateDb: File): Map<String, TrajectorySummaryItem> {
         val summaries = mutableMapOf<String, TrajectorySummaryItem>()
         try {
-            DriverManager.getConnection("jdbc:sqlite:${stateDb.absolutePath}").use { conn ->
+            DriverManager.getConnection("jdbc:sqlite:${stateDb.absolutePath}", sqliteReadOnlyProperties(3000)).use { conn ->
+                runCatching {
+                    conn.createStatement().use { stmt ->
+                        stmt.queryTimeout = 3
+                        stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
+                    }
+                }
                 conn.createStatement().use { stmt ->
-                    stmt.queryTimeout = 3
-                    stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
                     // 优先读取 antigravityIdeUnifiedStateSync.trajectorySummaries，次选 antigravityUnifiedStateSync.trajectorySummaries
                     val sql = "SELECT key, value FROM ItemTable WHERE key LIKE '%trajectorySummaries%' ORDER BY CASE WHEN key LIKE '%Ide%' THEN 0 ELSE 1 END"
                     stmt.executeQuery(sql).use { rs ->
@@ -294,10 +318,14 @@ object IdeSessionStorageHelper {
         }
         val result = mutableSetOf<String>()
         try {
-            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}", sqliteReadOnlyProperties(3000)).use { conn ->
+                runCatching {
+                    conn.createStatement().use { stmt ->
+                        stmt.queryTimeout = 3
+                        stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
+                    }
+                }
                 conn.createStatement().use { stmt ->
-                    stmt.queryTimeout = 3
-                    stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
                     stmt.executeQuery("SELECT value FROM ItemTable WHERE key = 'google.google-antigravity'").use { rs ->
                         if (rs.next()) {
                             val jsonVal = rs.getString("value")
@@ -334,10 +362,14 @@ object IdeSessionStorageHelper {
         val result = mutableMapOf<String, String>()
         for ((dbFile, flavor) in dbFiles) {
             try {
-                DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+                DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}", sqliteReadOnlyProperties(3000)).use { conn ->
+                    runCatching {
+                        conn.createStatement().use { stmt ->
+                            stmt.queryTimeout = 3
+                            stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
+                        }
+                    }
                     conn.createStatement().use { stmt ->
-                        stmt.queryTimeout = 3
-                        stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
                         stmt.executeQuery("SELECT value FROM ItemTable WHERE key = 'google.google-antigravity'").use { rs ->
                             if (rs.next()) {
                                 val jsonVal = rs.getString("value")

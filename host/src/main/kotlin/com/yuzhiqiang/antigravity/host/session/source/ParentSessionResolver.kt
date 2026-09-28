@@ -71,21 +71,28 @@ object ParentSessionResolver : ParentSessionQuery {
         }
 
         try {
-            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
-                conn.createStatement().use { stmt ->
-                    stmt.queryTimeout = 2
-                    stmt.execute("PRAGMA busy_timeout = 2000; PRAGMA query_only = true;")
-                    val sql = "SELECT parent_conversation_id FROM conversation_summaries WHERE conversation_id = ? LIMIT 1"
-                    conn.prepareStatement(sql).use { pstmt ->
-                        pstmt.setString(1, sessionId)
-                        pstmt.executeQuery().use { rs ->
-                            if (rs.next()) {
-                                val parent = rs.getString("parent_conversation_id")?.trim()
-                                if (!parent.isNullOrBlank() && parent != sessionId) {
-                                    parentCache[sessionId] = parent
-                                    AppLog.d(TAG) { "从索引库解析到会话父子映射: $sessionId -> $parent" }
-                                    return parent
-                                }
+            val props = java.util.Properties().apply {
+                setProperty("open_mode", "1") // SQLITE_OPEN_READONLY
+                setProperty("busy_timeout", "2000")
+                setProperty("query_only", "true")
+            }
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}", props).use { conn ->
+                runCatching {
+                    conn.createStatement().use { stmt ->
+                        stmt.queryTimeout = 2
+                        stmt.execute("PRAGMA busy_timeout = 2000; PRAGMA query_only = true;")
+                    }
+                }
+                val sql = "SELECT parent_conversation_id FROM conversation_summaries WHERE conversation_id = ? LIMIT 1"
+                conn.prepareStatement(sql).use { pstmt ->
+                    pstmt.setString(1, sessionId)
+                    pstmt.executeQuery().use { rs ->
+                        if (rs.next()) {
+                            val parent = rs.getString("parent_conversation_id")?.trim()
+                            if (!parent.isNullOrBlank() && parent != sessionId) {
+                                parentCache[sessionId] = parent
+                                AppLog.d(TAG) { "从索引库解析到会话父子映射: $sessionId -> $parent" }
+                                return parent
                             }
                         }
                     }

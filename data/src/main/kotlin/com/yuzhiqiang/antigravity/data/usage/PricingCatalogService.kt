@@ -83,6 +83,7 @@ class PricingCatalogService(
         const val DEFAULT_PRICING_URL = "https://models.dev/api.json"
         const val LONG_CONTEXT_THRESHOLD_TOKENS = 272_000L
         private const val CACHE_TTL_MS = 6 * 60 * 60 * 1000L
+        private const val FAILURE_BACKOFF_MS = 10 * 60 * 1000L // 10 分钟网络失败退避
         private val VERSION_HYPHEN_PATTERN = Regex("(\\d+)-(\\d+)")
 
         // 官方第一方与主流公有云提供商白名单
@@ -114,6 +115,7 @@ class PricingCatalogService(
         get() = pricingRevision.get()
 
     private var lastFetchedAt: Long = 0L
+    private var lastFailureAt: Long = 0L
     private val refreshMutex = kotlinx.coroutines.sync.Mutex()
 
     init {
@@ -153,6 +155,10 @@ class PricingCatalogService(
                     com.yuzhiqiang.antigravity.logging.AppLog.d("Usage/Pricing") { "命中内存价格目录缓存，跳过刷新 (已缓存模型数=${pricingCatalog.size})" }
                     return@withLock Result.success(Unit)
                 }
+                if (!force && (now - lastFailureAt) < FAILURE_BACKOFF_MS) {
+                    com.yuzhiqiang.antigravity.logging.AppLog.d("Usage/Pricing") { "价格目录处于网络失败退避期，跳过刷新 (剩余退避时间=${(FAILURE_BACKOFF_MS - (now - lastFailureAt)) / 1000}s)" }
+                    return@withLock Result.success(Unit)
+                }
 
                 com.yuzhiqiang.antigravity.logging.AppLog.d("Usage/Pricing") { "开始从远端拉取最新价格目录: $remoteUrl (force=$force)" }
                 val client = httpClient ?: HttpClient {
@@ -163,6 +169,7 @@ class PricingCatalogService(
                     }
                 }
                 val ownsClient = httpClient == null
+
                 try {
                     kotlinx.coroutines.withTimeout(5000L) {
                         val response = client.get(remoteUrl)
@@ -176,15 +183,17 @@ class PricingCatalogService(
                         }
                         updateCatalog(parsed)
                         lastFetchedAt = now
+                        lastFailureAt = 0L
                         saveToLocalCache(body)
                         com.yuzhiqiang.antigravity.logging.AppLog.i("Usage/Pricing") { "远端官方价格目录拉取成功并已更新本地缓存: 官方模型数=${parsed.size}, 耗时=${System.currentTimeMillis() - now}ms" }
                     }
                     Result.success(Unit)
                 } catch (error: Exception) {
+                    lastFailureAt = now
                     com.yuzhiqiang.antigravity.logging.AppLog.w(
                         "Usage/Pricing",
                         error
-                    ) { "远端价格目录更新失败/超时，安全回退至本地磁盘缓存快照: ${error.message}" }
+                    ) { "远端价格目录更新失败/超时，安全回退至本地磁盘缓存快照并进入退避: ${error.message}" }
                     loadFromLocalCache()
                     Result.failure(error)
                 } finally {

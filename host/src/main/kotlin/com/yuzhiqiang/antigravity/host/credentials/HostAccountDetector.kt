@@ -381,10 +381,14 @@ object HostAccountDetector {
      */
     private fun readProfileFromStateDb(dbFile: File): IdeAccountProfile? {
         return try {
-            val url = "jdbc:sqlite:${dbFile.absolutePath}"
-            DriverManager.getConnection(url).use { conn ->
+            val props = java.util.Properties().apply {
+                setProperty("open_mode", "1") // SQLITE_OPEN_READONLY
+                setProperty("busy_timeout", "3000")
+                setProperty("query_only", "true")
+            }
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}", props).use { conn ->
                 runCatching {
-                    conn.createStatement().use { it.execute("PRAGMA busy_timeout = 3000;") }
+                    conn.createStatement().use { it.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;") }
                 }
                 conn.prepareStatement(
                     "SELECT value FROM ItemTable WHERE key = ? LIMIT 1"

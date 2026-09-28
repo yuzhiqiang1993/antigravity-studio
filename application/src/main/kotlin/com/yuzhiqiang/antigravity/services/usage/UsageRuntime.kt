@@ -73,9 +73,14 @@ class UsageRuntime(
     }
 
     private suspend fun refreshSilently() {
-        refresh(false).onFailure { error ->
+        runCatching {
+            refresh(false).onFailure { error ->
+                if (error is CancellationException) throw error
+                AppLog.w("Usage/Runtime", error) { "用量后台刷新失败" }
+            }
+        }.onFailure { error ->
             if (error is CancellationException) throw error
-            AppLog.w("Usage/Runtime", error) { "用量后台刷新失败" }
+            AppLog.w("Usage/Runtime", error) { "用量后台刷新发生未捕获异常" }
         }
     }
 

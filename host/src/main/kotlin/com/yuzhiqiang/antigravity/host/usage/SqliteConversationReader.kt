@@ -71,10 +71,17 @@ object SqliteConversationReader {
         var stepIndex = StepTimestampIndex()
 
         try {
-            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { connection ->
-                connection.createStatement().use { stmt ->
-                    stmt.queryTimeout = 3
-                    stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
+            val props = java.util.Properties().apply {
+                setProperty("open_mode", "1") // SQLITE_OPEN_READONLY
+                setProperty("busy_timeout", "3000")
+                setProperty("query_only", "true")
+            }
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}", props).use { connection ->
+                runCatching {
+                    connection.createStatement().use { stmt ->
+                        stmt.queryTimeout = 3
+                        stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
+                    }
                 }
                 stepIndex = readStepInfo(
                     connection = connection,

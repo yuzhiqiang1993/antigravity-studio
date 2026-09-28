@@ -31,6 +31,7 @@ class ExchangeRateService(
         const val FALLBACK_EXCHANGE_URL = "https://api.exchangerate-api.com/v4/latest/USD"
         const val DEFAULT_USD_TO_CNY = 7.25
         private const val CACHE_TTL_MS = 24 * 60 * 60 * 1000L // 24 小时
+        private const val FAILURE_BACKOFF_MS = 10 * 60 * 1000L // 10 分钟网络失败退避
     }
 
     private val json = Json {
@@ -43,6 +44,7 @@ class ExchangeRateService(
     @Volatile
     private var usdToCnyRate: Double = DEFAULT_USD_TO_CNY
     private var lastFetchedAt: Long = 0L
+    private var lastFailureAt: Long = 0L
     private val refreshMutex = kotlinx.coroutines.sync.Mutex()
 
     init {
@@ -55,6 +57,10 @@ class ExchangeRateService(
         refreshMutex.withLock {
             val now = System.currentTimeMillis()
             if (!force && (now - lastFetchedAt) < CACHE_TTL_MS && usdToCnyRate > 0.0 && lastFetchedAt > 0L) {
+                return@withLock usdToCnyRate
+            }
+            if (!force && (now - lastFailureAt) < FAILURE_BACKOFF_MS) {
+                AppLog.d("Usage/ExchangeRate") { "汇率接口处于网络失败退避期，跳过刷新 (当前使用汇率: $usdToCnyRate)" }
                 return@withLock usdToCnyRate
             }
 
@@ -97,6 +103,9 @@ class ExchangeRateService(
             if (fetchedRate != null) {
                 usdToCnyRate = fetchedRate
                 lastFetchedAt = now
+                lastFailureAt = 0L
+            } else {
+                lastFailureAt = now
             }
             usdToCnyRate
         }

@@ -21,10 +21,19 @@ class DefaultSessionDbStepReader : SessionDbStepReader {
         if (!dbFile.exists()) return emptyList()
         val results = mutableListOf<String>()
         try {
-            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+            val props = java.util.Properties().apply {
+                setProperty("open_mode", "1") // SQLITE_OPEN_READONLY
+                setProperty("busy_timeout", "3000")
+                setProperty("query_only", "true")
+            }
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}", props).use { conn ->
+                runCatching {
+                    conn.createStatement().use { stmt ->
+                        stmt.queryTimeout = 3
+                        stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
+                    }
+                }
                 conn.createStatement().use { stmt ->
-                    stmt.queryTimeout = 3
-                    stmt.execute("PRAGMA busy_timeout = 3000; PRAGMA query_only = true;")
                     stmt.executeQuery("SELECT content FROM steps WHERE step_type = $stepType ORDER BY idx").use { rs ->
                         while (rs.next()) {
                             val c = rs.getString("content")
