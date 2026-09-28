@@ -28,19 +28,25 @@ internal class ConfigStorePersistence {
             return Result.failure(IllegalStateException("$label 读取失败：${error.message ?: "未知错误"}", error))
         }
         return try {
-            val raw = json.parseToJsonElement(content).jsonObject
-            val schemaVersion = raw["schema_version"]?.jsonPrimitive?.intOrNull
-            require(schemaVersion == AppConfig.CURRENT_SCHEMA_VERSION) {
-                "不支持的配置 schema_version：${schemaVersion ?: "缺失"}"
+            require(content.contains("\"schema_version\"")) {
+                "不支持的配置 schema_version：缺失"
             }
-            val sanitizedRaw = if (raw.containsKey("smart_switch_config")) {
-                JsonObject(raw.filterKeys { it != "smart_switch_config" })
-            } else {
-                raw
-            }
-            val normalized = ConfigStoreNormalizer.normalize(
+            val decoded = if (content.contains("smart_switch_config")) {
+                val raw = json.parseToJsonElement(content).jsonObject
+                val schemaVersion = raw["schema_version"]?.jsonPrimitive?.intOrNull
+                require(schemaVersion == AppConfig.CURRENT_SCHEMA_VERSION) {
+                    "不支持的配置 schema_version：${schemaVersion ?: "缺失"}"
+                }
+                val sanitizedRaw = JsonObject(raw.filterKeys { it != "smart_switch_config" })
                 json.decodeFromJsonElement(AppConfig.serializer(), sanitizedRaw)
-            )
+            } else {
+                val config = json.decodeFromString(AppConfig.serializer(), content)
+                require(config.schemaVersion == AppConfig.CURRENT_SCHEMA_VERSION) {
+                    "不支持的配置 schema_version：${config.schemaVersion}"
+                }
+                config
+            }
+            val normalized = ConfigStoreNormalizer.normalize(decoded)
             ConfigStoreValidator.validate(normalized)
             Result.success(normalized)
         } catch (error: Exception) {

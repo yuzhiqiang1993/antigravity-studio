@@ -23,11 +23,11 @@ import java.util.concurrent.TimeUnit
  */
 object StudioHttpClientFactory {
 
-    const val SHARED_POOL_MAX_IDLE_CONNECTIONS = 8
+    const val SHARED_POOL_MAX_IDLE_CONNECTIONS = 64
     const val SHARED_POOL_KEEP_ALIVE_MINUTES = 10L
     const val GATEWAY_HTTP2_PING_INTERVAL_SECONDS = 30L
-    const val SHARED_DISPATCHER_MAX_REQUESTS = 64
-    const val SHARED_DISPATCHER_MAX_REQUESTS_PER_HOST = 32
+    const val SHARED_DISPATCHER_MAX_REQUESTS = 128
+    const val SHARED_DISPATCHER_MAX_REQUESTS_PER_HOST = 64
 
     private val lock = Any()
 
@@ -91,6 +91,7 @@ object StudioHttpClientFactory {
     private fun buildApiClient(): HttpClient = HttpClient(OkHttp) {
         engine {
             config {
+                dispatcher(sharedDispatcher)
                 connectionPool(sharedConnectionPool)
                 proxySelector(PlatformNetworkConfig.createSmartProxySelector())
                 retryOnConnectionFailure(true)
@@ -107,6 +108,7 @@ object StudioHttpClientFactory {
     private fun buildFastProbeClient(): HttpClient = HttpClient(OkHttp) {
         engine {
             config {
+                dispatcher(sharedDispatcher)
                 connectionPool(sharedConnectionPool)
                 proxySelector(PlatformNetworkConfig.createSmartProxySelector())
                 connectTimeout(2, TimeUnit.SECONDS)

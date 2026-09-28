@@ -57,8 +57,7 @@ val hostModule = module {
         }
         ActivityRecorder.parentSessionQuery = query
         ClientSourceDetector.vsCodeSessionChecker = {
-            IdeSessionStorageHelper.loadVsCodeSessionMap().containsKey(it) ||
-                IdeSessionStorageHelper.loadVsCodeExtensionSessionIds().contains(it)
+            IdeSessionStorageHelper.isKnownVsCodeSession(it)
         }
         query
     }

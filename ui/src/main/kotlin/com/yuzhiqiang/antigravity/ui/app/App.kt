@@ -59,16 +59,7 @@ fun App(
     }
     val currentStrings = if (currentLang == AppLanguage.ZH_CN) StringsZh else StringsEn
     val currentTab by viewModel.currentTab.collectAsState()
-    val showDoctor by viewModel.showDoctorDialog.collectAsState()
-    val notice by notificationCenter.notice.collectAsState()
-    val confirmState by notificationCenter.confirmDialog.collectAsState()
-    val hostPathDialogState by viewModel.hostPathDialogState.collectAsState()
-    val showUpdateDialog by viewModel.showUpdateDialog.collectAsState()
-    val showUpdateRestrictedDialog by viewModel.showUpdateRestrictedDialog.collectAsState()
-    val updateRestrictedError by viewModel.updateRestrictedError.collectAsState()
     val showOnboarding by viewModel.showOnboardingDialog.collectAsState()
-    val activeRelease by viewModel.activeRelease.collectAsState()
-    val downloadState by viewModel.downloadState.collectAsState()
 
     // 窗口焦点感知：恢复可见时立即刷新宿主账号与运行状态
     DisposableEffect(window) {
@@ -193,77 +184,20 @@ fun App(
                             }
                         }
 
-                        // 全局 Toast 通知
-                        AppSnackbarHost(
-                            notice = notice,
-                            onDismiss = { notificationCenter.dismissNotice() },
+                        // 全局 Toast 通知（隔离重组）
+                        NoticeSnackbarHost(
+                            notificationCenter = notificationCenter,
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
                     }
                 }
 
-                // Doctor 对话框
-                if (showDoctor) {
-                    DoctorDialog(
-                        viewModel = viewModel,
-                        onDismiss = { viewModel.closeDoctorDialog() }
-                    )
-                }
-
-                // 通用确认对话框
-                confirmState?.let { state ->
-                    ConfirmDialog(
-                        title = state.title,
-                        message = state.message,
-                        confirmLabel = state.confirmLabel,
-                        cancelLabel = state.cancelLabel,
-                        isDestructive = state.isDestructive,
-                        onConfirm = state.onConfirm,
-                        onDismiss = {
-                            state.onDismiss?.invoke()
-                            notificationCenter.dismissConfirmDialog()
-                        }
-                    )
-                }
-
-                // 自定义宿主路径配置对话框
-                hostPathDialogState?.let { state ->
-                    CustomHostPathDialog(
-                        service = viewModel.hostService,
-                        hostKey = state.hostKey,
-                        hostTitle = state.hostTitle,
-                        initialPath = state.currentPath,
-                        onSave = { path -> viewModel.saveCustomHostPath(state.hostKey, path) },
-                        onDismiss = { viewModel.closeHostPathDialog() }
-                    )
-                }
-
-                // 版本更新提示对话框
-                val releaseToUpdate = activeRelease
-                if (showUpdateDialog && releaseToUpdate != null) {
-                    UpdateDialog(
-                        release = releaseToUpdate,
-                        currentVersion = AppVersion.CURRENT,
-                        downloadState = downloadState,
-                        onStartDownload = { viewModel.startDownloadUpdate(releaseToUpdate) },
-                        onCancelDownload = { viewModel.cancelDownloadUpdate() },
-                        onInstall = { artifact -> viewModel.installUpdate(artifact) },
-                        onShowInFolder = { file -> viewModel.showDownloadedFileInFolder(file) },
-                        onDismiss = { viewModel.dismissUpdateDialog() },
-                        onIgnoreVersion = { version -> viewModel.ignoreUpdateVersion(version) },
-                        onQuitApp = { viewModel.quitAppForInstallation() }
-                    )
-                }
-
-                // 检查更新访问受限/失败引导对话框
-                if (showUpdateRestrictedDialog) {
-                    com.yuzhiqiang.antigravity.ui.dialogs.UpdateRestrictedDialog(
-                        errorMessage = updateRestrictedError,
-                        onOpenGithub = { viewModel.openGithubRepo() },
-                        onOpenReleases = { viewModel.openGithubReleases() },
-                        onDismiss = { viewModel.dismissUpdateRestrictedDialog() }
-                    )
-                }
+                // 对话框宿主层（状态下沉，避免触发全 App 树级联重组）
+                DoctorDialogHost(viewModel = viewModel)
+                ConfirmDialogHost(notificationCenter = notificationCenter)
+                CustomHostPathDialogHost(viewModel = viewModel)
+                UpdateDialogHost(viewModel = viewModel)
+                UpdateRestrictedDialogHost(viewModel = viewModel)
 
                 // 全屏镂空挖孔聚光灯新手指引蒙层
                 if (tourManager.isActive) {
@@ -278,5 +212,100 @@ fun App(
             }
         }
     }
+    }
+}
+
+@Composable
+private fun NoticeSnackbarHost(
+    notificationCenter: UiNotificationCenter,
+    modifier: Modifier = Modifier
+) {
+    val notice by notificationCenter.notice.collectAsState()
+    AppSnackbarHost(
+        notice = notice,
+        onDismiss = { notificationCenter.dismissNotice() },
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun DoctorDialogHost(viewModel: AppShellViewModel) {
+    val showDoctor by viewModel.showDoctorDialog.collectAsState()
+    if (showDoctor) {
+        DoctorDialog(
+            viewModel = viewModel,
+            onDismiss = { viewModel.closeDoctorDialog() }
+        )
+    }
+}
+
+@Composable
+private fun ConfirmDialogHost(notificationCenter: UiNotificationCenter) {
+    val confirmState by notificationCenter.confirmDialog.collectAsState()
+    confirmState?.let { state ->
+        ConfirmDialog(
+            title = state.title,
+            message = state.message,
+            confirmLabel = state.confirmLabel,
+            cancelLabel = state.cancelLabel,
+            isDestructive = state.isDestructive,
+            onConfirm = state.onConfirm,
+            onDismiss = {
+                state.onDismiss?.invoke()
+                notificationCenter.dismissConfirmDialog()
+            }
+        )
+    }
+}
+
+@Composable
+private fun CustomHostPathDialogHost(viewModel: AppShellViewModel) {
+    val hostPathDialogState by viewModel.hostPathDialogState.collectAsState()
+    hostPathDialogState?.let { state ->
+        CustomHostPathDialog(
+            service = viewModel.hostService,
+            hostKey = state.hostKey,
+            hostTitle = state.hostTitle,
+            initialPath = state.currentPath,
+            onSave = { path -> viewModel.saveCustomHostPath(state.hostKey, path) },
+            onDismiss = { viewModel.closeHostPathDialog() }
+        )
+    }
+}
+
+@Composable
+private fun UpdateDialogHost(viewModel: AppShellViewModel) {
+    val showUpdateDialog by viewModel.showUpdateDialog.collectAsState()
+    val activeRelease by viewModel.activeRelease.collectAsState()
+    val downloadState by viewModel.downloadState.collectAsState()
+
+    val releaseToUpdate = activeRelease
+    if (showUpdateDialog && releaseToUpdate != null) {
+        UpdateDialog(
+            release = releaseToUpdate,
+            currentVersion = AppVersion.CURRENT,
+            downloadState = downloadState,
+            onStartDownload = { viewModel.startDownloadUpdate(releaseToUpdate) },
+            onCancelDownload = { viewModel.cancelDownloadUpdate() },
+            onInstall = { artifact -> viewModel.installUpdate(artifact) },
+            onShowInFolder = { file -> viewModel.showDownloadedFileInFolder(file) },
+            onDismiss = { viewModel.dismissUpdateDialog() },
+            onIgnoreVersion = { version -> viewModel.ignoreUpdateVersion(version) },
+            onQuitApp = { viewModel.quitAppForInstallation() }
+        )
+    }
+}
+
+@Composable
+private fun UpdateRestrictedDialogHost(viewModel: AppShellViewModel) {
+    val showUpdateRestrictedDialog by viewModel.showUpdateRestrictedDialog.collectAsState()
+    val updateRestrictedError by viewModel.updateRestrictedError.collectAsState()
+    if (showUpdateRestrictedDialog) {
+        com.yuzhiqiang.antigravity.ui.dialogs.UpdateRestrictedDialog(
+            errorMessage = updateRestrictedError,
+            onOpenGithub = { viewModel.openGithubRepo() },
+            onOpenReleases = { viewModel.openGithubReleases() },
+            onDismiss = { viewModel.dismissUpdateRestrictedDialog() }
+        )
     }
 }

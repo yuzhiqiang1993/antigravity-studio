@@ -18,15 +18,15 @@ object StandardPerformanceTokenizer {
     internal const val MAX_ENCODE_CHARS = 5_000_000
 
     @Volatile
-    internal var o200kEncodingRef: SoftReference<Encoding>? = null
+    internal var cachedEncoding: Encoding? = null
 
     private fun getEncoding(): Encoding {
-        val cached = o200kEncodingRef?.get()
+        val cached = cachedEncoding
         if (cached != null) return cached
         return synchronized(this) {
-            o200kEncodingRef?.get() ?: run {
+            cachedEncoding ?: run {
                 val fresh = Encodings.newDefaultEncodingRegistry().getEncoding(EncodingType.O200K_BASE)
-                o200kEncodingRef = SoftReference(fresh)
+                cachedEncoding = fresh
                 fresh
             }
         }

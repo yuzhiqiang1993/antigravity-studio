@@ -53,9 +53,14 @@ class StickySessionAccountSelector(
         sessionServingAccountsMap[sessionKey]
     }
 
-    fun bindSession(sessionKey: String, accountId: String) = synchronized(lock) {
-        sessionServingAccountsMap[sessionKey] = accountId
-        syncState()
+    fun bindSession(sessionKey: String, accountId: String) {
+        val changed = synchronized(lock) {
+            val previous = sessionServingAccountsMap.put(sessionKey, accountId)
+            previous != accountId
+        }
+        if (changed) {
+            syncState()
+        }
     }
 
     fun removeBindingsForAccount(accountId: String) = synchronized(lock) {

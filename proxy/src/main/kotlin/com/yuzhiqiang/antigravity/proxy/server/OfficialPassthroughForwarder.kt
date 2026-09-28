@@ -50,8 +50,10 @@ internal class OfficialPassthroughForwarder(
         val requestBody = OfficialPassthroughRequestSupport.debugBody(rawBody, isDebug)
         val resolvedModelId = modelId ?: extractPathModelId(path)
         val shouldRecord = isAiChatOrCompletion(path, resolvedModelId) || configRepository.currentConfig.collectNonChatLogs
-        val compressionDetection = ContextCompressionDetector.detect(rawBody, path)
-        val sessionId = extractSessionId(call, rawBody) ?: compressionDetection.extractedSessionId
+        val snippetLen = minOf(rawBody.size, MAX_SESSION_SNIPPET_CHARS)
+        val bodySnippet = if (snippetLen > 0) rawBody.decodeToString(0, snippetLen) else ""
+        val compressionDetection = ContextCompressionDetector.detect(bodySnippet, path)
+        val sessionId = extractSessionId(call, bodySnippet) ?: compressionDetection.extractedSessionId
 
         val incomingAuth = call.request.headers[HttpHeaders.Authorization]
         val incomingToken = incomingAuth?.removePrefix("Bearer ")?.removePrefix("bearer ")?.trim()
@@ -117,7 +119,8 @@ internal class OfficialPassthroughForwarder(
         val isStreaming = path.contains("streamGenerateContent") ||
                 (call.request.headers[HttpHeaders.Accept]?.contains("text/event-stream") == true)
 
-        if (isAiChat && isPoolEnabled && (currentAccount == null || accountPoolManager.hasAnyAccountWithFiveHourQuota(family, resolvedModelId, clientSource) == false)) {
+        val hasUsableQuota = currentAccount?.let { accountPoolManager?.hasFiveHourQuotaRemaining(it.id, family, resolvedModelId) } ?: false
+        if (isAiChat && isPoolEnabled && !hasUsableQuota && (accountPoolManager?.hasAnyAccountWithFiveHourQuota(family, resolvedModelId, clientSource) == false)) {
             val familyName = (family ?: "Gemini/Claude").replaceFirstChar { it.uppercase() }
             val errorMessage = messageFormatter.accountsAllExhaustedError(familyName)
             AppLog.w("Proxy/Forwarder") {

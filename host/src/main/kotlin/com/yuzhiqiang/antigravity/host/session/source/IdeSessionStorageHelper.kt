@@ -306,7 +306,33 @@ object IdeSessionStorageHelper {
     @Volatile
     private var cachedVsCodeMtimes: Map<String, Long> = emptyMap()
 
+    @Volatile
+    private var cachedAllVsCodeSessionIds: Set<String> = emptySet()
+    @Volatile
+    private var lastVsCodeScanTimestamp: Long = 0L
+    private const val VSCODE_SCAN_THROTTLE_MS = 5000L
+
     private val UUID_REGEX = Regex("""[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}""", RegexOption.IGNORE_CASE)
+
+    /**
+     * 高性能内存快照查询，节流避免网关热路径高频扫描磁盘 SQLite 文件
+     */
+    fun isKnownVsCodeSession(sessionId: String): Boolean {
+        val cleanId = sessionId.trim().lowercase()
+        if (cleanId.isBlank()) return false
+        val now = System.currentTimeMillis()
+        if (now - lastVsCodeScanTimestamp > VSCODE_SCAN_THROTTLE_MS || cachedAllVsCodeSessionIds.isEmpty()) {
+            synchronized(this) {
+                if (now - lastVsCodeScanTimestamp > VSCODE_SCAN_THROTTLE_MS || cachedAllVsCodeSessionIds.isEmpty()) {
+                    val map = loadVsCodeSessionMap()
+                    val extIds = loadVsCodeExtensionSessionIds()
+                    cachedAllVsCodeSessionIds = map.keys + extIds
+                    lastVsCodeScanTimestamp = System.currentTimeMillis()
+                }
+            }
+        }
+        return cachedAllVsCodeSessionIds.contains(cleanId)
+    }
 
     fun loadVsCodeExtensionSessionIds(stateDbFile: File? = getVsCodeStateDbFile()): Set<String> {
         val dbFile = stateDbFile ?: return emptySet()
