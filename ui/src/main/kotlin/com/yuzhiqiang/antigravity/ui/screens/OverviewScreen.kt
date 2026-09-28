@@ -69,7 +69,6 @@ import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.dialogs.HostDiscoveryDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.HostDiscoveryItemState
 import com.yuzhiqiang.antigravity.ui.screens.overview.AddHostDiscoveryCard
-import com.yuzhiqiang.antigravity.ui.screens.overview.AvailableHostsExpander
 import com.yuzhiqiang.antigravity.ui.screens.overview.HeroProxyServiceCard
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardData
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardItem
@@ -129,15 +128,22 @@ fun OverviewScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(scrollState)
             .padding(horizontal = AppTokens.Spacing.pageHorizontal, vertical = AppTokens.Spacing.pageVertical),
         verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.pageSection)
     ) {
-        // 顶部紧凑单行 Header: 页面标题
+        // 顶部紧凑单行 Header: 页面标题 (与其他模块保持一致，固定在顶部，不参与上下滚动)
         PageHeader(title = s.navOverview)
 
-        // Hero Service Panel: 本地代理服务双层控制面板（网关状态 + 遥测监控指标 + 操作中枢）
-        HeroProxyServiceCard(
+        // 主体内容滚动容器
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(scrollState),
+            verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.pageSection)
+        ) {
+            // Hero Service Panel: 本地代理服务双层控制面板（网关状态 + 遥测监控指标 + 操作中枢）
+            HeroProxyServiceCard(
             isRunning = isRunning,
             address = address,
             totalRequests = totalRequests,
@@ -361,12 +367,19 @@ fun OverviewScreen(
             )
         }
 
-        // 区分已安装与未安装宿主（保持稳定固定顺序，避免操作或状态变化时卡片跳动）
+        // 区分已安装宿主（保持稳定固定顺序，避免操作或状态变化时卡片跳动）
         val installedHosts = remember(hostCardItems) {
             hostCardItems.filter { it.isInstalled }
         }
-        val availableHosts = remember(hostCardItems) {
-            hostCardItems.filter { !it.isInstalled }
+
+        // 目前支持 4 个客户端。若已安装 1~3 个，使用占位卡片表达支持更多客户端（与单客户端体验一致），而非另起折叠行
+        val hostGridEntries = remember(installedHosts) {
+            val list = mutableListOf<HostGridEntry>()
+            installedHosts.forEach { list.add(HostGridEntry.Installed(it)) }
+            if (installedHosts.isNotEmpty() && installedHosts.size < 4) {
+                list.add(HostGridEntry.DiscoveryPlaceholder)
+            }
+            list
         }
 
         // 宿主环境卡片自适应容器
@@ -404,9 +417,7 @@ fun OverviewScreen(
             val currentGridState = when {
                 installedHosts.isEmpty() && isInitialDetecting -> HostGridState.INITIAL_DETECTING
                 installedHosts.isEmpty() -> HostGridState.ONBOARDING
-                installedHosts.size == 1 -> HostGridState.SINGLE_HOST
-                installedHosts.size in 2..3 -> HostGridState.PARTIAL_HOSTS
-                else -> HostGridState.ALL_HOSTS
+                else -> HostGridState.HOSTS_GRID
             }
 
             AnimatedContent(
@@ -461,115 +472,53 @@ fun OverviewScreen(
                         )
                     }
 
-                    HostGridState.SINGLE_HOST -> {
-                        val singleHost = installedHosts.firstOrNull()
-                        if (singleHost != null) {
-                            if (columns == 1) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
-                                ) {
-                                    HostCardItem(
-                                        data = singleHost,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        isVisible = singleHost.title in revealedCardKeys
-                                    )
-                                    AddHostDiscoveryCard(
-                                        onClick = { showDiscoveryDialog = true },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            } else {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(IntrinsicSize.Max),
-                                    horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
-                                ) {
-                                    HostCardItem(
-                                        data = singleHost,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight(),
-                                        isVisible = singleHost.title in revealedCardKeys
-                                    )
-                                    AddHostDiscoveryCard(
-                                        onClick = { showDiscoveryDialog = true },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
-                                    )
-                                    if (columns == 3) {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    HostGridState.PARTIAL_HOSTS -> {
+                    HostGridState.HOSTS_GRID -> {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
                         ) {
-                            installedHosts.chunked(columns).forEach { rowItems ->
-                                Row(
-                                    modifier = Modifier
+                            hostGridEntries.chunked(columns).forEach { rowEntries ->
+                                val rowModifier = if (columns == 1) {
+                                    Modifier.fillMaxWidth()
+                                } else {
+                                    Modifier
                                         .fillMaxWidth()
-                                        .height(IntrinsicSize.Max),
-                                    horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
-                                ) {
-                                    rowItems.forEach { item ->
-                                        key(item.title) {
-                                            HostCardItem(
-                                                data = item,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .fillMaxHeight(),
-                                                isVisible = item.title in revealedCardKeys
-                                            )
-                                        }
-                                    }
-                                    val remainingSpacers = columns - rowItems.size
-                                    repeat(remainingSpacers) {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                    }
+                                        .height(IntrinsicSize.Max)
                                 }
-                            }
+                                val itemModifier = if (columns == 1) {
+                                    Modifier.fillMaxWidth()
+                                } else {
+                                    Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                }
 
-                            if (availableHosts.isNotEmpty()) {
-                                AvailableHostsExpander(
-                                    availableHosts = availableHosts,
-                                    columns = columns
-                                )
-                            }
-                        }
-                    }
-
-                    HostGridState.ALL_HOSTS -> {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
-                        ) {
-                            installedHosts.chunked(columns).forEach { rowItems ->
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(IntrinsicSize.Max),
+                                    modifier = rowModifier,
                                     horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.card)
                                 ) {
-                                    rowItems.forEach { item ->
-                                        key(item.title) {
-                                            HostCardItem(
-                                                data = item,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .fillMaxHeight(),
-                                                isVisible = item.title in revealedCardKeys
-                                            )
+                                    rowEntries.forEach { entry ->
+                                        when (entry) {
+                                            is HostGridEntry.Installed -> {
+                                                key(entry.data.title) {
+                                                    HostCardItem(
+                                                        data = entry.data,
+                                                        modifier = itemModifier,
+                                                        isVisible = entry.data.title in revealedCardKeys
+                                                    )
+                                                }
+                                            }
+                                            HostGridEntry.DiscoveryPlaceholder -> {
+                                                key("host_discovery_placeholder") {
+                                                    AddHostDiscoveryCard(
+                                                        onClick = { showDiscoveryDialog = true },
+                                                        modifier = itemModifier
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
-                                    val remainingSpacers = columns - rowItems.size
+                                    val remainingSpacers = columns - rowEntries.size
                                     repeat(remainingSpacers) {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
@@ -596,6 +545,7 @@ fun OverviewScreen(
         if (isIdeInstalled) {
             EcosystemCockpitBanner()
         }
+    }
 
         // 宿主生态全景对话框
         if (showDiscoveryDialog) {
@@ -885,10 +835,13 @@ private fun ExternalEnvironmentNoticeBanner(
     }
 }
 
+private sealed interface HostGridEntry {
+    data class Installed(val data: HostCardData) : HostGridEntry
+    data object DiscoveryPlaceholder : HostGridEntry
+}
+
 private enum class HostGridState {
     INITIAL_DETECTING,
     ONBOARDING,
-    SINGLE_HOST,
-    PARTIAL_HOSTS,
-    ALL_HOSTS
+    HOSTS_GRID
 }
