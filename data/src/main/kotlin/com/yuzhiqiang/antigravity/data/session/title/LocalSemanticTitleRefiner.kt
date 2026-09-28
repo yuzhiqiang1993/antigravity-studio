@@ -121,9 +121,9 @@ class LocalSemanticTitleRefiner {
         isZh: Boolean = (java.util.Locale.getDefault().language == "zh")
     ): String {
         // 1. 最高优先级：从权威工程文档中提取一级标题（方案设计计划或验证总结）
-        val docTitle = SessionTitleRules.extractTitleFromMarkdown(planFile, isZh)
-            ?: SessionTitleRules.extractTitleFromMarkdown(walkthroughFile, isZh)
-            ?: SessionTitleRules.extractTitleFromMarkdown(taskFile, isZh)
+        val docTitle = MarkdownTitleReader.extract(planFile, isZh)
+            ?: MarkdownTitleReader.extract(walkthroughFile, isZh)
+            ?: MarkdownTitleReader.extract(taskFile, isZh)
 
         if (!docTitle.isNullOrBlank()) {
             return docTitle

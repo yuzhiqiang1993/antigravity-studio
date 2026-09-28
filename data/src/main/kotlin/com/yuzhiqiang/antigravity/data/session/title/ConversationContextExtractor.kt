@@ -73,9 +73,9 @@ class ConversationContextExtractor(
         var latestGitCommit: String? = null
 
         // 0. 优先提取工程规划或成果总结文档中的核心标题
-        val docTitle = SessionTitleRules.extractTitleFromMarkdown(planFile, isZh)
-            ?: SessionTitleRules.extractTitleFromMarkdown(walkthroughFile, isZh)
-            ?: SessionTitleRules.extractTitleFromMarkdown(taskFile, isZh)
+        val docTitle = MarkdownTitleReader.extract(planFile, isZh)
+            ?: MarkdownTitleReader.extract(walkthroughFile, isZh)
+            ?: MarkdownTitleReader.extract(taskFile, isZh)
 
         // 1. 深度遍历 transcript.jsonl，同时提取用户诉求、AI落地分析与修改的核心代码文件
         if (transcriptFile != null && transcriptFile.exists() && transcriptFile.length() > 0L) {
@@ -187,7 +187,7 @@ class ConversationContextExtractor(
 
         // 3. 尝试从 task.md 提取
         if (userInputs.isEmpty() && taskFile != null && taskFile.exists()) {
-            SessionTitleRules.extractTitleFromMarkdown(taskFile, isZh)?.let { userInputs.add(it) }
+            MarkdownTitleReader.extract(taskFile, isZh)?.let { userInputs.add(it) }
         }
 
         // 4. 尝试从 cli history 提取

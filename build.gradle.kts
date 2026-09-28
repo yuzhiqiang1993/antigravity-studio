@@ -205,6 +205,9 @@ abstract class CheckModuleArchitecture : DefaultTask() {
         }
         val importPattern = Regex("^\\s*import\\s+([^\\s;]+)")
         val packagePattern = Regex("^\\s*package\\s+([\\w.]+)")
+        val forbiddenReferencePatterns = forbiddenImports.get().map { forbidden ->
+            forbidden to Regex("(?<![\\w.])${Regex.escape(forbidden)}(?=\\.|\\b)")
+        }
         sources.files.forEach { file ->
             file.useLines { lines ->
                 lines.forEachIndexed { index, line ->
@@ -231,8 +234,13 @@ abstract class CheckModuleArchitecture : DefaultTask() {
                             violations += "${file.name}:${index + 1}: $imported"
                         }
                     } else {
+                        val code = line.substringBefore("//")
+                        forbiddenReferencePatterns.firstOrNull { (_, pattern) -> pattern.containsMatchIn(code) }
+                            ?.let { (reference, _) ->
+                                violations += "${file.name}:${index + 1}: $reference"
+                            }
                         forbiddenPatterns.get().forEach { pattern ->
-                            if (line.contains(pattern)) {
+                            if (code.contains(pattern)) {
                                 violations += "${file.name}:${index + 1}: $pattern"
                             }
                         }

@@ -17,7 +17,14 @@ import java.io.File
  */
 object SessionTitleGenerator {
 
-    fun extractTitleFromMarkdown(file: File?): String? = SessionTitleRules.extractTitleFromMarkdown(file)
+    fun extractTitleFromMarkdown(file: File?): String? {
+        if (file == null || !file.exists() || file.length() <= 0L) return null
+        return try {
+            file.useLines { lines -> SessionTitleRules.extractTitleFromMarkdown(lines) }
+        } catch (_: Throwable) {
+            null
+        }
+    }
 
     /**
      * 从转录日志、CLI 历史或任务说明中提炼高水准技术标题
