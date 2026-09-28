@@ -34,10 +34,14 @@ import java.util.concurrent.TimeUnit
  */
 object AccountHttpClientRegistry {
 
+    const val SCOPED_POOL_MAX_IDLE_CONNECTIONS = StudioHttpClientFactory.SHARED_POOL_MAX_IDLE_CONNECTIONS
+    const val SCOPED_POOL_KEEP_ALIVE_MINUTES = StudioHttpClientFactory.SHARED_POOL_KEEP_ALIVE_MINUTES
+    const val SCOPED_GATEWAY_PING_INTERVAL_SECONDS = StudioHttpClientFactory.GATEWAY_HTTP2_PING_INTERVAL_SECONDS
+
     private val apiClientCache = ConcurrentHashMap<String, HttpClient>()
     private val gatewayClientCache = ConcurrentHashMap<String, HttpClient>()
-    private val connectionPools = java.util.concurrent.CopyOnWriteArrayList<ConnectionPool>()
-    private val dispatchers = java.util.concurrent.CopyOnWriteArrayList<Dispatcher>()
+    private val connectionPools = ConcurrentHashMap<String, ConnectionPool>()
+    private val dispatchers = ConcurrentHashMap<String, Dispatcher>()
 
     fun getApiClient(account: AccountInfo?): HttpClient {
         val proxyConfig = account?.proxyConfig
@@ -46,7 +50,7 @@ object AccountHttpClientRegistry {
         }
         val key = cacheKey(proxyConfig)
         return apiClientCache.computeIfAbsent(key) {
-            createScopedClient(proxyConfig, isStreaming = false)
+            createScopedClient(key, proxyConfig, isStreaming = false)
         }
     }
 
@@ -57,15 +61,26 @@ object AccountHttpClientRegistry {
         }
         val key = cacheKey(proxyConfig)
         return gatewayClientCache.computeIfAbsent(key) {
-            createScopedClient(proxyConfig, isStreaming = true)
+            createScopedClient(key, proxyConfig, isStreaming = true)
         }
     }
 
+    fun activeScopedPoolCount(): Int = connectionPools.size
+
+    fun activeScopedDispatcherCount(): Int = dispatchers.size
+
     private fun cacheKey(config: AccountProxyConfig): String {
-        return "${config.protocol.name}://${config.host.trim().lowercase()}:${config.port}"
+        val user = config.username
+        val pass = config.password
+        val authPart = if (!user.isNullOrBlank() && !pass.isNullOrBlank()) {
+            "${user.trim()}@"
+        } else {
+            ""
+        }
+        return "${config.protocol.name}://$authPart${config.host.trim().lowercase()}:${config.port}"
     }
 
-    private fun createScopedClient(config: AccountProxyConfig, isStreaming: Boolean): HttpClient {
+    private fun createScopedClient(key: String, config: AccountProxyConfig, isStreaming: Boolean): HttpClient {
         val host = config.host.trim().trim('[', ']')
         val type = when (config.protocol) {
             OutboundProxyProtocol.HTTP -> Proxy.Type.HTTP
@@ -88,13 +103,15 @@ object AccountHttpClientRegistry {
             }
         } else null
 
-        val connectionPool = ConnectionPool(4, 2, TimeUnit.MINUTES)
-        val dispatcher = Dispatcher().apply {
-            maxRequests = 32
-            maxRequestsPerHost = 16
+        val connectionPool = connectionPools.computeIfAbsent(key) {
+            ConnectionPool(SCOPED_POOL_MAX_IDLE_CONNECTIONS, SCOPED_POOL_KEEP_ALIVE_MINUTES, TimeUnit.MINUTES)
         }
-        connectionPools.add(connectionPool)
-        dispatchers.add(dispatcher)
+        val dispatcher = dispatchers.computeIfAbsent(key) {
+            Dispatcher().apply {
+                maxRequests = StudioHttpClientFactory.SHARED_DISPATCHER_MAX_REQUESTS
+                maxRequestsPerHost = StudioHttpClientFactory.SHARED_DISPATCHER_MAX_REQUESTS_PER_HOST
+            }
+        }
 
         return HttpClient(OkHttp) {
             engine {
@@ -105,6 +122,8 @@ object AccountHttpClientRegistry {
                     retryOnConnectionFailure(true)
                     auth?.let { proxyAuthenticator(it) }
                     if (isStreaming) {
+                        protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
+                        pingInterval(SCOPED_GATEWAY_PING_INTERVAL_SECONDS, TimeUnit.SECONDS)
                         connectTimeout(15, TimeUnit.SECONDS)
                         readTimeout(900, TimeUnit.SECONDS)
                         writeTimeout(900, TimeUnit.SECONDS)
@@ -124,6 +143,11 @@ object AccountHttpClientRegistry {
                     requestTimeoutMillis = 20_000L
                 }
             }
+            if (isStreaming) {
+                install(io.ktor.client.plugins.HttpRequestRetry) {
+                    noRetry()
+                }
+            }
             install(ContentNegotiation) {
                 json(Json {
                     ignoreUnknownKeys = true
@@ -139,9 +163,9 @@ object AccountHttpClientRegistry {
         gatewayClientCache.values.forEach { runCatching { it.close() } }
         apiClientCache.clear()
         gatewayClientCache.clear()
-        dispatchers.forEach { runCatching { it.executorService.shutdown() } }
+        dispatchers.values.forEach { runCatching { it.executorService.shutdown() } }
         dispatchers.clear()
-        connectionPools.forEach { runCatching { it.evictAll() } }
+        connectionPools.values.forEach { runCatching { it.evictAll() } }
         connectionPools.clear()
     }
 }

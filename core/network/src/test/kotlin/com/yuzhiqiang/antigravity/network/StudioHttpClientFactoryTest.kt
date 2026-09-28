@@ -1,6 +1,8 @@
 package com.yuzhiqiang.antigravity.network
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 
@@ -19,6 +21,25 @@ class StudioHttpClientFactoryTest {
             assertNotSame(api, StudioHttpClientFactory.apiClient)
             assertNotSame(probe, StudioHttpClientFactory.fastProbeClient)
             assertNotSame(gateway, StudioHttpClientFactory.gatewayClient)
+        } finally {
+            StudioHttpClientFactory.closeAll()
+        }
+    }
+
+    @Test
+    fun connectionPoolAndDispatcherUseOptimizedKeepAliveAndConcurrencySettings() {
+        try {
+            assertEquals(8, StudioHttpClientFactory.SHARED_POOL_MAX_IDLE_CONNECTIONS)
+            assertEquals(10L, StudioHttpClientFactory.SHARED_POOL_KEEP_ALIVE_MINUTES)
+            assertEquals(30L, StudioHttpClientFactory.GATEWAY_HTTP2_PING_INTERVAL_SECONDS)
+            assertEquals(64, StudioHttpClientFactory.SHARED_DISPATCHER_MAX_REQUESTS)
+            assertEquals(32, StudioHttpClientFactory.SHARED_DISPATCHER_MAX_REQUESTS_PER_HOST)
+
+            val pool = StudioHttpClientFactory.currentConnectionPoolForTesting
+            val dispatcher = StudioHttpClientFactory.currentDispatcherForTesting
+            assertNotNull(pool)
+            assertEquals(64, dispatcher.maxRequests)
+            assertEquals(32, dispatcher.maxRequestsPerHost)
         } finally {
             StudioHttpClientFactory.closeAll()
         }

@@ -82,21 +82,28 @@ class AccountProxyAndCpaTest {
         val clientA = AccountHttpClientRegistry.getApiClient(accountWithProxyA)
         assertNotSame(StudioHttpClientFactory.apiClient, clientA)
 
-        // 3. 相同配置的另一账号复用连接池与客户端
+        // 3. 相同配置的另一账号复用连接池与客户端（含 API 与 Gateway 共享同一底层连接池与调度器）
         val accountWithProxyA2 = accountNoProxy.copy(
             id = "acc3",
             proxyConfig = AccountProxyConfig(enabled = true, protocol = OutboundProxyProtocol.SOCKS5, host = "127.0.0.1", port = 10808)
         )
         val clientA2 = AccountHttpClientRegistry.getApiClient(accountWithProxyA2)
+        val gatewayA = AccountHttpClientRegistry.getGatewayClient(accountWithProxyA)
+        val gatewayA2 = AccountHttpClientRegistry.getGatewayClient(accountWithProxyA2)
         assertSame(clientA, clientA2)
+        assertSame(gatewayA, gatewayA2)
+        assertEquals(1, AccountHttpClientRegistry.activeScopedPoolCount())
+        assertEquals(1, AccountHttpClientRegistry.activeScopedDispatcherCount())
 
-        // 4. 不同代理配置创建独立客户端
+        // 4. 不同代理配置创建独立客户端与连接池
         val accountWithProxyB = accountNoProxy.copy(
             id = "acc4",
             proxyConfig = AccountProxyConfig(enabled = true, protocol = OutboundProxyProtocol.HTTP, host = "127.0.0.1", port = 8080)
         )
         val clientB = AccountHttpClientRegistry.getApiClient(accountWithProxyB)
         assertNotSame(clientA, clientB)
+        assertEquals(2, AccountHttpClientRegistry.activeScopedPoolCount())
+        assertEquals(2, AccountHttpClientRegistry.activeScopedDispatcherCount())
     }
 
     @Test

@@ -17,11 +17,17 @@ import java.util.concurrent.TimeUnit
  * 全局统一的 HTTP 客户端工厂单例。
  *
  * 核心目标与收益：
- * 1. 共享底层 OkHttp ConnectionPool（最大 4 个空闲连接，1 分钟保活），确保多模块请求复用 TCP 与 TLS 握手，杜绝连接池碎片与 FD 泄漏；
+ * 1. 共享底层 OkHttp ConnectionPool（最大 8 个空闲连接，10 分钟保活），确保多模块请求在工具执行/构思间隙后仍能复用 TCP 与 TLS 握手，杜绝连接池碎片与冷启动延迟；
  * 2. 统一绑定 PlatformNetworkConfig.createSmartProxySelector()，使整个应用程序在用户切换代理或网络环境时实时感知，无需重建客户端；
- * 3. 按不同网络特征提供分级客户端（业务 API、局域网快速探测、长连接网关），并支持生命周期统一管理与单测替换。
+ * 3. 按不同网络特征提供分级客户端（业务 API、局域网快速探测、开启 HTTP/2 Ping 心跳的长连接网关），并支持生命周期统一管理与单测替换。
  */
 object StudioHttpClientFactory {
+
+    const val SHARED_POOL_MAX_IDLE_CONNECTIONS = 8
+    const val SHARED_POOL_KEEP_ALIVE_MINUTES = 10L
+    const val GATEWAY_HTTP2_PING_INTERVAL_SECONDS = 30L
+    const val SHARED_DISPATCHER_MAX_REQUESTS = 64
+    const val SHARED_DISPATCHER_MAX_REQUESTS_PER_HOST = 32
 
     private val lock = Any()
 
@@ -29,7 +35,11 @@ object StudioHttpClientFactory {
     private var _sharedConnectionPool: ConnectionPool? = null
     private val sharedConnectionPool: ConnectionPool
         get() = _sharedConnectionPool ?: synchronized(lock) {
-            _sharedConnectionPool ?: ConnectionPool(4, 1, TimeUnit.MINUTES).also { _sharedConnectionPool = it }
+            _sharedConnectionPool ?: ConnectionPool(
+                SHARED_POOL_MAX_IDLE_CONNECTIONS,
+                SHARED_POOL_KEEP_ALIVE_MINUTES,
+                TimeUnit.MINUTES
+            ).also { _sharedConnectionPool = it }
         }
 
     @Volatile
@@ -37,10 +47,16 @@ object StudioHttpClientFactory {
     private val sharedDispatcher: Dispatcher
         get() = _sharedDispatcher ?: synchronized(lock) {
             _sharedDispatcher ?: Dispatcher().apply {
-                maxRequests = 32
-                maxRequestsPerHost = 16
+                maxRequests = SHARED_DISPATCHER_MAX_REQUESTS
+                maxRequestsPerHost = SHARED_DISPATCHER_MAX_REQUESTS_PER_HOST
             }.also { _sharedDispatcher = it }
         }
+
+    internal val currentConnectionPoolForTesting: ConnectionPool
+        get() = sharedConnectionPool
+
+    internal val currentDispatcherForTesting: Dispatcher
+        get() = sharedDispatcher
 
     @Volatile
     private var _apiClient: HttpClient? = null
@@ -110,6 +126,7 @@ object StudioHttpClientFactory {
                 connectionPool(sharedConnectionPool)
                 proxySelector(PlatformNetworkConfig.createSmartProxySelector())
                 protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
+                pingInterval(GATEWAY_HTTP2_PING_INTERVAL_SECONDS, TimeUnit.SECONDS)
                 retryOnConnectionFailure(true)
                 connectTimeout(15, TimeUnit.SECONDS)
                 readTimeout(900, TimeUnit.SECONDS)
