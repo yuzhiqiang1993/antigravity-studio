@@ -389,6 +389,44 @@ class ArchitectureRulesTest(unittest.TestCase):
                                "import java.io.File\n", package="domain.model.update", module=":core:model")
         self.assert_rejected(result, "java.io.File")
 
+    def test_model_cannot_use_fully_qualified_forbidden_types(self):
+        for pkg, name in (("java.io", "File"), ("java.nio", "file.Path"), ("io.ktor", "client.HttpClient"),
+                          ("com.yuzhiqiang.antigravity.services.models.ModelIdentityRegistryHolder", "")):
+            ref = f"{pkg}.{name}".rstrip(".")
+            with self.subTest(fully_qualified=ref):
+                result = self.run_gate("", f"package com.yuzhiqiang.antigravity.domain.model\nval x: {ref}? = null\n",
+                                       package="domain.model", module=":core:model")
+                self.assert_rejected(result, pkg)
+
+    def test_contracts_cannot_use_fully_qualified_forbidden_types(self):
+        for pkg, name in (("java.io", "File"), ("io.ktor", "client.HttpClient"),
+                          ("com.yuzhiqiang.antigravity.i18n", "I18nManager")):
+            ref = f"{pkg}.{name}".rstrip(".")
+            with self.subTest(fully_qualified=ref):
+                result = self.run_gate("", f"package com.yuzhiqiang.antigravity.contracts.app.activity\nval x: {ref}? = null\n",
+                                       package="contracts.app.activity", module=":core:contracts")
+                self.assert_rejected(result, pkg)
+
+    def test_application_cannot_use_fully_qualified_forbidden_types(self):
+        for pkg, name in (("com.yuzhiqiang.antigravity.data", "storage.AccountStore"),
+                          ("com.yuzhiqiang.antigravity.proxy", "server.LocalProxyServer"),
+                          ("com.yuzhiqiang.antigravity.host.HostProcessOperations", "")):
+            ref = f"{pkg}.{name}".rstrip(".")
+            with self.subTest(fully_qualified=ref):
+                result = self.run_gate("", f"package com.yuzhiqiang.antigravity.services\nval x: {ref}? = null\n",
+                                       package="services", module=":application")
+                self.assert_rejected(result, pkg)
+
+    def test_ui_cannot_use_fully_qualified_forbidden_types(self):
+        for pkg, name in (("com.yuzhiqiang.antigravity.data.storage.AccountStore", ""),
+                          ("com.yuzhiqiang.antigravity.host.HostProcessOperations", ""),
+                          ("com.yuzhiqiang.antigravity.services.doctor", "DoctorEngine")):
+            ref = f"{pkg}.{name}".rstrip(".")
+            with self.subTest(fully_qualified=ref):
+                result = self.run_gate("", f"package com.yuzhiqiang.antigravity.ui.presentation\nval x: {ref}? = null\n",
+                                       package="ui.presentation", module=":ui")
+                self.assert_rejected(result, pkg)
+
     def test_host_presentation_cannot_import_implementations(self):
         for imported in ("com.yuzhiqiang.antigravity.services.host.DefaultHostService",
                          "com.yuzhiqiang.antigravity.studio.AppRuntime",

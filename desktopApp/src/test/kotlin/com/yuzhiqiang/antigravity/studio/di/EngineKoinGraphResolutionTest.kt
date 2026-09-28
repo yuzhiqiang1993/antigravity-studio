@@ -35,7 +35,7 @@ class EngineKoinGraphResolutionTest {
         AppLifecycle.resetForTesting()
         root = Files.createTempDirectory("studio-engine-di-").toFile()
         app = koinApplication {
-            modules(engineModule, module {
+            modules(applicationModule, module {
                 single { ConfigStore(root) }
                 single { AccountStore(root) }
             })

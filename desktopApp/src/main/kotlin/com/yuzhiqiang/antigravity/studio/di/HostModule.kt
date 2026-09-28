@@ -1,0 +1,90 @@
+package com.yuzhiqiang.antigravity.studio.di
+
+import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
+import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchCredentialOperations
+import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchHostOperations
+import com.yuzhiqiang.antigravity.contracts.port.HostAccountProbePort
+import com.yuzhiqiang.antigravity.contracts.port.HostOperations
+import com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery
+import com.yuzhiqiang.antigravity.contracts.port.UpdateInstallerPort
+import com.yuzhiqiang.antigravity.contracts.port.UsageScannerPort
+import com.yuzhiqiang.antigravity.data.session.title.SessionAiTitleService
+import com.yuzhiqiang.antigravity.host.HostProcessOperations
+import com.yuzhiqiang.antigravity.host.credentials.DefaultAccountSwitchCredentialOperations
+import com.yuzhiqiang.antigravity.host.credentials.DefaultHostAccountProbePort
+import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
+import com.yuzhiqiang.antigravity.host.lifecycle.DefaultAccountSwitchHostOperations
+import com.yuzhiqiang.antigravity.host.session.repository.SessionRepositoryImpl
+import com.yuzhiqiang.antigravity.host.session.source.IdeSessionStorageHelper
+import com.yuzhiqiang.antigravity.host.session.source.ParentSessionResolver
+import com.yuzhiqiang.antigravity.host.usage.UsageLogScanner
+import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
+import com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector
+import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
+import com.yuzhiqiang.antigravity.studio.update.AppUpdateInstaller
+import org.koin.dsl.module
+
+val hostModule = module {
+    single<HostOperations> { HostProcessOperations() }
+
+    single { OfficialCredentialsStore() }
+
+    single<UsageScannerPort> {
+        UsageLogScanner()
+    }
+
+    single<AccountSwitchHostOperations> {
+        DefaultAccountSwitchHostOperations
+    }
+
+    single<AccountSwitchCredentialOperations> {
+        DefaultAccountSwitchCredentialOperations(
+            officialCredentialsStore = get()
+        )
+    }
+
+    single<HostAccountProbePort> {
+        DefaultHostAccountProbePort(
+            officialCredentialsStore = get()
+        )
+    }
+
+    single { HostActiveStateHolder() }
+
+    single<ParentSessionQuery> {
+        val query = ParentSessionQuery {
+            ParentSessionResolver.resolveCached(it)
+        }
+        ActivityRecorder.parentSessionQuery = query
+        ClientSourceDetector.vsCodeSessionChecker = {
+            IdeSessionStorageHelper.loadVsCodeSessionMap().containsKey(it) ||
+                IdeSessionStorageHelper.loadVsCodeExtensionSessionIds().contains(it)
+        }
+        query
+    }
+
+    single<SessionRepository> {
+        val titleService = get<SessionAiTitleService>()
+        SessionRepositoryImpl(
+            dispatchers = get(),
+            aiTitleSuggester = { sessionId, currentTitle, transcriptFile, taskFile, dbFile, cliHistoryFile, planFile, walkthroughFile, workspaceName, languageCode ->
+                titleService.suggestTitle(
+                    sessionId = sessionId,
+                    currentTitle = currentTitle,
+                    transcriptFile = transcriptFile,
+                    taskFile = taskFile,
+                    dbFile = dbFile,
+                    cliHistoryFile = cliHistoryFile,
+                    planFile = planFile,
+                    walkthroughFile = walkthroughFile,
+                    workspaceName = workspaceName,
+                    isZh = languageCode.startsWith("zh", ignoreCase = true)
+                )
+            }
+        )
+    }
+
+    single<UpdateInstallerPort> {
+        AppUpdateInstaller
+    }
+}
