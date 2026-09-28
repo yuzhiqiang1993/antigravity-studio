@@ -638,30 +638,8 @@ fun AccountsScreen(
                                     if (accountBoundSessions.isNotEmpty()) accountBoundSessions.size else (boundCounts[acc.id] ?: 0)
                                 } else 0
 
-                                StudioAccountCard(
-                                    account = acc,
-                                    quotaSnapshot = quotas[acc.id],
-                                    state = AccountCardState(
-                                        isRefreshing = refreshingAccountIds.contains(acc.id),
-                                        isPrivacyMode = isPrivacyMode,
-                                        isIdeActive = matchesIde,
-                                        isAppCliActive = matchesAppCli,
-                                        isAppActive = isFallbackHost,
-                                        isRelayServing = isServingThis,
-                                        isHostSuspended = isHostSuspended,
-                                        suspendedTooltip = suspendedTooltip,
-                                        strategy = currentStrategy,
-                                        boundSessionCount = boundSessionCount,
-                                        boundSessions = accountBoundSessions,
-                                        isInPool = isInPool,
-                                        isActivelyServing = acc.id in activeServingAccountIds,
-                                        isSwitching = isAccountSwitching,
-                                        isDebugMode = isDebugMode,
-                                        urgencyDiagnosis = if (isDebugMode) debugGeminiUrgencyComparator?.diagnose(acc) else null,
-                                        geminiUrgencyDiagnosis = if (isDebugMode) debugGeminiUrgencyComparator?.diagnose(acc) else null,
-                                        claudeUrgencyDiagnosis = if (isDebugMode) debugClaudeUrgencyComparator?.diagnose(acc) else null
-                                    ),
-                                    actions = AccountCardActions(
+                                val cardActions = remember(acc, isAccountSwitching, isServingThis, isCurrentlyRelaying, isFailoverRelay, s) {
+                                    AccountCardActions(
                                         onSetActive = {
                                             if (!isAccountSwitching) {
                                                 accountToSwitch = acc
@@ -702,6 +680,32 @@ fun AccountsScreen(
                                             onNavigateToSession(targetSid)
                                         }
                                     )
+                                }
+
+                                StudioAccountCard(
+                                    account = acc,
+                                    quotaSnapshot = quotas[acc.id],
+                                    state = AccountCardState(
+                                        isRefreshing = refreshingAccountIds.contains(acc.id),
+                                        isPrivacyMode = isPrivacyMode,
+                                        isIdeActive = matchesIde,
+                                        isAppCliActive = matchesAppCli,
+                                        isAppActive = isFallbackHost,
+                                        isRelayServing = isServingThis,
+                                        isHostSuspended = isHostSuspended,
+                                        suspendedTooltip = suspendedTooltip,
+                                        strategy = currentStrategy,
+                                        boundSessionCount = boundSessionCount,
+                                        boundSessions = accountBoundSessions,
+                                        isInPool = isInPool,
+                                        isActivelyServing = acc.id in activeServingAccountIds,
+                                        isSwitching = isAccountSwitching,
+                                        isDebugMode = isDebugMode,
+                                        urgencyDiagnosis = if (isDebugMode) debugGeminiUrgencyComparator?.diagnose(acc) else null,
+                                        geminiUrgencyDiagnosis = if (isDebugMode) debugGeminiUrgencyComparator?.diagnose(acc) else null,
+                                        claudeUrgencyDiagnosis = if (isDebugMode) debugClaudeUrgencyComparator?.diagnose(acc) else null
+                                    ),
+                                    actions = cardActions
                                 )
                             }
                         }

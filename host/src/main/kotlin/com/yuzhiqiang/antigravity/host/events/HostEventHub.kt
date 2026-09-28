@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.host.events
 
 import com.yuzhiqiang.antigravity.domain.model.host.HostEvent
 import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -13,7 +14,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 object HostEventHub {
 
     private val _events = MutableSharedFlow<HostEvent>(
-        extraBufferCapacity = 64
+        extraBufferCapacity = 64,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     val events: SharedFlow<HostEvent> = _events.asSharedFlow()
 

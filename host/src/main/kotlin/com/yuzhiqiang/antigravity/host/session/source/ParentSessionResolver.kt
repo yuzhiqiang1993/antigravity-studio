@@ -14,11 +14,19 @@ import java.util.concurrent.ConcurrentHashMap
 object ParentSessionResolver : ParentSessionQuery {
     private const val TAG = "ParentSessionResolver"
     private const val NO_PARENT_SENTINEL = ""
+    private const val MAX_CACHE_SIZE = 5000
 
     /**
      * 内存高速缓存：childSessionId -> parentSessionId (或 NO_PARENT_SENTINEL 表示确认为顶级无父会话)
+     * 设置 5000 容量上限并按 LRU 顺序自动淘汰，防止长期运行内存无限增长。
      */
-    private val parentCache = ConcurrentHashMap<String, String>()
+    private val parentCache = java.util.Collections.synchronizedMap(
+        object : java.util.LinkedHashMap<String, String>(256, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean {
+                return size > MAX_CACHE_SIZE
+            }
+        }
+    )
 
     /**
      * 纯内存非阻塞查询（Hot Path 专用，零磁盘与数据库 I/O）

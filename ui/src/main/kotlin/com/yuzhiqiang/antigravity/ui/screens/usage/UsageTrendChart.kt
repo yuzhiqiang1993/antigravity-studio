@@ -340,9 +340,8 @@ private fun SmoothUsagePlot(
     )
     val indicatorLineColor = lineColor.copy(alpha = 0.5f)
 
-    val activeMaxTokensValue = currentAnimatedMaxTokens.value
-    val label1Tokens = (activeMaxTokensValue * 2.0 / 3.0).roundToLong()
-    val label2Tokens = (activeMaxTokensValue * 1.0 / 3.0).roundToLong()
+    val label1Tokens = (maxTokens * 2.0 / 3.0).roundToLong()
+    val label2Tokens = (maxTokens * 1.0 / 3.0).roundToLong()
     val measuredText1 = remember(label1Tokens, yAxisTextStyle, language) {
         textMeasurer.measure(text = UsageNumberFormatter.formatTokens(label1Tokens, language), style = yAxisTextStyle)
     }

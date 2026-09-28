@@ -358,16 +358,34 @@ object ActivityDatabaseManager {
         return File(home, ".gemini/antigravity")
     }
 
+    private val modelIdentityDecodeCache = java.util.Collections.synchronizedMap(
+        object : java.util.LinkedHashMap<String, ActivityModelIdentity>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ActivityModelIdentity>?): Boolean {
+                return size > 1000
+            }
+        }
+    )
+
+    private val modelIdentityEncodeCache = java.util.Collections.synchronizedMap(
+        object : java.util.LinkedHashMap<ActivityModelIdentity, String>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ActivityModelIdentity, String>?): Boolean {
+                return size > 1000
+            }
+        }
+    )
+
     private fun ActivityLog.toEntities(json: Json): Pair<ActivityLogEntity, ActivityPayloadEntity?> {
         val hasPayload = !requestHeaders.isNullOrEmpty() || !requestBody.isNullOrBlank() ||
                 !responseHeaders.isNullOrEmpty() || !responseBody.isNullOrBlank()
 
-        val modelIdentityJson = modelIdentity?.let {
-            try {
-                json.encodeToString(it)
-            } catch (_: Throwable) {
-                null
-            }
+        val modelIdentityJson = modelIdentity?.let { identity ->
+            modelIdentityEncodeCache.computeIfAbsent(identity) {
+                try {
+                    json.encodeToString(identity)
+                } catch (_: Throwable) {
+                    ""
+                }
+            }.takeIf { it.isNotEmpty() }
         }
 
         val entity = ActivityLogEntity(
@@ -434,10 +452,12 @@ object ActivityDatabaseManager {
 
     private fun ActivityLogEntity.toDomainModel(): ActivityLog {
         val resolvedModelIdentity = if (!modelIdentityJson.isNullOrBlank()) {
-            try {
-                json.decodeFromString<ActivityModelIdentity>(modelIdentityJson)
-            } catch (_: Throwable) {
-                modelId?.let { ActivityModelIdentity(requestedModelId = it, runtimeModelId = it) }
+            modelIdentityDecodeCache.computeIfAbsent(modelIdentityJson) { jsonStr ->
+                try {
+                    json.decodeFromString<ActivityModelIdentity>(jsonStr)
+                } catch (_: Throwable) {
+                    modelId?.let { ActivityModelIdentity(requestedModelId = it, runtimeModelId = it) } ?: ActivityModelIdentity()
+                }
             }
         } else {
             modelId?.let { ActivityModelIdentity(requestedModelId = it, runtimeModelId = it) }

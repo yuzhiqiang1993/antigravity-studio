@@ -228,6 +228,7 @@ fun main() {
             )
         )
 
+        val persistScope = rememberCoroutineScope()
         val persistWindowState = remember(windowState, workArea) {
             {
                 try {
@@ -246,7 +247,9 @@ fun main() {
                         y = posY,
                         isMaximized = isMaximized
                     )
-                    windowStateStore.saveWindowState(newState)
+                    persistScope.launch(Dispatchers.IO) {
+                        windowStateStore.saveWindowState(newState)
+                    }
                 } catch (_: Throwable) {}
             }
         }
