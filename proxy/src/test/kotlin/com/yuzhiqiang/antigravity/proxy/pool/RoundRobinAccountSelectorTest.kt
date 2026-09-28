@@ -174,4 +174,68 @@ class RoundRobinAccountSelectorTest {
         // 验证 stickySelector 中 acc1 的旧绑定已被清洗，且 sess_abc 已更新为新账号
         assertEquals(next.id, stickySelector.getBoundAccountId("sess_abc:gemini"), "失败后会话必须重新绑定到新账号")
     }
+
+    @Test
+    fun testAdaptiveRoundRobinFavorsUrgentSprintAccount() {
+        val accUrgent = createAccount("acc_urgent", "urgent@example.com")
+        val accNormal = createAccount("acc_normal", "normal@example.com")
+        val allAccounts = listOf(accUrgent, accNormal)
+
+        val now = System.currentTimeMillis() / 1000L
+        val urgentSnapshot = AccountQuotaSnapshot(
+            accountId = accUrgent.id,
+            email = accUrgent.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "gemini",
+                    displayName = "Gemini",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "gemini-5h", displayName = "5h", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 0.9, percentage = 90, resetTimeEpochSeconds = now + 10000),
+                        ModelQuotaInfo(id = "gemini-weekly", displayName = "Weekly", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.6, percentage = 60, resetTimeEpochSeconds = now + 3600)
+                    )
+                )
+            )
+        )
+        val normalSnapshot = AccountQuotaSnapshot(
+            accountId = accNormal.id,
+            email = accNormal.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "gemini",
+                    displayName = "Gemini",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "gemini-5h", displayName = "5h", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100, resetTimeEpochSeconds = now + 14400),
+                        ModelQuotaInfo(id = "gemini-weekly", displayName = "Weekly", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.9, percentage = 90, resetTimeEpochSeconds = now + 5 * 86400)
+                    )
+                )
+            )
+        )
+
+        val quotas = mapOf(accUrgent.id to urgentSnapshot, accNormal.id to normalSnapshot)
+        val selector = RoundRobinAccountSelector()
+        val tracker = AccountCooldownTracker()
+        val evaluator = AccountQuotaEvaluator()
+
+        val context = AccountSelectionContext(
+            allAccounts = allAccounts,
+            effectiveHost = accNormal,
+            config = AccountPoolRelayConfig(enabled = true, strategy = AccountPoolRelayStrategy.ROUND_ROBIN, candidateMinPercent = 5),
+            quotas = quotas,
+            effectiveCooldownMs = 60_000L,
+            modelId = "gemini-2.5-pro",
+            sessionId = null
+        )
+
+        // 发起 3 次独立请求，自适应轮询应向临期账号倾斜流量 (2:1 权重)
+        val picks = (1..3).map {
+            selector.selectAccount(context, tracker, evaluator)!!.id
+        }
+        val urgentCount = picks.count { it == accUrgent.id }
+        val normalCount = picks.count { it == accNormal.id }
+
+        assertEquals(2, urgentCount, "急迫临期冲刺账号应获得倾斜的轮询权重以优先抢救临期配额")
+        assertEquals(1, normalCount, "普通正常账号依然参与并发分摊，保持负载均衡稳定性")
+    }
 }

@@ -308,4 +308,71 @@ class FailoverRelayAccountSelectorTest {
         assertTrue(selector.hostServingAccounts.value.isEmpty(), "主账号接力映射应被清空")
         assertTrue(selector.allServingAccountIds.value.isEmpty(), "代跑账号集合应被清空")
     }
+
+    @Test
+    fun testAdaptiveRelayYieldsToUrgentBackupWhenHostIsHealthy() {
+        val host = createAccount("host", "host@example.com")
+        val urgentBackup = createAccount("urgent", "urgent@example.com")
+        val now = System.currentTimeMillis() / 1000L
+
+        // 主账号健康充裕 (100%)，周重置在 5 天后，无临期紧迫
+        val hostSnapshot = AccountQuotaSnapshot(
+            accountId = host.id,
+            email = host.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "gemini-5h", displayName = "5h", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 1.0, percentage = 100, resetTimeEpochSeconds = now + 14400),
+                        ModelQuotaInfo(id = "gemini-weekly", displayName = "Weekly", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.9, percentage = 90, resetTimeEpochSeconds = now + 5 * 86400)
+                    )
+                )
+            )
+        )
+
+        // 备用账号处于周临期紧急抢占: 周额度剩 60%，但周重置仅剩 2 小时 (7200s)，急需消耗避免清零浪费
+        val urgentSnapshot = AccountQuotaSnapshot(
+            accountId = urgentBackup.id,
+            email = urgentBackup.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini",
+                    label = "Gemini",
+                    displayName = "Gemini",
+                    buckets = listOf(
+                        ModelQuotaInfo(id = "gemini-5h", displayName = "5h", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 0.9, percentage = 90, resetTimeEpochSeconds = now + 10000),
+                        ModelQuotaInfo(id = "gemini-weekly", displayName = "Weekly", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.6, percentage = 60, resetTimeEpochSeconds = now + 7200)
+                    )
+                )
+            )
+        )
+
+        val quotas = mapOf(host.id to hostSnapshot, urgentBackup.id to urgentSnapshot)
+        val allAccounts = listOf(host, urgentBackup)
+        val selector = FailoverRelayAccountSelector()
+        val tracker = AccountCooldownTracker()
+        val evaluator = AccountQuotaEvaluator()
+
+        val context = AccountSelectionContext(
+            allAccounts = allAccounts,
+            effectiveHost = host,
+            config = AccountPoolRelayConfig(enabled = true, strategy = AccountPoolRelayStrategy.FAILOVER_RELAY, candidateMinPercent = 5),
+            quotas = quotas,
+            effectiveCooldownMs = 60_000L,
+            modelId = "gemini-2.5-pro",
+            sessionId = "session_test"
+        )
+
+        // 1. 验证智能接力自适应让渡：虽然主号健康，但检测到备用号周临期紧急抢占，自动调度备用号接力服务
+        val selected = selector.selectAccount(context, tracker, evaluator)
+        assertNotNull(selected)
+        assertEquals(urgentBackup.id, selected.id, "智能接力必须自适应让渡给处于周临期紧急冲刺的备用号以避免额度浪费")
+
+        // 2. 验证后续请求稳定保持由该冲刺备用号响应，不无端来回震荡
+        val secondSelect = selector.selectAccount(context, tracker, evaluator)
+        assertNotNull(secondSelect)
+        assertEquals(urgentBackup.id, secondSelect.id, "让渡接力后应持续由冲刺账号响应")
+    }
 }

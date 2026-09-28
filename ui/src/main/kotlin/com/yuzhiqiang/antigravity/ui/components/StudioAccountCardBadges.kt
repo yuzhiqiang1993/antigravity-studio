@@ -25,7 +25,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Check
+import com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Dns
@@ -434,31 +436,6 @@ internal fun RelayServingBadge(
     }
 }
 
-/**
- * 主备接力待命候补徽章
- */
-@Composable
-internal fun RelayStandbyBadge(
-    label: String,
-    isDark: Boolean
-) {
-    val standbyBadgeStyle = StudioBadgeColors.relayStandbyBadge(isDark)
-    StudioTooltip(text = strings().accountsGeminiStandbyHint) {
-        Surface(
-            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
-            color = standbyBadgeStyle.bg,
-            border = BorderStroke(1.dp, standbyBadgeStyle.border)
-        ) {
-            Text(
-                text = label,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = standbyBadgeStyle.text,
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-            )
-        }
-    }
-}
 
 /**
  * 账号专属代理配置微徽章 (点击可唤起代理配置弹窗)
@@ -507,6 +484,73 @@ internal fun ProxyConfigBadge(
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = proxyBadgeStyle.text
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 开发者模式紧迫性得分微徽章 (Debug 模式专用：鼠标悬停查看各维度详细得分与梯队裁决)
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun UrgencyScoreBadge(
+    diagnosis: AccountUrgencyDiagnosis,
+    isDark: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val badgeStyle = StudioBadgeColors.debugUrgencyBadge(tier = diagnosis.tier, isDark = isDark)
+    val tooltipText = remember(diagnosis) {
+        buildString {
+            append("【紧迫性评分与选举梯队诊断 (Debug)】\n")
+            append("• 账号: ${diagnosis.email}\n")
+            append("• 当前梯队: ${diagnosis.tier.label}\n")
+            append("• 综合紧迫度得分: ${diagnosis.formattedCombinedScore()} 分 (总排序依据，越高越优先)\n")
+            append("  - 5h冲刺分: ${diagnosis.formattedFiveHourScore()} 分 (5h倒计时: ${diagnosis.fiveHourResetSec?.let { "${it / 60}分钟" } ?: "无"})\n")
+            append("  - 周消耗压力分: ${diagnosis.formattedWeeklyScore()} 分 (周倒计时: ${diagnosis.weeklyResetSec?.let { "${it / 3600}小时" } ?: "无"})\n")
+            append("• 裁决说明: ${diagnosis.description}")
+        }
+    }
+
+    StudioTooltip(
+        text = tooltipText,
+        positioning = TooltipAnchorPosition.Below
+    ) {
+        Surface(
+            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+            color = badgeStyle.bg,
+            border = BorderStroke(0.5.dp, badgeStyle.border),
+            modifier = modifier
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.5.dp),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                // 紧迫度指示微圆点 (根据紧迫梯队自适应色彩)
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(badgeStyle.text)
+                )
+
+                // 核心分数值 (等宽数字加粗)
+                Text(
+                    text = diagnosis.formattedCombinedScore(),
+                    fontSize = 11.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    color = badgeStyle.text
+                )
+
+                // 单位弱化字样
+                Text(
+                    text = "分",
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = badgeStyle.text.copy(alpha = 0.70f)
                 )
             }
         }

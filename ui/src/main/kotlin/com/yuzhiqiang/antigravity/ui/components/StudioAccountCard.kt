@@ -100,7 +100,6 @@ fun StudioAccountCard(
     val isSwitching = state.isSwitching
     val isRelayServing = state.isRelayServing
     val isHostSuspended = state.isHostSuspended
-    val relayStandbyLabel = state.relayStandbyLabel
     val strategy = state.strategy
     val boundSessionCount = state.boundSessionCount
     val boundSessions = state.boundSessions
@@ -174,7 +173,7 @@ fun StudioAccountCard(
     val isRestricted = quotaSnapshot?.isForbidden == true
     val isAnomaly = anomaly != null
 
-    val isSelected = isAnyActive || isActivelyServing || isRealFailoverServing || isRoundRobinPoolMember || isStickyBound || relayStandbyLabel != null || isAnomaly
+    val isSelected = isAnyActive || isActivelyServing || isRealFailoverServing || isRoundRobinPoolMember || isStickyBound || isAnomaly
 
     val targetBorderWidth = if (isSelected) {
         StudioGlassTokens.activeBorderWidth
@@ -219,8 +218,8 @@ fun StudioAccountCard(
         isStickyBound -> MaterialTheme.colorScheme.secondary.copy(alpha = if (isCardHovered) 0.75f else 0.45f) // 会话隔离绑定: 稳态青蓝
         isRoundRobinPoolMember -> MaterialTheme.colorScheme.primary.copy(alpha = if (isCardHovered) 0.70f else 0.40f) // 负载均衡在池: 稳态微蓝紫
         isActivelyServing -> MaterialTheme.colorScheme.primary.copy(alpha = if (isCardHovered) 0.85f else 0.65f) // 独立处于活跃服务态
-        relayStandbyLabel != null || isStickyIdle -> {
-            // 待命候补 / 会话待分配账号: 优雅灰色边框
+        isStickyIdle -> {
+            // 会话待分配账号: 优雅灰色边框
             if (isDark) {
                 if (isCardHovered) StudioThemeColors.NeutralBorderDark else StudioThemeColors.NeutralBorderLight.copy(alpha = 0.50f)
             } else {
@@ -473,12 +472,7 @@ fun StudioAccountCard(
                         RelayServingBadge(isDark = isDark, s = s)
                     }
 
-                    // 5. 待命候补
-                    if (relayStandbyLabel != null && activeHostLabel == null) {
-                        RelayStandbyBadge(label = relayStandbyLabel, isDark = isDark)
-                    }
-
-                    // 6. 专属代理微徽章
+                    // 5. 专属代理微徽章
                     val proxy = account.proxyConfig
                     if (proxy?.isValid() == true) {
                         ProxyConfigBadge(
@@ -536,7 +530,10 @@ fun StudioAccountCard(
                 isRefreshing = isRefreshing,
                 claudeStatus = account.claudeStatus,
                 isForbidden = quotaSnapshot?.isForbidden == true,
-                isError = quotaSnapshot?.isError == true
+                isError = quotaSnapshot?.isError == true,
+                isDebugMode = state.isDebugMode,
+                geminiUrgencyDiagnosis = state.geminiUrgencyDiagnosis,
+                claudeUrgencyDiagnosis = state.claudeUrgencyDiagnosis
             )
 
             // 3. 底部元数据与极简操作栏
@@ -708,7 +705,6 @@ fun StudioAccountCard(
     isRelayServing: Boolean = false,
     isHostSuspended: Boolean = false,
     suspendedTooltip: String? = null,
-    relayStandbyLabel: String? = null,
     strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy? = null,
     boundSessionCount: Int = 0,
     boundSessions: List<Pair<String, String>> = emptyList(),
@@ -738,7 +734,6 @@ fun StudioAccountCard(
             isRelayServing = isRelayServing,
             isHostSuspended = isHostSuspended,
             suspendedTooltip = suspendedTooltip,
-            relayStandbyLabel = relayStandbyLabel,
             strategy = strategy,
             boundSessionCount = boundSessionCount,
             boundSessions = boundSessions,

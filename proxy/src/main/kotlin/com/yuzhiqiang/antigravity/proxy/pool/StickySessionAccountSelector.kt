@@ -114,7 +114,8 @@ class StickySessionAccountSelector(
             quotas = context.quotas,
             family = family,
             modelId = context.modelId,
-            quotaEvaluator = evaluator
+            quotaEvaluator = evaluator,
+            thresholdPercent = context.config.effectiveCandidateMinPercent
         )
 
         // 场景 A：无明确会话 ID 的孤立/单次请求（绝不伪造会话 ID，避免污染粘性映射）
@@ -159,12 +160,6 @@ class StickySessionAccountSelector(
                 for ((_, accId) in sessionServingAccountsMap) {
                     boundCounts[accId] = (boundCounts[accId] ?: 0) + 1
                 }
-                val utilityComparator = AccountUtilityComparator(
-                    quotas = context.quotas,
-                    family = family,
-                    modelId = context.modelId,
-                    quotaEvaluator = evaluator
-                )
 
                 // 核心原则：账号充裕 (存在空闲账号) 时绝对独占；账号不足时才平滑共享分摊！
                 val unallocatedAccounts = routingPool.filter { (boundCounts[it.id] ?: 0) == 0 }
@@ -200,43 +195,45 @@ class StickySessionAccountSelector(
         val family = AccountQuotaSnapshot.resolveModelFamily(context.modelId)
         val targetFamily = family ?: "default"
 
-        removeBindingsForAccount(failedAccountId)
-
-        val routingPool = AccountSelectionStrategyEngine.getHealthyRoutingPool(context, tracker, evaluator)
-            .filter { it.id != failedAccountId }
-
-        val utilityComparator = AccountUtilityComparator(
-            quotas = context.quotas,
-            family = family,
-            modelId = context.modelId,
-            quotaEvaluator = evaluator
-        )
-
-        val boundCounts = mutableMapOf<String, Int>()
         synchronized(lock) {
+            removeBindingsForAccount(failedAccountId)
+
+            val routingPool = AccountSelectionStrategyEngine.getHealthyRoutingPool(context, tracker, evaluator)
+                .filter { it.id != failedAccountId }
+
+            val utilityComparator = AccountUtilityComparator(
+                quotas = context.quotas,
+                family = family,
+                modelId = context.modelId,
+                quotaEvaluator = evaluator,
+                thresholdPercent = context.config.effectiveCandidateMinPercent
+            )
+
+            val boundCounts = mutableMapOf<String, Int>()
             for ((_, accId) in sessionServingAccountsMap) {
                 boundCounts[accId] = (boundCounts[accId] ?: 0) + 1
             }
-        }
 
-        val unallocatedAccounts = routingPool.filter { (boundCounts[it.id] ?: 0) == 0 }
-        val nextAccount = if (unallocatedAccounts.isNotEmpty()) {
-            unallocatedAccounts.minWithOrNull(utilityComparator) ?: unallocatedAccounts.first()
-        } else {
-            routingPool.minWithOrNull(
-                compareBy<AccountInfo> { boundCounts[it.id] ?: 0 }
-                    .thenComparator { a, b -> utilityComparator.compare(a, b) }
-            ) ?: AccountSelectionStrategyEngine.rankBackupCandidates(context, tracker, evaluator)
-                .firstOrNull { it.id != failedAccountId }
-                ?: AccountSelectionStrategyEngine.selectLastGaspFallbackAccount(context, tracker, evaluator)
-                    ?.takeIf { it.id != failedAccountId }
-        }
+            val unallocatedAccounts = routingPool.filter { (boundCounts[it.id] ?: 0) == 0 }
+            val nextAccount = if (unallocatedAccounts.isNotEmpty()) {
+                unallocatedAccounts.minWithOrNull(utilityComparator) ?: unallocatedAccounts.first()
+            } else {
+                routingPool.minWithOrNull(
+                    compareBy<AccountInfo> { boundCounts[it.id] ?: 0 }
+                        .thenComparator { a, b -> utilityComparator.compare(a, b) }
+                ) ?: AccountSelectionStrategyEngine.rankBackupCandidates(context, tracker, evaluator)
+                    .firstOrNull { it.id != failedAccountId }
+                    ?: AccountSelectionStrategyEngine.selectLastGaspFallbackAccount(context, tracker, evaluator)
+                        ?.takeIf { it.id != failedAccountId }
+            }
 
-        if (nextAccount != null && context.sessionId != null) {
-            val parentId = context.parentSessionId ?: parentSessionQuery.resolveParentSessionId(context.sessionId)
-            val effectiveSid = parentId ?: context.sessionId
-            bindSession("$effectiveSid:$targetFamily", nextAccount.id)
+            if (nextAccount != null && context.sessionId != null && !context.isAuxiliaryTask) {
+                val parentId = context.parentSessionId ?: parentSessionQuery.resolveParentSessionId(context.sessionId)
+                val effectiveSid = parentId ?: context.sessionId
+                sessionServingAccountsMap["$effectiveSid:$targetFamily"] = nextAccount.id
+                syncState()
+            }
+            return nextAccount
         }
-        return nextAccount
     }
 }

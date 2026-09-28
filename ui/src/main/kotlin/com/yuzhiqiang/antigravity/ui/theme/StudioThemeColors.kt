@@ -163,6 +163,38 @@ object StudioBadgeColors {
             border = status.error.copy(alpha = if (isDark) 0.50f else 0.35f)
         )
     }
+
+    /**
+     * 开发者模式紧迫性得分微徽章 (Debug 专用，分梯队自适应质感配色)
+     */
+    @Composable
+    fun debugUrgencyBadge(
+        tier: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis.UrgencyTier = com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis.UrgencyTier.NORMAL,
+        isDark: Boolean = MaterialTheme.isDark
+    ): BadgeStyle {
+        return when (tier) {
+            com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis.UrgencyTier.WEEKLY_URGENT -> BadgeStyle(
+                bg = if (isDark) Color(0x2ECA8A04) else Color(0x18F59E0B),
+                text = if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309),
+                border = if (isDark) Color(0x59F59E0B) else Color(0x3DF59E0B)
+            )
+            com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis.UrgencyTier.FIVE_HOUR_SPRINT -> BadgeStyle(
+                bg = if (isDark) Color(0x260284C7) else Color(0x140284C7),
+                text = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7),
+                border = if (isDark) Color(0x590EA5E9) else Color(0x330284C7)
+            )
+            com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis.UrgencyTier.NORMAL -> BadgeStyle(
+                bg = if (isDark) Color(0x1F64748B) else Color(0x0F64748B),
+                text = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B),
+                border = if (isDark) Color(0x4064748B) else Color(0x2664748B)
+            )
+            com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis.UrgencyTier.NEAR_DEATH -> BadgeStyle(
+                bg = if (isDark) Color(0x26EF4444) else Color(0x14EF4444),
+                text = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626),
+                border = if (isDark) Color(0x59EF4444) else Color(0x33EF4444)
+            )
+        }
+    }
 }
 
 /**

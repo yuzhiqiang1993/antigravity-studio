@@ -670,4 +670,62 @@ class AccountPoolRelayStrategyTest {
         val restoredServing = poolManager.getOrSelectServingAccount(hostAccount, modelId = "gemini-2.5-pro")
         assertEquals(backup2.id, restoredServing?.id, "一旦有账号恢复至门槛以上，门槛立即重新生效，精准接力至恢复账号 backup2")
     }
+
+    @Test
+    fun testWeeklyExhaustedAccountNeverSelectedEvenInFallback() = runBlocking {
+        // 宿主主号：5小时额度虽然有 90%，但周配额已经 0% (彻底耗尽)
+        val quotaHostWeeklyExhausted = AccountQuotaSnapshot(
+            accountId = hostAccount.id, email = hostAccount.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini", label = "Gemini", displayName = "Gemini",
+                    buckets = listOf(
+                        ModelQuotaInfo("g-5h", "5h", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 0.90, percentage = 90),
+                        ModelQuotaInfo("g-weekly", "Weekly", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.0, percentage = 0, isExhausted = true)
+                    )
+                )
+            )
+        )
+
+        // 备用号 1：5小时 4%，周额度 4% (虽低于 5% 门槛，但双窗口均未硬耗尽)
+        val quotaBackupLow = AccountQuotaSnapshot(
+            accountId = backup1.id, email = backup1.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini", label = "Gemini", displayName = "Gemini",
+                    buckets = listOf(
+                        ModelQuotaInfo("g-5h", "5h", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 0.04, percentage = 4),
+                        ModelQuotaInfo("g-weekly", "Weekly", family = "gemini", window = QuotaWindow.WEEKLY, remainingFraction = 0.04, percentage = 4)
+                    )
+                )
+            )
+        )
+
+        // 备用号 2：5小时彻底耗尽 (0%)
+        val quotaBackup2Exhausted = AccountQuotaSnapshot(
+            accountId = backup2.id, email = backup2.email,
+            groups = listOf(
+                QuotaGroup(
+                    family = "gemini", label = "Gemini", displayName = "Gemini",
+                    buckets = listOf(
+                        ModelQuotaInfo("g-5h", "5h", family = "gemini", window = QuotaWindow.FIVE_HOUR, remainingFraction = 0.0, percentage = 0, isExhausted = true)
+                    )
+                )
+            )
+        )
+
+        poolManager.quotasProvider = {
+            mapOf(
+                hostAccount.id to quotaHostWeeklyExhausted,
+                backup1.id to quotaBackupLow,
+                backup2.id to quotaBackup2Exhausted
+            )
+        }
+        configStore.saveConfig(configStore.currentConfig.copy(accountPoolRelayConfig = AccountPoolRelayConfig(enabled = true, strategy = AccountPoolRelayStrategy.FAILOVER_RELAY, candidateMinPercent = 5)))
+
+        // 在保底退守时，主号虽然 5h 剩余 90%，但因周额度彻底耗尽属于硬不可用，绝不能选主号，必须由未硬耗尽的 backup1 顶上保底
+        val selected = poolManager.getOrSelectServingAccount(hostAccount, modelId = "gemini-2.5-pro")
+        assertNotNull(selected)
+        assertEquals(backup1.id, selected.id, "周配额彻底耗尽的账号在任何保底退守模式下均不可被调度选中")
+    }
 }

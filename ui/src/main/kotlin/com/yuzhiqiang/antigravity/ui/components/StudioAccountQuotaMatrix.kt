@@ -50,6 +50,9 @@ internal fun RingQuotaMatrixBlock(
     claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED,
     isForbidden: Boolean = false,
     isError: Boolean = false,
+    isDebugMode: Boolean = false,
+    geminiUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
+    claudeUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -81,7 +84,11 @@ internal fun RingQuotaMatrixBlock(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     // 上部分: Gemini 模型族
                     if (geminiGroup != null) {
-                        RingFamilySection(group = geminiGroup, isDark = isDark)
+                        RingFamilySection(
+                            group = geminiGroup,
+                            isDark = isDark,
+                            urgencyDiagnosis = if (isDebugMode) geminiUrgencyDiagnosis else null
+                        )
                     } else {
                         SkeletonFamilyBlock(
                             title = s.accountsModelFamily("Gemini"),
@@ -101,7 +108,12 @@ internal fun RingQuotaMatrixBlock(
 
                     // 下部分: Claude 模型族
                     if (claudeGroup != null) {
-                        RingFamilySection(group = claudeGroup, isDark = isDark, claudeStatus = claudeStatus)
+                        RingFamilySection(
+                            group = claudeGroup,
+                            isDark = isDark,
+                            claudeStatus = claudeStatus,
+                            urgencyDiagnosis = if (isDebugMode) claudeUrgencyDiagnosis else null
+                        )
                     } else {
                         SkeletonFamilyBlock(
                             title = s.accountsModelFamily("Claude"),
@@ -316,7 +328,8 @@ private fun SkeletonQuotaRow(
 private fun RingFamilySection(
     group: QuotaGroup,
     isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f,
-    claudeStatus: ClaudeStatus? = null
+    claudeStatus: ClaudeStatus? = null,
+    urgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null
 ) {
     val s = strings()
     val fiveHour = group.buckets.firstOrNull { it.window == QuotaWindow.FIVE_HOUR }
@@ -327,22 +340,36 @@ private fun RingFamilySection(
     val isClaude = group.family == "claude" || group.label.contains("claude", ignoreCase = true)
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // 模型族标题 (核心模块主体：采用主色调 onSurface 饱满粗体)
+        // 模型族标题栏 (左侧：模型族名与状态点；右侧：紧迫度微指标，两端对齐拉齐网格)
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = s.accountsModelFamily(group.label),
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.5.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = s.accountsModelFamily(group.label),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
 
-            if (isClaude && claudeStatus != null) {
-                ClaudeStatusBadge(status = claudeStatus, isDark = isDark)
+                if (isClaude && claudeStatus != null) {
+                    ClaudeStatusBadge(status = claudeStatus, isDark = isDark)
+                }
+            }
+
+            // 右对齐展示紧迫性得分微胶囊 (与下方右侧百分比/进度圈垂直拉齐)
+            if (urgencyDiagnosis != null && !urgencyDiagnosis.isNearDeath) {
+                UrgencyScoreBadge(
+                    diagnosis = urgencyDiagnosis,
+                    isDark = isDark
+                )
             }
         }
 

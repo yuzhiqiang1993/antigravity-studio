@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis
 import com.yuzhiqiang.antigravity.logging.AppLog
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -55,8 +56,27 @@ class RoundRobinAccountSelector(
         }
 
         if (routingPool.isNotEmpty()) {
-            val idx = (roundRobinCounter.getAndIncrement() and Int.MAX_VALUE) % routingPool.size
-            val selected = routingPool[idx]
+            val utilityComparator = AccountUtilityComparator(
+                quotas = context.quotas,
+                family = family,
+                modelId = context.modelId,
+                quotaEvaluator = evaluator,
+                thresholdPercent = context.config.effectiveCandidateMinPercent
+            )
+            val sortedPool = routingPool.sortedWith(utilityComparator)
+            val topDiag = utilityComparator.diagnose(sortedPool.first())
+            val hasHighUrgency = topDiag.isWeeklyUrgent ||
+                    (topDiag.isFiveHourUrgent && topDiag.fiveHourScore >= 20.0)
+
+            // 若首位账号处于临期紧急冲刺状态，自适应为其赋予更高轮询分摊权重，兼顾并发平摊与临期抢占
+            val dispatchPool = if (hasHighUrgency && sortedPool.size > 1) {
+                listOf(sortedPool[0], sortedPool[0]) + sortedPool.drop(1)
+            } else {
+                routingPool
+            }
+
+            val idx = (roundRobinCounter.getAndIncrement() and Int.MAX_VALUE) % dispatchPool.size
+            val selected = dispatchPool[idx]
             // 记录主会话本次分配到的账号，供后续子代理跟随
             if (!effectiveSessionId.isNullOrBlank() && !isSubagentSession && stickySessionSelector != null) {
                 stickySessionSelector.bindSession("$effectiveSessionId:${family ?: "default"}", selected.id)
@@ -82,8 +102,25 @@ class RoundRobinAccountSelector(
             .filter { it.id != failedAccountId }
 
         val nextAccount = if (routingPool.isNotEmpty()) {
-            val idx = (roundRobinCounter.getAndIncrement() and Int.MAX_VALUE) % routingPool.size
-            routingPool[idx]
+            val utilityComparator = AccountUtilityComparator(
+                quotas = context.quotas,
+                family = family,
+                modelId = context.modelId,
+                quotaEvaluator = evaluator,
+                thresholdPercent = context.config.effectiveCandidateMinPercent
+            )
+            val sortedPool = routingPool.sortedWith(utilityComparator)
+            val topDiag = utilityComparator.diagnose(sortedPool.first())
+            val hasHighUrgency = topDiag.isWeeklyUrgent ||
+                    (topDiag.isFiveHourUrgent && topDiag.fiveHourScore >= 20.0)
+
+            val dispatchPool = if (hasHighUrgency && sortedPool.size > 1) {
+                listOf(sortedPool[0], sortedPool[0]) + sortedPool.drop(1)
+            } else {
+                routingPool
+            }
+            val idx = (roundRobinCounter.getAndIncrement() and Int.MAX_VALUE) % dispatchPool.size
+            dispatchPool[idx]
         } else {
             AccountSelectionStrategyEngine.rankBackupCandidates(context, tracker, evaluator)
                 .firstOrNull { it.id != failedAccountId }

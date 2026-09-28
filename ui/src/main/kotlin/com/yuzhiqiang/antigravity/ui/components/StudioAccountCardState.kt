@@ -16,12 +16,15 @@ data class AccountCardState(
     val isRelayServing: Boolean = false,
     val isHostSuspended: Boolean = false,
     val suspendedTooltip: String? = null,
-    val relayStandbyLabel: String? = null,
     val strategy: AccountPoolRelayStrategy? = null,
     val boundSessionCount: Int = 0,
     val boundSessions: List<Pair<String, String>> = emptyList(),
     val isInPool: Boolean = false,
-    val isActivelyServing: Boolean = false
+    val isActivelyServing: Boolean = false,
+    val isDebugMode: Boolean = false,
+    val urgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
+    val geminiUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
+    val claudeUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null
 )
 
 /**

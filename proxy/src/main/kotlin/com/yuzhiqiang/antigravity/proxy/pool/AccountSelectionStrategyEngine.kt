@@ -127,15 +127,26 @@ class AccountSelectionStrategyEngine(
                 return emptyList()
             }
 
-            return qualified.sortedWith(
-                AccountUtilityComparator(
-                    quotas = context.quotas,
-                    family = family,
-                    modelId = context.modelId,
-                    quotaEvaluator = evaluator,
-                    thresholdPercent = threshold
-                )
+            val comparator = AccountUtilityComparator(
+                quotas = context.quotas,
+                family = family,
+                modelId = context.modelId,
+                quotaEvaluator = evaluator,
+                thresholdPercent = threshold
             )
+            val sorted = qualified.sortedWith(comparator)
+
+            AppLog.d("Proxy/Urgency") {
+                buildString {
+                    append("⚡️ 账号选举紧迫性打分与排序结果 [模型族: ${family ?: "默认"}, 模型: ${context.modelId ?: "未指定"}]:\n")
+                    sorted.forEachIndexed { index, account ->
+                        val diag = comparator.diagnose(account)
+                        append("  #${index + 1} ${account.email} -> ${diag.debugSummary()}\n")
+                    }
+                }.trimEnd()
+            }
+
+            return sorted
         }
 
         fun getHealthyRoutingPool(

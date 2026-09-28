@@ -8,6 +8,7 @@ import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
+import com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -585,6 +586,53 @@ class AccountUtilityComparatorTest {
             email = account.email,
             groups = groups
         )
+    }
+
+    @Test
+    fun testAccountUrgencyDiagnose() {
+        val nearDeathAcc = createAccount("acc_dead", "dead@test.com")
+        val weeklySAcc = createAccount("acc_s", "s@test.com")
+        val fiveHourAAcc = createAccount("acc_a", "a@test.com")
+        val normalBAcc = createAccount("acc_b", "b@test.com")
+
+        val quotas = mapOf(
+            nearDeathAcc.id to createSnapshot(nearDeathAcc, fiveHourPct = 3, fiveHourResetSeconds = 3600),
+            weeklySAcc.id to createSnapshot(weeklySAcc, fiveHourPct = 80, fiveHourResetSeconds = 10000, weeklyPct = 70, weeklyResetSeconds = 7200),
+            fiveHourAAcc.id to createSnapshot(fiveHourAAcc, fiveHourPct = 60, fiveHourResetSeconds = 1800, weeklyPct = 90, weeklyResetSeconds = 200000),
+            normalBAcc.id to createSnapshot(normalBAcc, fiveHourPct = 80, fiveHourResetSeconds = 30000, weeklyPct = 85, weeklyResetSeconds = 300000)
+        )
+
+        val comparator = AccountUtilityComparator(
+            quotas = quotas,
+            family = "gemini",
+            nowEpochSecondsProvider = { fixedNow }
+        )
+
+        val deadDiag = comparator.diagnose(nearDeathAcc)
+        assertEquals(AccountUrgencyDiagnosis.UrgencyTier.NEAR_DEATH, deadDiag.tier)
+        assertTrue(deadDiag.isNearDeath)
+
+        val sDiag = comparator.diagnose(weeklySAcc)
+        assertEquals(AccountUrgencyDiagnosis.UrgencyTier.WEEKLY_URGENT, sDiag.tier)
+        assertTrue(sDiag.isWeeklyUrgent)
+        assertTrue(sDiag.weeklyScore > 0.0)
+
+        val aDiag = comparator.diagnose(fiveHourAAcc)
+        assertEquals(AccountUrgencyDiagnosis.UrgencyTier.FIVE_HOUR_SPRINT, aDiag.tier)
+        assertTrue(aDiag.isFiveHourUrgent)
+        assertTrue(aDiag.fiveHourScore > 0.0)
+        // 满分 100 分规范下，极限冲刺得分饱和封顶为 100.0 分
+        assertEquals("100.0", aDiag.formattedFiveHourScore())
+        assertEquals("100.0", aDiag.formattedCombinedScore())
+        assertEquals("100.0分", aDiag.primaryScoreSummary())
+
+        val bDiag = comparator.diagnose(normalBAcc)
+        assertEquals(AccountUrgencyDiagnosis.UrgencyTier.NORMAL, bDiag.tier)
+        assertTrue(!bDiag.isNearDeath && !bDiag.isWeeklyUrgent && !bDiag.isFiveHourUrgent)
+        // 80% 剩余 / 30000s = 80 * 3600 / 30000 = 9.6分
+        assertEquals("9.6", bDiag.formattedFiveHourScore())
+        assertEquals("46.3", bDiag.formattedCombinedScore())
+        assertEquals("46.3分", bDiag.primaryScoreSummary())
     }
 }
 

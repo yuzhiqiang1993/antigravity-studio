@@ -39,7 +39,7 @@ class AccountUtilityComparator(
             return compareNormalQuotas(a, b)
         }
 
-        // 2. 第一梯队 (S 级)：当前模型族周配额急迫临期 (周倒计时 <= 24h 且余量 > 5%)
+        // 2. 周配额急迫临期抢占 (周倒计时 <= 24h 且余量 > 5%)
         val aWeeklyUrgent = isWeeklyUrgent(a)
         val bWeeklyUrgent = isWeeklyUrgent(b)
         if (aWeeklyUrgent != bWeeklyUrgent) {
@@ -57,16 +57,19 @@ class AccountUtilityComparator(
             if (timeDiff != 0) return timeDiff
         }
 
-        // 3. 第二梯队 (A 级)：当前模型族 5 小时紧迫度冲刺 (5h 倒计时 <= 5h 且有效，且非尾声满额)
+        // 3. 双窗口综合紧迫度冲刺 (5h 滚动窗口且有效)
         val aFiveHourUrgent = isFiveHourUrgent(a)
         val bFiveHourUrgent = isFiveHourUrgent(b)
         if (aFiveHourUrgent != bFiveHourUrgent) {
             return if (aFiveHourUrgent) -1 else 1
         }
         if (aFiveHourUrgent && bFiveHourUrgent) {
-            // 周预算按单账号固定档位比较，不能根据两个账号的差值切换排序规则。
-            val weeklyBandDiff = weeklyBudgetBand(b).compareTo(weeklyBudgetBand(a))
-            if (weeklyBandDiff != 0) return weeklyBandDiff
+            // 双窗口综合紧迫度得分 (平滑融合 5h 冲刺与周消耗紧迫度)
+            val aCombined = getCombinedUrgencyScore(a)
+            val bCombined = getCombinedUrgencyScore(b)
+            if (aCombined != bCombined) {
+                return bCombined.compareTo(aCombined)
+            }
 
             // 5h 真实紧迫度得分
             val aScore = getFiveHourUrgencyScore(a)
@@ -88,7 +91,7 @@ class AccountUtilityComparator(
             if (timeDiff != 0) return timeDiff
         }
 
-        // 4. 第三梯队 (B 级)：常规降级护航 (周额度高 -> 周倒计时短 -> 5h额度高)
+        // 4. 常规降级保底 (周额度高 -> 周倒计时短 -> 5h额度高)
         return compareNormalQuotas(a, b)
     }
 
@@ -126,8 +129,7 @@ class AccountUtilityComparator(
         if (isNearDeath(account)) return false
         val snapshot = quotas[account.id] ?: return false
         val weekly = getWeeklyQuota(snapshot, family) ?: return false
-        if (weekly.isExhausted) return false
-        if (weekly.percentage <= thresholdPercent) return false
+        if (weekly.isExhausted || weekly.percentage <= thresholdPercent) return false
         val sec = getSecondsUntilReset(weekly) ?: return false
         return sec in 1..86400L
     }
@@ -153,7 +155,8 @@ class AccountUtilityComparator(
         if (sec <= 0L) return 0.0
         val fraction = if (weekly.isExhausted) 0.0 else weekly.remainingFraction
         if (!fraction.isFinite() || fraction !in 0.0..1.0) return 0.0
-        return fraction / maxOf(sec, 60L).toDouble()
+        // 百分制基准得分：以周临期 24 小时为基准，折算为每天需消耗的配额百分比 (Daily Burn Rate %)
+        return (fraction * 100.0 * 86400.0) / maxOf(sec, 60L).toDouble()
     }
 
     fun getFiveHourUrgencyScore(account: AccountInfo): Double {
@@ -163,19 +166,74 @@ class AccountUtilityComparator(
         if (sec <= 0L) return 0.0
         val fiveHourFraction = if (fiveHour.isExhausted) 0.0 else fiveHour.remainingFraction
         if (!fiveHourFraction.isFinite() || fiveHourFraction !in 0.0..1.0) return 0.0
-        return fiveHourFraction / maxOf(sec, 60L).toDouble()
+        // 百分制基准得分：折算为每小时需消耗的配额百分比 (Hourly Burn Rate %)
+        return (fiveHourFraction * 100.0 * 3600.0) / maxOf(sec, 60L).toDouble()
     }
 
-    // 0–<20%、20–<40%、40–<60%、60–<80%、80–100%，满额不单独跨出第五档。
-    private fun weeklyBudgetBand(account: AccountInfo): Int {
-        val fraction = getWeeklyFraction(account)
-        return when {
-            fraction >= 0.8 -> 4
-            fraction >= 0.6 -> 3
-            fraction >= 0.4 -> 2
-            fraction >= 0.2 -> 1
-            else -> 0
+    /**
+     * 双窗口综合紧迫度得分：
+     * 结合物理事实（周额度的 13% 大约对应 1 个 5h 满桶），彻底去掉生硬的 20% 固定档位：
+     * 1. 若周配额已被严重透支 (< 13%，不足 1 个 5h 满桶)，对 5h 冲刺分做容量调制，保护单号周预算不被过早榨干；
+     * 2. 若周配额充裕 (>= 13%)，5h 紧迫分与周消耗压力平滑连续叠加，使临期周配额自然优先消耗。
+     */
+    fun getCombinedUrgencyScore(account: AccountInfo): Double {
+        val snapshot = quotas[account.id] ?: return 0.0
+        val fiveHourScore = getFiveHourUrgencyScore(account)
+        val weekly = getWeeklyQuota(snapshot, family) ?: return fiveHourScore
+        val weeklyScore = getWeeklyUrgencyScore(account)
+        val weeklyFraction = if (weekly.isExhausted) 0.0 else weekly.remainingFraction
+        if (!weeklyFraction.isFinite() || weeklyFraction <= 0.0) return 0.0
+
+        return if (weeklyFraction < AccountQuotaSnapshot.WEEKLY_TO_FIVE_HOUR_RATIO) {
+            fiveHourScore * 0.2 + weeklyScore
+        } else {
+            fiveHourScore + weeklyScore * 1.5
         }
+    }
+
+    /**
+     * 诊断指定账号的紧迫性评分与选举状态归属，供 Debug 日志与开发者模式监控面板统一消费。
+     * 所有对外诊断得分严格遵循 100 分满分规范 (0.0 .. 100.0)，得分越高表示越紧迫。
+     */
+    fun diagnose(account: AccountInfo): AccountUrgencyDiagnosis {
+        val nearDeath = isNearDeath(account)
+        val weeklyUrgent = !nearDeath && isWeeklyUrgent(account)
+        val fiveHourUrgent = !nearDeath && !weeklyUrgent && isFiveHourUrgent(account)
+        // 统一规范为满分 100 分体系 (0.0 .. 100.0)，得分越高越紧迫
+        val weeklyScore = getWeeklyUrgencyScore(account).coerceIn(0.0, 100.0)
+        val fiveHourScore = getFiveHourUrgencyScore(account).coerceIn(0.0, 100.0)
+        val combinedScore = getCombinedUrgencyScore(account).coerceIn(0.0, 100.0)
+        val weeklySec = secondsUntilWeeklyReset(account)
+        val fiveHourSec = secondsUntilFiveHourReset(account)
+
+        val tier = when {
+            nearDeath -> AccountUrgencyDiagnosis.UrgencyTier.NEAR_DEATH
+            weeklyUrgent -> AccountUrgencyDiagnosis.UrgencyTier.WEEKLY_URGENT
+            fiveHourUrgent -> AccountUrgencyDiagnosis.UrgencyTier.FIVE_HOUR_SPRINT
+            else -> AccountUrgencyDiagnosis.UrgencyTier.NORMAL
+        }
+
+        val desc = when (tier) {
+            AccountUrgencyDiagnosis.UrgencyTier.NEAR_DEATH -> "账号处于不可用区（余量不足或已被限流/风控），降级后置"
+            AccountUrgencyDiagnosis.UrgencyTier.WEEKLY_URGENT -> "周配额处于 24h 临期窗口，按周紧迫度抢占消耗 (周紧迫分: ${AccountUrgencyDiagnosis.formatScore(weeklyScore)}分, 综合: ${AccountUrgencyDiagnosis.formatScore(combinedScore)}分)"
+            AccountUrgencyDiagnosis.UrgencyTier.FIVE_HOUR_SPRINT -> "处于双窗口滚动冲刺 (综合紧迫分: ${AccountUrgencyDiagnosis.formatScore(combinedScore)}分, 5h分: ${AccountUrgencyDiagnosis.formatScore(fiveHourScore)}分, 周分: ${AccountUrgencyDiagnosis.formatScore(weeklyScore)}分)"
+            AccountUrgencyDiagnosis.UrgencyTier.NORMAL -> "无临期紧迫需求，按常规配额余量与重置时间降级调度 (综合分: ${AccountUrgencyDiagnosis.formatScore(combinedScore)}分)"
+        }
+
+        return AccountUrgencyDiagnosis(
+            accountId = account.id,
+            email = account.email,
+            isNearDeath = nearDeath,
+            isWeeklyUrgent = weeklyUrgent,
+            isFiveHourUrgent = fiveHourUrgent,
+            weeklyScore = weeklyScore,
+            fiveHourScore = fiveHourScore,
+            combinedScore = combinedScore,
+            weeklyResetSec = weeklySec,
+            fiveHourResetSec = fiveHourSec,
+            tier = tier,
+            description = desc
+        )
     }
 
     private fun getWeeklyFraction(account: AccountInfo): Double {
@@ -264,3 +322,59 @@ class AccountUtilityComparator(
         }
     }
 }
+
+/**
+ * 账号紧迫性评分与选举梯队诊断信息，用于在 Debug 模式与开发者面板中可视化呈现。
+ */
+data class AccountUrgencyDiagnosis(
+    val accountId: String,
+    val email: String,
+    val isNearDeath: Boolean,
+    val isWeeklyUrgent: Boolean,
+    val isFiveHourUrgent: Boolean,
+    val weeklyScore: Double,
+    val fiveHourScore: Double,
+    val combinedScore: Double = 0.0,
+    val weeklyResetSec: Long?,
+    val fiveHourResetSec: Long?,
+    val tier: UrgencyTier,
+    val description: String
+) {
+    enum class UrgencyTier(val label: String, val shortLabel: String) {
+        NEAR_DEATH("不可用(一票否决)", "不可用"),
+        WEEKLY_URGENT("周临期抢占", "周临期"),
+        FIVE_HOUR_SPRINT("滚动冲刺", "冲刺"),
+        NORMAL("常规保底", "常规")
+    }
+
+    fun formattedWeeklyScore(): String = formatScore(weeklyScore)
+    fun formattedFiveHourScore(): String = formatScore(fiveHourScore)
+    fun formattedCombinedScore(): String = formatScore(combinedScore)
+
+    /**
+     * 适用于单行徽章/状态展示的主导得分
+     */
+    fun primaryScoreSummary(): String = when (tier) {
+        UrgencyTier.NEAR_DEATH -> "不可用"
+        else -> "${formattedCombinedScore()}分"
+    }
+
+    fun debugSummary(): String = buildString {
+        append("[${tier.label}] ")
+        when (tier) {
+            UrgencyTier.NEAR_DEATH -> append("余量不足或风控不可用，一票否决后置")
+            UrgencyTier.WEEKLY_URGENT -> append("周配额24h临期抢占 (综合分=${formattedCombinedScore()}分, 周紧迫分=${formattedWeeklyScore()}分, 5h紧迫分=${formattedFiveHourScore()}分, 重置倒计时: ${weeklyResetSec ?: 0}s)")
+            UrgencyTier.FIVE_HOUR_SPRINT -> append("双窗口冲刺 (综合紧迫分=${formattedCombinedScore()}分, 5h分=${formattedFiveHourScore()}分, 周分=${formattedWeeklyScore()}分, 5h倒计时: ${fiveHourResetSec ?: 0}s)")
+            UrgencyTier.NORMAL -> append("常规保底 (综合分=${formattedCombinedScore()}分, 5h分=${formattedFiveHourScore()}分, 周倒计时: ${weeklyResetSec ?: 0}s, 5h倒计时: ${fiveHourResetSec ?: 0}s)")
+        }
+    }
+
+    companion object {
+        fun formatScore(score: Double): String {
+            if (score <= 0.0) return "0.0"
+            val clamped = score.coerceIn(0.0, 100.0)
+            return String.format(java.util.Locale.US, "%.1f", clamped)
+        }
+    }
+}
+

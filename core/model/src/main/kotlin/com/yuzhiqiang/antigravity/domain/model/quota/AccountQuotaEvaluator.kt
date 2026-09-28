@@ -93,6 +93,31 @@ class AccountQuotaEvaluator {
         return b5h.compareTo(a5h)
     }
 
+    /**
+     * 计算账号针对指定模型族的当前有效可用容量 (归一化为 5h 满桶单位，范围 0.0 ~ 1.0)。
+     * 考虑 5h 窗口与周窗口的共同约束 (周额度的 13% 对应 1.0 满桶)。
+     */
+    fun getEffectiveCapacity(
+        quotas: Map<String, AccountQuotaSnapshot>,
+        accountId: String,
+        family: String?,
+        modelId: String? = null
+    ): Double {
+        val snapshot = quotas[accountId] ?: return 0.0
+        if (snapshot.isForbidden || snapshot.isError) return 0.0
+
+        val targetFamily = (family ?: AccountQuotaSnapshot.resolveModelFamily(modelId))?.lowercase()
+        val weekly = if (targetFamily != null) snapshot.weeklyQuotaForFamily(targetFamily) else snapshot.weeklyQuotas().firstOrNull()
+        val fiveHour = getFiveHourFraction(quotas, accountId, family, modelId)
+
+        if (weekly != null) {
+            if (weekly.isExhausted || weekly.percentage <= 0 || weekly.remainingFraction <= 0.0) return 0.0
+            val weeklyCapacity = weekly.remainingFraction / AccountQuotaSnapshot.WEEKLY_TO_FIVE_HOUR_RATIO
+            return kotlin.math.min(fiveHour, weeklyCapacity).coerceIn(0.0, 1.0)
+        }
+        return fiveHour.coerceIn(0.0, 1.0)
+    }
+
     fun hasFiveHourQuotaRemaining(
         quotas: Map<String, AccountQuotaSnapshot>,
         accountId: String,
@@ -104,6 +129,19 @@ class AccountQuotaEvaluator {
         val targetFamily = (family ?: AccountQuotaSnapshot.resolveModelFamily(modelId))?.lowercase()
         val snapshot = quotas[accountId] ?: return true
         if (snapshot.isForbidden || snapshot.isError) return false
+
+        // 硬性安全防护：若周额度存在且已经彻底耗尽 (0%)，该账号绝对不可作为可用保底或候选！
+        if (targetFamily != null) {
+            val weekly = snapshot.weeklyQuotaForFamily(targetFamily)
+            if (weekly != null && (weekly.isExhausted || weekly.percentage <= 0 || weekly.remainingFraction <= 0.0)) {
+                return false
+            }
+        } else {
+            val allWeekly = snapshot.weeklyQuotas()
+            if (allWeekly.isNotEmpty() && allWeekly.all { it.isExhausted || it.percentage <= 0 || it.remainingFraction <= 0.0 }) {
+                return false
+            }
+        }
 
         val checkQuotas = if (targetFamily != null) {
             snapshot.fiveHourQuotasForFamily(targetFamily, modelId)

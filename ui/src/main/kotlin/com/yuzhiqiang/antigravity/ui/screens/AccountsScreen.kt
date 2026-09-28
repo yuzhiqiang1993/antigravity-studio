@@ -524,6 +524,23 @@ fun AccountsScreen(
                     .fillMaxWidth()
                     .weight(1f)
             ) {
+                val isDebugMode = config.isDebugMode
+                val debugGeminiUrgencyComparator = remember(quotas, isDebugMode) {
+                    if (isDebugMode) {
+                        com.yuzhiqiang.antigravity.domain.model.quota.AccountUtilityComparator(
+                            quotas = quotas,
+                            family = "gemini"
+                        )
+                    } else null
+                }
+                val debugClaudeUrgencyComparator = remember(quotas, isDebugMode) {
+                    if (isDebugMode) {
+                        com.yuzhiqiang.antigravity.domain.model.quota.AccountUtilityComparator(
+                            quotas = quotas,
+                            family = "claude"
+                        )
+                    } else null
+                }
                 val availableWidth = maxWidth
                 // 动态计算最佳列数 (正常桌面窗口默认一行显示 3 个卡片)
                 val columns = if (viewMode == AccountsViewMode.GRID) {
@@ -615,15 +632,6 @@ fun AccountsScreen(
                                     if (isRateLimited) s.accountsBadgeSuspendedRateLimited else s.accountsBadgeSuspendedQuotaLow
                                 } else null
 
-                                val currentRelayAccount = topRelayAccounts.firstOrNull()
-                                val nextRelayAccount = topRelayAccounts.drop(1).firstOrNull()
-
-                                val standbyLabel = when {
-                                    !isRelayEnabled || isHostAccount || isServingThis || !isFailoverRelay -> null
-                                    currentRelayAccount != null && acc.id == currentRelayAccount.id -> s.accountsBadgeStandbyReady
-                                    nextRelayAccount != null && acc.id == nextRelayAccount.id -> s.accountsBadgeStandbyReady
-                                    else -> null
-                                }
 
                                 val accountBoundSessions = accountBoundSessionsMap[acc.id].orEmpty()
                                 val boundSessionCount = if (isRelayEnabled && currentStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION) {
@@ -642,13 +650,16 @@ fun AccountsScreen(
                                         isRelayServing = isServingThis,
                                         isHostSuspended = isHostSuspended,
                                         suspendedTooltip = suspendedTooltip,
-                                        relayStandbyLabel = standbyLabel,
                                         strategy = currentStrategy,
                                         boundSessionCount = boundSessionCount,
                                         boundSessions = accountBoundSessions,
                                         isInPool = isInPool,
                                         isActivelyServing = acc.id in activeServingAccountIds,
-                                        isSwitching = isAccountSwitching
+                                        isSwitching = isAccountSwitching,
+                                        isDebugMode = isDebugMode,
+                                        urgencyDiagnosis = if (isDebugMode) debugGeminiUrgencyComparator?.diagnose(acc) else null,
+                                        geminiUrgencyDiagnosis = if (isDebugMode) debugGeminiUrgencyComparator?.diagnose(acc) else null,
+                                        claudeUrgencyDiagnosis = if (isDebugMode) debugClaudeUrgencyComparator?.diagnose(acc) else null
                                     ),
                                     actions = AccountCardActions(
                                         onSetActive = {

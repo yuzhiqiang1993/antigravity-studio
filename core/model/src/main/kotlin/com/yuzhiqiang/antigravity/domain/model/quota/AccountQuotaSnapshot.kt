@@ -264,6 +264,11 @@ data class AccountQuotaSnapshot(
 
     companion object {
         /**
+         * 周配额与 5 小时满桶容量的折算比例：周额度的 13% 对应 5 小时的 100% (1 个满桶)
+         */
+        const val WEEKLY_TO_FIVE_HOUR_RATIO: Double = 0.13
+
+        /**
          * 根据模型 ID 解析其归属模型族 (gemini / claude)
          */
         fun resolveModelFamily(modelId: String?): String? {

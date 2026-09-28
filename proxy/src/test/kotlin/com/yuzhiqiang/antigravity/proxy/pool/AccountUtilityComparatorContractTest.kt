@@ -56,9 +56,9 @@ class AccountUtilityComparatorContractTest {
             acc.id to snapshot(acc, weekly = listOf(0.4, 0.55, 0.7)[index], fiveHourSeconds = (index + 1) * 3600L)
         }.toMap()
         val cmp = comparator(quotas)
-        // C位于更高周预算档，A/B同档由5h紧迫度决胜，消除原来的A<B<C<A循环。
+        // 移除 20% 固定硬分档后，按连续双窗口综合紧迫度得分排序，对任意排列输入结果唯一确定，彻底消除循环。
         for (input in permutations(accounts)) {
-            assertEquals(listOf("C", "A", "B"), input.sortedWith(cmp).map { it.id })
+            assertEquals(listOf("A", "B", "C"), input.sortedWith(cmp).map { it.id })
         }
     }
 
@@ -78,15 +78,16 @@ class AccountUtilityComparatorContractTest {
     }
 
     @Test
-    fun budgetBandsUseFixedBoundariesAndKeepFullQuotaInTopBand() {
+    fun continuousCombinedScoreRewardsUrgencyWithoutArtificialBands() {
+        // 彻底消除硬分档后：只要周配额充裕 (>= 13%)，不再因跨 0.2/0.4/0.6/0.8 档位压制 60s 临期冲刺账号
         for (boundary in listOf(0.2, 0.4, 0.6, 0.8)) {
-            val lower = account("lower")
-            val higher = account("higher")
+            val urgentLower = account("lower")
+            val nonUrgentHigher = account("higher")
             val cmp = comparator(mapOf(
-                lower.id to snapshot(lower, Math.nextDown(boundary), fiveHourSeconds = 60),
-                higher.id to snapshot(higher, boundary, fiveHourSeconds = 18000)
+                urgentLower.id to snapshot(urgentLower, Math.nextDown(boundary), fiveHourSeconds = 60),
+                nonUrgentHigher.id to snapshot(nonUrgentHigher, boundary, fiveHourSeconds = 18000)
             ))
-            assertTrue(cmp.compare(higher, lower) < 0, "周预算档边界 $boundary 必须固定")
+            assertTrue(cmp.compare(urgentLower, nonUrgentHigher) < 0, "周配额充裕 (>=13%) 时不设 20% 硬分档，60s 临期账号必须优先于 18000s 账号")
         }
         val urgent = account("urgent")
         val full = account("full")
@@ -94,7 +95,7 @@ class AccountUtilityComparatorContractTest {
             urgent.id to snapshot(urgent, 0.8, fiveHourSeconds = 60),
             full.id to snapshot(full, 1.0, fiveHourSeconds = 18000)
         ))
-        assertTrue(cmp.compare(urgent, full) < 0, "80%与100%同属最高档，同档由紧迫度决定")
+        assertTrue(cmp.compare(urgent, full) < 0, "80%与100%均充裕，由紧迫度决定")
     }
 
     @Test
