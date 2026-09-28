@@ -594,7 +594,8 @@ fun AccountsScreen(
                     } else {
                         items(
                             items = displayAccounts,
-                            key = { it.id }
+                            key = { it.id },
+                            contentType = { "account_card" }
                         ) { acc ->
                             Box(
                                 modifier = Modifier

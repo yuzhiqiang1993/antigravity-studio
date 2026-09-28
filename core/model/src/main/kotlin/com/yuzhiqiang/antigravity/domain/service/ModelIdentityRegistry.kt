@@ -276,14 +276,14 @@ class ModelIdentityRegistry private constructor(
         .trim()
         .lowercase()
         .replace('.', '-')
-        .replace(Regex("[\\s_]+"), "-")
-        .replace(Regex("-+"), "-")
+        .replace(WHITESPACE_OR_UNDERSCORE_REGEX, "-")
+        .replace(CONSECUTIVE_HYPHENS_REGEX, "-")
         .trim('-')
         .takeIf(String::isNotEmpty)
 
     private fun canonicalDisplayName(value: String): String {
         val cleaned = ModelIdentity.stripDisplayLevelSuffix(value)
-            .replace(Regex("(?i)^models/"), "")
+            .replace(LEADING_MODELS_PREFIX_REGEX, "")
             .replace(INTERNAL_RESPONSE_SUFFIX, "")
         val parts = cleaned.split('-', '_', ' ').filter(String::isNotBlank)
         val formatted = parts.map { part ->
@@ -292,13 +292,13 @@ class ModelIdentityRegistry private constructor(
                 part.equals("claude", ignoreCase = true) -> "Claude"
                 part.equals("gemini", ignoreCase = true) -> "Gemini"
                 part.equals("grok", ignoreCase = true) -> "Grok"
-                part.matches(Regex("\\d+(?:\\.\\d+)?")) -> part
+                part.matches(DIGIT_VERSION_PATTERN_REGEX) -> part
                 else -> part.replaceFirstChar { char ->
                     if (char.isLowerCase()) char.titlecase() else char.toString()
                 }
             }
         }
-        return formatted.joinToString(" ").replace(Regex("(?<=\\d) (?=\\d)"), ".")
+        return formatted.joinToString(" ").replace(DIGIT_SPACE_MERGE_REGEX, ".")
     }
 
     private fun unresolved(
@@ -438,6 +438,13 @@ class ModelIdentityRegistry private constructor(
 
         private const val OFFICIAL_PROVIDER_CONFIG_ID = "official-cloud-code"
         private val INTERNAL_RESPONSE_SUFFIX = Regex("-(?:control|safety(?:-[a-z0-9]+)*|exp(?:-[a-z0-9]+)*)$")
+        private val WHITESPACE_OR_UNDERSCORE_REGEX = Regex("[\\s_]+")
+        private val CONSECUTIVE_HYPHENS_REGEX = Regex("-+")
+        private val LEADING_MODELS_PREFIX_REGEX = Regex("(?i)^models/")
+        private val DIGIT_VERSION_PATTERN_REGEX = Regex("\\d+(?:\\.\\d+)?")
+        private val DIGIT_SPACE_MERGE_REGEX = Regex("(?<=\\d) (?=\\d)")
+        private val GEMINI_VERSION_PREFIX_REGEX = Regex("^gemini-(\\d+)p(\\d+)-")
+        private val DIGIT_HYPHEN_TO_DOT_REGEX = Regex("(?<=\\d)-(?=\\d)")
 
         private fun officialCanonicalModelId(model: OfficialCatalogModel): String? {
             model.canonicalModelId?.trim()?.takeIf(String::isNotEmpty)?.let { canonicalModelId ->
@@ -476,11 +483,11 @@ class ModelIdentityRegistry private constructor(
             }
             val base = ModelIdentity.modelFamilyBase(
                 deploymentNormalized
-                    .replace(Regex("^gemini-(\\d+)p(\\d+)-"), "gemini-$1.$2-")
+                    .replace(GEMINI_VERSION_PREFIX_REGEX, "gemini-$1.$2-")
                     .replace(INTERNAL_RESPONSE_SUFFIX, "")
             )
             return if (!base.startsWith("claude-")) {
-                base.replace(Regex("(?<=\\d)-(?=\\d)"), ".")
+                base.replace(DIGIT_HYPHEN_TO_DOT_REGEX, ".")
             } else {
                 base
             }

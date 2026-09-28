@@ -28,6 +28,7 @@ class SessionDataSource(
         const val CLIENT_UNKNOWN = "Unknown"
         private val customMetaLock = Any()
         private val tombstoneLock = Any()
+        private val XML_TAG_STRIP_REGEX = Regex("""<[^>]+>""")
     }
 
     val conversationsDir: File get() = File(rootDir, "conversations")
@@ -278,7 +279,7 @@ class SessionDataSource(
         if (resolvedTitle?.contains("<") == true || resolvedTitle?.contains(">") == true) {
             val nonNullTitle = resolvedTitle ?: ""
             val cleaned = SessionTitleGenerator.cleanRawPrompt(nonNullTitle).ifBlank {
-                nonNullTitle.replace(Regex("""<[^>]+>"""), "").trim()
+                nonNullTitle.replace(XML_TAG_STRIP_REGEX, "").trim()
             }
             resolvedTitle = if (cleaned.isNotBlank() && !cleaned.startsWith("<")) {
                 SessionTitleGenerator.formatCleanTitle(cleaned)

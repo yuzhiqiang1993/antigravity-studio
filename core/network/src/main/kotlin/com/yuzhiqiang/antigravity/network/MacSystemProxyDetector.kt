@@ -71,6 +71,8 @@ internal data class MacSystemProxySnapshot(
 
 internal object MacSystemProxyDetector {
     private const val CACHE_TTL_MS = 30_000L
+    private val EXCEPTION_ITEM_REGEX = Regex("""\d+\s*:.*""")
+    private val KEY_VALUE_LINE_REGEX = Regex("""[A-Za-z]+\s*:.*""")
 
     private data class CachedSnapshot(
         val timestamp: Long,
@@ -111,11 +113,11 @@ internal object MacSystemProxyDetector {
             when {
                 line.startsWith("ExceptionsList") -> readingExceptions = true
                 readingExceptions && line == "}" -> readingExceptions = false
-                readingExceptions && line.matches(Regex("\\d+\\s*:.*")) -> {
+                readingExceptions && line.matches(EXCEPTION_ITEM_REGEX) -> {
                     line.substringAfter(':').trim().takeIf { it.isNotEmpty() }?.let(exceptions::add)
                 }
 
-                line.matches(Regex("[A-Za-z]+\\s*:.*")) -> {
+                line.matches(KEY_VALUE_LINE_REGEX) -> {
                     val key = line.substringBefore(':').trim()
                     values[key] = line.substringAfter(':').trim()
                 }

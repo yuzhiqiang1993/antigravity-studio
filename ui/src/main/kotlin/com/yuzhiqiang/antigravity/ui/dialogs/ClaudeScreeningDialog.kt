@@ -367,7 +367,11 @@ fun ClaudeScreeningDialog(
                     contentPadding = PaddingValues(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(accounts, key = { it.id }) { acc ->
+                    items(
+                        items = accounts,
+                        key = { it.id },
+                        contentType = { "claude_screening_row" }
+                    ) { acc ->
                         val state = progress.states[acc.id] ?: AccountClaudeScreeningState(
                             accountId = acc.id,
                             email = acc.email,

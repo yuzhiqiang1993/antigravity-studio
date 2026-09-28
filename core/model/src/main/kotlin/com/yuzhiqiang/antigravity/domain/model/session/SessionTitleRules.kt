@@ -19,11 +19,22 @@ object SessionTitleRules {
         Regex("""^(?:好|好的|收到|行|可以|确定|确认|开始|继续|运行|执行|提交|push|commit|ok|okay|yes|yeah|sure|go|run|start|continue|proceed|done|next)[\s,，!！?？~～]*$""", RegexOption.IGNORE_CASE)
     )
 
+    private val PUNCTUATION_AND_SPACE_REGEX = Regex("""[，,。！？!?\s~～、:：]+""")
+    private val USER_REQUEST_TAG_EXTRACT_REGEX = Regex("""<USER_REQUEST>([\s\S]*?)</USER_REQUEST>""", RegexOption.IGNORE_CASE)
+    private val USER_REQUEST_TAG_STRIP_REGEX = Regex("""</?USER_REQUEST[^>]*>""", RegexOption.IGNORE_CASE)
+    private val XML_TAG_STRIP_REGEX = Regex("""<[^>]+>""")
+    private val LEADING_SLASH_COMMAND_REGEX = Regex("""^/[a-zA-Z0-9_\-]+\s*""")
+    private val TRAILING_SLASH_COMMAND_REGEX = Regex("""(?:\s+/[a-zA-Z0-9_\-]+)+$""")
+    private val LEADING_SYMBOLS_REGEX = Regex("""^[#*\-`\s]+""")
+    private val LEADING_TASK_PREFIX_REGEX = Regex("""^\*{0,2}(?:Task|任务)\*{0,2}[:：]\s*""", RegexOption.IGNORE_CASE)
+    private val BRACKETED_PREFIX_REGEX = Regex("""^[【\[].*?[】\]][:：]?\s*""")
+    private val SENTENCE_SPLIT_REGEX = Regex("""[。！？!\n]""")
+
     fun isTrivialPrompt(text: String): Boolean {
         val trimmed = text.trim()
         if (trimmed.isBlank()) return true
         val normalized = trimmed
-            .replace(Regex("""[，,。！？!?\s~～、:：]+"""), "")
+            .replace(PUNCTUATION_AND_SPACE_REGEX, "")
             .lowercase()
         if (normalized.isBlank()) return true
         if (normalized in TRIVIAL_WORDS) return true
@@ -44,7 +55,7 @@ object SessionTitleRules {
 
     fun cleanRawPrompt(raw: String): String {
         // 1. 优先提取闭合的 <USER_REQUEST> 内文（不区分大小写）
-        val userRequestMatch = Regex("""<USER_REQUEST>([\s\S]*?)</USER_REQUEST>""", RegexOption.IGNORE_CASE).find(raw)
+        val userRequestMatch = USER_REQUEST_TAG_EXTRACT_REGEX.find(raw)
         var text = if (userRequestMatch != null && userRequestMatch.groupValues[1].isNotBlank()) {
             userRequestMatch.groupValues[1]
         } else {
@@ -52,23 +63,23 @@ object SessionTitleRules {
         }
 
         // 2. 剥离所有成对或单边元数据标签与 XML 风格标签（杜绝任何 <USER_REQUEST>、<task> 逃逸）
-        text = text.replace(Regex("""</?USER_REQUEST[^>]*>""", RegexOption.IGNORE_CASE), " ")
+        text = text.replace(USER_REQUEST_TAG_STRIP_REGEX, " ")
         text = text.replace(METADATA_TAG_REGEX, " ")
-        text = text.replace(Regex("""<[^>]+>"""), " ")
+        text = text.replace(XML_TAG_STRIP_REGEX, " ")
 
         // 3. 剥离行首与行尾的斜杠命令（如 /boost, /hur, /teamwork-preview 等悬挂指令）
         text = text.trim()
         text = text.replace(SLASH_COMMAND_REGEX, "")
-        text = text.replace(Regex("""^/[a-zA-Z0-9_\-]+\s*"""), "")
-        text = text.replace(Regex("""(?:\s+/[a-zA-Z0-9_\-]+)+$"""), "") // 清理句末如 " /hur" 等悬挂命令
-        text = text.replace(Regex("""^[#*\-`\s]+"""), "")
-        text = text.replace(Regex("""^\*{0,2}(?:Task|任务)\*{0,2}[:：]\s*""", RegexOption.IGNORE_CASE), "")
-        text = text.replace(Regex("""^[【\[].*?[】\]][:：]?\s*"""), "")
+        text = text.replace(LEADING_SLASH_COMMAND_REGEX, "")
+        text = text.replace(TRAILING_SLASH_COMMAND_REGEX, "") // 清理句末如 " /hur" 等悬挂命令
+        text = text.replace(LEADING_SYMBOLS_REGEX, "")
+        text = text.replace(LEADING_TASK_PREFIX_REGEX, "")
+        text = text.replace(BRACKETED_PREFIX_REGEX, "")
 
         // 4. 提取首个有效行
         for (line in text.lines()) {
-            var trimmed = line.trim().replace(Regex("""^[【\[].*?[】\]][:：]?\s*"""), "").trim()
-            trimmed = trimmed.replace(Regex("""(?:\s+/[a-zA-Z0-9_\-]+)+$"""), "")
+            var trimmed = line.trim().replace(BRACKETED_PREFIX_REGEX, "").trim()
+            trimmed = trimmed.replace(TRAILING_SLASH_COMMAND_REGEX, "")
             if (trimmed.isNotBlank() && !trimmed.startsWith("<") && !trimmed.startsWith(">") && !trimmed.startsWith("#") && !trimmed.startsWith("---")) {
                 return trimmed
             }
@@ -78,10 +89,10 @@ object SessionTitleRules {
 
     fun formatCleanTitle(text: String, maxLength: Int): String {
         var clean = text.trim()
-            .replace(Regex("""(?:\s+/[a-zA-Z0-9_\-]+)+$"""), "") // 去除尾部 /hur 等残余命令
+            .replace(TRAILING_SLASH_COMMAND_REGEX, "") // 去除尾部 /hur 等残余命令
             .trimEnd('。', '！', '!', '？', '?', '\n', ' ', '，', ',', ':', '：', ';', '；')
 
-        val sentences = clean.split(Regex("""[。！？!\n]""")).map { it.trim() }.filter { it.isNotBlank() }
+        val sentences = clean.split(SENTENCE_SPLIT_REGEX).map { it.trim() }.filter { it.isNotBlank() }
 
         // 寻找首个长度 >= 6 的完整句子；若无，若整段 clean 长度 >= 4 则使用整段
         val sentence = sentences.firstOrNull { it.length >= 6 }

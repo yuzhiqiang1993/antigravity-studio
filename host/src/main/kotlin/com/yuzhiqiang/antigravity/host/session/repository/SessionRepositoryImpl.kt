@@ -188,11 +188,11 @@ class SessionRepositoryImpl(
 
     override suspend fun searchContent(query: String, limit: Int): Result<List<SearchMatch>> = withContext(dispatchers.default) {
         if (query.isBlank()) return@withContext Result.success(emptyList())
-        val trimmed = query.trim().lowercase()
+        val trimmed = query.trim()
         val matches = mutableListOf<SearchMatch>()
 
         for (summary in _sessionsFlow.value) {
-            if (summary.title.lowercase().contains(trimmed) || summary.workspacePath.lowercase().contains(trimmed)) {
+            if (summary.title.contains(trimmed, ignoreCase = true) || summary.workspacePath.contains(trimmed, ignoreCase = true)) {
                 matches.add(
                     SearchMatch(
                         sessionId = summary.id,

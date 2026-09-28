@@ -196,7 +196,11 @@ fun ModelLatencyStatsDialog(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(bottom = 12.dp)
                         ) {
-                            items(validStats, key = { it.modelId }) { stat ->
+                            items(
+                                items = validStats,
+                                key = { it.modelId },
+                                contentType = { "model_latency_card" }
+                            ) { stat ->
                                 MultiMetricModelCard(
                                     stat = stat,
                                     maxAvgTtft = maxAvgTtft,
