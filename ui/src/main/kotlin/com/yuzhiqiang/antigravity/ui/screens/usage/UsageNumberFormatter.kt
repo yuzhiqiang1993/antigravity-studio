@@ -1,7 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens.usage
 
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
-import com.yuzhiqiang.antigravity.i18n.I18nManager
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
@@ -16,7 +15,7 @@ import kotlin.math.round
 object UsageNumberFormatter {
     private val decimalSymbols = DecimalFormatSymbols(Locale.US)
 
-    fun formatTokens(value: Long, language: AppLanguage = I18nManager.currentLanguage): String {
+    fun formatTokens(value: Long, language: AppLanguage = AppLanguage.ZH_CN): String {
         val safeValue = value.coerceAtLeast(0L)
         return if (language == AppLanguage.ZH_CN) {
             when {
@@ -66,7 +65,7 @@ object UsageNumberFormatter {
         }
     }
 
-    fun formatShortDate(isoDate: String, language: AppLanguage = I18nManager.currentLanguage): String {
+    fun formatShortDate(isoDate: String, language: AppLanguage = AppLanguage.ZH_CN): String {
         val parts = isoDate.split('-')
         if (parts.size < 3) return isoDate
         val month = parts[1].toIntOrNull() ?: return isoDate

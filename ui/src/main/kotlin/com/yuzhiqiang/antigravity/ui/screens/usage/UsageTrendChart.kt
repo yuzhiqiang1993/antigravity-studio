@@ -57,7 +57,6 @@ import com.yuzhiqiang.antigravity.domain.model.usage.DailyUsageBucket
 import com.yuzhiqiang.antigravity.domain.model.usage.HourlyUsageBucket
 import com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
-import com.yuzhiqiang.antigravity.i18n.I18nManager
 import kotlin.math.roundToLong
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.i18n.LocalAppLanguage
@@ -666,7 +665,7 @@ internal fun calculateVisibleAxisIndices(
     minLabelSpacingDp: Float = 76f
 ): Set<Int> = ChartGeometryCalculator.calculateVisibleAxisIndices(bucketCount, plotWidthDp, minLabelSpacingDp)
 
-internal fun formatDateLabel(date: String, language: AppLanguage = I18nManager.currentLanguage): String {
+internal fun formatDateLabel(date: String, language: AppLanguage = AppLanguage.ZH_CN): String {
     val range = date.split('~')
     return if (range.size == 2) {
         "${UsageNumberFormatter.formatShortDate(range.first(), language)}~${UsageNumberFormatter.formatShortDate(range.last(), language)}"

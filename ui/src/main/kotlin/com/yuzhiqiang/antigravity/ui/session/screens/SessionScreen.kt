@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.yuzhiqiang.antigravity.ui.i18n.LocalAppLanguage
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSummary
@@ -30,6 +31,7 @@ fun SessionScreen(
     modifier: Modifier = Modifier
 ) {
     val s = strings()
+    val currentLang = LocalAppLanguage.current
     val state by sessionViewModel.uiState.collectAsState()
     val appConfig by sessionViewModel.config.collectAsState()
     val accounts by sessionViewModel.accounts.collectAsState()
@@ -115,7 +117,7 @@ fun SessionScreen(
                 renameTargetSession = null
             },
             onTriggerAiSuggest = {
-                sessionViewModel.onIntent(SessionIntent.SuggestAiTitle(targetSession.id))
+                sessionViewModel.onIntent(SessionIntent.SuggestAiTitle(targetSession.id, currentLang.code))
             }
         )
     }

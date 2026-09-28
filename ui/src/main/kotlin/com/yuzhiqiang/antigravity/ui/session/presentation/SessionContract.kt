@@ -83,7 +83,10 @@ sealed interface SessionIntent {
     data class RenameSession(val sessionId: String, val newTitle: String) : SessionIntent
     data class MoveWorkspace(val sessionId: String, val newWorkspacePath: String) : SessionIntent
     data class BatchMoveWorkspace(val sessionIds: List<String>, val newWorkspacePath: String) : SessionIntent
-    data class SuggestAiTitle(val sessionId: String) : SessionIntent
+    data class SuggestAiTitle(
+        val sessionId: String,
+        val languageCode: String = com.yuzhiqiang.antigravity.i18n.AppLanguage.ZH_CN.code
+    ) : SessionIntent
     data class TogglePin(val sessionId: String) : SessionIntent
     data class CopySessionId(val sessionId: String) : SessionIntent
     data object FixConversations : SessionIntent

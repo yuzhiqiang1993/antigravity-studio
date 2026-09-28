@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
+import com.yuzhiqiang.antigravity.ui.i18n.LocalAppLanguage
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.domain.model.session.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType
@@ -78,6 +79,7 @@ fun CompactSessionCard(
     modifier: Modifier = Modifier
 ) {
     val s = strings()
+    val language = LocalAppLanguage.current
     val isDark = MaterialTheme.isDark
 
     val interactionSource = remember { MutableInteractionSource() }
@@ -185,7 +187,7 @@ fun CompactSessionCard(
                                 )
                             }
 
-                            val displayTitle = cleanDisplayTitle(session.title, session.id)
+                            val displayTitle = cleanDisplayTitle(session.title, session.id, language)
                             Text(
                                 text = displayTitle,
                                 style = MaterialTheme.typography.titleSmall.copy(

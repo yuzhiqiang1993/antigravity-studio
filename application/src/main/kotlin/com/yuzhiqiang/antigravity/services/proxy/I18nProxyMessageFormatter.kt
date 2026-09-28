@@ -1,10 +1,19 @@
 package com.yuzhiqiang.antigravity.services.proxy
 
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.contracts.port.ProxyMessageFormatter
-import com.yuzhiqiang.antigravity.i18n.currentStrings
+import com.yuzhiqiang.antigravity.i18n.AppLanguage
+import com.yuzhiqiang.antigravity.i18n.Strings
 
-class I18nProxyMessageFormatter : ProxyMessageFormatter {
-    private val s get() = currentStrings()
+class I18nProxyMessageFormatter(
+    private val configStore: ConfigRepository? = null
+) : ProxyMessageFormatter {
+    private val s: Strings
+        get() {
+            val languageCode = configStore?.currentConfig?.language
+            val language = if (languageCode != null) AppLanguage.fromCode(languageCode) else AppLanguage.ZH_CN
+            return language.strings
+        }
 
     override fun accountsAllExhaustedError(familyName: String): String =
         s.accountsAllExhaustedError(familyName)

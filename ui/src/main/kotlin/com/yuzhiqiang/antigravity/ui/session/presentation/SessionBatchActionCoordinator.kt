@@ -34,7 +34,7 @@ class SessionBatchActionCoordinator(
         is SessionIntent.RenameSession -> { renameSession(intent.sessionId, intent.newTitle); true }
         is SessionIntent.MoveWorkspace -> { moveWorkspace(intent.sessionId, intent.newWorkspacePath); true }
         is SessionIntent.BatchMoveWorkspace -> { batchMoveWorkspace(intent.sessionIds, intent.newWorkspacePath); true }
-        is SessionIntent.SuggestAiTitle -> { suggestAiTitle(intent.sessionId); true }
+        is SessionIntent.SuggestAiTitle -> { suggestAiTitle(intent.sessionId, intent.languageCode); true }
         is SessionIntent.TogglePin -> { togglePin(intent.sessionId); true }
         is SessionIntent.CopySessionId -> { copySessionId(intent.sessionId); true }
         is SessionIntent.FixConversations -> { fixConversations(); true }
@@ -151,7 +151,10 @@ class SessionBatchActionCoordinator(
         }
     }
 
-    fun suggestAiTitle(sessionId: String) {
+    fun suggestAiTitle(
+        sessionId: String,
+        languageCode: String = com.yuzhiqiang.antigravity.i18n.AppLanguage.ZH_CN.code
+    ) {
         uiState.update {
             it.copy(
                 isGeneratingTitleId = sessionId,
@@ -164,7 +167,7 @@ class SessionBatchActionCoordinator(
             try {
                 val result = sessionRepository.suggestAiTitle(
                     sessionId,
-                    languageCode = com.yuzhiqiang.antigravity.i18n.I18nManager.currentLanguage.code
+                    languageCode = languageCode
                 )
                 val newTitle = result.getOrNull()
                 if (!newTitle.isNullOrBlank()) {

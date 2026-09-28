@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yuzhiqiang.antigravity.ui.i18n.LocalAppLanguage
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSummary
 import com.yuzhiqiang.antigravity.ui.components.*
@@ -49,6 +50,7 @@ fun SessionRenameDialog(
     onTriggerAiSuggest: () -> Unit
 ) {
     val s = strings()
+    val language = LocalAppLanguage.current
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     var renameText by remember { mutableStateOf(targetSession.title) }
 
@@ -143,7 +145,7 @@ fun SessionRenameDialog(
                     }
 
                     Text(
-                        text = s.sessionsRenameOriginalLabel(cleanDisplayTitle(targetSession.title, targetSession.id)),
+                        text = s.sessionsRenameOriginalLabel(cleanDisplayTitle(targetSession.title, targetSession.id, language)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

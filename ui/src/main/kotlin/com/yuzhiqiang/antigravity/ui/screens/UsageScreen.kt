@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.usage.CustomDateRange
 import com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange
+import com.yuzhiqiang.antigravity.ui.i18n.LocalAppLanguage
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.PageHeader
 import com.yuzhiqiang.antigravity.ui.components.StudioGlassSurface
@@ -44,6 +45,7 @@ fun UsageScreen(
     modifier: Modifier = Modifier
 ) {
     val s = strings()
+    val language = LocalAppLanguage.current
     val stats by viewModel.usageStats.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val isInitialLoading by viewModel.isInitialLoading.collectAsState()
@@ -55,13 +57,13 @@ fun UsageScreen(
 
     val isCustomRange = currentTimeRange == UsageTimeRange.CUSTOM
     val activeCustomRange = customDateRange?.takeIf { isCustomRange && it.startDate.isNotBlank() }
-    val customDateLabel = remember(activeCustomRange, s) {
+    val customDateLabel = remember(activeCustomRange, s, language) {
         if (activeCustomRange != null) {
-            val startFmt = UsageNumberFormatter.formatShortDate(activeCustomRange.startDate)
+            val startFmt = UsageNumberFormatter.formatShortDate(activeCustomRange.startDate, language)
             val endFmt = if (activeCustomRange.followNow || activeCustomRange.endDate.isBlank()) {
                 s.usagePresetToday
             } else {
-                UsageNumberFormatter.formatShortDate(activeCustomRange.endDate)
+                UsageNumberFormatter.formatShortDate(activeCustomRange.endDate, language)
             }
             "$startFmt~$endFmt"
         } else {

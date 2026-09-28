@@ -24,7 +24,7 @@ class DefaultModelService(
 ) : ModelService {
     override val config = configStore.configState
     private val configWriteMutex = Mutex()
-    private val s get() = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
+    private val s get() = com.yuzhiqiang.antigravity.i18n.AppLanguage.fromCode(configStore.currentConfig.language).strings
 
     override suspend fun fetchOfficialModels() = fetchCatalog(
         activeAccount() ?: accounts.value.firstOrNull(),

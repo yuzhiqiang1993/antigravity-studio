@@ -73,7 +73,7 @@ fun formatBytes(bytes: Long): String {
 fun cleanDisplayTitle(
     rawTitle: String,
     sessionId: String,
-    language: com.yuzhiqiang.antigravity.i18n.AppLanguage = com.yuzhiqiang.antigravity.i18n.I18nManager.currentLanguage
+    language: com.yuzhiqiang.antigravity.i18n.AppLanguage = com.yuzhiqiang.antigravity.i18n.AppLanguage.ZH_CN
 ): String {
     val cleaned = SessionTitleRules.cleanRawPrompt(rawTitle)
     val formatted = SessionTitleRules.formatCleanTitle(

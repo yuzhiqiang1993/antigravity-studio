@@ -49,7 +49,7 @@ class SessionPresentationContractTest {
         withPage { service, page, _ ->
             for (language in listOf(AppLanguage.EN_US, AppLanguage.ZH_CN)) {
                 I18nManager.currentLanguage = language
-                page.onIntent(SessionIntent.SuggestAiTitle("session"))
+                page.onIntent(SessionIntent.SuggestAiTitle("session", language.code))
                 val state = withTimeout(3000) {
                     page.uiState.first { it.suggestedTitles["session"] == "title-${language.code}" }
                 }

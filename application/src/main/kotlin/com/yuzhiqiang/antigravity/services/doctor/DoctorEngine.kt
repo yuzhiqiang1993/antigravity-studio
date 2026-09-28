@@ -20,8 +20,9 @@ class DoctorEngine(
     private val networkPort: DoctorNetworkPort
 ) : DoctorService {
     override suspend fun diagnose(): DoctorReport = withContext(Dispatchers.IO) {
-        val s = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
         val config = configStore.currentConfig
+        val language = com.yuzhiqiang.antigravity.i18n.AppLanguage.fromCode(config.language)
+        val s = language.strings
         val isProxyRunning = proxyPort.isRunning.value
         val actualPort = if (isProxyRunning) proxyPort.actualPort.value else config.proxyPort
 

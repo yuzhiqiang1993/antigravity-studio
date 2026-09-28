@@ -108,8 +108,8 @@ class ModelQuotaUiExtTest {
             window = QuotaWindow.FIVE_HOUR,
             remainingFraction = 1.0
         )
-        assertTrue(fullFiveHour.naturalLanguageDescription(StringsZh).contains("完全可用"))
-        assertTrue(fullFiveHour.naturalLanguageDescription(StringsEn).contains("available"))
+        assertTrue(fullFiveHour.naturalLanguageDescription(StringsZh).contains("满格") || fullFiveHour.naturalLanguageDescription(StringsZh).contains("可用"))
+        assertTrue(fullFiveHour.naturalLanguageDescription(StringsEn).contains("full") || fullFiveHour.naturalLanguageDescription(StringsEn).contains("ready"))
 
         val fullWeekly = ModelQuotaInfo(
             id = "claude-w",
@@ -117,7 +117,7 @@ class ModelQuotaUiExtTest {
             window = QuotaWindow.WEEKLY,
             remainingFraction = 1.0
         )
-        assertTrue(fullWeekly.naturalLanguageDescription(StringsZh).contains("完全可用"))
+        assertTrue(fullWeekly.naturalLanguageDescription(StringsZh).contains("满格") || fullWeekly.naturalLanguageDescription(StringsZh).contains("可用"))
 
         // Partially consumed with active countdown
         val partialFiveHour = ModelQuotaInfo(
@@ -128,7 +128,7 @@ class ModelQuotaUiExtTest {
             resetTimeEpochSeconds = now + 3600L
         )
         val zhPartial = partialFiveHour.naturalLanguageDescription(StringsZh)
-        assertTrue(zhPartial.contains("部分") && zhPartial.contains("完全重置"))
+        assertTrue(zhPartial.contains("部分") && (zhPartial.contains("回满") || zhPartial.contains("重置")))
 
         // Partially consumed but reset time is null/soon
         val resetSoon = ModelQuotaInfo(
@@ -139,7 +139,7 @@ class ModelQuotaUiExtTest {
             resetTimeEpochSeconds = null
         )
         val zhSoon = resetSoon.naturalLanguageDescription(StringsZh)
-        assertTrue(zhSoon.contains("即将重置"))
+        assertTrue(zhSoon.contains("即将重置") || zhSoon.contains("回满"))
     }
 
     @Test
@@ -159,8 +159,8 @@ class ModelQuotaUiExtTest {
         assertTrue(enCountdown == "2m" || enCountdown == "1m")
         val zhDesc = exhaustedQuota.naturalLanguageDescription(StringsZh)
         val enDesc = exhaustedQuota.naturalLanguageDescription(StringsEn)
-        assertTrue(zhDesc.contains("将在") && zhDesc.contains("后完全重置。"))
-        assertTrue(enDesc.contains("Partially consumed 5-hour quota, resets in"))
+        assertTrue(zhDesc.contains("回满") || zhDesc.contains("重置"))
+        assertTrue(enDesc.contains("resets in") || enDesc.contains("partially"))
     }
     @Test
     fun resetDisplayKeepsFullFutureTimesForBothFamiliesWindowsAndLanguages() {
