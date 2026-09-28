@@ -411,6 +411,62 @@ object ExtensionHostManager {
     )
 
     /**
+     * 获取 VS Code 编辑器候选路径列表。
+     */
+    fun getCandidateInstallations(customInstallation: String? = null): List<File> {
+        val customFile = customInstallation?.trim()?.takeIf { it.isNotEmpty() }?.let(::File)
+        val customRoot = if (customFile?.isFile == true) customFile.parentFile else customFile
+
+        return when {
+            isMac -> buildList {
+                customFile?.let(::add)
+                customRoot?.let { add(File(it, "Visual Studio Code.app")) }
+                add(File("/Applications/Visual Studio Code.app"))
+                add(File(userHome, "Applications/Visual Studio Code.app"))
+                add(File("/Applications/Visual Studio Code - Insiders.app"))
+                add(File(userHome, "Applications/Visual Studio Code - Insiders.app"))
+                add(File("/Applications/VSCodium.app"))
+                add(File(userHome, "Applications/VSCodium.app"))
+            }.distinct()
+
+            isWindows -> {
+                val localAppData = System.getenv("LOCALAPPDATA") ?: "$userHome/AppData/Local"
+                val programFiles = System.getenv("ProgramFiles") ?: "C:\\Program Files"
+                val programFilesX86 = System.getenv("ProgramFiles(x86)")
+                buildList {
+                    customFile?.let(::add)
+                    customRoot?.let {
+                        add(File(it, "Code.exe"))
+                        add(File(it, "Code - Insiders.exe"))
+                        add(File(it, "VSCodium.exe"))
+                    }
+                    add(File(localAppData, "Programs/Microsoft VS Code/Code.exe"))
+                    add(File(programFiles, "Microsoft VS Code/Code.exe"))
+                    programFilesX86?.let { add(File(it, "Microsoft VS Code/Code.exe")) }
+                    add(File(localAppData, "Programs/Microsoft VS Code Insiders/Code - Insiders.exe"))
+                    add(File(programFiles, "Microsoft VS Code Insiders/Code - Insiders.exe"))
+                    programFilesX86?.let { add(File(it, "Microsoft VS Code Insiders/Code - Insiders.exe")) }
+                    add(File(localAppData, "Programs/VSCodium/VSCodium.exe"))
+                    add(File(programFiles, "VSCodium/VSCodium.exe"))
+                    programFilesX86?.let { add(File(it, "VSCodium/VSCodium.exe")) }
+                }.distinct()
+            }
+
+            else -> buildList {
+                customFile?.let(::add)
+                customRoot?.let {
+                    add(File(it, "code"))
+                    add(File(it, "bin/code"))
+                }
+                add(File("/usr/bin/code"))
+                add(File("/usr/share/code/code"))
+                add(File("/snap/bin/code"))
+                add(File("/usr/bin/codium"))
+            }.distinct()
+        }
+    }
+
+    /**
      * 探测系统是否安装了 VS Code 编辑器。
      */
     fun isVsCodeInstalled(customInstallation: String? = null): Boolean = findInstalledVsCodeApp(customInstallation) != null
@@ -421,42 +477,28 @@ object ExtensionHostManager {
     fun findInstalledVsCodeApp(customInstallation: String? = null): File? {
         if (!customInstallation.isNullOrBlank()) {
             val file = File(customInstallation.trim())
-            if (file.exists()) return file
+            if (!file.exists()) return null
+            if (file.isFile) return file
+            if (file.isDirectory) {
+                if (file.name.endsWith(".app")) return file
+                val candidate = listOf(
+                    File(file, "Code.exe"),
+                    File(file, "Code - Insiders.exe"),
+                    File(file, "VSCodium.exe"),
+                    File(file, "Visual Studio Code.app"),
+                    File(file, "Visual Studio Code - Insiders.app"),
+                    File(file, "VSCodium.app"),
+                    File(file, "code"),
+                    File(file, "bin/code"),
+                    File(file, "bin/code.cmd"),
+                    File(file, "codium")
+                ).firstOrNull { it.exists() }
+                if (candidate != null) return candidate
+            }
+            return null
         }
-        return when {
-            isMac -> {
-                listOf(
-                    File("/Applications/Visual Studio Code.app"),
-                    File(userHome, "Applications/Visual Studio Code.app"),
-                    File("/Applications/Visual Studio Code - Insiders.app"),
-                    File(userHome, "Applications/Visual Studio Code - Insiders.app"),
-                    File("/Applications/VSCodium.app"),
-                    File(userHome, "Applications/VSCodium.app")
-                ).firstOrNull { it.isDirectory }
-            }
-            isWindows -> {
-                val localAppData = System.getenv("LOCALAPPDATA") ?: "$userHome/AppData/Local"
-                val programFiles = System.getenv("ProgramFiles") ?: "C:\\Program Files"
-                val programFilesX86 = System.getenv("ProgramFiles(x86)")
-                listOfNotNull(
-                    File(localAppData, "Programs/Microsoft VS Code/Code.exe"),
-                    File(programFiles, "Microsoft VS Code/Code.exe"),
-                    programFilesX86?.let { File(it, "Microsoft VS Code/Code.exe") },
-                    File(localAppData, "Programs/Microsoft VS Code Insiders/Code - Insiders.exe"),
-                    File(programFiles, "Microsoft VS Code Insiders/Code - Insiders.exe"),
-                    programFilesX86?.let { File(it, "Microsoft VS Code Insiders/Code - Insiders.exe") },
-                    File(localAppData, "Programs/VSCodium/VSCodium.exe"),
-                    File(programFiles, "VSCodium/VSCodium.exe"),
-                    programFilesX86?.let { File(it, "VSCodium/VSCodium.exe") }
-                ).firstOrNull { it.isFile }
-            }
-            else -> {
-                listOf(
-                    File("/usr/bin/code"),
-                    File("/usr/share/code/code"),
-                    File("/snap/bin/code")
-                ).firstOrNull { it.isFile && it.canExecute() }
-            }
+        return getCandidateInstallations().firstOrNull { candidate ->
+            candidate.exists()
         }
     }
 
@@ -508,7 +550,7 @@ object ExtensionHostManager {
      * 若当前处于代理接入状态，以 CLOUD_CODE_URL 注入代理端点，确保 AI 请求走代理且 OAuth 认证完全不受干扰。
      */
     fun launchVsCode(customInstallation: String? = null, proxyPort: Int? = null): Boolean {
-        val app = findInstalledVsCodeApp(customInstallation)
+        val app = findInstalledVsCodeApp(customInstallation) ?: return false
         val configured = HostOwnershipStore.configuredExtensionEndpoint()
         // 只有在已持久化配置代理接入意图时，才允许注入有效代理端点；官方模式下严禁注入代理
         val effectivePort = if (configured != null) {
@@ -519,7 +561,7 @@ object ExtensionHostManager {
 
         return when {
             isMac -> {
-                val target = app?.absolutePath ?: "Visual Studio Code"
+                val target = app.absolutePath
                 val cmd = if (endpoint != null) {
                     arrayOf("/usr/bin/open", "--env", "CLOUD_CODE_URL=$endpoint", "-a", target)
                 } else {
@@ -531,7 +573,7 @@ object ExtensionHostManager {
                 }.getOrDefault(false)
             }
             isWindows -> {
-                val exePath = app?.absolutePath ?: "code"
+                val exePath = app.absolutePath
                 ProcessCommand.launchProcess(
                     command = listOf("cmd.exe", "/c", "start", "", exePath),
                     environment = mapOf("CLOUD_CODE_URL" to endpoint),
@@ -539,7 +581,7 @@ object ExtensionHostManager {
                 )
             }
             else -> {
-                val binPath = app?.absolutePath ?: "code"
+                val binPath = app.absolutePath
                 ProcessCommand.launchProcess(
                     command = listOf(binPath),
                     environment = mapOf("CLOUD_CODE_URL" to endpoint),

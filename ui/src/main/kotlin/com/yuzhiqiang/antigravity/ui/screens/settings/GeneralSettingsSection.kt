@@ -290,15 +290,17 @@ fun GeneralSettingsSection(
                             listOf(
                                 Triple("ide", "IDE", config.customHostPaths["ide"]),
                                 Triple("app", "App", config.customHostPaths["app"]),
+                                Triple("extension", "VS Code", config.customHostPaths["extension"]),
                                 Triple("cli", "CLI", config.customHostPaths["cli"])
                             ).forEach { (key, title, customPath) ->
                                 val hasCustom = !customPath.isNullOrBlank()
                                 val bg = if (hasCustom) MaterialTheme.colorScheme.surface else Color.Transparent
                                 val text = if (hasCustom) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 val border = if (hasCustom) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)) else null
+                                val dialogTitle = if (key == "extension") "Visual Studio Code" else "Antigravity $title"
 
                                 androidx.compose.material3.Surface(
-                                    onClick = { onConfigureHostPath(key, "Antigravity $title") },
+                                    onClick = { onConfigureHostPath(key, dialogTitle) },
                                     shape = RoundedCornerShape(6.dp),
                                     color = bg,
                                     border = border,

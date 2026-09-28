@@ -79,6 +79,7 @@ class HostProcessOperations : HostOperations {
             "ide" -> IdeHostManager.getCandidateInstallations()
             "app" -> AppHostManager.getCandidateInstallations()
             "cli" -> CliHostManager.getCandidateInstallations()
+            "extension" -> ExtensionHostManager.getCandidateInstallations()
             else -> emptyList()
         }
         return files.map { it.absolutePath }.distinct()

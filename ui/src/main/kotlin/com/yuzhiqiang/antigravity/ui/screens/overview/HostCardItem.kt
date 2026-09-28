@@ -554,25 +554,42 @@ fun HostCardItem(
                 }
             }
 
-            // 自定义路径小提示（若有）
+            // 自定义路径小提示（若有，点击可直接打开修改）
             if (!data.customPath.isNullOrBlank()) {
+                val pathInteractionSource = remember { MutableInteractionSource() }
+                val isPathHovered by pathInteractionSource.collectIsHoveredAsState()
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .then(
+                            if (data.onConfigurePath != null) {
+                                Modifier
+                                    .hoverable(pathInteractionSource)
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .clickable(
+                                        interactionSource = pathInteractionSource,
+                                        indication = null
+                                    ) { data.onConfigurePath.invoke() }
+                            } else Modifier
+                        )
                 ) {
                     Icon(
                         Icons.Outlined.Folder,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (isPathHovered && data.onConfigurePath != null) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(13.dp)
                     )
                     Text(
                         text = data.customPath,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = if (isPathHovered && data.onConfigurePath != null) FontWeight.SemiBold else FontWeight.Normal
                         ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (isPathHovered && data.onConfigurePath != null) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

@@ -268,9 +268,11 @@ fun CustomHostPathDialog(
                                     Box(contentAlignment = Alignment.CenterStart) {
                                         if (pathInput.isEmpty()) {
                                             val isWin = System.getProperty("os.name", "").lowercase().contains("win")
+                                            val isMac = System.getProperty("os.name", "").lowercase().contains("mac")
                                             val example = when (hostKey) {
                                                 "ide" -> if (isWin) "C:\\Program Files\\Antigravity IDE" else "/Applications/Antigravity IDE.app"
                                                 "app" -> if (isWin) "C:\\Program Files\\Antigravity" else "/Applications/Antigravity.app"
+                                                "extension" -> if (isWin) "C:\\Program Files\\Microsoft VS Code\\Code.exe" else if (isMac) "/Applications/Visual Studio Code.app" else "/usr/bin/code"
                                                 else -> if (isWin) "C:\\Users\\user\\.cargo\\bin\\agy.exe" else "/usr/local/bin/agy"
                                             }
                                             Text(

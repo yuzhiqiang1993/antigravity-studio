@@ -207,4 +207,30 @@ class ExtensionHostManagerTest {
             assertFalse(matched, "VS Code process patterns must not match unrelated process: $path")
         }
     }
+
+    @Test
+    fun testCandidateInstallationsDiscovery() {
+        val manager = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager
+        val candidates = manager.getCandidateInstallations()
+        assertTrue(candidates.isNotEmpty())
+    }
+
+    @Test
+    fun testFindInstalledVsCodeAppWithCustomDirectory() {
+        val manager = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager
+        val portableDir = File(tempDir, "VSCode-portable").apply { mkdirs() }
+        val codeExe = File(portableDir, "Code.exe").apply { writeText("mock executable") }
+
+        val found = manager.findInstalledVsCodeApp(portableDir.absolutePath)
+        assertEquals(codeExe.absolutePath, found?.absolutePath)
+    }
+
+    @Test
+    fun testLaunchVsCodeFailsSafelyWhenExecutableNotFound() {
+        val manager = com.yuzhiqiang.antigravity.host.extension.ExtensionHostManager
+        val nonExistentPath = File(tempDir, "non_existent_path/Code.exe").absolutePath
+        val launched = manager.launchVsCode(customInstallation = nonExistentPath)
+        // 核心安全断言：未找到指定可执行文件时严禁拉起全局 PATH 中的 code (如 Qoder)，必须安全返回 false
+        assertFalse(launched)
+    }
 }
