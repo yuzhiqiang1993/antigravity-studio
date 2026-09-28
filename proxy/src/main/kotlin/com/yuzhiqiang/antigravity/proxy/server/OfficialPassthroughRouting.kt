@@ -8,6 +8,9 @@ import java.net.URI
 internal object OfficialPassthroughRouting {
     private data class CachedBaseEndpoint(
         val raw: String,
+        val normalizedBase: String,
+        val isLoopback: Boolean,
+        val port: Int,
         val validationError: String?
     )
 
@@ -30,7 +33,13 @@ internal object OfficialPassthroughRouting {
             parsed.scheme.equals("http", ignoreCase = true) && !isLoopback -> "非回环官方 Cloud Code 地址必须使用 HTTPS"
             else -> null
         }
-        CachedBaseEndpoint(endpoint, error)
+        CachedBaseEndpoint(
+            raw = endpoint,
+            normalizedBase = endpoint.trimEnd('/'),
+            isLoopback = isLoopback,
+            port = parsed?.port ?: -1,
+            validationError = error
+        )
     }
 
     fun officialUrl(
@@ -42,13 +51,13 @@ internal object OfficialPassthroughRouting {
         if (base.validationError != null) {
             return Result.failure(IllegalArgumentException(base.validationError))
         }
-        if (isLocalProxyEndpoint(base.raw, actualPortProvider)) {
+        if (base.isLoopback && (base.port == -1 || base.port == actualPortProvider())) {
             return Result.failure(
                 IllegalStateException("Official Cloud Code endpoint points to the local proxy; refusing recursive passthrough")
             )
         }
         val suffix = if (query.isBlank()) path else "$path?$query"
-        return Result.success(base.raw.trimEnd('/') + suffix)
+        return Result.success(base.normalizedBase + suffix)
     }
 
     fun rewriteOfficialUrls(
@@ -56,6 +65,9 @@ internal object OfficialPassthroughRouting {
         call: ApplicationCall,
         actualPortProvider: () -> Int
     ): String {
+        if (!body.contains("cloudcode-pa.googleapis.com")) {
+            return body
+        }
         val scheme = call.request.headers["X-Forwarded-Proto"] ?: "http"
         val hostHeader = call.request.headers[HttpHeaders.Host]
         val proxyTarget = if (!hostHeader.isNullOrBlank()) {
@@ -74,16 +86,5 @@ internal object OfficialPassthroughRouting {
                 contentType.contentSubtype.lowercase() in setOf(
             "json", "javascript", "xml", "x-www-form-urlencoded", "grpc+json"
         )
-    }
-
-    private fun isLocalProxyEndpoint(endpoint: String, actualPortProvider: () -> Int): Boolean {
-        return try {
-            val uri = URI(endpoint)
-            val host = uri.host?.lowercase()
-            val localHost = host == "127.0.0.1" || host == "localhost" || host == "::1"
-            localHost && (uri.port == -1 || uri.port == actualPortProvider())
-        } catch (_: Exception) {
-            false
-        }
     }
 }

@@ -38,4 +38,60 @@ class OfficialPassthroughRequestSupportTest {
         assertEquals("<redacted>", value("Anthropic-Api-Key"))
         assertEquals("trace-1, trace-2", value("X-Trace-Id"))
     }
+
+    @Test
+    fun containsAsciiBytesAndSinglePassSanitizeTriggerScannerWorkAccurately() {
+        val cleanPayload = """{"model":"models/gemini-2.5-pro","contents":[{"role":"user","parts":[{"text":"hello world"}]}]}""".encodeToByteArray()
+        kotlin.test.assertFalse(OfficialPassthroughRequestSupport.containsAnySanitizeTriggerBytes(cleanPayload))
+        kotlin.test.assertSame(cleanPayload, OfficialPassthroughRequestSupport.sanitizeOfficialRequestBody(cleanPayload, forceSanitize = false))
+
+        val triggers = listOf(
+            """{"parts":[{"thought":true,"text":"thinking"}]}""",
+            """{"parts":[{"text":"[Studio] 正在等待模型响应"}]}""",
+            """{"parts":[{"functionCall":{"name":"bash"}}]}""",
+            """{"parts":[{"function_call":{"name":"bash"}}]}""",
+            """{"parts":[{"functionResponse":{"name":"bash"}}]}""",
+            """{"parts":[{"function_response":{"name":"bash"}}]}"""
+        )
+        for (json in triggers) {
+            val bytes = json.encodeToByteArray()
+            kotlin.test.assertTrue(
+                OfficialPassthroughRequestSupport.containsAnySanitizeTriggerBytes(bytes),
+                "Expected trigger detection for: $json"
+            )
+        }
+
+        // 验证首尾双锚点短路不会因首尾相同而误判中间不同字节
+        val nearMiss = """{"parts":[{"t_______":true,"f___________":1,"[S_____]":2}]}""".encodeToByteArray()
+        kotlin.test.assertFalse(OfficialPassthroughRequestSupport.containsAnySanitizeTriggerBytes(nearMiss))
+    }
+
+    @Test
+    fun debugBodyTruncatesLargePayloadsWithoutFullDecoding() {
+        val largeBytes = ByteArray(128 * 1024) { 'a'.code.toByte() }
+        kotlin.test.assertEquals(null, OfficialPassthroughRequestSupport.debugBody(largeBytes, isDebug = false))
+
+        val truncated = OfficialPassthroughRequestSupport.debugBody(largeBytes, isDebug = true)!!
+        kotlin.test.assertTrue(truncated.contains("Truncated: 65536 bytes omitted for performance"))
+        kotlin.test.assertTrue(truncated.length < OfficialPassthroughRequestSupport.MAX_DEBUG_BODY_BYTES + 128)
+    }
+
+    @Test
+    fun sseByteObserverAndSinglePassAstInspectorExtractObservationsAccurately() {
+        val events = mutableListOf<OfficialSseObservation>()
+        val observer = OfficialSseByteObserver()
+        val rawSse = """data: {"response":{"modelVersion":"gemini-2.5-pro","candidates":[{"content":{"parts":[{"text":"Hello "},{"functionCall":{"name":"run_command","args":{"cmd":"ls"}}}]}}],"usageMetadata":{"promptTokenCount":100,"cachedContentTokenCount":20,"candidatesTokenCount":30,"totalTokenCount":130}}}""" + "\n\n"
+        observer.accept(rawSse.encodeToByteArray(), deliveredAt = 42L, deliveryId = 1L) { obs, _, _ ->
+            events.add(obs)
+        }
+        assertEquals(1, events.size)
+        val obs = events.first()
+        assertEquals("gemini-2.5-pro", obs.responseModelId)
+        assertEquals("run_command", obs.toolCallName)
+        kotlin.test.assertTrue(obs.hasMeaningfulContent)
+        kotlin.test.assertFalse(obs.hasUnsupportedContent)
+        assertEquals(80L, obs.usage?.inputTokens)
+        assertEquals(20L, obs.usage?.cacheReadTokens)
+        assertEquals(30L, obs.usage?.outputTokens)
+    }
 }

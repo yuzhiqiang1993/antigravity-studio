@@ -90,7 +90,7 @@ internal object OfficialPassthroughUsage {
                 val (eventEndIndex, delimiterLength) = boundary
                 val rawEvent = buffer.substring(0, eventEndIndex)
                 buffer.delete(0, eventEndIndex + delimiterLength)
-                val observation = processRawSseEvent(rawEvent)
+                val observation = processSingleSseEvent(rawEvent)
                 onEvent(observation)
                 observation.usage?.let { foundUsage = it }
                 observation.responseModelId?.let { responseModelId = it }
@@ -100,7 +100,7 @@ internal object OfficialPassthroughUsage {
             } else if (isFinal && buffer.isNotEmpty()) {
                 val rawEvent = buffer.toString()
                 buffer.clear()
-                val observation = processRawSseEvent(rawEvent)
+                val observation = processSingleSseEvent(rawEvent)
                 onEvent(observation)
                 observation.usage?.let { foundUsage = it }
                 observation.responseModelId?.let { responseModelId = it }
@@ -131,7 +131,7 @@ internal object OfficialPassthroughUsage {
         }
     }
 
-    private fun processRawSseEvent(rawEvent: String): OfficialSseObservation {
+    internal fun processSingleSseEvent(rawEvent: String): OfficialSseObservation {
         val trimmed = rawEvent.trim()
         if (trimmed.isEmpty() || trimmed == "data: [DONE]" || trimmed == "[DONE]") return OfficialSseObservation()
 
@@ -164,20 +164,103 @@ internal object OfficialPassthroughUsage {
 
         // 非法业务帧意味着正文观测有缺口，调用方必须使速率失效。
         val jsonElement = OfficialPassthroughJson.catalog.parseToJsonElement(data)
-        val textParts = extractTextParts(jsonElement)
-        val toolCallName = if (data.contains("functionCall", ignoreCase = true) || data.contains("function_call", ignoreCase = true)) {
-            extractToolCallName(jsonElement)
-        } else {
-            null
-        }
-        val hasMeaningful = textParts.isNotEmpty() || containsMeaningfulContent(jsonElement)
+        val inspection = inspectCandidatesSinglePass(jsonElement)
         return OfficialSseObservation(
             usage = if (data.contains("usageMetadata", ignoreCase = true)) parseGeminiUsage(jsonElement) else null,
             responseModelId = if (data.contains("modelVersion", ignoreCase = true)) parseResponseModelId(jsonElement) else null,
+            hasMeaningfulContent = inspection.hasMeaningfulContent,
+            textParts = inspection.textParts,
+            hasUnsupportedContent = inspection.hasUnsupportedContent,
+            toolCallName = inspection.toolCallName
+        )
+    }
+
+    private data class CandidateInspection(
+        val textParts: List<String>,
+        val toolCallName: String?,
+        val hasMeaningfulContent: Boolean,
+        val hasUnsupportedContent: Boolean
+    )
+
+    private fun inspectCandidatesSinglePass(jsonElement: JsonElement): CandidateInspection {
+        var textParts: MutableList<String>? = null
+        var capturedToolCallName: String? = null
+        var hasMeaningful = false
+        var hasUnsupported = false
+
+        fun inspectRoot(root: JsonObject) {
+            val payload = (root["response"] as? JsonObject) ?: root
+            val candidates = payload["candidates"] as? JsonArray ?: return
+            for (i in 0 until candidates.size) {
+                val candidate = candidates[i] as? JsonObject ?: continue
+                val content = candidate["content"] as? JsonObject ?: continue
+                val parts = content["parts"] as? JsonArray ?: continue
+                for (j in 0 until parts.size) {
+                    val part = parts[j] as? JsonObject ?: continue
+                    val text = (part["text"] as? JsonPrimitive)?.contentOrNull
+                    if (!text.isNullOrEmpty()) {
+                        (textParts ?: mutableListOf<String>().also { textParts = it }).add(text)
+                        hasMeaningful = true
+                    }
+
+                    val fnCall = (part["functionCall"] as? JsonObject) ?: (part["function_call"] as? JsonObject)
+                    if (fnCall != null) {
+                        val name = (fnCall["name"] as? JsonPrimitive)?.contentOrNull
+                        val trimmedName = name?.trim()
+                        if (!trimmedName.isNullOrEmpty()) {
+                            hasMeaningful = true
+                            if (capturedToolCallName == null) {
+                                capturedToolCallName = trimmedName
+                            }
+                        }
+                        val args = fnCall["args"]?.toString()
+                        val formatted = com.yuzhiqiang.antigravity.proxy.tokenizer.StandardPerformanceTokenizer.formatToolCallText(name, args)
+                        if (formatted.isNotEmpty()) {
+                            (textParts ?: mutableListOf<String>().also { textParts = it }).add(formatted)
+                            hasMeaningful = true
+                        }
+                    }
+
+                    val codeExec = part["codeExecutionResult"] as? JsonObject
+                    if (codeExec != null) {
+                        val output = (codeExec["output"] as? JsonPrimitive)?.contentOrNull
+                        if (!output.isNullOrEmpty()) {
+                            (textParts ?: mutableListOf<String>().also { textParts = it }).add(output)
+                            hasMeaningful = true
+                        }
+                    }
+
+                    val inline = (part["inlineData"] ?: part["inline_data"]) as? JsonObject
+                    if (inline != null && (inline["data"] as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true) {
+                        hasMeaningful = true
+                        hasUnsupported = true
+                    }
+
+                    val execCode = part["executableCode"] as? JsonObject
+                    if (execCode != null && (execCode["code"] as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true) {
+                        hasMeaningful = true
+                        hasUnsupported = true
+                    }
+                }
+            }
+        }
+
+        when (jsonElement) {
+            is JsonObject -> inspectRoot(jsonElement)
+            is JsonArray -> {
+                for (k in 0 until jsonElement.size) {
+                    val obj = jsonElement[k] as? JsonObject ?: continue
+                    inspectRoot(obj)
+                }
+            }
+            else -> {}
+        }
+
+        return CandidateInspection(
+            textParts = textParts ?: emptyList(),
+            toolCallName = capturedToolCallName,
             hasMeaningfulContent = hasMeaningful,
-            textParts = textParts,
-            hasUnsupportedContent = containsUncountedContent(jsonElement),
-            toolCallName = toolCallName
+            hasUnsupportedContent = hasUnsupported
         )
     }
 

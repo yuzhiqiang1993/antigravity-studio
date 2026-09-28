@@ -21,8 +21,21 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 internal object OfficialPassthroughRequestSupport {
+    const val MAX_DEBUG_BODY_BYTES = 64 * 1024 // 64 KiB 字节解码上限，避免开启 Debug 模式时对 10MB+ 大报文全量 UTF-8 解码
+    private const val MAX_DEBUG_BODY_CHARS = 16_000
+
     fun debugBody(rawBody: ByteArray, isDebug: Boolean): String? {
-        return if (isDebug && rawBody.isNotEmpty()) rawBody.decodeToString() else null
+        if (!isDebug || rawBody.isEmpty()) return null
+        if (rawBody.size <= MAX_DEBUG_BODY_BYTES) return rawBody.decodeToString()
+        val prefix = rawBody.decodeToString(0, MAX_DEBUG_BODY_BYTES)
+        return "$prefix\n\n... [Truncated: ${rawBody.size - MAX_DEBUG_BODY_BYTES} bytes omitted for performance]"
+    }
+
+    fun debugBody(rawBody: String?, isDebug: Boolean): String? {
+        if (!isDebug || rawBody.isNullOrEmpty()) return null
+        if (rawBody.length <= MAX_DEBUG_BODY_CHARS) return rawBody
+        return rawBody.substring(0, MAX_DEBUG_BODY_CHARS) +
+                "\n\n... [Truncated: ${rawBody.length - MAX_DEBUG_BODY_CHARS} chars omitted for performance]"
     }
 
     fun applyRequest(
@@ -83,13 +96,16 @@ internal object OfficialPassthroughRequestSupport {
     private val FUNCTION_RESPONSE_UNDERSCORE_BYTES = "\"function_response\"".toByteArray(Charsets.US_ASCII)
 
     internal fun containsAsciiBytes(source: ByteArray, target: ByteArray): Boolean {
+        if (target.isEmpty()) return true
         if (source.size < target.size) return false
         val maxIndex = source.size - target.size
         val first = target[0]
+        val lastOffset = target.size - 1
+        val last = target[lastOffset]
         for (i in 0..maxIndex) {
-            if (source[i] == first) {
+            if (source[i] == first && source[i + lastOffset] == last) {
                 var match = true
-                for (j in 1 until target.size) {
+                for (j in 1 until lastOffset) {
                     if (source[i + j] != target[j]) {
                         match = false
                         break
@@ -101,19 +117,55 @@ internal object OfficialPassthroughRequestSupport {
         return false
     }
 
+    internal fun containsAnySanitizeTriggerBytes(source: ByteArray): Boolean {
+        val len = source.size
+        if (len < STUDIO_WAIT_BYTES.size) return false
+        val quoteByte = '"'.code.toByte()
+        val bracketByte = '['.code.toByte()
+        val tByte = 't'.code.toByte()
+        val fByte = 'f'.code.toByte()
+        val sByte = 'S'.code.toByte()
+        val limit = len - STUDIO_WAIT_BYTES.size
+        var i = 0
+        while (i <= limit) {
+            val b = source[i]
+            if (b == quoteByte) {
+                val next = source[i + 1]
+                if (next == tByte) {
+                    if (matchesAt(source, i, THOUGHT_BYTES)) return true
+                } else if (next == fByte) {
+                    if (matchesAt(source, i, FUNCTION_CALL_BYTES) ||
+                        matchesAt(source, i, FUNCTION_CALL_UNDERSCORE_BYTES) ||
+                        matchesAt(source, i, FUNCTION_RESPONSE_BYTES) ||
+                        matchesAt(source, i, FUNCTION_RESPONSE_UNDERSCORE_BYTES)
+                    ) {
+                        return true
+                    }
+                }
+            } else if (b == bracketByte && source[i + 1] == sByte) {
+                if (matchesAt(source, i, STUDIO_WAIT_BYTES)) return true
+            }
+            i++
+        }
+        return false
+    }
+
+    private fun matchesAt(source: ByteArray, offset: Int, target: ByteArray): Boolean {
+        if (offset + target.size > source.size) return false
+        val lastIdx = target.size - 1
+        if (source[offset + lastIdx] != target[lastIdx]) return false
+        for (j in 2 until lastIdx) {
+            if (source[offset + j] != target[j]) return false
+        }
+        return true
+    }
+
     internal fun forceSanitizeOfficialRequestBody(rawBody: ByteArray): ByteArray =
         sanitizeOfficialRequestBody(rawBody, forceSanitize = true)
 
     internal fun sanitizeOfficialRequestBody(rawBody: ByteArray, forceSanitize: Boolean = false): ByteArray {
         if (rawBody.isEmpty()) return rawBody
-        if (!forceSanitize &&
-            !containsAsciiBytes(rawBody, THOUGHT_BYTES) &&
-            !containsAsciiBytes(rawBody, STUDIO_WAIT_BYTES) &&
-            !containsAsciiBytes(rawBody, FUNCTION_CALL_BYTES) &&
-            !containsAsciiBytes(rawBody, FUNCTION_CALL_UNDERSCORE_BYTES) &&
-            !containsAsciiBytes(rawBody, FUNCTION_RESPONSE_BYTES) &&
-            !containsAsciiBytes(rawBody, FUNCTION_RESPONSE_UNDERSCORE_BYTES)
-        ) {
+        if (!forceSanitize && !containsAnySanitizeTriggerBytes(rawBody)) {
             return rawBody
         }
         val text = rawBody.decodeToString()

@@ -99,10 +99,62 @@ class LocalProxyServerTest {
         // 4. 嵌套工具参数中的 model 字段不应误判为根模型
         val nestedParamJson = """{"contents": [{"parts": [{"functionCall": {"name": "query", "args": {"model": "nested-gemini"}}}]}], "model": "custom-byok-model"}"""
         assertEquals("custom-byok-model", LocalProxyServer.fastSniffModelId(nestedParamJson))
+        assertEquals("custom-byok-model", LocalProxyServer.fastSniffModelId(nestedParamJson.encodeToByteArray()))
 
         // 5. 纯嵌套参数无根模型时，快速嗅探安全降级返回 null
         val pureNestedParamJson = """{"contents": [{"parts": [{"functionCall": {"name": "query", "args": {"model": "nested-gemini"}}}]}]}"""
         assertEquals(null, LocalProxyServer.fastSniffModelId(pureNestedParamJson))
+        assertEquals(null, LocalProxyServer.fastSniffModelId(pureNestedParamJson.encodeToByteArray()))
+
+        // 6. 大报文中间深水区命中（SystemPrompt/Tools 超过 64KB，model 位于 80KB 处，后跟 100KB 对话内容）
+        val deepHeadPadding = "s".repeat(80 * 1024)
+        val deepTailPadding = "c".repeat(100 * 1024)
+        val deepMiddleJson = """{"systemInstruction": {"parts": [{"text": "$deepHeadPadding"}]}, "model": "models/claude-sonnet-4-5", "contents": [{"parts": [{"text": "$deepTailPadding"}]}]}"""
+        assertEquals("claude-sonnet-4-5", LocalProxyServer.fastSniffModelId(deepMiddleJson.encodeToByteArray()))
+        assertEquals("claude-sonnet-4-5", LocalProxyServer.fastSniffModelId(deepMiddleJson))
+
+        // 7. Cloud Code /v1internal request 顶层信封结构支持
+        val envelopeJson = """{"project": "proj-1", "request": {"systemInstruction": {"parts": [{"text": "$largePadding"}]}, "model": "models/gemini-2.5-pro", "contents": []}}"""
+        assertEquals("gemini-2.5-pro", LocalProxyServer.fastSniffModelId(envelopeJson.encodeToByteArray()))
+        assertEquals("gemini-2.5-pro", LocalProxyServer.fastSniffModelId(envelopeJson))
+    }
+
+    @Test
+    fun readChannelToBytesPreallocatesLargePayloadAndEnforcesLimits() = runBlocking {
+        // 1. 2 MiB 大报文带合法 Content-Length 精确读取
+        val twoMbPayload = ByteArray(2 * 1024 * 1024) { (it % 251).toByte() }
+        val exactRead = ProxyRouteRegistry.readChannelToBytes(
+            io.ktor.utils.io.ByteReadChannel(twoMbPayload),
+            twoMbPayload.size.toLong()
+        )
+        assertEquals(twoMbPayload.size, exactRead.size)
+        assertTrue(twoMbPayload.contentEquals(exactRead))
+
+        // 2. Chunked 模式（contentLength = null）读取多块报文
+        val chunkedRead = ProxyRouteRegistry.readChannelToBytes(
+            io.ktor.utils.io.ByteReadChannel(twoMbPayload),
+            null
+        )
+        assertTrue(twoMbPayload.contentEquals(chunkedRead))
+
+        // 3. Content-Length = 0 快速返回空数组
+        val emptyRead = ProxyRouteRegistry.readChannelToBytes(
+            io.ktor.utils.io.ByteReadChannel(ByteArray(0)),
+            0L
+        )
+        assertEquals(0, emptyRead.size)
+
+        // 4. 超过 32 MiB 立即抛出 PayloadTooLargeException
+        var tooLargeThrown = false
+        try {
+            ProxyRouteRegistry.readChannelToBytes(
+                io.ktor.utils.io.ByteReadChannel(ByteArray(0)),
+                LocalProxyServer.MAX_REQUEST_BODY_BYTES + 1L
+            )
+        } catch (_: PayloadTooLargeException) {
+            tooLargeThrown = true
+        }
+        assertTrue(tooLargeThrown)
     }
 
     @Test

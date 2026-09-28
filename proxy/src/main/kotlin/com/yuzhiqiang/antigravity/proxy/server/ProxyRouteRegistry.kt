@@ -17,6 +17,7 @@ import io.ktor.server.application.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -193,7 +194,6 @@ class ProxyRouteRegistry(
         timing: RequestTiming
     ) {
         val path = normalizeProxyPath(call.request.path())
-        val clientSource = ClientSourceDetector.detect(call)
         val config = configRepository.currentConfig
         val isDebug = config.isDebugMode
         val reqHeaders = if (isDebug) extractRequestHeaders(call) else null
@@ -209,25 +209,13 @@ class ProxyRouteRegistry(
                 timing = timing,
                 status = status.value,
                 message = message,
-                clientSource = clientSource,
                 requestHeaders = reqHeaders,
                 responseBody = if (isDebug) message else null
             )
             return
         }
         val pathModelId = extractPathModelId(path)
-        val sniffedModelId = if (rawBytes.size > 4096) {
-            val head = rawBytes.decodeToString(0, 4096)
-            val headId = fastSniffModelId(head)
-            if (headId != null) {
-                headId
-            } else {
-                val tail = rawBytes.decodeToString(rawBytes.size - 4096, rawBytes.size)
-                fastSniffModelId(tail)
-            }
-        } else {
-            fastSniffModelId(rawBytes.decodeToString())
-        }
+        val sniffedModelId = fastSniffModelId(rawBytes)
         val initialModelId = sniffedModelId ?: pathModelId
 
         // Fast-path 1: 双向快速嗅探命中官方模型，直接秒级透传，彻底跳过全量字符串解码与 JSON 解析
@@ -258,9 +246,8 @@ class ProxyRouteRegistry(
                 timing,
                 400,
                 message,
-                clientSource = clientSource,
                 requestHeaders = reqHeaders,
-                requestBody = if (isDebug) rawBody else null,
+                requestBody = OfficialPassthroughRequestSupport.debugBody(rawBody, isDebug),
                 responseBody = if (isDebug) message else null
             )
             return
@@ -276,9 +263,8 @@ class ProxyRouteRegistry(
                 timing,
                 400,
                 "Missing model ID in request",
-                clientSource = clientSource,
                 requestHeaders = reqHeaders,
-                requestBody = if (isDebug) rawBody else null,
+                requestBody = OfficialPassthroughRequestSupport.debugBody(rawBody, isDebug),
                 responseBody = if (isDebug) "Missing model ID in request" else null
             )
             return
@@ -298,9 +284,8 @@ class ProxyRouteRegistry(
                     timing,
                     400,
                     message,
-                    clientSource = clientSource,
                     requestHeaders = reqHeaders,
-                    requestBody = if (isDebug) rawBody else null,
+                    requestBody = OfficialPassthroughRequestSupport.debugBody(rawBody, isDebug),
                     responseBody = if (isDebug) message else null
                 )
                 return
@@ -320,9 +305,8 @@ class ProxyRouteRegistry(
                     timing,
                     status,
                     message,
-                    clientSource = clientSource,
                     requestHeaders = reqHeaders,
-                    requestBody = if (isDebug) rawBody else null,
+                    requestBody = OfficialPassthroughRequestSupport.debugBody(rawBody, isDebug),
                     responseBody = if (isDebug) message else null
                 )
                 return
@@ -351,7 +335,6 @@ class ProxyRouteRegistry(
         timing: RequestTiming
     ) {
         val path = normalizeProxyPath(call.request.path())
-        val clientSource = ClientSourceDetector.detect(call)
         val isDebug = configRepository.currentConfig.isDebugMode
         val reqHeaders = if (isDebug) extractRequestHeaders(call) else null
 
@@ -370,7 +353,6 @@ class ProxyRouteRegistry(
                     status = status.value,
                     message = message,
                     method = call.request.httpMethod.value,
-                    clientSource = clientSource,
                     requestHeaders = reqHeaders,
                     responseBody = if (isDebug) message else null
                 )
@@ -487,37 +469,12 @@ class ProxyRouteRegistry(
 
     private suspend fun readRequestBodyBytes(call: ApplicationCall): Result<ByteArray> {
         return runCatchingCancellable {
-            val contentLength = call.request.headers[HttpHeaders.ContentLength]?.toLongOrNull()
-            if (contentLength != null && contentLength > MAX_REQUEST_BODY_BYTES) {
-                throw PayloadTooLargeException("Request body exceeds 32 MiB limit (Content-Length: $contentLength)")
-            }
-            val channel = call.receiveChannel()
-            if (contentLength != null && contentLength in 0L..MAX_PREALLOCATE_BYTES) {
-                val total = contentLength.toInt()
-                val target = ByteArray(total)
-                var offset = 0
-                while (offset < total && !channel.isClosedForRead) {
-                    val read = channel.readAvailable(target, offset, total - offset)
-                    if (read <= 0) break
-                    offset += read
-                }
-                if (offset == total) target else target.copyOf(offset)
-            } else {
-                val initialCapacity = 65536
-                val output = ByteArrayOutputStream(initialCapacity)
-                val buffer = ByteArray(8192)
-                var totalBytes = 0L
-                while (!channel.isClosedForRead) {
-                    val read = channel.readAvailable(buffer, 0, buffer.size)
-                    if (read <= 0) break
-                    totalBytes += read
-                    if (totalBytes > MAX_REQUEST_BODY_BYTES) {
-                        throw PayloadTooLargeException("Request body exceeds 32 MiB limit")
-                    }
-                    output.write(buffer, 0, read)
-                }
-                output.toByteArray()
-            }
+            val contentLengthHeader = call.request.headers[HttpHeaders.ContentLength]
+            val contentLength = if (contentLengthHeader != null) {
+                contentLengthHeader.trim().toLongOrNull()
+                    ?: throw IllegalArgumentException("Invalid Content-Length header: $contentLengthHeader")
+            } else null
+            readChannelToBytes(call.receiveChannel(), contentLength)
         }
     }
 
@@ -612,7 +569,7 @@ class ProxyRouteRegistry(
                 modelIdentity = modelId?.let {
                     ModelObservation(requestedModelId = it, catalogModelId = it).resolveActivityIdentity(modelRegistryPort.snapshot())
                 },
-                clientSource = clientSource,
+                clientSource = clientSource ?: ClientSourceDetector.detect(call),
                 providerName = null,
                 statusCode = status,
                 durationMs = timing.elapsedMs(),
@@ -629,58 +586,364 @@ class ProxyRouteRegistry(
 
     companion object {
         const val MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024L // 32 MiB
-        const val MAX_PREALLOCATE_BYTES = 1024 * 1024L // 1 MiB 预分配安全阈值
+        const val MAX_PREALLOCATE_BYTES = MAX_REQUEST_BODY_BYTES // 32 MiB 精确预分配上限，消除 1MB~32MB 倍增扩容
+        const val FAST_SNIFF_WINDOW_BYTES = 64 * 1024 // 64 KiB 首尾快速嗅探窗口
         private val FAST_MODEL_REGEX = Regex("""["'](?:model|requestedModel|requested_model|planModel|plan_model|modelId|model_id)["']\s*:\s*["']([^"']+)["']""")
 
-        fun fastSniffModelId(rawBody: String): String? {
-            if (rawBody.isEmpty()) return null
-            val headScope = if (rawBody.length > 4096) rawBody.subSequence(0, 4096) else rawBody
-            for (match in FAST_MODEL_REGEX.findAll(headScope)) {
-                if (isHeadRootLevel(headScope, match.range.first)) {
-                    return match.groupValues[1].trim().removePrefix("models/")
+        internal suspend fun readChannelToBytes(
+            channel: ByteReadChannel,
+            contentLength: Long?
+        ): ByteArray {
+            if (contentLength != null) {
+                if (contentLength < 0L) {
+                    throw IllegalArgumentException("Invalid negative Content-Length: $contentLength")
+                }
+                if (contentLength > MAX_REQUEST_BODY_BYTES) {
+                    throw PayloadTooLargeException("Request body exceeds 32 MiB limit (Content-Length: $contentLength)")
+                }
+                if (contentLength <= MAX_PREALLOCATE_BYTES) {
+                    val total = contentLength.toInt()
+                    if (total == 0) {
+                        return ByteArray(0)
+                    }
+                    val target = ByteArray(total)
+                    var offset = 0
+                    while (offset < total && !channel.isClosedForRead) {
+                        val read = channel.readAvailable(target, offset, total - offset)
+                        if (read <= 0) break
+                        offset += read
+                    }
+                    if (!channel.isClosedForRead) {
+                        val extraProbe = ByteArray(1)
+                        val extra = channel.readAvailable(extraProbe, 0, 1)
+                        if (extra > 0) {
+                            var totalBytes = offset.toLong() + extra
+                            if (totalBytes > MAX_REQUEST_BODY_BYTES) {
+                                throw PayloadTooLargeException("Request body exceeds 32 MiB limit")
+                            }
+                            val output = ByteArrayOutputStream(total + 8192)
+                            output.write(target, 0, offset)
+                            output.write(extraProbe, 0, extra)
+                            val buffer = ByteArray(65536)
+                            while (!channel.isClosedForRead) {
+                                val read = channel.readAvailable(buffer, 0, buffer.size)
+                                if (read <= 0) break
+                                totalBytes += read
+                                if (totalBytes > MAX_REQUEST_BODY_BYTES) {
+                                    throw PayloadTooLargeException("Request body exceeds 32 MiB limit")
+                                }
+                                output.write(buffer, 0, read)
+                            }
+                            return output.toByteArray()
+                        }
+                    }
+                    return if (offset == total) target else target.copyOf(offset)
                 }
             }
 
-            // 头部未命中且长度超过 4096 时，快速嗅探尾部 4096 字符（覆盖 contents/prompt 在前的大报文）
-            if (rawBody.length > 4096) {
-                val tailScope = rawBody.subSequence(rawBody.length - 4096, rawBody.length)
-                for (match in FAST_MODEL_REGEX.findAll(tailScope)) {
-                    if (isTailRootLevel(tailScope, match.range.last + 1)) {
-                        return match.groupValues[1].trim().removePrefix("models/")
-                    }
+            val buffer = ByteArray(65536)
+            var firstChunk: ByteArray? = null
+            var firstChunkLen = 0
+            var output: ByteArrayOutputStream? = null
+            var totalBytes = 0L
+            while (!channel.isClosedForRead) {
+                val read = channel.readAvailable(buffer, 0, buffer.size)
+                if (read <= 0) break
+                totalBytes += read
+                if (totalBytes > MAX_REQUEST_BODY_BYTES) {
+                    throw PayloadTooLargeException("Request body exceeds 32 MiB limit")
                 }
+                if (output != null) {
+                    output.write(buffer, 0, read)
+                } else if (firstChunk == null) {
+                    firstChunk = buffer.copyOf(read)
+                    firstChunkLen = read
+                } else {
+                    val initialCap = maxOf(65536, (totalBytes * 2).toInt().coerceAtMost(MAX_REQUEST_BODY_BYTES.toInt()))
+                    output = ByteArrayOutputStream(initialCap)
+                    output.write(firstChunk, 0, firstChunkLen)
+                    output.write(buffer, 0, read)
+                }
+            }
+            return output?.toByteArray() ?: firstChunk ?: ByteArray(0)
+        }
+
+        fun fastSniffModelId(rawBytes: ByteArray): String? {
+            if (rawBytes.isEmpty()) return null
+            if (rawBytes.size <= FAST_SNIFF_WINDOW_BYTES) {
+                return scanModelIdFromBytes(rawBytes, 0, rawBytes.size)
+            }
+            // 1. 优先扫描前 64 KiB 窗口（覆盖绝大多数标准请求与中长 System Prompt）
+            scanModelIdFromBytes(rawBytes, 0, FAST_SNIFF_WINDOW_BYTES)?.let { return it }
+
+            // 2. 快速嗅探尾部 64 KiB 窗口（覆盖超长 contents 在前、model 在最末的大报文）
+            val tailStart = rawBytes.size - FAST_SNIFF_WINDOW_BYTES
+            val tailScope = rawBytes.decodeToString(tailStart, rawBytes.size)
+            for (match in FAST_MODEL_REGEX.findAll(tailScope)) {
+                if (isTailRootLevel(tailScope, match.range.last + 1)) {
+                    val candidate = match.groupValues[1].trim().removePrefix("models/")
+                    if (candidate.isNotEmpty()) return candidate
+                }
+            }
+
+            // 3. 兜底：零分配全报文单遍字节状态机扫描（覆盖 model 落入 64KB 之后、大报文中间深水区的场景）
+            return scanModelIdFromBytes(rawBytes, 0, rawBytes.size)
+        }
+
+        fun fastSniffModelId(rawBody: String): String? {
+            if (rawBody.isEmpty()) return null
+            if (rawBody.length <= FAST_SNIFF_WINDOW_BYTES) {
+                return scanModelIdFromChars(rawBody, 0, rawBody.length)
+            }
+            scanModelIdFromChars(rawBody, 0, FAST_SNIFF_WINDOW_BYTES)?.let { return it }
+
+            val tailScope = rawBody.subSequence(rawBody.length - FAST_SNIFF_WINDOW_BYTES, rawBody.length)
+            for (match in FAST_MODEL_REGEX.findAll(tailScope)) {
+                if (isTailRootLevel(tailScope, match.range.last + 1)) {
+                    val candidate = match.groupValues[1].trim().removePrefix("models/")
+                    if (candidate.isNotEmpty()) return candidate
+                }
+            }
+            return scanModelIdFromChars(rawBody, 0, rawBody.length)
+        }
+
+        private fun scanModelIdFromBytes(bytes: ByteArray, startIndex: Int, limitIndex: Int): String? {
+            var braceDepth = 0
+            var bracketDepth = 0
+            var requestEnvelopeDepth = -1
+            var i = startIndex
+            val end = minOf(bytes.size, limitIndex)
+
+            while (i < end) {
+                val b = bytes[i].toInt()
+                if (b == '"'.code || b == '\''.code) {
+                    val quote = b
+                    val strStart = i + 1
+                    i++
+                    while (i < end) {
+                        val ch = bytes[i].toInt()
+                        if (ch == '\\'.code) {
+                            i += 2
+                            continue
+                        }
+                        if (ch == quote) break
+                        i++
+                    }
+                    if (i >= end) return null
+                    val strEnd = i
+                    i++ // skip closing quote
+
+                    val isTargetDepth = bracketDepth == 0 &&
+                            (braceDepth == 1 || (braceDepth == 2 && requestEnvelopeDepth == 2))
+                    if (isTargetDepth) {
+                        while (i < end && isJsonWhitespace(bytes[i].toInt())) {
+                            i++
+                        }
+                        if (i < end && bytes[i].toInt() == ':'.code) {
+                            i++ // skip ':'
+                            val keyLen = strEnd - strStart
+                            if (braceDepth == 1 && isRequestKeyBytes(bytes, strStart, keyLen)) {
+                                while (i < end && isJsonWhitespace(bytes[i].toInt())) {
+                                    i++
+                                }
+                                if (i < end && bytes[i].toInt() == '{'.code) {
+                                    braceDepth++
+                                    requestEnvelopeDepth = 2
+                                    i++
+                                }
+                                continue
+                            }
+                            if (isModelKeyBytes(bytes, strStart, keyLen)) {
+                                while (i < end && isJsonWhitespace(bytes[i].toInt())) {
+                                    i++
+                                }
+                                if (i < end) {
+                                    val valQuote = bytes[i].toInt()
+                                    if (valQuote == '"'.code || valQuote == '\''.code) {
+                                        val valStart = i + 1
+                                        i++
+                                        while (i < end) {
+                                            val vc = bytes[i].toInt()
+                                            if (vc == '\\'.code) {
+                                                i += 2
+                                                continue
+                                            }
+                                            if (vc == valQuote) break
+                                            i++
+                                        }
+                                        if (i < end) {
+                                            val rawModel = bytes.decodeToString(valStart, i).trim().removePrefix("models/")
+                                            if (rawModel.isNotEmpty()) {
+                                                return rawModel
+                                            }
+                                            i++
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    continue
+                }
+
+                when (b) {
+                    '{'.code -> braceDepth++
+                    '}'.code -> {
+                        if (braceDepth > 0) braceDepth--
+                        if (braceDepth < requestEnvelopeDepth) {
+                            requestEnvelopeDepth = -1
+                        }
+                    }
+                    '['.code -> bracketDepth++
+                    ']'.code -> if (bracketDepth > 0) bracketDepth--
+                }
+                i++
             }
             return null
         }
 
-        private fun isHeadRootLevel(scope: CharSequence, targetIndex: Int): Boolean {
+        private fun scanModelIdFromChars(chars: CharSequence, startIndex: Int, limitIndex: Int): String? {
             var braceDepth = 0
             var bracketDepth = 0
-            var inString = false
-            var escape = false
-            for (i in 0 until targetIndex) {
-                val c = scope[i]
-                if (escape) {
-                    escape = false
+            var requestEnvelopeDepth = -1
+            var i = startIndex
+            val end = minOf(chars.length, limitIndex)
+
+            while (i < end) {
+                val c = chars[i]
+                if (c == '"' || c == '\'') {
+                    val quote = c
+                    val strStart = i + 1
+                    i++
+                    while (i < end) {
+                        val ch = chars[i]
+                        if (ch == '\\') {
+                            i += 2
+                            continue
+                        }
+                        if (ch == quote) break
+                        i++
+                    }
+                    if (i >= end) return null
+                    val strEnd = i
+                    i++
+
+                    val isTargetDepth = bracketDepth == 0 &&
+                            (braceDepth == 1 || (braceDepth == 2 && requestEnvelopeDepth == 2))
+                    if (isTargetDepth) {
+                        while (i < end && isJsonWhitespace(chars[i].code)) {
+                            i++
+                        }
+                        if (i < end && chars[i] == ':') {
+                            i++
+                            val keyLen = strEnd - strStart
+                            if (braceDepth == 1 && isRequestKeyChars(chars, strStart, keyLen)) {
+                                while (i < end && isJsonWhitespace(chars[i].code)) {
+                                    i++
+                                }
+                                if (i < end && chars[i] == '{') {
+                                    braceDepth++
+                                    requestEnvelopeDepth = 2
+                                    i++
+                                }
+                                continue
+                            }
+                            if (isModelKeyChars(chars, strStart, keyLen)) {
+                                while (i < end && isJsonWhitespace(chars[i].code)) {
+                                    i++
+                                }
+                                if (i < end) {
+                                    val valQuote = chars[i]
+                                    if (valQuote == '"' || valQuote == '\'') {
+                                        val valStart = i + 1
+                                        i++
+                                        while (i < end) {
+                                            val vc = chars[i]
+                                            if (vc == '\\') {
+                                                i += 2
+                                                continue
+                                            }
+                                            if (vc == valQuote) break
+                                            i++
+                                        }
+                                        if (i < end) {
+                                            val rawModel = chars.subSequence(valStart, i).toString().trim().removePrefix("models/")
+                                            if (rawModel.isNotEmpty()) {
+                                                return rawModel
+                                            }
+                                            i++
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     continue
                 }
-                if (c == '\\') {
-                    escape = true
-                    continue
-                }
-                if (c == '"') {
-                    inString = !inString
-                    continue
-                }
-                if (inString) continue
+
                 when (c) {
                     '{' -> braceDepth++
-                    '}' -> if (braceDepth > 0) braceDepth--
+                    '}' -> {
+                        if (braceDepth > 0) braceDepth--
+                        if (braceDepth < requestEnvelopeDepth) {
+                            requestEnvelopeDepth = -1
+                        }
+                    }
                     '[' -> bracketDepth++
                     ']' -> if (bracketDepth > 0) bracketDepth--
                 }
+                i++
             }
-            return braceDepth == 1 && bracketDepth == 0
+            return null
+        }
+
+        private fun isJsonWhitespace(b: Int): Boolean =
+            b == ' '.code || b == '\n'.code || b == '\r'.code || b == '\t'.code
+
+        private fun isRequestKeyBytes(bytes: ByteArray, offset: Int, length: Int): Boolean =
+            length == 7 && matchAscii(bytes, offset, "request")
+
+        private fun isRequestKeyChars(chars: CharSequence, offset: Int, length: Int): Boolean =
+            length == 7 && matchChars(chars, offset, "request")
+
+        private fun isModelKeyBytes(bytes: ByteArray, offset: Int, length: Int): Boolean {
+            return when (length) {
+                5 -> matchAscii(bytes, offset, "model")
+                7 -> matchAscii(bytes, offset, "modelId")
+                8 -> matchAscii(bytes, offset, "model_id")
+                9 -> matchAscii(bytes, offset, "planModel")
+                10 -> matchAscii(bytes, offset, "plan_model")
+                14 -> matchAscii(bytes, offset, "requestedModel")
+                15 -> matchAscii(bytes, offset, "requested_model")
+                else -> false
+            }
+        }
+
+        private fun isModelKeyChars(chars: CharSequence, offset: Int, length: Int): Boolean {
+            return when (length) {
+                5 -> matchChars(chars, offset, "model")
+                7 -> matchChars(chars, offset, "modelId")
+                8 -> matchChars(chars, offset, "model_id")
+                9 -> matchChars(chars, offset, "planModel")
+                10 -> matchChars(chars, offset, "plan_model")
+                14 -> matchChars(chars, offset, "requestedModel")
+                15 -> matchChars(chars, offset, "requested_model")
+                else -> false
+            }
+        }
+
+        private fun matchAscii(bytes: ByteArray, offset: Int, target: String): Boolean {
+            for (idx in 0 until target.length) {
+                if (bytes[offset + idx].toInt() != target[idx].code) return false
+            }
+            return true
+        }
+
+        private fun matchChars(chars: CharSequence, offset: Int, target: String): Boolean {
+            for (idx in 0 until target.length) {
+                if (chars[offset + idx] != target[idx]) return false
+            }
+            return true
         }
 
         private fun isTailRootLevel(scope: CharSequence, afterIndex: Int): Boolean {
@@ -688,8 +951,14 @@ class ProxyRouteRegistry(
             var bracketDepth = 0
             var inString = false
             var escape = false
+            var quoteChar = '"'
+            var rootClosed = false
             for (i in afterIndex until scope.length) {
                 val c = scope[i]
+                if (rootClosed) {
+                    if (!isJsonWhitespace(c.code)) return false
+                    continue
+                }
                 if (escape) {
                     escape = false
                     continue
@@ -698,19 +967,32 @@ class ProxyRouteRegistry(
                     escape = true
                     continue
                 }
-                if (c == '"') {
-                    inString = !inString
+                if (inString) {
+                    if (c == quoteChar) inString = false
                     continue
                 }
-                if (inString) continue
+                if (c == '"' || c == '\'') {
+                    inString = true
+                    quoteChar = c
+                    continue
+                }
                 when (c) {
                     '{' -> braceDepth++
-                    '}' -> braceDepth--
+                    '}' -> {
+                        braceDepth--
+                        if (braceDepth == -1) {
+                            if (bracketDepth != 0) return false
+                            rootClosed = true
+                        }
+                    }
                     '[' -> bracketDepth++
-                    ']' -> bracketDepth--
+                    ']' -> {
+                        bracketDepth--
+                        if (bracketDepth < 0) return false
+                    }
                 }
             }
-            return braceDepth == -1 && bracketDepth == 0
+            return rootClosed && braceDepth == -1 && bracketDepth == 0
         }
     }
 }

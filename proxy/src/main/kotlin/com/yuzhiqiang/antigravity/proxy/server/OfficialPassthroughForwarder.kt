@@ -51,7 +51,7 @@ internal class OfficialPassthroughForwarder(
         val resolvedModelId = modelId ?: extractPathModelId(path)
         val shouldRecord = isAiChatOrCompletion(path, resolvedModelId) || configRepository.currentConfig.collectNonChatLogs
         val compressionDetection = ContextCompressionDetector.detect(rawBody, path)
-        val sessionId = extractSessionId(call, rawBody) ?: compressionDetection.extractedSessionId
+        val sessionId = extractSessionId(call, null as CharSequence?) ?: compressionDetection.extractedSessionId
 
         val incomingAuth = call.request.headers[HttpHeaders.Authorization]
         val incomingToken = incomingAuth?.removePrefix("Bearer ")?.removePrefix("bearer ")?.trim()
@@ -188,15 +188,13 @@ internal class OfficialPassthroughForwarder(
             null
         }
         if (logId != null) {
-            val remotePort = runCatching { call.request.local.remotePort }.getOrNull()
-            if (remotePort != null && remotePort > 0) {
-                com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.registerAsyncPortResolution(
-                    remotePort = remotePort,
-                    sessionId = sessionId,
-                    logId = logId,
-                    proxyPort = actualPortProvider()
-                )
-            }
+            com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.registerAsyncPortResolutionIfNeeded(
+                call = call,
+                detectedSource = clientSource,
+                sessionId = sessionId,
+                logId = logId,
+                proxyPort = actualPortProvider()
+            )
         }
         val officialUrlResult = OfficialPassthroughRouting.officialUrl(
             path,
@@ -228,7 +226,6 @@ internal class OfficialPassthroughForwarder(
         }
         val officialUrl = officialUrlResult.getOrThrow()
         val maxRetries = 6
-        val maxInPlace429Retries = 2
         val account429Counts = mutableMapOf<String, Int>()
         var lastInPlaceBackoffMs = 0L
         val baseDelayMs = 500L
@@ -275,26 +272,48 @@ internal class OfficialPassthroughForwarder(
                             val attemptCount = (account429Counts[failedId] ?: 0) + 1
                             account429Counts[failedId ?: ""] = attemptCount
 
-                            // 1.1 前 2 次 429：判定为偶发瞬时速率/并发抖动，原地退避并使用同账号重试（总共尝试 3 次）
-                            if (attemptCount <= maxInPlace429Retries) {
-                                val jitter = (100L..400L).random()
-                                val inPlaceBackoff = (attemptCount * 700L) + jitter
+                            val hasHealthyBackup = if (accountPoolManager?.isRelayEnabled == true && failedId != null) {
+                                accountPoolManager.getRankedBackupCandidates(hostAccount?.id, resolvedModelId)
+                                    .any { it.id != failedId && accountPoolManager.hasFiveHourQuotaRemaining(it.id, family, resolvedModelId) }
+                            } else {
+                                false
+                            }
+                            val isCurrentAccountLowOrDepleted = if (accountPoolManager != null && failedId != null) {
+                                !accountPoolManager.hasFiveHourQuotaRemaining(failedId, family, resolvedModelId) ||
+                                        accountPoolManager.isAccountBelowThreshold(failedId, resolvedModelId)
+                            } else {
+                                false
+                            }
+                            val effectiveMaxInPlaceRetries = resolveMaxInPlace429Retries(
+                                isRelayEnabled = accountPoolManager?.isRelayEnabled == true,
+                                hasHealthyBackup = hasHealthyBackup,
+                                isCurrentAccountLowOrDepleted = isCurrentAccountLowOrDepleted,
+                                strategy = activeStrategy
+                            )
+                            val totalSameAccountAttempts = effectiveMaxInPlaceRetries + 1
+
+                            // 1.1 偶发瞬时速率/并发抖动：按自适应次数与缩短梯度原地退避并使用同账号重试
+                            if (attemptCount <= effectiveMaxInPlaceRetries) {
+                                val inPlaceBackoff = calculateInPlace429BackoffMs(
+                                    attemptCount = attemptCount,
+                                    hasHealthyBackup = hasHealthyBackup
+                                )
                                 lastInPlaceBackoffMs = inPlaceBackoff
                                 AppLog.w("Proxy/Forwarder") {
-                                    "⚠️ 账号 $respondingAccountEmail 遭遇 429 速率限制（同账号第 $attemptCount/3 次），属于偶发瞬时并发抖动，原地退避 ${inPlaceBackoff}ms 后使用同一账号重试..."
+                                    "⚠️ 账号 $respondingAccountEmail 遭遇 429 速率限制（同账号第 $attemptCount/$totalSameAccountAttempts 次），原地退避 ${inPlaceBackoff}ms 后使用同一账号重试..."
                                 }
                                 return@execute OfficialResponseHandlingResult(
                                     status = 429,
                                     retryNeeded = true,
-                                    errorMessage = "账号 $respondingAccountEmail 遇到瞬时速率限制，正在退避重试 ($attemptCount/3)...",
+                                    errorMessage = "账号 $respondingAccountEmail 遇到瞬时速率限制，正在退避重试 ($attemptCount/$totalSameAccountAttempts)...",
                                     errorSource = StreamErrorSource.UPSTREAM_RESPONSE
                                 )
                             }
 
-                            // 1.2 连续 3 次 429 依然受限：确认为持续限流/额度见底，触发智能切号接力
+                            // 1.2 达到同账号重试上限或满足快速切号条件：触发智能切号接力
                             if (accountPoolManager?.isRelayEnabled == true) {
                                 AppLog.w("Proxy/Forwarder") {
-                                    "⚠️ 账号 $respondingAccountEmail 连续 3 次遭遇 429 仍未自愈，确认为持续限流/额度见底，触发智能切号接力..."
+                                    "⚠️ 账号 $respondingAccountEmail 遭遇 429（已尝试 $attemptCount 次），触发智能切号接力..."
                                 }
                                 val nextAccount = if (failedId != null) {
                                     accountPoolManager.handle429AndSelectNext(
@@ -627,6 +646,41 @@ internal class OfficialPassthroughForwarder(
             .substringBefore(":")
             .takeIf { it.isNotBlank() }
             ?.removePrefix("models/")
+    }
+
+    companion object {
+        const val DEFAULT_MAX_IN_PLACE_429_RETRIES = 2
+        const val FAST_RELAY_MAX_IN_PLACE_429_RETRIES = 1
+
+        internal fun resolveMaxInPlace429Retries(
+            isRelayEnabled: Boolean,
+            hasHealthyBackup: Boolean,
+            isCurrentAccountLowOrDepleted: Boolean,
+            strategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy? = null
+        ): Int {
+            if (!isRelayEnabled || !hasHealthyBackup) {
+                return DEFAULT_MAX_IN_PLACE_429_RETRIES
+            }
+            if (isCurrentAccountLowOrDepleted ||
+                strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN
+            ) {
+                return 0
+            }
+            return FAST_RELAY_MAX_IN_PLACE_429_RETRIES
+        }
+
+        internal fun calculateInPlace429BackoffMs(
+            attemptCount: Int,
+            hasHealthyBackup: Boolean,
+            jitterMs: Long = (0L..100L).random()
+        ): Long {
+            val boundedJitter = jitterMs.coerceIn(0L, 150L)
+            return when {
+                hasHealthyBackup -> 250L + boundedJitter
+                attemptCount <= 1 -> 300L + boundedJitter
+                else -> 700L + boundedJitter
+            }
+        }
     }
 }
 

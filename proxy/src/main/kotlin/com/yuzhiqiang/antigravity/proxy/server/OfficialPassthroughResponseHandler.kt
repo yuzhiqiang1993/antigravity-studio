@@ -96,9 +96,14 @@ internal class OfficialPassthroughResponseHandler(
             throw IllegalStateException(error.message ?: "Failed to read official response body", error)
         }
 
-        val responseBodyString = if (OfficialPassthroughRouting.isTextualContentType(responseContentType)) {
+        val rawBodyText = if (OfficialPassthroughRouting.isTextualContentType(responseContentType)) {
+            bodyBytes.toString(Charsets.UTF_8)
+        } else {
+            null
+        }
+        val responseBodyString = if (rawBodyText != null) {
             OfficialPassthroughRouting.rewriteOfficialUrls(
-                bodyBytes.toString(Charsets.UTF_8),
+                rawBodyText,
                 call,
                 actualPortProvider
             )
@@ -110,7 +115,11 @@ internal class OfficialPassthroughResponseHandler(
         try {
             onResponseStarted()
             OfficialPassthroughHttpSupport.copyForwardResponseHeaders(call, response)
-            val responseBody = responseBodyString?.toByteArray(Charsets.UTF_8) ?: bodyBytes
+            val responseBody = if (responseBodyString != null && responseBodyString !== rawBodyText) {
+                responseBodyString.toByteArray(Charsets.UTF_8)
+            } else {
+                bodyBytes
+            }
             call.respondBytes(responseBody, responseContentType, response.status)
         } catch (error: Throwable) {
             deliveryError = error
@@ -140,7 +149,11 @@ internal class OfficialPassthroughResponseHandler(
                         routedAccountEmail = routedAccountEmail,
                         isRelayed = isRelayed,
                         responseHeaders = responseHeaders,
-                        responseBody = if (isDebug) (responseBodyString ?: bodyBytes.decodeToString()) else null
+                        responseBody = if (responseBodyString != null) {
+                            OfficialPassthroughRequestSupport.debugBody(responseBodyString, isDebug)
+                        } else {
+                            OfficialPassthroughRequestSupport.debugBody(bodyBytes, isDebug)
+                        }
                     )
                 }
             }

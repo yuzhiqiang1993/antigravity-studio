@@ -60,12 +60,13 @@ class ByokForwardHandler(
 
         val compressionDetection = ContextCompressionDetector.detect(rawBody, path)
         val sessionId = extractSessionId(call, null as CharSequence?) ?: compressionDetection.extractedSessionId
+        val clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call, sessionId)
 
         val logId = ActivityRecorder.startActivity(
             method = "POST",
             path = path,
             modelIdentity = activityIdentity,
-            clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call, sessionId),
+            clientSource = clientSource,
             providerName = route.provider.name,
             isOfficialPassthrough = false,
             timestamp = timing.wallTimeMs,
@@ -73,19 +74,17 @@ class ByokForwardHandler(
             compressionState = compressionDetection.state,
             checkpointIndex = compressionDetection.checkpointIndex,
             requestHeaders = reqHeaders,
-            requestBody = if (isDebug) rawBody else null
+            requestBody = OfficialPassthroughRequestSupport.debugBody(rawBody, isDebug)
         )
 
-        val remotePort = runCatching { call.request.local.remotePort }.getOrNull()
-        if (remotePort != null && remotePort > 0) {
-            val localPort = runCatching { call.request.local.localPort }.getOrNull()
-            com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.registerAsyncPortResolution(
-                remotePort = remotePort,
-                sessionId = sessionId,
-                logId = logId,
-                proxyPort = localPort ?: configRepository.currentConfig.proxyPort
-            )
-        }
+        val localPort = runCatching { call.request.local.localPort }.getOrNull()
+        com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.registerAsyncPortResolutionIfNeeded(
+            call = call,
+            detectedSource = clientSource,
+            sessionId = sessionId,
+            logId = logId,
+            proxyPort = localPort ?: configRepository.currentConfig.proxyPort
+        )
 
         if (!stream) {
             try {

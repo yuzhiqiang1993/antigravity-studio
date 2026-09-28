@@ -130,8 +130,11 @@ class LocalProxyServer(
     companion object {
         const val MAX_REQUEST_BODY_BYTES = ProxyRouteRegistry.MAX_REQUEST_BODY_BYTES
         const val MAX_PREALLOCATE_BYTES = ProxyRouteRegistry.MAX_PREALLOCATE_BYTES
+        const val FAST_SNIFF_WINDOW_BYTES = ProxyRouteRegistry.FAST_SNIFF_WINDOW_BYTES
 
         fun fastSniffModelId(rawBody: String): String? = ProxyRouteRegistry.fastSniffModelId(rawBody)
+
+        fun fastSniffModelId(rawBytes: ByteArray): String? = ProxyRouteRegistry.fastSniffModelId(rawBytes)
 
         fun isAllowedHost(hostHeader: String?): Boolean = ProxySecurityInterceptor.isAllowedHost(hostHeader)
 

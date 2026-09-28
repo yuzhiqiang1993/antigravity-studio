@@ -19,16 +19,26 @@ internal class OfficialSseByteObserver(
         onEvent: (OfficialSseObservation, Long, Long) -> Unit) {
         lastDeliveryAt = deliveredAt
         lastDeliveryId = deliveryId
-        for (byte in bytes) {
-            check(event.size() < maxEventBytes) { "SSE observation event exceeds size limit" }
-            val value = byte.toInt() and 255
-            event.write(value)
+        var chunkStart = 0
+        for (idx in bytes.indices) {
+            val value = bytes[idx].toInt() and 255
             val boundary = value == 10 && (previous == 10 ||
                 previous == 13 && beforePrevious == 10 && thirdPrevious == 13)
             thirdPrevious = beforePrevious
             beforePrevious = previous
             previous = value
-            if (boundary) emit(deliveredAt, deliveryId, onEvent)
+            if (boundary) {
+                val writeLen = idx - chunkStart + 1
+                check(event.size() + writeLen <= maxEventBytes) { "SSE observation event exceeds size limit" }
+                event.write(bytes, chunkStart, writeLen)
+                chunkStart = idx + 1
+                emit(deliveredAt, deliveryId, onEvent)
+            }
+        }
+        if (chunkStart < bytes.size) {
+            val remaining = bytes.size - chunkStart
+            check(event.size() + remaining <= maxEventBytes) { "SSE observation event exceeds size limit" }
+            event.write(bytes, chunkStart, remaining)
         }
     }
 
@@ -43,8 +53,6 @@ internal class OfficialSseByteObserver(
         beforePrevious = 0
         thirdPrevious = 0
         onRawEvent(text)
-        OfficialPassthroughUsage.extractObservationFromSseBuffer(StringBuilder(text), isFinal = true) {
-            onEvent(it, deliveredAt, deliveryId)
-        }
+        onEvent(OfficialPassthroughUsage.processSingleSseEvent(text), deliveredAt, deliveryId)
     }
 }
