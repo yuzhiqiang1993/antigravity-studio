@@ -34,10 +34,20 @@ object ClientSourceDetector {
         )
     }
 
+    private const val MAX_SESSION_SOURCE_CACHE_SIZE = 2048
     private val sessionSourceCache = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     fun rememberSessionSource(sessionId: String?, source: String) {
         if (!sessionId.isNullOrBlank() && source.isNotBlank() && source != CLIENT_UNKNOWN) {
+            if (sessionSourceCache.size >= MAX_SESSION_SOURCE_CACHE_SIZE) {
+                val iterator = sessionSourceCache.keys.iterator()
+                var evicted = 0
+                while (iterator.hasNext() && evicted < 256) {
+                    iterator.next()
+                    iterator.remove()
+                    evicted++
+                }
+            }
             sessionSourceCache[sessionId.trim().lowercase()] = source
         }
     }
@@ -49,6 +59,54 @@ object ClientSourceDetector {
 
     fun clearSessionCache() {
         sessionSourceCache.clear()
+    }
+
+    /**
+     * 判断当前请求是否仍需通过本地端口反查确认真实宿主。
+     * 若请求已通过显式 Header、非歧义 UA（如 IDE/CLI/Plugin/VS Code/JetBrains/Zed/Xcode）
+     * 或已固化的会话粘性缓存确认身份，则无需触发后台 lsof/netstat 进程扫描。
+     */
+    fun needsAsyncPortResolution(
+        explicitClient: String?,
+        detectedSource: String,
+        sessionId: String?
+    ): Boolean {
+        if (!explicitClient.isNullOrBlank()) return false
+        if (getSessionSource(sessionId) != null) return false
+        return when (detectedSource) {
+            CLIENT_IDE,
+            CLIENT_CLI,
+            CLIENT_PLUGIN,
+            CLIENT_VSCODE,
+            CLIENT_JETBRAINS,
+            CLIENT_ZED,
+            CLIENT_XCODE -> false
+            else -> true
+        }
+    }
+
+    fun registerAsyncPortResolutionIfNeeded(
+        call: ApplicationCall,
+        detectedSource: String,
+        sessionId: String?,
+        logId: String?,
+        proxyPort: Int = PortHostTracker.currentProxyPort
+    ) {
+        val explicitClient = call.request.header("X-Antigravity-Client")
+            ?: call.request.header("X-Client-Type")
+            ?: call.request.header("X-Client-Name")
+        if (!needsAsyncPortResolution(explicitClient, detectedSource, sessionId)) {
+            return
+        }
+        val remotePort = runCatching { call.request.local.remotePort }.getOrNull() ?: return
+        if (remotePort > 0) {
+            registerAsyncPortResolution(
+                remotePort = remotePort,
+                sessionId = sessionId,
+                logId = logId,
+                proxyPort = proxyPort
+            )
+        }
     }
 
     /**

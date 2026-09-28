@@ -21,8 +21,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 object PortHostTracker {
 
     private const val TAG = "Proxy/PortHostTracker"
-    const val PORT_CACHE_TTL_MS = 30_000L
-    const val PID_CACHE_TTL_MS = 60_000L
+    const val PORT_CACHE_TTL_MS = 120_000L
+    const val PID_CACHE_TTL_MS = 300_000L
 
     @Volatile
     var currentProxyPort: Int = 8321
@@ -277,9 +277,26 @@ object PortHostTracker {
         if (pids.isEmpty()) return
         val now = System.currentTimeMillis()
         try {
+            // 1. 生产运行态（commandRunner == null）全平台优先通过 Java 9+ ProcessHandle 零子进程内存态解析
+            val unresolvedPids = if (commandRunner == null) {
+                val remaining = mutableListOf<String>()
+                for (pid in pids) {
+                    val resolvedClient = tryResolvePidViaProcessHandle(pid)
+                    if (resolvedClient != null) {
+                        pidInfoCache[pid] = resolvedClient to now
+                    } else {
+                        remaining.add(pid)
+                    }
+                }
+                remaining
+            } else {
+                pids
+            }
+            if (unresolvedPids.isEmpty()) return
+
             val osName = System.getProperty("os.name", "").lowercase()
             if (osName.contains("mac") || osName.contains("linux")) {
-                val lines = runCommand(listOf("ps", "-p", pids.joinToString(","), "-o", "pid=,command="))
+                val lines = runCommand(listOf("ps", "-p", unresolvedPids.joinToString(","), "-o", "pid=,command="))
                 for (line in lines) {
                     val trimmed = line.trim()
                     val splitIdx = trimmed.indexOfFirst { it.isWhitespace() }
@@ -291,67 +308,58 @@ object PortHostTracker {
                     }
                 }
             } else if (osName.contains("win")) {
-                // 1. 优先使用 Java 9+ ProcessHandle 快速解析（无需生成额外子进程）
-                val unresolvedPids = mutableListOf<String>()
-                for (pid in pids) {
-                    val pidLong = pid.toLongOrNull()
-                    var resolved = false
-                    if (pidLong != null) {
-                        val handleOpt = runCatching { ProcessHandle.of(pidLong) }.getOrNull()
-                        if (handleOpt != null && handleOpt.isPresent) {
-                            val info = handleOpt.get().info()
-                            val cmdLine = info.commandLine().orElse(null)
-                            val cmd = info.command().orElse(null)
-                            val fullCmd = when {
-                                !cmdLine.isNullOrBlank() -> cmdLine
-                                !cmd.isNullOrBlank() -> cmd
-                                else -> null
-                            }
-                            if (fullCmd != null) {
-                                val clientName = classifyProcess(commandLine = fullCmd, commandName = cmd ?: "")
-                                if (clientName != ClientSourceDetector.CLIENT_UNKNOWN) {
-                                    pidInfoCache[pid] = clientName to now
-                                    resolved = true
-                                }
-                            }
+                // 2. 对于权限受限无法直接读取命令行的 Windows 进程，调用 tasklist 获取映像名称 (如 Code.exe, Antigravity.exe)
+                val pidSet = unresolvedPids.toSet()
+                val lines = if (unresolvedPids.size == 1) {
+                    runCommand(listOf("tasklist", "/FO", "CSV", "/NH", "/FI", "PID eq ${unresolvedPids.first()}"))
+                } else {
+                    runCommand(listOf("tasklist", "/FO", "CSV", "/NH"))
+                }
+                val resolvedFromTasklist = mutableSetOf<String>()
+                for (line in lines) {
+                    // 典型输出："Code.exe","96717","Console","1","100,000 K"
+                    val parts = line.split(",")
+                    if (parts.size >= 2) {
+                        val imageName = parts[0].trim().trim('"')
+                        val pid = parts[1].trim().trim('"')
+                        if (pid in pidSet) {
+                            val clientName = classifyProcess(commandLine = imageName, commandName = imageName)
+                            pidInfoCache[pid] = clientName to now
+                            resolvedFromTasklist.add(pid)
                         }
-                    }
-                    if (!resolved) {
-                        unresolvedPids.add(pid)
                     }
                 }
-
-                // 2. 对于权限受限无法直接读取命令行的 Windows 进程，调用 tasklist 获取映像名称 (如 Code.exe, Antigravity.exe)
-                if (unresolvedPids.isNotEmpty()) {
-                    val pidSet = unresolvedPids.toSet()
-                    val lines = if (unresolvedPids.size == 1) {
-                        runCommand(listOf("tasklist", "/FO", "CSV", "/NH", "/FI", "PID eq ${unresolvedPids.first()}"))
-                    } else {
-                        runCommand(listOf("tasklist", "/FO", "CSV", "/NH"))
-                    }
-                    val resolvedFromTasklist = mutableSetOf<String>()
-                    for (line in lines) {
-                        // 典型输出："Code.exe","96717","Console","1","100,000 K"
-                        val parts = line.split(",")
-                        if (parts.size >= 2) {
-                            val imageName = parts[0].trim().trim('"')
-                            val pid = parts[1].trim().trim('"')
-                            if (pid in pidSet) {
-                                val clientName = classifyProcess(commandLine = imageName, commandName = imageName)
-                                pidInfoCache[pid] = clientName to now
-                                resolvedFromTasklist.add(pid)
-                            }
-                        }
-                    }
-                    for (pid in unresolvedPids) {
-                        if (pid !in resolvedFromTasklist) {
-                            // 缓存为 UNKNOWN，防止同一未识别进程反复触发 tasklist
-                            pidInfoCache[pid] = ClientSourceDetector.CLIENT_UNKNOWN to now
-                        }
+                for (pid in unresolvedPids) {
+                    if (pid !in resolvedFromTasklist) {
+                        // 缓存为 UNKNOWN，防止同一未识别进程反复触发 tasklist
+                        pidInfoCache[pid] = ClientSourceDetector.CLIENT_UNKNOWN to now
                     }
                 }
             }
         } catch (_: Exception) {}
+    }
+
+    private fun tryResolvePidViaProcessHandle(pid: String): String? {
+        val pidLong = pid.toLongOrNull() ?: return null
+        val handleOpt = runCatching { ProcessHandle.of(pidLong) }.getOrNull() ?: return null
+        if (!handleOpt.isPresent) return null
+        val info = handleOpt.get().info()
+        val cmdLine = info.commandLine().orElse(null)
+        val cmd = info.command().orElse(null)
+        val args = info.arguments().orElse(null)?.joinToString(" ")
+        val fullCmd = when {
+            !cmdLine.isNullOrBlank() -> cmdLine
+            !cmd.isNullOrBlank() && !args.isNullOrBlank() -> "$cmd $args"
+            !cmd.isNullOrBlank() -> cmd
+            else -> return null
+        }
+        val lowerCmd = fullCmd.lowercase()
+        val isAgyBinary = lowerCmd.endsWith("/agy") || lowerCmd.endsWith("\\agy.exe") || lowerCmd == "agy" || lowerCmd == "agy.exe"
+        if (isAgyBinary && cmdLine.isNullOrBlank() && args.isNullOrBlank()) {
+            return null
+        }
+        val clientName = classifyProcess(commandLine = fullCmd, commandName = cmd ?: "")
+        return clientName.takeIf { it != ClientSourceDetector.CLIENT_UNKNOWN }
     }
 
     /**

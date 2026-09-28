@@ -148,8 +148,13 @@ object ActivityRecorder : LiveActivityBuffer {
         _logs.update { current ->
             val index = current.indexOfFirst { it.id == id }
             if (index < 0) return@update current
+            val existing = current[index]
+            val updated = transform(existing)
+            if (updated == existing) {
+                updatedLog = existing
+                return@update current
+            }
             val next = ArrayList(current)
-            val updated = transform(current[index])
             updatedLog = updated
             next[index] = updated
             next

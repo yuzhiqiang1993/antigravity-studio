@@ -100,19 +100,69 @@ object RouteResolver {
         return failure(404, "Model route variant is not configured: $requestedModelId")
     }
 
+    private data class CustomModelIndexSnapshot(
+        val variantsRef: List<ModelRouteVariant>,
+        val bindingsRef: List<ProviderModelBinding>,
+        val providersRef: List<Provider>,
+        val acceptedIds: Set<String>,
+        val routableFamilyBases: Set<String>,
+        val hasActiveCustomImageVariant: Boolean
+    )
+
+    @Volatile
+    private var cachedCustomModelIndex: CustomModelIndexSnapshot? = null
+
+    private fun getOrBuildCustomModelIndex(config: AppConfig): CustomModelIndexSnapshot {
+        val current = cachedCustomModelIndex
+        if (current != null &&
+            current.variantsRef === config.modelRouteVariants &&
+            current.bindingsRef === config.providerModelBindings &&
+            current.providersRef === config.providers
+        ) {
+            return current
+        }
+        val accepted = HashSet<String>(config.modelRouteVariants.size * 4)
+        val familyBases = HashSet<String>(config.modelRouteVariants.size)
+        for (variant in config.modelRouteVariants) {
+            accepted.addAll(ModelIdentity.acceptedIds(variant))
+            if (variant.kind != ModelVariantKind.TIERED && isConcreteVariantRoutable(config, variant)) {
+                familyBases.add(ModelIdentity.catalogFamilyBase(variant))
+            }
+        }
+        val snapshot = CustomModelIndexSnapshot(
+            variantsRef = config.modelRouteVariants,
+            bindingsRef = config.providerModelBindings,
+            providersRef = config.providers,
+            acceptedIds = accepted,
+            routableFamilyBases = familyBases,
+            hasActiveCustomImageVariant = findActiveCustomImageVariant(config) != null
+        )
+        cachedCustomModelIndex = snapshot
+        return snapshot
+    }
+
     fun isPotentialCustomModelId(config: AppConfig, modelId: String): Boolean {
         val normalized = ModelIdentity.normalizeModelId(modelId)
+        if (normalized.startsWith("byok-") ||
+            normalized.startsWith("variant-") ||
+            normalized.startsWith(ModelIdentity.CUSTOM_RUNTIME_MODEL_ID_PREFIX)
+        ) {
+            return true
+        }
+        if (config.modelRouteVariants.isEmpty()) {
+            return false
+        }
         val stripped = ModelIdentity.stripContextWindowSuffix(normalized)
-        return config.modelRouteVariants.any {
-            val accepted = ModelIdentity.acceptedIds(it)
-            normalized in accepted || stripped in accepted
-        } ||
-                resolveSyntheticTieredVariant(config, normalized) != null ||
-                resolveSyntheticTieredVariant(config, stripped) != null ||
-                (isOfficialImageModelId(normalized) && findActiveCustomImageVariant(config) != null) ||
-                normalized.startsWith("byok-") ||
-                normalized.startsWith("variant-") ||
-                normalized.startsWith(ModelIdentity.CUSTOM_RUNTIME_MODEL_ID_PREFIX)
+        val index = getOrBuildCustomModelIndex(config)
+        if (normalized in index.acceptedIds || stripped in index.acceptedIds) {
+            return true
+        }
+        if ((normalized.endsWith("-tiered") && normalized.removeSuffix("-tiered") in index.routableFamilyBases) ||
+            (stripped.endsWith("-tiered") && stripped.removeSuffix("-tiered") in index.routableFamilyBases)
+        ) {
+            return true
+        }
+        return index.hasActiveCustomImageVariant && isOfficialImageModelId(normalized)
     }
 
     fun isRoutableModelRouteVariant(config: AppConfig, variant: ModelRouteVariant): Boolean {
@@ -421,17 +471,18 @@ object RouteResolver {
         }
     }
 
+    private val OFFICIAL_IMAGE_KEYWORDS = listOf(
+        "flash-image", "imagen", "nano-banana", "image-generation", "image_generation",
+        "text-to-image", "text2image", "image-to-image", "image2image", "text-to-video",
+        "text2video", "dall-e", "dalle", "gpt-image", "gpt_image", "flux", "midjourney",
+        "sdxl", "stable-diffusion", "stable_diffusion", "stable-image", "recraft", "ideogram",
+        "kling", "cogview", "grok-imagine", "imagine", "hunyuan-image", "hunyuan-video",
+        "doubao-image", "wanx"
+    )
+
     private fun isOfficialImageModelId(modelId: String): Boolean {
         val lower = modelId.lowercase()
-        val keywords = listOf(
-            "flash-image", "imagen", "nano-banana", "image-generation", "image_generation",
-            "text-to-image", "text2image", "image-to-image", "image2image", "text-to-video",
-            "text2video", "dall-e", "dalle", "gpt-image", "gpt_image", "flux", "midjourney",
-            "sdxl", "stable-diffusion", "stable_diffusion", "stable-image", "recraft", "ideogram",
-            "kling", "cogview", "grok-imagine", "imagine", "hunyuan-image", "hunyuan-video",
-            "doubao-image", "wanx"
-        )
-        if (keywords.any(lower::contains)) return true
+        if (OFFICIAL_IMAGE_KEYWORDS.any(lower::contains)) return true
         val imageIndex = lower.indexOf("image")
         if (imageIndex < 0) return false
         val suffix = lower.substring(imageIndex + "image".length).trimStart('-', '_', ' ')

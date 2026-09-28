@@ -292,6 +292,8 @@ class AccountPoolManager(
         )
     }
 
+    private val jwtEmailCache = ConcurrentHashMap<String, String>()
+
     fun findAccountByToken(token: String): AccountInfo? {
         if (token.isBlank()) return null
         val accounts = accountOperations.currentAccounts()
@@ -299,13 +301,27 @@ class AccountPoolManager(
         accounts.firstOrNull { it.tokens.idToken == token }?.let { return it }
 
         if (token.startsWith("ey") && token.contains(".")) {
+            val cachedEmail = jwtEmailCache[token]
+            if (cachedEmail != null) {
+                return if (cachedEmail.isEmpty()) null else accounts.firstOrNull { it.email.equals(cachedEmail, ignoreCase = true) }
+            }
             try {
-                val parts = token.split(".")
-                if (parts.size >= 2) {
-                    val payloadBytes = java.util.Base64.getUrlDecoder().decode(parts[1])
+                val firstDot = token.indexOf('.')
+                val secondDot = token.indexOf('.', firstDot + 1)
+                val payloadSegment = if (secondDot > firstDot) {
+                    token.substring(firstDot + 1, secondDot)
+                } else {
+                    token.substring(firstDot + 1)
+                }
+                if (payloadSegment.isNotEmpty()) {
+                    val payloadBytes = java.util.Base64.getUrlDecoder().decode(payloadSegment)
                     val payloadJson = String(payloadBytes, Charsets.UTF_8)
-                    val email = JWT_EMAIL_REGEX.find(payloadJson)?.groupValues?.get(1)
-                    if (!email.isNullOrBlank()) {
+                    val email = JWT_EMAIL_REGEX.find(payloadJson)?.groupValues?.get(1).orEmpty()
+                    if (jwtEmailCache.size >= 256) {
+                        jwtEmailCache.clear()
+                    }
+                    jwtEmailCache[token] = email
+                    if (email.isNotBlank()) {
                         accounts.firstOrNull { it.email.equals(email, ignoreCase = true) }?.let { return it }
                     }
                 }

@@ -352,6 +352,39 @@ class ClientSourceDetectorTest {
         assertEquals(ClientSourceDetector.CLIENT_APP, initialResult)
         assertNull(ClientSourceDetector.getSessionSource(testSessionId), "antigravityapp UA 兜底推断绝不能提前污染 session 缓存")
     }
+
+    @Test
+    fun needsAsyncPortResolutionSkipsUnambiguousAndCachedClients() {
+        ClientSourceDetector.clearSessionCache()
+
+        // 1. 明确身份的客户端无需触发后台 lsof 端口扫描
+        kotlin.test.assertFalse(
+            ClientSourceDetector.needsAsyncPortResolution(null, ClientSourceDetector.CLIENT_IDE, "sess-1")
+        )
+        kotlin.test.assertFalse(
+            ClientSourceDetector.needsAsyncPortResolution(null, ClientSourceDetector.CLIENT_CLI, "sess-1")
+        )
+        kotlin.test.assertFalse(
+            ClientSourceDetector.needsAsyncPortResolution(null, ClientSourceDetector.CLIENT_PLUGIN, "sess-1")
+        )
+        kotlin.test.assertFalse(
+            ClientSourceDetector.needsAsyncPortResolution(null, ClientSourceDetector.CLIENT_VSCODE, "sess-1")
+        )
+        kotlin.test.assertFalse(
+            ClientSourceDetector.needsAsyncPortResolution("Antigravity App", ClientSourceDetector.CLIENT_APP, "sess-1")
+        )
+
+        // 2. 歧义 Hub UA 初次兜底为 CLIENT_APP 且未命中会话缓存时，需要异步反查端口
+        kotlin.test.assertTrue(
+            ClientSourceDetector.needsAsyncPortResolution(null, ClientSourceDetector.CLIENT_APP, "sess-ambiguous")
+        )
+
+        // 3. 一旦会话缓存已确认真实来源，后续同会话请求不再触发端口扫描
+        ClientSourceDetector.rememberSessionSource("sess-ambiguous", ClientSourceDetector.CLIENT_APP)
+        kotlin.test.assertFalse(
+            ClientSourceDetector.needsAsyncPortResolution(null, ClientSourceDetector.CLIENT_APP, "sess-ambiguous")
+        )
+    }
 }
 
 
