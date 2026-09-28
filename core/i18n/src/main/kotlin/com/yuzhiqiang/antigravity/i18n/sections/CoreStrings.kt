@@ -29,10 +29,11 @@ interface CoreStrings {
     val accountsCopiedEmail: String
     fun accountsEmailTooltip(email: String): String
     val accountsBadgeSuspended: String
-    val accountsBadgeHostSuspendedTooltip: String
     val accountsBadgeSuspendedQuotaLow: String
     val accountsBadgeSuspendedRateLimited: String
-    val accountsBadgeStandbyReady: String
+    val accountsHostTooltipAppCli: String
+    val accountsHostTooltipIde: String
+    val accountsHostTooltipAll: String
     val accountsBadgeRelayServing: String
     val accountsBadgeRoundRobinPool: String
     val accountsBadgeRoundRobinPoolTooltip: String
@@ -41,8 +42,6 @@ interface CoreStrings {
     val accountsBadgeRestricted: String
     val accountsBadgeExpired: String
     val accountsBadgeError: String
-    val accountsAnomalyReasonLabel: String
-    val accountsAnomalyGuideLabel: String
     val accountsAnomalyRestrictedTitle: String
     val accountsAnomalyExpiredTitle: String
     val accountsAnomalyErrorTitle: String
@@ -50,11 +49,7 @@ interface CoreStrings {
     val accountsAnomalyExpiredSuggestion: String
     val accountsAnomalyErrorSuggestion: String
     val accountsAnomalyViewMoreHint: String
-    val accountsAnomalyAffectedAccountLabel: String
-    val accountsAnomalyVerificationUrlLabel: String
-    val accountsAnomalyOpenVerificationUrl: String
     val accountsAnomalyCopyVerificationUrl: String
-    val accountsAnomalyVerificationUrlHint: String
     val accountsAnomalyRawErrorLabel: String
     val accountsAnomalySuggestionLabel: String
     val accountsAnomalyCopyError: String
@@ -67,8 +62,6 @@ interface CoreStrings {
     val accountsRelayConfigSaved: String
     val accountsRelayAutomaticRestored: String
     fun accountsRelayNotice(from: String, to: String, reason: String): String
-    fun accountsRoundRobinNotice(from: String, to: String, reason: String): String
-    fun accountsStickyNotice(from: String, to: String, reason: String): String
     fun accountsRelayReasonThreshold(threshold: Int): String
     val accountsRelayReasonRateLimit: String
     val accountsRelayReasonAuth: String
@@ -192,12 +185,10 @@ interface CoreStrings {
     val accountsPoolRelayDetails: String
     val accountsPoolRelayServingSection: String
     val accountsPoolRelayStandbySection: String
-    val accountsPoolRelayServingHostDesc: String
     val accountsPoolRelayServingRelayDesc: String
     fun accountsPoolRelayStandbyCount(count: Int): String
     val accountsPoolRelayNoStandbyDesc: String
     fun accountsPoolRelayRuleTip(threshold: Int): String
-    val accountsPoolPrimaryBadge: String
     val accountsPoolRelayingBadge: String
 
     // Round Robin details popover
@@ -258,8 +249,6 @@ interface CoreStrings {
     val hostDiscoverMoreTitle: String
     val hostDiscoverMoreSubtitle: String
     val hostDiscoverMoreAction: String
-    val hostAvailableCollapse: String
-    fun hostAvailableExpand(count: Int): String
     val hostOnboardingTitle: String
     val hostOnboardingDesc: String
     val hostDownloadOfficial: String

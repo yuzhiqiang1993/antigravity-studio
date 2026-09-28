@@ -158,7 +158,7 @@ object DoctorStringsZh : DoctorStrings {
     override val doctorAutoFixFailed = "自动修复失败，请手动检查"
 
     override val doctorCheckProxyStoppedTitle = "本地代理服务未运行"
-    override fun doctorCheckProxyStoppedMsg(port: Int) = "代理服务处于停止状态，无法拦截转发请求（配置端口：$port）。"
+    override fun doctorCheckProxyStoppedMsg(port: Int) = "本地代理服务已停止，客户端请求暂无法通过 Studio 转发 (端口: $port)。"
     override val doctorCheckProxyStoppedSugg = "请启动本地代理服务。"
     override val doctorCheckProxyOkTitle = "本地代理服务运行正常"
     override fun doctorCheckProxyOkMsg(port: Int) = "代理已就绪并正常监听 http://127.0.0.1:$port。"
@@ -299,7 +299,7 @@ object DoctorStringsEn : DoctorStrings {
 
     override val doctorCheckProxyStoppedTitle = "Local proxy server is not running"
     override fun doctorCheckProxyStoppedMsg(port: Int) =
-        "The proxy server is stopped and cannot intercept requests (configured port: $port)."
+        "Local proxy is stopped. Client requests cannot be forwarded via Studio (port: $port)."
 
     override val doctorCheckProxyStoppedSugg = "Please start the local proxy server."
     override val doctorCheckProxyOkTitle = "Local proxy server is running"

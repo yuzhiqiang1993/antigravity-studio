@@ -90,25 +90,15 @@ interface AdvancedStrings {
     val accountsSearchPlaceholder: String
     val accountsSortByDefault: String
     val accountsDirectionSection: String
-    val accountsResetEarliest: String
-    val accountsResetLatest: String
-    val accountsQuotaMost: String
-    val accountsQuotaLeast: String
-    val accountsEmailAscending: String
-    val accountsEmailDescending: String
-    val accountsClaudeAvailableFirst: String
-    val accountsClaudeUnavailableFirst: String
     fun accountsGeminiWindowOrder(weekly: Boolean, order: String): String
     fun accountsGeminiWindowField(weekly: Boolean, isQuota: Boolean): String
     val accountsSortSection: String
     val accountsDirectionAsc: String
     val accountsDirectionDesc: String
-    val accountsScopeSection: String
     val accountsScopeAll: String
     val accountsScopeUnrestricted: String
     val accountsScopeRestricted: String
     val accountsPinActive: String
-    val accountsPinActiveHint: String
     val accountsDisplayOnlyHint: String
     val accountsDefaultSortHint: String
     val accountsFilterNoMatch: String
@@ -260,8 +250,8 @@ object AdvancedStringsZh : AdvancedStrings {
 
     // Account Cards & Screen
     override fun accountsLastSyncTime(time: String) = "配额最后同步时间: $time"
-    override val accountsSyncToOtherHost = "同步生效到其他客户端"
-    override val accountsSetAsActiveTooltip = "设为当前生效账号"
+    override val accountsSyncToOtherHost = "同步登录至其他客户端"
+    override val accountsSetAsActiveTooltip = "登录至此账号"
     override val accountsRefreshThisTooltip = "刷新此账号实时配额"
     override val accountsRefreshingTooltip = "正在刷新配额..."
     override val accountsDeleteThisTooltip = "删除此账号"
@@ -284,12 +274,12 @@ object AdvancedStringsZh : AdvancedStrings {
     override val formatCountdownLessThanMinute = "< 1分钟"
 
     // Quota natural language descriptions
-    override val quotaDescFiveHourFull = "您的五小时额度目前处于完全可用状态。"
-    override val quotaDescWeeklyFull = "您的周额度目前处于完全可用状态。"
-    override val quotaDescGeneralFull = "您的额度目前处于完全可用状态。"
-    override fun quotaDescFiveHourResetting(timeStr: String) = "您已消耗部分五小时额度，将在 $timeStr 后完全重置。"
-    override fun quotaDescWeeklyResetting(timeStr: String) = "您已消耗部分周额度，将在 $timeStr 后完全重置。"
-    override fun quotaDescGeneralResetting(timeStr: String) = "额度将在 $timeStr 后完全重置。"
+    override val quotaDescFiveHourFull = "5 小时额度满格，随时可用"
+    override val quotaDescWeeklyFull = "周额度满格，随时可用"
+    override val quotaDescGeneralFull = "额度满格，随时可用"
+    override fun quotaDescFiveHourResetting(timeStr: String) = "5 小时额度已用部分，预计 $timeStr 后回满"
+    override fun quotaDescWeeklyResetting(timeStr: String) = "周额度已用部分，预计 $timeStr 后回满"
+    override fun quotaDescGeneralResetting(timeStr: String) = "额度预计 $timeStr 后回满"
 
     // Quota Window
     override val quotaWindowFiveHour = "5 小时额度"
@@ -299,26 +289,16 @@ object AdvancedStringsZh : AdvancedStrings {
     override val accountsSearchPlaceholder = "搜索邮箱、备注或名称..."
     override val accountsSortByDefault = "默认排序"
     override val accountsDirectionSection = "排序方向"
-    override val accountsResetEarliest = "最早重置"
-    override val accountsResetLatest = "最晚重置"
-    override val accountsQuotaMost = "余量最多"
-    override val accountsQuotaLeast = "余量最少"
-    override val accountsEmailAscending = "A → Z"
-    override val accountsEmailDescending = "Z → A"
-    override val accountsClaudeAvailableFirst = "可用优先"
-    override val accountsClaudeUnavailableFirst = "不可用优先"
     override fun accountsGeminiWindowOrder(weekly: Boolean, order: String) = "Gemini ${if (weekly) "周" else "5小时"}$order"
     override fun accountsGeminiWindowField(weekly: Boolean, isQuota: Boolean) =
         "Gemini ${if (weekly) "周" else "5小时"}${if (isQuota) "余量" else "重置时间"}"
     override val accountsSortSection = "排序依据"
     override val accountsDirectionAsc = "升序"
     override val accountsDirectionDesc = "降序"
-    override val accountsScopeSection = "显示范围"
     override val accountsScopeAll = "全部账号"
     override val accountsScopeUnrestricted = "只看未受限账号"
     override val accountsScopeRestricted = "只看受限账号"
     override val accountsPinActive = "使用中账号置顶"
-    override val accountsPinActiveHint = "正在使用、处理请求或绑定会话的账号排在最前，受限账号始终排在最后。"
     override val accountsDisplayOnlyHint = "只调整显示顺序，不影响实际选号。"
     override val accountsDefaultSortHint = "按当前选号策略顺位排列（综合候补资格、周临期消耗率与 5 小时窗口紧迫度）。"
     override val accountsFilterNoMatch = "没有符合当前搜索和筛选条件的账号"
@@ -490,8 +470,8 @@ object AdvancedStringsEn : AdvancedStrings {
 
     // Account Cards & Screen
     override fun accountsLastSyncTime(time: String) = "Quota last synced: $time"
-    override val accountsSyncToOtherHost = "Sync to other clients"
-    override val accountsSetAsActiveTooltip = "Set as current active account"
+    override val accountsSyncToOtherHost = "Sync login to other clients"
+    override val accountsSetAsActiveTooltip = "Switch to this account"
     override val accountsRefreshThisTooltip = "Refresh quota for this account"
     override val accountsRefreshingTooltip = "Refreshing quota..."
     override val accountsDeleteThisTooltip = "Delete this account"
@@ -514,12 +494,12 @@ object AdvancedStringsEn : AdvancedStrings {
     override val formatCountdownLessThanMinute = "< 1m"
 
     // Quota natural language descriptions
-    override val quotaDescFiveHourFull = "Your 5-hour quota is currently fully available."
-    override val quotaDescWeeklyFull = "Your weekly quota is currently fully available."
-    override val quotaDescGeneralFull = "Your quota is currently fully available."
-    override fun quotaDescFiveHourResetting(timeStr: String) = "Partially consumed 5-hour quota, resets in $timeStr."
-    override fun quotaDescWeeklyResetting(timeStr: String) = "Partially consumed weekly quota, resets in $timeStr."
-    override fun quotaDescGeneralResetting(timeStr: String) = "Quota will fully reset in $timeStr."
+    override val quotaDescFiveHourFull = "5-hour quota is full and ready to use"
+    override val quotaDescWeeklyFull = "Weekly quota is full and ready to use"
+    override val quotaDescGeneralFull = "Quota is full and ready to use"
+    override fun quotaDescFiveHourResetting(timeStr: String) = "5-hour quota partially used, resets in $timeStr"
+    override fun quotaDescWeeklyResetting(timeStr: String) = "Weekly quota partially used, resets in $timeStr"
+    override fun quotaDescGeneralResetting(timeStr: String) = "Quota resets in $timeStr"
 
     // Quota Window
     override val quotaWindowFiveHour = "5-Hour Quota"
@@ -529,26 +509,16 @@ object AdvancedStringsEn : AdvancedStrings {
     override val accountsSearchPlaceholder = "Search email, note, or name..."
     override val accountsSortByDefault = "Default Order"
     override val accountsDirectionSection = "Order"
-    override val accountsResetEarliest = "Earliest reset"
-    override val accountsResetLatest = "Latest reset"
-    override val accountsQuotaMost = "Most remaining"
-    override val accountsQuotaLeast = "Least remaining"
-    override val accountsEmailAscending = "A → Z"
-    override val accountsEmailDescending = "Z → A"
-    override val accountsClaudeAvailableFirst = "Available first"
-    override val accountsClaudeUnavailableFirst = "Unavailable first"
     override fun accountsGeminiWindowOrder(weekly: Boolean, order: String) = "Gemini ${if (weekly) "weekly" else "5-hour"} · $order"
     override fun accountsGeminiWindowField(weekly: Boolean, isQuota: Boolean) =
         "Gemini ${if (weekly) "weekly" else "5-hour"} ${if (isQuota) "remaining" else "reset"}"
     override val accountsSortSection = "Sort by"
     override val accountsDirectionAsc = "Ascending"
     override val accountsDirectionDesc = "Descending"
-    override val accountsScopeSection = "Show"
     override val accountsScopeAll = "All accounts"
     override val accountsScopeUnrestricted = "Unrestricted only"
     override val accountsScopeRestricted = "Restricted only"
     override val accountsPinActive = "Pin active accounts"
-    override val accountsPinActiveHint = "Prioritize hosts, live requests/relay, then active session bindings; restricted accounts always last"
     override val accountsDisplayOnlyHint = "Display only; does not affect routing."
     override val accountsDefaultSortHint = "Follows routing strategy priority (pool eligibility, weekly burn rate, and 5-hour window urgency)."
     override val accountsFilterNoMatch = "No accounts match the current search and scope"

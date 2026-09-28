@@ -400,9 +400,9 @@ fun StudioAccountCard(
                             isDark = isDark
                         )
                         val hostTooltip = when {
-                            isDualActive -> "已同时激活至 IDE、桌面端 App 与 CLI"
-                            isIdeActive -> "当前激活至 IDE"
-                            effectiveAppCliActive -> "当前激活至 Desktop App 与 CLI"
+                            isDualActive -> s.accountsHostTooltipAll
+                            isIdeActive -> s.accountsHostTooltipIde
+                            effectiveAppCliActive -> s.accountsHostTooltipAppCli
                             else -> null
                         }
                         StudioTooltip(

@@ -214,7 +214,7 @@ object ModelsStringsZh : ModelsStrings {
 
     override val modelReasoningTitle = "深度思考与推理能力"
     override val modelReasoningDesc =
-        "该模型支持深度思考/推理模式。在与 IDE 对话协同开发时，模型可开启思考链，深入分析复杂逻辑与架构："
+        "该模型支持深度思考 (Reasoning)。开启后模型在回答前会先输出思考链，适合复杂算法推导或大型重构："
 
     override fun modelReasoningLevel(level: String) = "档位: $level"
     override val modelReasoningHighDesc = "高预算思考 (适合极度复杂的算法与重构方案)"
@@ -222,7 +222,7 @@ object ModelsStringsZh : ModelsStrings {
     override val modelReasoningLowDesc = "轻量思考 (快速给出思考结论)"
     override val modelReasoningAdaptiveDesc = "模型原生自适应深度思考"
     override val modelVisionTitle = "多模态输入支持"
-    override val modelVisionDesc = "多模态能力允许模型直接理解视觉截图、设计图纸、架构图与代码引用："
+    override val modelVisionDesc = "支持在会话中直接发送屏幕截图、UI 设计稿或架构图进行视觉理解："
     override val modelVisionImageTitle = "图像解析 (Vision)"
     override val modelVisionImageDesc = "支持上传 PNG / JPEG / WEBP 设计图、UI 报错截图进行直接分析"
     override val modelVisionDocTitle = "文档理解 (Document)"
@@ -242,7 +242,7 @@ object ModelsStringsZh : ModelsStrings {
     override val policyPresetDefault = "默认"
     override val policyPresetCustom = "自定义"
     override val policyDefaultDesc = "使用推荐的默认上下文窗口与压缩策略。"
-    override val policyCustomDesc = "手动微调上下文窗口与预备存档线，精准控制保留余量。可直接输入数值或百分比进行自由设定，压缩预备线默认按 54% 联动。"
+    override val policyCustomDesc = "自定义会话历史长度上限。当聊天 Token 达到阈值时，自动触发总结压缩，防止超出模型窗口限制。"
     override val policyPresetDesc = "使用快捷预设快速调整上下文窗口与压缩线。"
     override val policyCheckpoint = "压缩预备线"
     override val policyContextLimit = "上下文窗口容量"
@@ -370,7 +370,7 @@ object ModelsStringsEn : ModelsStrings {
 
     override val modelReasoningTitle = "Deep Thinking & Reasoning"
     override val modelReasoningDesc =
-        "This model supports deep thinking / reasoning chains. During collaborative sessions with the IDE, the model can reason through complex architecture and logic:"
+        "Supports deep reasoning. The model outputs a thought chain before responding, ideal for complex logic and large refactors:"
 
     override fun modelReasoningLevel(level: String) = "Level: $level"
     override val modelReasoningHighDesc = "High budget thinking (Best for complex algorithms & large refactoring)"
@@ -379,7 +379,7 @@ object ModelsStringsEn : ModelsStrings {
     override val modelReasoningAdaptiveDesc = "Native adaptive deep thinking"
     override val modelVisionTitle = "Multimodal Input Support"
     override val modelVisionDesc =
-        "Multimodal capability enables direct analysis of visual screenshots, design assets, diagrams and code references:"
+        "Supports attaching screenshots, UI mockups, or architecture diagrams directly in chat:"
     override val modelVisionImageTitle = "Image Analysis (Vision)"
     override val modelVisionImageDesc = "Upload PNG / JPEG / WEBP designs and UI error screenshots for direct analysis"
     override val modelVisionDocTitle = "Document Understanding"
@@ -400,7 +400,7 @@ object ModelsStringsEn : ModelsStrings {
     override val policyPresetCustom = "Custom"
     override val policyDefaultDesc = "Use the recommended default context window and compression policy."
     override val policyCustomDesc =
-        "Directly enter tokens or percentage for flexible configuration. Threshold syncs to 54% by default."
+        "Customize context window limit. Automatically triggers summarization when conversation tokens reach the threshold."
     override val policyPresetDesc =
         "Choose a context window capacity: fixed presets are ready to use, or switch to custom configuration."
     override val policyCheckpoint = "Preparation Threshold"
