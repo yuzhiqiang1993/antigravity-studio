@@ -5,6 +5,9 @@ import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
 import com.yuzhiqiang.antigravity.host.session.cache.SafeLruDetailCache
 import com.yuzhiqiang.antigravity.host.session.source.SessionDataSource
 import com.yuzhiqiang.antigravity.domain.model.session.*
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -94,11 +97,16 @@ class SessionRepositoryImpl(
 
     private suspend fun scanSessionsLocked(): Result<Int> {
         return try {
-            val allSummaries = mutableListOf<SessionSummary>()
-            for (source in dataSources) {
-                if (source.isAvailable()) {
-                    allSummaries += scanSource(source)
-                }
+            val allSummaries = coroutineScope {
+                dataSources.map { source ->
+                    async {
+                        if (source.isAvailable()) {
+                            scanSource(source)
+                        } else {
+                            emptyList()
+                        }
+                    }
+                }.awaitAll().flatten()
             }
 
             val sorted = allSummaries.filter { !it.isSubagent }.sortedWith(

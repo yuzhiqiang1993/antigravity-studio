@@ -4,6 +4,8 @@ import com.yuzhiqiang.antigravity.domain.model.host.HostType
 import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -287,19 +289,23 @@ object LanguageServerRpcNotifier {
         )
         if (candidates.isEmpty()) return
 
-        for (cand in candidates) {
-            val endpoint = endpointCache[cand.pid]?.takeIf { now - it.timestamp < ENDPOINT_CACHE_TTL_MS }
-                ?: findActiveRpcPort(cand)?.let { (port, proto, token) ->
-                    ActiveLsEndpoint(cand.pid, port, proto, token, cand.appDataDir)
-                }
+        coroutineScope {
+            candidates.map { cand ->
+                async {
+                    val endpoint = endpointCache[cand.pid]?.takeIf { now - it.timestamp < ENDPOINT_CACHE_TTL_MS }
+                        ?: findActiveRpcPort(cand)?.let { (port, proto, token) ->
+                            ActiveLsEndpoint(cand.pid, port, proto, token, cand.appDataDir)
+                        }
 
-            if (endpoint != null) {
-                endpointCache[cand.pid] = endpoint
-                val success = trySendRpc(endpoint.protocol, endpoint.port, endpoint.csrfToken, "UpdateConversationAnnotations", payload)
-                if (success) {
-                    AppLog.i(TAG) { "成功向宿主 LS (pid=${cand.pid}, port=${endpoint.port}, global=${cand.isGlobal}) 推送会话标题热刷新: $newTitle" }
+                    if (endpoint != null) {
+                        endpointCache[cand.pid] = endpoint
+                        val success = trySendRpc(endpoint.protocol, endpoint.port, endpoint.csrfToken, "UpdateConversationAnnotations", payload)
+                        if (success) {
+                            AppLog.i(TAG) { "成功向宿主 LS (pid=${cand.pid}, port=${endpoint.port}, global=${cand.isGlobal}) 推送会话标题热刷新: $newTitle" }
+                        }
+                    }
                 }
-            }
+            }.awaitAll()
         }
     }
 
@@ -311,26 +317,30 @@ object LanguageServerRpcNotifier {
         if (candidates.isEmpty()) return
 
         val now = System.currentTimeMillis()
-        for (cand in candidates) {
-            val activeEndpoint = endpointCache[cand.pid]?.takeIf { now - it.timestamp < ENDPOINT_CACHE_TTL_MS }
-                ?: findActiveRpcPort(cand)?.let { (port, proto, token) ->
-                    ActiveLsEndpoint(cand.pid, port, proto, token, cand.appDataDir)
-                }
+        coroutineScope {
+            candidates.map { cand ->
+                async {
+                    val activeEndpoint = endpointCache[cand.pid]?.takeIf { now - it.timestamp < ENDPOINT_CACHE_TTL_MS }
+                        ?: findActiveRpcPort(cand)?.let { (port, proto, token) ->
+                            ActiveLsEndpoint(cand.pid, port, proto, token, cand.appDataDir)
+                        }
 
-            if (activeEndpoint != null) {
-                val deletePayload = buildJsonObject { put("cascade_id", sessionId) }.toString()
-                val updatePayload = buildJsonObject {
-                    put("cascade_id", sessionId)
-                    putJsonObject("annotations") { put("title", "") }
-                    put("merge_annotations", false)
-                }.toString()
-                val success = trySendRpc(activeEndpoint.protocol, activeEndpoint.port, activeEndpoint.csrfToken, "DeleteCascadeTrajectory", deletePayload) ||
-                        trySendRpc(activeEndpoint.protocol, activeEndpoint.port, activeEndpoint.csrfToken, "UpdateConversationAnnotations", updatePayload)
-                if (success) {
-                    endpointCache[cand.pid] = activeEndpoint
-                    AppLog.i(TAG) { "成功向宿主 LS (pid=${cand.pid}, port=${activeEndpoint.port}) 推送会话删除事件: $sessionId" }
+                    if (activeEndpoint != null) {
+                        val deletePayload = buildJsonObject { put("cascade_id", sessionId) }.toString()
+                        val updatePayload = buildJsonObject {
+                            put("cascade_id", sessionId)
+                            putJsonObject("annotations") { put("title", "") }
+                            put("merge_annotations", false)
+                        }.toString()
+                        val success = trySendRpc(activeEndpoint.protocol, activeEndpoint.port, activeEndpoint.csrfToken, "DeleteCascadeTrajectory", deletePayload) ||
+                                trySendRpc(activeEndpoint.protocol, activeEndpoint.port, activeEndpoint.csrfToken, "UpdateConversationAnnotations", updatePayload)
+                        if (success) {
+                            endpointCache[cand.pid] = activeEndpoint
+                            AppLog.i(TAG) { "成功向宿主 LS (pid=${cand.pid}, port=${activeEndpoint.port}) 推送会话删除事件: $sessionId" }
+                        }
+                    }
                 }
-            }
+            }.awaitAll()
         }
     }
 
@@ -365,29 +375,34 @@ object LanguageServerRpcNotifier {
             }
         }
 
-        // 2. 慢通道：探测运行中的所有候选 Language Server 进程
+        // 2. 慢通道：并发探测运行中的所有候选 Language Server 进程
         val candidates = discoverRunningLanguageServers()
-        for (cand in candidates) {
-            if (targetHost != null && cand.hostType != targetHost) {
-                continue
-            }
-            if (endpointCache.containsKey(cand.pid)) {
-                continue
-            }
-            val activeEndpoint = findActiveRpcPort(cand)?.let { (port, proto, token) ->
-                ActiveLsEndpoint(cand.pid, port, proto, token, cand.appDataDir, hostType = cand.hostType)
-            }
-            if (activeEndpoint != null) {
-                endpointCache[cand.pid] = activeEndpoint
-                val ok = trySendRpc(activeEndpoint.protocol, activeEndpoint.port, activeEndpoint.csrfToken, "SetCloudCodeURL", payload)
-                if (ok) {
-                    successCount++
-                    AppLog.i(TAG) { "成功向 LS (pid=${cand.pid}, port=${activeEndpoint.port}, host=${cand.hostType}) 注入 CloudCodeURL: $effectiveUrl" }
+        val slowSuccess = coroutineScope {
+            candidates.map { cand ->
+                async {
+                    if (targetHost != null && cand.hostType != targetHost) {
+                        return@async 0
+                    }
+                    if (endpointCache.containsKey(cand.pid)) {
+                        return@async 0
+                    }
+                    val activeEndpoint = findActiveRpcPort(cand)?.let { (port, proto, token) ->
+                        ActiveLsEndpoint(cand.pid, port, proto, token, cand.appDataDir, hostType = cand.hostType)
+                    }
+                    if (activeEndpoint != null) {
+                        endpointCache[cand.pid] = activeEndpoint
+                        val ok = trySendRpc(activeEndpoint.protocol, activeEndpoint.port, activeEndpoint.csrfToken, "SetCloudCodeURL", payload)
+                        if (ok) {
+                            AppLog.i(TAG) { "成功向 LS (pid=${cand.pid}, port=${activeEndpoint.port}, host=${cand.hostType}) 注入 CloudCodeURL: $effectiveUrl" }
+                            return@async 1
+                        }
+                    }
+                    0
                 }
-            }
+            }.awaitAll().sum()
         }
 
-        return successCount
+        return successCount + slowSuccess
     }
 
     /**

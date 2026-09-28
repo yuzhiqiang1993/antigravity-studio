@@ -111,7 +111,6 @@ class PricingCatalogService(
 
     /** 价格目录或自定义覆盖实际变化时递增，供聚合缓存判断输入是否失效。 */
     val stateRevision: Long
-        @Synchronized
         get() = pricingRevision.get()
 
     private var lastFetchedAt: Long = 0L
@@ -206,7 +205,6 @@ class PricingCatalogService(
      * 按优先级解析费率：自定义 > 远端动态目录 (models.dev 官方数据及其本地快照) > 未匹配零费率。
      * 永远只使用远端官方真实数据，绝不硬编码假数据。
      */
-    @Synchronized
     fun resolvePricing(
         canonicalModelId: String?,
         registeredPricingIds: List<String> = emptyList()

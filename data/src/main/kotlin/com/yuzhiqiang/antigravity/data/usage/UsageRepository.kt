@@ -16,6 +16,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -205,18 +207,25 @@ class UsageRepository(
             try {
                 if (refreshPricingCatalog) {
                     val priceStartMs = System.currentTimeMillis()
-                    // 价格目录失败/超时不应阻断本地 Token 统计与即时呈现
-                    val priceResult = runCatching {
-                        kotlinx.coroutines.withTimeoutOrNull(5000L) {
-                            pricingService.refreshCatalog(force = force)
+                    // 价格目录与权威汇率并行拉取，失败/超时不应阻断本地 Token 统计与即时呈现
+                    val (priceResult, _) = coroutineScope {
+                        val priceDeferred = async {
+                            runCatching {
+                                kotlinx.coroutines.withTimeoutOrNull(5000L) {
+                                    pricingService.refreshCatalog(force = force)
+                                }
+                            }
                         }
-                    }
-                    runCatching {
-                        kotlinx.coroutines.withTimeoutOrNull(5000L) {
-                            exchangeRateService.refreshRate(force = force)
+                        val rateDeferred = async {
+                            runCatching {
+                                kotlinx.coroutines.withTimeoutOrNull(5000L) {
+                                    exchangeRateService.refreshRate(force = force)
+                                }
+                            }
                         }
+                        priceDeferred.await() to rateDeferred.await()
                     }
-                    AppLog.d("Usage/Repository") { "价格目录与权威汇率刷新尝试完毕 (耗时=${System.currentTimeMillis() - priceStartMs}ms, 结果=${priceResult.getOrNull()}, 汇率=${exchangeRateService.currentUsdToCny()})" }
+                    AppLog.d("Usage/Repository") { "价格目录与权威汇率并行刷新尝试完毕 (耗时=${System.currentTimeMillis() - priceStartMs}ms, 结果=${priceResult.getOrNull()}, 汇率=${exchangeRateService.currentUsdToCny()})" }
                 }
 
                 val snapshotStartMs = System.currentTimeMillis()

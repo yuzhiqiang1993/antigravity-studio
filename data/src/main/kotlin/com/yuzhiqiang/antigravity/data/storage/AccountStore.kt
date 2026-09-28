@@ -9,11 +9,13 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.domain.model.account.isValidAccountEmail
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -57,6 +59,9 @@ class AccountStore(
     }
 
     private val mutex = Mutex()
+    private suspend fun <T> withStoreLock(action: suspend () -> T): T = withContext(Dispatchers.IO) {
+        mutex.withLock { action() }
+    }
     private var requiresInvalidAccountsBackup = false
 
     private val rootDir: File by lazy {
@@ -159,9 +164,9 @@ class AccountStore(
     override suspend fun importAuthenticatedAccount(account: AccountInfo): Result<Unit> =
         saveAccount(account, authenticationImport = true)
 
-    private suspend fun saveAccount(account: AccountInfo, authenticationImport: Boolean): Result<Unit> = mutex.withLock {
+    private suspend fun saveAccount(account: AccountInfo, authenticationImport: Boolean): Result<Unit> = withStoreLock {
         if (!isValidAccount(account)) {
-            return Result.failure(IllegalArgumentException("账号数据不完整或邮箱无效，禁止保存: ${account.email}"))
+            return@withStoreLock Result.failure(IllegalArgumentException("账号数据不完整或邮箱无效，禁止保存: ${account.email}"))
         }
         try {
             val current = _accountsState.value.toMutableList()
@@ -211,11 +216,11 @@ class AccountStore(
     /**
      * 设为当前激活账号
      */
-    suspend fun setActiveAccount(idOrEmail: String): Result<AccountInfo> = mutex.withLock {
+    suspend fun setActiveAccount(idOrEmail: String): Result<AccountInfo> = withStoreLock {
         try {
             val current = _accountsState.value
             val target = current.firstOrNull { it.id == idOrEmail || it.email.equals(idOrEmail, ignoreCase = true) }
-                ?: return Result.failure(IllegalArgumentException("未找到指定账号: $idOrEmail"))
+                ?: return@withStoreLock Result.failure(IllegalArgumentException("未找到指定账号: $idOrEmail"))
 
             val updatedAccounts = current.map { acc ->
                 acc.copy(isActive = acc.id == target.id)
@@ -235,12 +240,12 @@ class AccountStore(
     /**
      * 移除指定账号
      */
-    override suspend fun removeAccount(idOrEmail: String): Result<Unit> = mutex.withLock {
+    override suspend fun removeAccount(idOrEmail: String): Result<Unit> = withStoreLock {
         try {
             val current = _accountsState.value.toMutableList()
             val removed = current.removeAll { it.id == idOrEmail || it.email.equals(idOrEmail, ignoreCase = true) }
             if (!removed) {
-                return Result.success(Unit)
+                return@withStoreLock Result.success(Unit)
             }
 
             val currentActive = _activeAccountState.value
@@ -272,12 +277,12 @@ class AccountStore(
         tokens: OAuthTokens,
         name: String?,
         avatarUrl: String?
-    ): Result<Unit> = mutex.withLock {
+    ): Result<Unit> = withStoreLock {
         try {
             val current = _accountsState.value.toMutableList()
             val index = current.indexOfFirst { it.email.equals(email, ignoreCase = true) }
             if (index < 0) {
-                return Result.failure(IllegalArgumentException("账号不存在: $email"))
+                return@withStoreLock Result.failure(IllegalArgumentException("账号不存在: $email"))
             }
 
             val old = current[index]
@@ -309,14 +314,14 @@ class AccountStore(
     /**
      * 在外部凭据与宿主验证全部成功后，一次性提交目标账号 Token 与活跃状态。
      */
-    override suspend fun commitSwitchedAccount(account: AccountInfo): Result<AccountInfo> = mutex.withLock {
+    override suspend fun commitSwitchedAccount(account: AccountInfo): Result<AccountInfo> = withStoreLock {
         try {
             val current = _accountsState.value.toMutableList()
             val index = current.indexOfFirst { stored ->
                 stored.id == account.id || stored.email.equals(account.email, ignoreCase = true)
             }
             if (index < 0) {
-                return Result.failure(IllegalArgumentException("账号不存在: ${account.email}"))
+                return@withStoreLock Result.failure(IllegalArgumentException("账号不存在: ${account.email}"))
             }
 
             val old = current[index]
@@ -364,11 +369,11 @@ class AccountStore(
     /**
      * 更新账号自定义备注/昵称
      */
-    override suspend fun updateAccountNote(id: String, note: String?): Result<Unit> = mutex.withLock {
+    override suspend fun updateAccountNote(id: String, note: String?): Result<Unit> = withStoreLock {
         try {
             val current = _accountsState.value.toMutableList()
             val index = current.indexOfFirst { it.id == id }
-            if (index < 0) return Result.failure(IllegalArgumentException("未找到账号: $id"))
+            if (index < 0) return@withStoreLock Result.failure(IllegalArgumentException("未找到账号: $id"))
 
             current[index] = current[index].copy(customNote = note?.trim()?.takeIf { it.isNotEmpty() })
             saveAccountsInternal(current, _activeAccountState.value?.id)
@@ -382,11 +387,11 @@ class AccountStore(
         }
     }
 
-    override suspend fun updateAccountProxyConfig(id: String, proxyConfig: AccountProxyConfig?): Result<Unit> = mutex.withLock {
+    override suspend fun updateAccountProxyConfig(id: String, proxyConfig: AccountProxyConfig?): Result<Unit> = withStoreLock {
         try {
             val current = _accountsState.value.toMutableList()
             val index = current.indexOfFirst { it.id == id }
-            if (index < 0) return Result.failure(IllegalArgumentException("未找到账号: $id"))
+            if (index < 0) return@withStoreLock Result.failure(IllegalArgumentException("未找到账号: $id"))
 
             current[index] = current[index].copy(proxyConfig = proxyConfig)
             saveAccountsInternal(current, _activeAccountState.value?.id)
@@ -403,11 +408,11 @@ class AccountStore(
     /**
      * 切换账号置顶状态
      */
-    override suspend fun togglePinAccount(id: String): Result<Unit> = mutex.withLock {
+    override suspend fun togglePinAccount(id: String): Result<Unit> = withStoreLock {
         try {
             val current = _accountsState.value.toMutableList()
             val index = current.indexOfFirst { it.id == id }
-            if (index < 0) return Result.failure(IllegalArgumentException("未找到账号: $id"))
+            if (index < 0) return@withStoreLock Result.failure(IllegalArgumentException("未找到账号: $id"))
 
             val old = current[index]
             current[index] = old.copy(isPinned = !old.isPinned)
@@ -422,7 +427,7 @@ class AccountStore(
     /**
      * 清理所有过期或错误的非激活账号
      */
-    override suspend fun cleanInvalidAccounts(): Result<Int> = mutex.withLock {
+    override suspend fun cleanInvalidAccounts(): Result<Int> = withStoreLock {
         try {
             val current = _accountsState.value.toMutableList()
             val active = _activeAccountState.value
@@ -470,7 +475,7 @@ class AccountStore(
     /**
      * 标记账号错误状态
      */
-    override suspend fun markAccountError(email: String, errorMessage: String): Result<Unit> = mutex.withLock {
+    override suspend fun markAccountError(email: String, errorMessage: String): Result<Unit> = withStoreLock {
         try {
             val current = _accountsState.value.toMutableList()
             val index = current.indexOfFirst { it.email.equals(email, ignoreCase = true) }
@@ -493,11 +498,11 @@ class AccountStore(
     /**
      * 更新指定账号的 Claude 状态
      */
-    override suspend fun updateClaudeStatus(accountId: String, status: ClaudeStatus): Result<Unit> = mutex.withLock {
+    override suspend fun updateClaudeStatus(accountId: String, status: ClaudeStatus): Result<Unit> = withStoreLock {
         try {
             val current = _accountsState.value.toMutableList()
             val index = current.indexOfFirst { it.id == accountId }
-            if (index < 0) return Result.failure(IllegalArgumentException("未找到账号: $accountId"))
+            if (index < 0) return@withStoreLock Result.failure(IllegalArgumentException("未找到账号: $accountId"))
 
             current[index] = current[index].copy(claudeStatus = status)
             saveAccountsInternal(current, _activeAccountState.value?.id)
@@ -514,9 +519,9 @@ class AccountStore(
     /**
      * 批量更新账号的 Claude 状态
      */
-    override suspend fun updateClaudeStatuses(statuses: Map<String, ClaudeStatus>): Result<Unit> = mutex.withLock {
+    override suspend fun updateClaudeStatuses(statuses: Map<String, ClaudeStatus>): Result<Unit> = withStoreLock {
         try {
-            if (statuses.isEmpty()) return Result.success(Unit)
+            if (statuses.isEmpty()) return@withStoreLock Result.success(Unit)
             val current = _accountsState.value.map { acc ->
                 val newStatus = statuses[acc.id]
                 if (newStatus != null) acc.copy(claudeStatus = newStatus) else acc

@@ -129,11 +129,14 @@ class SessionBatchActionCoordinator(
         if (sessionIds.isEmpty() || cleanPath.isBlank()) return
         scope.launch(dispatchers.io) {
             val s = currentStrings()
-            var successCount = 0
-            for (id in sessionIds) {
-                val res = sessionRepository.moveSessionWorkspace(id, cleanPath)
-                if (res.isSuccess) successCount++
+            val results = coroutineScope {
+                sessionIds.map { id ->
+                    async {
+                        sessionRepository.moveSessionWorkspace(id, cleanPath)
+                    }
+                }.awaitAll()
             }
+            val successCount = results.count { it.isSuccess }
             val workspaces = sessionRepository.getAvailableWorkspaces()
             uiState.update {
                 it.copy(
