@@ -10,7 +10,9 @@ import kotlinx.coroutines.flow.asStateFlow
  * 受管的 UI 通知与全局确认对话框中心。
  * 通过 Koin 单例注入管理，解除全局静态单例状态污染与并发冲突。
  */
-class UiNotificationCenter {
+class UiNotificationCenter(
+    private val debounceWindowMs: Long = 1000L
+) {
 
     data class ConfirmDialogState(
         val title: String,
@@ -28,23 +30,41 @@ class UiNotificationCenter {
     private val _confirmDialog = MutableStateFlow<ConfirmDialogState?>(null)
     val confirmDialog: StateFlow<ConfirmDialogState?> = _confirmDialog.asStateFlow()
 
+    @Volatile
+    private var lastNoticeMessage: String? = null
+    @Volatile
+    private var lastNoticeTime: Long = 0L
+
+    @Synchronized
     fun showNotice(message: String, kind: NoticeKind = NoticeKind.SUCCESS) {
+        val now = System.currentTimeMillis()
+        if (message == lastNoticeMessage && (now - lastNoticeTime) < debounceWindowMs) {
+            return
+        }
+        lastNoticeMessage = message
+        lastNoticeTime = now
         _notice.value = NoticeState(message = message, kind = kind)
     }
 
+    @Synchronized
     fun dismissNotice() {
+        lastNoticeMessage = null
         _notice.value = null
     }
 
+    @Synchronized
     fun showConfirmDialog(state: ConfirmDialogState) {
         _confirmDialog.value = state
     }
 
+    @Synchronized
     fun dismissConfirmDialog() {
         _confirmDialog.value = null
     }
 
+    @Synchronized
     fun reset() {
+        lastNoticeMessage = null
         _notice.value = null
         _confirmDialog.value = null
     }

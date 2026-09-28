@@ -33,16 +33,8 @@ internal fun OutboundProxySettingsCard(
     s: Strings
 ) {
     var draft by remember(savedConfig) { mutableStateOf(savedConfig) }
-    var inspectionRefreshTick by remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(2_000L)
-            inspectionRefreshTick += 1L
-        }
-    }
-
-    val inspection = remember(draft, testResult, inspectionRefreshTick) {
+    val inspection = remember(draft, testResult) {
         inspectProxy(draft)
     }
 

@@ -73,4 +73,36 @@ class UiNotificationCenterTest {
         UiEventBus.dismissNotice()
         assertNull(notificationCenter.notice.value)
     }
+
+    @Test
+    fun testNoticeDebouncePreventsRapidDuplicateEmissions() {
+        val center = UiNotificationCenter(debounceWindowMs = 500L)
+        center.showNotice("Duplicate Msg", NoticeKind.ERROR)
+        assertEquals("Duplicate Msg", center.notice.value?.message)
+
+        // 立即尝试再次发出相同消息，应被防抖拦截
+        center.showNotice("Duplicate Msg", NoticeKind.INFO)
+        // 依然是先前的 ERROR 类型，没有被二次发射覆盖
+        assertEquals(NoticeKind.ERROR, center.notice.value?.kind)
+
+        // 发送不同消息应立即通过
+        center.showNotice("Different Msg", NoticeKind.SUCCESS)
+        assertEquals("Different Msg", center.notice.value?.message)
+        assertEquals(NoticeKind.SUCCESS, center.notice.value?.kind)
+    }
+
+    @Test
+    fun testDismissNoticeClearsDebounceLock() {
+        val center = UiNotificationCenter(debounceWindowMs = 5000L)
+        center.showNotice("Msg 1", NoticeKind.INFO)
+        assertEquals("Msg 1", center.notice.value?.message)
+
+        center.dismissNotice()
+        assertNull(center.notice.value)
+
+        // dismiss 后再次发送相同消息能够成功发出
+        center.showNotice("Msg 1", NoticeKind.SUCCESS)
+        assertEquals("Msg 1", center.notice.value?.message)
+        assertEquals(NoticeKind.SUCCESS, center.notice.value?.kind)
+    }
 }

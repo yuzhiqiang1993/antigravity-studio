@@ -73,6 +73,15 @@ class LocalProxyServer(
                 _isRunning.value = true
                 _actualPort.value = candidatePort
                 PortHostTracker.currentProxyPort = candidatePort
+                if (candidatePort != desiredPort) {
+                    com.yuzhiqiang.antigravity.logging.AppLog.w(TAG) {
+                        "⚠️ 默认代理端口 $desiredPort 已被外部占用，本地代理已自动顺延绑定至端口 $candidatePort"
+                    }
+                } else {
+                    com.yuzhiqiang.antigravity.logging.AppLog.i(TAG) {
+                        "本地代理服务启动成功，监听端口 $candidatePort"
+                    }
+                }
                 // 启动成功后异步预热底层官方网关 HTTP/2 连接池，消除首包冷启动 TLS 延迟
                 StudioHttpClientFactory.prewarmGatewayConnection("https://daily-cloudcode-pa.googleapis.com")
                 return Result.success(candidatePort)
@@ -128,6 +137,7 @@ class LocalProxyServer(
     }
 
     companion object {
+        private const val TAG = "Proxy/Server"
         const val MAX_REQUEST_BODY_BYTES = ProxyRouteRegistry.MAX_REQUEST_BODY_BYTES
         const val MAX_PREALLOCATE_BYTES = ProxyRouteRegistry.MAX_PREALLOCATE_BYTES
         const val FAST_SNIFF_WINDOW_BYTES = ProxyRouteRegistry.FAST_SNIFF_WINDOW_BYTES
