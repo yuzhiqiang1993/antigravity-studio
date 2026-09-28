@@ -1,6 +1,8 @@
 package com.yuzhiqiang.antigravity.data.session.title
 
-import com.yuzhiqiang.antigravity.data.session.title.SessionAiTitleService
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -279,6 +281,66 @@ class SessionAiTitleServiceTest {
             // 验证核心文件或关键提交被成功捕捉到
             assertTrue(context.contains("【所属工程/模块】："), "必须包含工程元数据")
             assertTrue(context.contains("【涉及核心文件】：") || context.contains("【关键解决成果】："), "必须捕获文件或解决成果")
+        }
+    }
+
+    @Test
+    fun testSuggestTitleInflightDeduplication() = kotlinx.coroutines.runBlocking {
+        val tempDir = java.io.File(System.getProperty("java.io.tmpdir"), "title_dedup_test_${System.currentTimeMillis()}").apply { mkdirs() }
+        try {
+            val transcript = java.io.File(tempDir, "transcript.jsonl")
+            transcript.writeText("""{"type":"USER_INPUT","content":"优化代理性能并重构连接池"}""" + "\n")
+
+            val titleService = SessionAiTitleService()
+
+            // 并发发起 3 次同一 sessionId 的建议请求
+            val results = kotlinx.coroutines.coroutineScope {
+                listOf(
+                    async { titleService.suggestTitle("test-session-dedup", null, transcript, null, null, null, isZh = true) },
+                    async { titleService.suggestTitle("test-session-dedup", null, transcript, null, null, null, isZh = true) },
+                    async { titleService.suggestTitle("test-session-dedup", null, transcript, null, null, null, isZh = true) }
+                ).awaitAll()
+            }
+
+            assertEquals(3, results.size)
+            assertEquals(results[0], results[1])
+            assertEquals(results[1], results[2])
+            assertTrue(results[0].contains("优化") || results[0].contains("代理") || results[0].contains("连接池"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testConversationContextExtractorBoundedCapacity() {
+        val tempDir = java.io.File(System.getProperty("java.io.tmpdir"), "title_bounded_test_${System.currentTimeMillis()}").apply { mkdirs() }
+        try {
+            val transcript = java.io.File(tempDir, "transcript.jsonl")
+            val lines = buildList {
+                for (i in 1..100) {
+                    add("""{"type":"USER_INPUT","content":"第 $i 轮用户提问：排查代理网络吞吐与延迟"}""")
+                    add("""{"type":"PLANNER_RESPONSE","content":"第 $i 轮AI回答：已经完成了性能瓶颈分析，重构了连接池保持长连接正常工作"}""")
+                }
+            }
+            transcript.writeText(lines.joinToString("\n"))
+
+            val titleService = SessionAiTitleService()
+            val context = titleService.extractConversationContext(
+                transcriptFile = transcript,
+                taskFile = null,
+                dbFile = null,
+                cliHistoryFile = null,
+                sessionId = "long-session-123",
+                workspaceName = "test-workspace",
+                isZh = true
+            )
+
+            // 验证上下文长度有界（小于 4000 字），且包含了初始诉求与最新指令
+            assertTrue(context.length < 4000)
+            assertTrue(context.contains("【初始诉求】") || context.contains("【用户诉求脉络】"))
+            assertTrue(context.contains("【最新推进指令】") || context.contains("第 1 轮"))
+        } finally {
+            tempDir.deleteRecursively()
         }
     }
 }

@@ -7,6 +7,11 @@ import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 import com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
@@ -34,6 +39,9 @@ class SessionAiTitleService(
         accountClientProvider = com.yuzhiqiang.antigravity.data.network.AccountHttpClientRegistry::getApiClient
     )
 ) {
+    private val inflightMutex = Mutex()
+    private val inflightRequests = mutableMapOf<String, Deferred<String>>()
+
     suspend fun suggestTitle(
         sessionId: String,
         currentTitle: String?,
@@ -45,6 +53,43 @@ class SessionAiTitleService(
         walkthroughFile: File? = null,
         workspaceName: String? = null,
         isZh: Boolean = true
+    ): String = coroutineScope {
+        val deferred = inflightMutex.withLock {
+            inflightRequests[sessionId]?.takeIf { it.isActive } ?: async {
+                try {
+                    doSuggestTitle(
+                        sessionId = sessionId,
+                        currentTitle = currentTitle,
+                        transcriptFile = transcriptFile,
+                        taskFile = taskFile,
+                        dbFile = dbFile,
+                        cliHistoryFile = cliHistoryFile,
+                        planFile = planFile,
+                        walkthroughFile = walkthroughFile,
+                        workspaceName = workspaceName,
+                        isZh = isZh
+                    )
+                } finally {
+                    inflightMutex.withLock {
+                        inflightRequests.remove(sessionId)
+                    }
+                }
+            }.also { inflightRequests[sessionId] = it }
+        }
+        deferred.await()
+    }
+
+    private suspend fun doSuggestTitle(
+        sessionId: String,
+        currentTitle: String?,
+        transcriptFile: File?,
+        taskFile: File?,
+        dbFile: File?,
+        cliHistoryFile: File?,
+        planFile: File?,
+        walkthroughFile: File?,
+        workspaceName: String?,
+        isZh: Boolean
     ): String = try {
         val context = contextExtractor.extractConversationContext(
             transcriptFile, taskFile, dbFile, cliHistoryFile, sessionId,

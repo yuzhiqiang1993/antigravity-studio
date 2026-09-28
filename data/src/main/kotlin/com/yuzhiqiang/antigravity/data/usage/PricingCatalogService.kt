@@ -6,6 +6,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -112,6 +114,7 @@ class PricingCatalogService(
         get() = pricingRevision.get()
 
     private var lastFetchedAt: Long = 0L
+    private val refreshMutex = kotlinx.coroutines.sync.Mutex()
 
     init {
         loadFromLocalCache()
@@ -144,47 +147,49 @@ class PricingCatalogService(
 
     suspend fun refreshCatalog(force: Boolean = false, remoteUrl: String = DEFAULT_PRICING_URL): Result<Unit> =
         withContext(Dispatchers.IO) {
-            val now = System.currentTimeMillis()
-            if (!force && (now - lastFetchedAt) < CACHE_TTL_MS && pricingCatalog.isNotEmpty()) {
-                com.yuzhiqiang.antigravity.logging.AppLog.d("Usage/Pricing") { "命中内存价格目录缓存，跳过刷新 (已缓存模型数=${pricingCatalog.size})" }
-                return@withContext Result.success(Unit)
-            }
+            refreshMutex.withLock {
+                val now = System.currentTimeMillis()
+                if (!force && (now - lastFetchedAt) < CACHE_TTL_MS && pricingCatalog.isNotEmpty()) {
+                    com.yuzhiqiang.antigravity.logging.AppLog.d("Usage/Pricing") { "命中内存价格目录缓存，跳过刷新 (已缓存模型数=${pricingCatalog.size})" }
+                    return@withLock Result.success(Unit)
+                }
 
-            com.yuzhiqiang.antigravity.logging.AppLog.d("Usage/Pricing") { "开始从远端拉取最新价格目录: $remoteUrl (force=$force)" }
-            val client = httpClient ?: HttpClient {
-                install(io.ktor.client.plugins.HttpTimeout) {
-                    requestTimeoutMillis = 4000L
-                    connectTimeoutMillis = 3000L
-                    socketTimeoutMillis = 4000L
-                }
-            }
-            val ownsClient = httpClient == null
-            try {
-                kotlinx.coroutines.withTimeout(5000L) {
-                    val response = client.get(remoteUrl)
-                    if (response.status.value !in 200..299) {
-                        throw IllegalStateException("Pricing catalog HTTP ${response.status.value}")
+                com.yuzhiqiang.antigravity.logging.AppLog.d("Usage/Pricing") { "开始从远端拉取最新价格目录: $remoteUrl (force=$force)" }
+                val client = httpClient ?: HttpClient {
+                    install(io.ktor.client.plugins.HttpTimeout) {
+                        requestTimeoutMillis = 4000L
+                        connectTimeoutMillis = 3000L
+                        socketTimeoutMillis = 4000L
                     }
-                    val body = response.bodyAsText()
-                    val parsed = parsePricingJson(body, isCustomFile = false)
-                    if (parsed.isEmpty()) {
-                        throw IllegalStateException("Parsed pricing catalog is empty")
-                    }
-                    updateCatalog(parsed)
-                    lastFetchedAt = now
-                    saveToLocalCache(body)
-                    com.yuzhiqiang.antigravity.logging.AppLog.i("Usage/Pricing") { "远端官方价格目录拉取成功并已更新本地缓存: 官方模型数=${parsed.size}, 耗时=${System.currentTimeMillis() - now}ms" }
                 }
-                Result.success(Unit)
-            } catch (error: Exception) {
-                com.yuzhiqiang.antigravity.logging.AppLog.w(
-                    "Usage/Pricing",
-                    error
-                ) { "远端价格目录更新失败/超时，安全回退至本地磁盘缓存快照: ${error.message}" }
-                loadFromLocalCache()
-                Result.failure(error)
-            } finally {
-                if (ownsClient) client.close()
+                val ownsClient = httpClient == null
+                try {
+                    kotlinx.coroutines.withTimeout(5000L) {
+                        val response = client.get(remoteUrl)
+                        if (response.status.value !in 200..299) {
+                            throw IllegalStateException("Pricing catalog HTTP ${response.status.value}")
+                        }
+                        val body = response.bodyAsText()
+                        val parsed = parsePricingJson(body, isCustomFile = false)
+                        if (parsed.isEmpty()) {
+                            throw IllegalStateException("Parsed pricing catalog is empty")
+                        }
+                        updateCatalog(parsed)
+                        lastFetchedAt = now
+                        saveToLocalCache(body)
+                        com.yuzhiqiang.antigravity.logging.AppLog.i("Usage/Pricing") { "远端官方价格目录拉取成功并已更新本地缓存: 官方模型数=${parsed.size}, 耗时=${System.currentTimeMillis() - now}ms" }
+                    }
+                    Result.success(Unit)
+                } catch (error: Exception) {
+                    com.yuzhiqiang.antigravity.logging.AppLog.w(
+                        "Usage/Pricing",
+                        error
+                    ) { "远端价格目录更新失败/超时，安全回退至本地磁盘缓存快照: ${error.message}" }
+                    loadFromLocalCache()
+                    Result.failure(error)
+                } finally {
+                    if (ownsClient) client.close()
+                }
             }
         }
 

@@ -271,18 +271,21 @@ object ActivityDatabaseManager {
             val payloadBatch = ArrayList<ActivityPayloadEntity>(BATCH_SIZE)
             var lastFlushTime = System.currentTimeMillis()
 
-            suspend fun doFlush() {
-                if (logBatch.isNotEmpty()) {
-                    try {
-                        dao.insertLogBatch(logBatch, payloadBatch)
-                    } catch (e: Throwable) {
-                        AppLog.e(TAG, e) { "批量插入活动日志失败: 批大小=${logBatch.size}" }
-                        throw e
-                    } finally {
-                        logBatch.clear()
-                        payloadBatch.clear()
-                        lastFlushTime = System.currentTimeMillis()
-                    }
+            suspend fun doFlush(): Result<Unit> {
+                if (logBatch.isEmpty()) return Result.success(Unit)
+                return try {
+                    dao.insertLogBatch(logBatch, payloadBatch)
+                    Result.success(Unit)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (e: Throwable) {
+                    AppLog.e(TAG, e) { "批量插入活动日志失败: 批大小=${logBatch.size}" }
+                    _droppedLogCount.addAndGet(logBatch.size.toLong())
+                    Result.failure(e)
+                } finally {
+                    logBatch.clear()
+                    payloadBatch.clear()
+                    lastFlushTime = System.currentTimeMillis()
                 }
             }
 
@@ -327,12 +330,13 @@ object ActivityDatabaseManager {
                             }
                         }
                         is WriteCommand.Flush -> {
-                            try {
-                                doFlush()
+                            val flushResult = doFlush()
+                            if (flushResult.isSuccess) {
                                 cmd.completion.complete(Unit)
-                            } catch (error: Throwable) {
-                                cmd.completion.completeExceptionally(error)
-                                throw error
+                            } else {
+                                cmd.completion.completeExceptionally(
+                                    flushResult.exceptionOrNull() ?: IllegalStateException("日志刷盘写入失败")
+                                )
                             }
                         }
                         null -> Unit
@@ -340,9 +344,11 @@ object ActivityDatabaseManager {
                 }
                 doFlush()
             } catch (error: Throwable) {
-                writeChannel.cancel(CancellationException("日志写入任务已停止", error))
-                if (error is CancellationException) throw error
-                AppLog.e(TAG, error) { "日志写入任务失败" }
+                if (error is CancellationException) {
+                    writeChannel.cancel(error)
+                    throw error
+                }
+                AppLog.e(TAG, error) { "日志写入任务异常退出" }
             }
         }
     }

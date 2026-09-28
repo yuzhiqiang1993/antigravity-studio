@@ -91,6 +91,9 @@ class ConversationContextExtractor(
                                 val content = jsonElement["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
                                 val cleanedPrompt = SessionTitleRules.cleanRawPrompt(content)
                                 if (cleanedPrompt.isNotBlank() && !cleanedPrompt.startsWith("<")) {
+                                    if (userInputs.size >= 20) {
+                                        userInputs.removeAt(5)
+                                    }
                                     userInputs.add(cleanedPrompt)
                                 }
                             }
@@ -117,8 +120,10 @@ class ConversationContextExtractor(
                                         .joinToString("\n")
                                         .trim()
                                     if (sanitized.length in 30..800) {
+                                        if (assistantSummaries.size >= 10) assistantSummaries.removeAt(0)
                                         assistantSummaries.add(sanitized)
                                     } else if (sanitized.length > 800) {
+                                        if (assistantSummaries.size >= 10) assistantSummaries.removeAt(0)
                                         assistantSummaries.add(sanitized.take(500))
                                     }
                                 }
@@ -138,7 +143,7 @@ class ConversationContextExtractor(
                                             if (!targetFile.isNullOrBlank()) {
                                                 val cleanTarget = targetFile.trim('"', '\'', ' ', '`')
                                                 val fileName = File(cleanTarget).name.trim('"', '\'', ' ', '`')
-                                                if (!fileName.endsWith(".log") && !fileName.endsWith(".jsonl") && fileName.isNotBlank()) {
+                                                if (touchedFiles.size < 20 && !fileName.endsWith(".log") && !fileName.endsWith(".jsonl") && fileName.isNotBlank()) {
                                                     touchedFiles.add(fileName)
                                                 }
                                             }
@@ -153,13 +158,14 @@ class ConversationContextExtractor(
                                                     if (msg.isNotBlank()) {
                                                         latestGitCommit = msg
                                                         if (!assistantSummaries.contains(msg)) {
+                                                            if (assistantSummaries.size >= 10) assistantSummaries.removeAt(0)
                                                             assistantSummaries.add("Git提交: $msg")
                                                         }
                                                     }
                                                 }
                                                 Regex("""([A-Za-z0-9_]+\.(?:kt|java|xml|json|ts|tsx|py|rs|go))""").findAll(unescapedCmd).forEach { match ->
                                                     val fn = match.groupValues[1].trim('"', '\'', ' ', '`')
-                                                    if (!fn.endsWith(".log") && !fn.endsWith(".jsonl") && fn != "transcript.json" && fn.isNotBlank()) {
+                                                    if (touchedFiles.size < 20 && !fn.endsWith(".log") && !fn.endsWith(".jsonl") && fn != "transcript.json" && fn.isNotBlank()) {
                                                         touchedFiles.add(fn)
                                                     }
                                                 }

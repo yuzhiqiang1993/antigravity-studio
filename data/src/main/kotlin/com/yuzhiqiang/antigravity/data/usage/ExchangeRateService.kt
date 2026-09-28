@@ -7,6 +7,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -41,6 +43,7 @@ class ExchangeRateService(
     @Volatile
     private var usdToCnyRate: Double = DEFAULT_USD_TO_CNY
     private var lastFetchedAt: Long = 0L
+    private val refreshMutex = kotlinx.coroutines.sync.Mutex()
 
     init {
         loadFromLocalCache()
@@ -49,51 +52,54 @@ class ExchangeRateService(
     fun currentUsdToCny(): Double = usdToCnyRate
 
     suspend fun refreshRate(force: Boolean = false): Double = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
-        if (!force && (now - lastFetchedAt) < CACHE_TTL_MS && usdToCnyRate > 0.0 && lastFetchedAt > 0L) {
-            return@withContext usdToCnyRate
-        }
-
-        val client = httpClient ?: HttpClient {
-            install(io.ktor.client.plugins.HttpTimeout) {
-                requestTimeoutMillis = 4000L
-                connectTimeoutMillis = 3000L
-                socketTimeoutMillis = 4000L
+        refreshMutex.withLock {
+            val now = System.currentTimeMillis()
+            if (!force && (now - lastFetchedAt) < CACHE_TTL_MS && usdToCnyRate > 0.0 && lastFetchedAt > 0L) {
+                return@withLock usdToCnyRate
             }
-        }
-        val ownsClient = httpClient == null
 
-        val urls = listOf(PRIMARY_EXCHANGE_URL, FALLBACK_EXCHANGE_URL)
-        var fetchedRate: Double? = null
+            val client = httpClient ?: HttpClient {
+                install(io.ktor.client.plugins.HttpTimeout) {
+                    requestTimeoutMillis = 4000L
+                    connectTimeoutMillis = 3000L
+                    socketTimeoutMillis = 4000L
+                }
+            }
+            val ownsClient = httpClient == null
 
-        for (url in urls) {
-            try {
-                kotlinx.coroutines.withTimeout(5000L) {
-                    val response = client.get(url)
-                    if (response.status.value in 200..299) {
-                        val body = response.bodyAsText()
-                        val rate = parseCnyRate(body)
-                        if (rate != null && rate in 4.0..15.0) {
-                            fetchedRate = rate
-                            saveToLocalCache(rate, now)
-                            AppLog.i("Usage/ExchangeRate") { "成功从远端权威接口拉取最新 USD/CNY 汇率: $rate (url=$url)" }
+            val urls = listOf(PRIMARY_EXCHANGE_URL, FALLBACK_EXCHANGE_URL)
+            var fetchedRate: Double? = null
+
+            for (url in urls) {
+                try {
+                    kotlinx.coroutines.withTimeout(5000L) {
+                        val response = client.get(url)
+                        if (response.status.value in 200..299) {
+                            val body = response.bodyAsText()
+                            val rate = parseCnyRate(body)
+                            if (rate != null && rate in 4.0..15.0) {
+                                fetchedRate = rate
+                                saveToLocalCache(rate, now)
+                                AppLog.i("Usage/ExchangeRate") { "成功从远端权威接口拉取最新 USD/CNY 汇率: $rate (url=$url)" }
+                            }
                         }
                     }
+                    if (fetchedRate != null) break
+                } catch (error: Exception) {
+                    AppLog.d("Usage/ExchangeRate") { "从汇率接口 $url 获取失败: ${error.message}" }
                 }
-                if (fetchedRate != null) break
-            } catch (error: Exception) {
-                AppLog.d("Usage/ExchangeRate") { "从汇率接口 $url 获取失败: ${error.message}" }
             }
-        }
 
-        if (ownsClient) {
-            try { client.close() } catch (_: Exception) {}
-        }
+            if (ownsClient) {
+                try { client.close() } catch (_: Exception) {}
+            }
 
-        val finalRate = fetchedRate ?: usdToCnyRate
-        usdToCnyRate = finalRate
-        lastFetchedAt = now
-        finalRate
+            if (fetchedRate != null) {
+                usdToCnyRate = fetchedRate
+                lastFetchedAt = now
+            }
+            usdToCnyRate
+        }
     }
 
     private fun parseCnyRate(body: String): Double? {

@@ -193,12 +193,12 @@ class UsageRepository(
                     val priceStartMs = System.currentTimeMillis()
                     // 价格目录失败/超时不应阻断本地 Token 统计与即时呈现
                     val priceResult = runCatching {
-                        kotlinx.coroutines.withTimeoutOrNull(2500L) {
+                        kotlinx.coroutines.withTimeoutOrNull(5000L) {
                             pricingService.refreshCatalog(force = force)
                         }
                     }
                     runCatching {
-                        kotlinx.coroutines.withTimeoutOrNull(2500L) {
+                        kotlinx.coroutines.withTimeoutOrNull(5000L) {
                             exchangeRateService.refreshRate(force = force)
                         }
                     }

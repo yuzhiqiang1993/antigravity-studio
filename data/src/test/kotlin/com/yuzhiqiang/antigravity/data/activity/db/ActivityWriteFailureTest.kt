@@ -20,6 +20,7 @@ class ActivityWriteFailureTest {
                 val failure = runCatching { ActivityDatabaseManager.flush() }.exceptionOrNull()
                 assertNotNull(failure)
                 assertFalse(failure is CancellationException)
+                ActivityDatabaseManager.enqueue(ActivityLog(id = "failed-2", method = "GET", path = "/test"))
                 val laterFailure = runCatching { ActivityDatabaseManager.flush() }.exceptionOrNull()
                 assertNotNull(laterFailure)
                 assertFalse(laterFailure is CancellationException)
