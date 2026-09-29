@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -42,6 +44,8 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
@@ -216,12 +220,23 @@ private fun ActivityMetricCard(
         Modifier
     }
 
+    val hoverLift by animateDpAsState(
+        targetValue = if (isHovered && isClickable) (-2).dp else 0.dp,
+        animationSpec = tween(150),
+        label = "MetricCardHoverLift"
+    )
+
     val cardUi: @Composable () -> Unit = {
         OutlinedCard(
             modifier = Modifier
                 .fillMaxWidth()
+                .offset { IntOffset(0, hoverLift.roundToPx()) }
                 .then(cardInteractionModifier),
             shape = RoundedCornerShape(10.dp),
+            elevation = CardDefaults.outlinedCardElevation(
+                defaultElevation = 0.dp,
+                hoveredElevation = if (isClickable) 3.dp else 0.dp
+            ),
             colors = CardDefaults.outlinedCardColors(containerColor = containerColor),
             border = BorderStroke(borderWidth, borderColor)
         ) {

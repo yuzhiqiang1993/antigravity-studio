@@ -299,6 +299,7 @@ fun SessionMasterList(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 2.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (state.currentFilter.groupByPath) {

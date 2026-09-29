@@ -1,6 +1,15 @@
 package com.yuzhiqiang.antigravity.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -48,18 +57,35 @@ fun StudioCard(
     borderColor: Color? = null,
     borderWidth: Dp = StudioGlassTokens.borderWidth,
     elevation: Dp = 0.dp,
+    enableHoverFloat: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val effectiveBg = containerColor ?: StudioGlassTokens.cardBackgroundColor(isDark)
     val effectiveBorderColor = borderColor ?: StudioGlassTokens.cleanBorderColor(isDark)
 
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+
+    val hoverLift by animateDpAsState(
+        targetValue = if (enableHoverFloat && isHovered) (-2).dp else 0.dp,
+        animationSpec = tween(150),
+        label = "StudioCardHoverLift"
+    )
+    val hoverElevation by animateDpAsState(
+        targetValue = if (enableHoverFloat && isHovered) 3.dp else elevation,
+        animationSpec = tween(150),
+        label = "StudioCardHoverElevation"
+    )
+
     Surface(
-        modifier = modifier,
+        modifier = modifier
+            .offset { IntOffset(0, hoverLift.roundToPx()) }
+            .hoverable(interactionSource),
         shape = shape,
         color = effectiveBg,
         border = BorderStroke(borderWidth, effectiveBorderColor),
-        shadowElevation = elevation,
+        shadowElevation = hoverElevation,
         tonalElevation = 0.dp
     ) {
         Column(content = content)
@@ -78,6 +104,7 @@ fun StudioGlassCard(
     borderColor: Color? = null,
     borderWidth: Dp = StudioGlassTokens.borderWidth,
     elevation: Dp = 0.dp,
+    enableHoverFloat: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) = StudioCard(
     modifier = modifier,
@@ -86,6 +113,7 @@ fun StudioGlassCard(
     borderColor = borderColor,
     borderWidth = borderWidth,
     elevation = elevation,
+    enableHoverFloat = enableHoverFloat,
     content = content
 )
 

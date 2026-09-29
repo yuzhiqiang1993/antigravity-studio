@@ -8,6 +8,7 @@ import com.yuzhiqiang.antigravity.domain.model.isFirstTokenRedundant
 import com.yuzhiqiang.antigravity.domain.model.resolveEffectiveClientSource
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -78,6 +79,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
@@ -131,9 +134,16 @@ internal fun ActivityLogRow(
     val statusText = if (log.isPending) s.activityPending else "${log.statusCode}"
     val time = formatLogTime(log.timestamp)
 
+    val hoverLift by animateDpAsState(
+        targetValue = if (isHovered) (-2).dp else 0.dp,
+        animationSpec = tween(150),
+        label = "LogRowHoverLift"
+    )
+
     OutlinedCard(
         modifier = Modifier
             .fillMaxWidth()
+            .offset { IntOffset(0, hoverLift.roundToPx()) }
             .hoverable(interactionSource = interactionSource)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(
@@ -142,6 +152,10 @@ internal fun ActivityLogRow(
                 onClick = onClick
             ),
         shape = RoundedCornerShape(10.dp),
+        elevation = CardDefaults.outlinedCardElevation(
+            defaultElevation = 0.dp,
+            hoveredElevation = 3.dp
+        ),
         colors = CardDefaults.outlinedCardColors(
             containerColor = if (isSelected) {
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)

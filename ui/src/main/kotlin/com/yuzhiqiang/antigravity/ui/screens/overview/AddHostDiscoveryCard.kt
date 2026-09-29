@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.ui.screens.overview
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -26,6 +27,8 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.StudioOutlinedButton
@@ -71,9 +74,16 @@ fun AddHostDiscoveryCard(
     }
     val cardBg by animateColorAsState(targetCardBg, tween(180))
 
+    val hoverLift by animateDpAsState(
+        targetValue = if (isHovered) (-2).dp else 0.dp,
+        animationSpec = tween(150),
+        label = "DiscoveryCardHoverLift"
+    )
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .offset { IntOffset(0, hoverLift.roundToPx()) }
             .clip(RoundedCornerShape(14.dp))
             .dashedBorder(
                 width = 1.2.dp,

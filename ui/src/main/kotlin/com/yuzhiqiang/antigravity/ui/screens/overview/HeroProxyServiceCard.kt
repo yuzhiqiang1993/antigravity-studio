@@ -9,6 +9,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.hoverable
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -62,17 +65,30 @@ fun HeroProxyServiceCard(
     )
     val cardBg = StudioGlassTokens.cardBackgroundColor(isDark)
 
+    val hoverLift by animateDpAsState(
+        targetValue = if (isHovered) (-2).dp else 0.dp,
+        animationSpec = tween(150),
+        label = "HeroCardHoverLift"
+    )
+    val hoverElevation by animateDpAsState(
+        targetValue = if (isHovered) 3.dp else 0.dp,
+        animationSpec = tween(150),
+        label = "HeroCardHoverElevation"
+    )
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .offset { IntOffset(0, hoverLift.roundToPx()) }
             .border(
                 width = StudioGlassTokens.borderWidth,
                 color = borderColor,
                 shape = RoundedCornerShape(14.dp)
-            ),
+            )
+            .hoverable(interactionSource),
         shape = RoundedCornerShape(14.dp),
         color = cardBg,
-        shadowElevation = 0.dp,
+        shadowElevation = hoverElevation,
         tonalElevation = 0.dp
     ) {
         Column(

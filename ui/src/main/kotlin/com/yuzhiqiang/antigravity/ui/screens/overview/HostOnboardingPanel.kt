@@ -1,6 +1,12 @@
 package com.yuzhiqiang.antigravity.ui.screens.overview
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -10,10 +16,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.StudioButton
@@ -37,16 +47,38 @@ fun HostOnboardingPanel(
     val isDark = MaterialTheme.isDark
     val primaryColor = MaterialTheme.colorScheme.primary
 
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+
     val cardBg = StudioGlassTokens.cardBackgroundColor(isDark)
-    val borderColor = StudioGlassTokens.cleanBorderColor(isDark, isHovered = false)
+    val borderColor by animateColorAsState(
+        targetValue = StudioGlassTokens.cleanBorderColor(isDark, isHovered),
+        animationSpec = tween(150),
+        label = "OnboardingBorderColor"
+    )
+
+    val hoverLift by animateDpAsState(
+        targetValue = if (isHovered) (-2).dp else 0.dp,
+        animationSpec = tween(150),
+        label = "OnboardingHoverLift"
+    )
+    val hoverElevation by animateDpAsState(
+        targetValue = if (isHovered) 3.dp else 0.dp,
+        animationSpec = tween(150),
+        label = "OnboardingHoverElevation"
+    )
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
+            .padding(vertical = 8.dp)
+            .offset { IntOffset(0, hoverLift.roundToPx()) }
+            .hoverable(interactionSource),
         shape = RoundedCornerShape(16.dp),
         color = cardBg,
-        border = BorderStroke(StudioGlassTokens.borderWidth, borderColor)
+        border = BorderStroke(StudioGlassTokens.borderWidth, borderColor),
+        shadowElevation = hoverElevation,
+        tonalElevation = 0.dp
     ) {
         Column(
             modifier = Modifier

@@ -204,7 +204,7 @@ fun ModelsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 16.dp)
+                    .padding(top = 2.dp, bottom = 16.dp)
             ) {
                 AnimatedContent(
                     targetState = selectedTabId,

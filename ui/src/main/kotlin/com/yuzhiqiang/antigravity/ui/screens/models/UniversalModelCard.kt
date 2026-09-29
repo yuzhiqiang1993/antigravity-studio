@@ -31,6 +31,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.animation.studioRotating
@@ -70,12 +72,24 @@ fun UniversalModelCard(
         animationSpec = tween(150)
     )
 
+    val hoverLift by animateDpAsState(
+        targetValue = if (state.isEnabled && isHovered) (-2).dp else 0.dp,
+        animationSpec = tween(150),
+        label = "ModelCardHoverLift"
+    )
+    val hoverElevation by animateDpAsState(
+        targetValue = if (state.isEnabled && isHovered) 3.dp else 0.dp,
+        animationSpec = tween(150),
+        label = "ModelCardHoverElevation"
+    )
+
     val cardBg = StudioGlassTokens.cardBackgroundColor(isDark)
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .alpha(cardAlpha)
+            .offset { IntOffset(0, hoverLift.roundToPx()) }
             .border(
                 width = StudioGlassTokens.borderWidth,
                 color = borderColor,
@@ -84,7 +98,7 @@ fun UniversalModelCard(
             .hoverable(interactionSource),
         shape = RoundedCornerShape(StudioGlassTokens.cardCornerRadius),
         color = cardBg,
-        shadowElevation = 0.dp,
+        shadowElevation = hoverElevation,
         tonalElevation = 0.dp
     ) {
         Column(

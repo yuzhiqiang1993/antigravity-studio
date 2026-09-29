@@ -58,7 +58,8 @@ fun TopModelsBreakdownCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         backgroundColor = StudioGlassTokens.cardBackgroundColor(isDark),
-        borderColor = StudioGlassTokens.cleanBorderColor(isDark)
+        borderColor = StudioGlassTokens.cleanBorderColor(isDark),
+        enableHoverFloat = false
     ) {
         Column(
             modifier = Modifier

@@ -139,7 +139,8 @@ fun OverviewScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .verticalScroll(scrollState),
+                .verticalScroll(scrollState)
+                .padding(top = 2.dp),
             verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.pageSection)
         ) {
             // Hero Service Panel: 本地代理服务双层控制面板（网关状态 + 遥测监控指标 + 操作中枢）

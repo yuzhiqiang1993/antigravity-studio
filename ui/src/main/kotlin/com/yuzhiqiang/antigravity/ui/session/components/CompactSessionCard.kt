@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.session.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -31,6 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.yuzhiqiang.antigravity.ui.theme.isDark
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -105,6 +108,17 @@ fun CompactSessionCard(
     }
     val animatedBgColor by animateColorAsState(targetBgColor, tween(150), label = "CardBg")
 
+    val hoverLift by animateDpAsState(
+        targetValue = if (isHovered) (-2).dp else 0.dp,
+        animationSpec = tween(150),
+        label = "SessionCardHoverLift"
+    )
+    val hoverElevation by animateDpAsState(
+        targetValue = if (isHovered) 3.dp else 0.dp,
+        animationSpec = tween(150),
+        label = "SessionCardHoverElevation"
+    )
+
     SessionContextMenuArea(
         session = session,
         onSelect = onCardClick,
@@ -123,6 +137,7 @@ fun CompactSessionCard(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .offset { IntOffset(0, hoverLift.roundToPx()) }
                 .clip(RoundedCornerShape(10.dp))
                 .clickable(
                     interactionSource = interactionSource,
@@ -133,7 +148,8 @@ fun CompactSessionCard(
                 .pointerHoverIcon(PointerIcon.Hand),
             shape = RoundedCornerShape(10.dp),
             color = animatedBgColor,
-            border = BorderStroke(borderWidth, animatedBorderColor)
+            border = BorderStroke(borderWidth, animatedBorderColor),
+            shadowElevation = hoverElevation
         ) {
             Row(
                 modifier = Modifier
