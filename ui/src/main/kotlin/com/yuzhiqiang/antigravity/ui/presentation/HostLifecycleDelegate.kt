@@ -96,17 +96,19 @@ class HostLifecycleDelegate(
         refreshCallback = { refreshHostStatus(it) }
     )
 
-    val isIdeHostActive: StateFlow<Boolean> = ideDetailedStatus.map { it.isProxyActive }.stateIn(scope, SharingStarted.Eagerly, false)
-    val isIdeRunning: StateFlow<Boolean> = ideDetailedStatus.map { it.isRunning }.stateIn(scope, SharingStarted.Eagerly, false)
-    val isIdeInstalled: StateFlow<Boolean> = ideDetailedStatus.map { it.isInstalled }.stateIn(scope, SharingStarted.Eagerly, false)
-    val isAppHostActive: StateFlow<Boolean> = appDetailedStatus.map { it.isProxyActive }.stateIn(scope, SharingStarted.Eagerly, false)
-    val isAppRunning: StateFlow<Boolean> = appDetailedStatus.map { it.isRunning }.stateIn(scope, SharingStarted.Eagerly, false)
-    val isAppInstalled: StateFlow<Boolean> = appDetailedStatus.map { it.isInstalled }.stateIn(scope, SharingStarted.Eagerly, false)
-    val isCliInstalled: StateFlow<Boolean> = cliDetailedStatus.map { it.isInstalled }.stateIn(scope, SharingStarted.Eagerly, false)
-    val isCliHostActive: StateFlow<Boolean> = cliDetailedStatus.map { it.isProxyActive }.stateIn(scope, SharingStarted.Eagerly, false)
-    val isExtensionInstalled: StateFlow<Boolean> = extensionDetailedStatus.map { it.isInstalled }.stateIn(scope, SharingStarted.Eagerly, false)
-    val isExtensionHostActive: StateFlow<Boolean> = extensionDetailedStatus.map { it.isProxyActive }.stateIn(scope, SharingStarted.Eagerly, false)
-    val isExtensionRunning: StateFlow<Boolean> = extensionDetailedStatus.map { it.isRunning }.stateIn(scope, SharingStarted.Eagerly, false)
+    private val whileSubscribed = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000)
+
+    val isIdeHostActive: StateFlow<Boolean> = ideDetailedStatus.map { it.isProxyActive }.stateIn(scope, whileSubscribed, false)
+    val isIdeRunning: StateFlow<Boolean> = ideDetailedStatus.map { it.isRunning }.stateIn(scope, whileSubscribed, false)
+    val isIdeInstalled: StateFlow<Boolean> = ideDetailedStatus.map { it.isInstalled }.stateIn(scope, whileSubscribed, false)
+    val isAppHostActive: StateFlow<Boolean> = appDetailedStatus.map { it.isProxyActive }.stateIn(scope, whileSubscribed, false)
+    val isAppRunning: StateFlow<Boolean> = appDetailedStatus.map { it.isRunning }.stateIn(scope, whileSubscribed, false)
+    val isAppInstalled: StateFlow<Boolean> = appDetailedStatus.map { it.isInstalled }.stateIn(scope, whileSubscribed, false)
+    val isCliInstalled: StateFlow<Boolean> = cliDetailedStatus.map { it.isInstalled }.stateIn(scope, whileSubscribed, false)
+    val isCliHostActive: StateFlow<Boolean> = cliDetailedStatus.map { it.isProxyActive }.stateIn(scope, whileSubscribed, false)
+    val isExtensionInstalled: StateFlow<Boolean> = extensionDetailedStatus.map { it.isInstalled }.stateIn(scope, whileSubscribed, false)
+    val isExtensionHostActive: StateFlow<Boolean> = extensionDetailedStatus.map { it.isProxyActive }.stateIn(scope, whileSubscribed, false)
+    val isExtensionRunning: StateFlow<Boolean> = extensionDetailedStatus.map { it.isRunning }.stateIn(scope, whileSubscribed, false)
 
 
     data class HostPathDialogState(

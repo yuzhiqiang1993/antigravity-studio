@@ -252,6 +252,9 @@ fun OfficialModelsView(
                     maxWidth < 1560.dp -> 3
                     else -> 4
                 }
+                val chunkedRows = androidx.compose.runtime.remember(groupedModels, columnCount) {
+                    groupedModels.chunked(columnCount)
+                }
                 if (columnCount == 1) {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         groupedModels.forEach { group ->
@@ -271,7 +274,7 @@ fun OfficialModelsView(
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        groupedModels.chunked(columnCount).forEach { rowGroups ->
+                        chunkedRows.forEach { rowGroups ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(16.dp)
@@ -316,7 +319,16 @@ private fun OfficialModelCardItem(
     onOpenInfoDetail: (ModelMetaInfo) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val state = androidx.compose.runtime.remember(group, disabledCatalogModelIds, compressionPolicyAssignments) {
+    val allCatalogModelIds = androidx.compose.runtime.remember(group) {
+        group.variants.map { it.model.catalogModelId }.toSet()
+    }
+    val isDisabled = allCatalogModelIds.any { it in disabledCatalogModelIds }
+    val currentPolicy = compressionPolicyAssignments.firstOrNull { assignment ->
+        assignment.targetType == com.yuzhiqiang.antigravity.domain.model.CompressionPolicyTargetType.OFFICIAL_CATALOG_MODEL &&
+                assignment.targetId == group.baseItem.catalogModelId
+    }?.policy
+
+    val state = androidx.compose.runtime.remember(group, isDisabled, currentPolicy) {
         createOfficialCardState(
             group = group,
             disabledCatalogModelIds = disabledCatalogModelIds,

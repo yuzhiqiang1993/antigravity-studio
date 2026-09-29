@@ -294,6 +294,9 @@ fun AccountsScreen(
     }
 
     // 过滤与排序 (交由纯函数计算，解耦 UI 渲染层)
+    val activeKeyForSort = if (pinActive) activeServingAccountIds else emptySet<String>()
+    val activeTimesKeyForSort = if (pinActive) activeAccountStartTimes else emptyMap<String, Long>()
+
     val displayAccounts = remember(
         accounts,
         searchQuery,
@@ -311,8 +314,8 @@ fun AccountsScreen(
         poolAccountIds,
         boundCounts,
         config.accountPoolRelayConfig.strategy,
-        activeServingAccountIds,
-        activeAccountStartTimes
+        activeKeyForSort,
+        activeTimesKeyForSort
     ) {
         val now = System.currentTimeMillis() / 1000L
         AccountDisplaySorter.calculateDisplayAccounts(
