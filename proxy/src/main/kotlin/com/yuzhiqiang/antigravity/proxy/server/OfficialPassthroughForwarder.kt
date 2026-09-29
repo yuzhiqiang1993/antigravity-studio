@@ -621,9 +621,18 @@ internal class OfficialPassthroughForwarder(
 
         if (!responseStarted) {
             val finalStatus = if (lastStatus >= 400) lastStatus else 502
+            // 当重试全部耗尽时（attempt > maxRetries），lastErrorMessage 可能残留的是中间态的
+            // "接力通知"（如 "A 上游服务异常，已自动切换至 B 接力服务"），这类运维级消息不应
+            // 作为最终错误发给宿主。此处合成面向用户的汇总错误，原始 lastErrorMessage 仍保留
+            // 在下方 ActivityRecorder.finishActivity 中用于运维日志。
+            val effectiveMessage = if (attempt > maxRetries) {
+                "上游服务持续异常 (HTTP $finalStatus)，已重试 ${attempt - 1} 次仍未恢复，请稍后再试"
+            } else {
+                lastErrorMessage ?: "上游服务转发失败（HTTP $finalStatus）"
+            }
             val finalError = ByokForwardHandler.toUserFacingError(
                 NeutralStreamChunk.Error(
-                    message = lastErrorMessage ?: "上游服务转发失败（HTTP $finalStatus）",
+                    message = effectiveMessage,
                     statusCode = finalStatus,
                     source = lastErrorSource ?: StreamErrorSource.STUDIO_PROXY
                 ),
