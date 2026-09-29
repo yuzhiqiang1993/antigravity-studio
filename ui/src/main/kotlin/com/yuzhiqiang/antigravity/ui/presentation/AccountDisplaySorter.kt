@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
@@ -35,7 +36,8 @@ object AccountDisplaySorter {
         scope: AccountsScope = AccountsScope.ALL,
         pinActive: Boolean = true,
         direction: AccountsSortDirection = sortMode.defaultDirection,
-        nowEpochSeconds: Long = System.currentTimeMillis() / 1000L
+        nowEpochSeconds: Long = System.currentTimeMillis() / 1000L,
+        candidateMinPercent: Int = AccountPoolRelayConfig.DEFAULT_CANDIDATE_MIN_PERCENT
     ): List<AccountInfo> {
         val query = searchQuery.trim()
         val list = accounts.filter { account ->
@@ -82,7 +84,8 @@ object AccountDisplaySorter {
                 quotas = quotas,
                 family = "gemini",
                 tieBreakById = false,
-                nowEpochSecondsProvider = { nowEpochSeconds }
+                nowEpochSecondsProvider = { nowEpochSeconds },
+                thresholdPercent = candidateMinPercent
             )
         } else null
         val usableForDefault = if (sortMode == AccountsSortMode.DEFAULT) {

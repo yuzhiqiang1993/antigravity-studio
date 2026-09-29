@@ -338,7 +338,8 @@ fun AccountsScreen(
             activeAccountStartTimes = activeAccountStartTimes,
             scope = scope,
             pinActive = pinActive,
-            nowEpochSeconds = now
+            nowEpochSeconds = now,
+            candidateMinPercent = config.accountPoolRelayConfig.effectiveCandidateMinPercent
         )
     }
 
