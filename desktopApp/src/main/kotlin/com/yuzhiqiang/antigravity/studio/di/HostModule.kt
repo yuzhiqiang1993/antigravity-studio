@@ -62,6 +62,12 @@ val hostModule = module {
         query
     }
 
+    single<com.yuzhiqiang.antigravity.contracts.port.SessionActivityProbe> {
+        val probe = com.yuzhiqiang.antigravity.host.session.source.DefaultSessionActivityProbe()
+        ActivityRecorder.sessionActivityProbe = probe
+        probe
+    }
+
     single<SessionRepository> {
         val titleService = get<SessionAiTitleService>()
         SessionRepositoryImpl(

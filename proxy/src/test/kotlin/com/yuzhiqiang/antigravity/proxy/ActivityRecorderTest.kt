@@ -925,5 +925,64 @@ class ActivityRecorderTest {
             ActivityRecorder.parentSessionQuery = oldQuery
         }
     }
+
+    @Test
+    fun testTranscriptWorkingStateKeepsAccountActiveBeyondGracePeriod() {
+        ActivityRecorder.activeGracePeriodMs = 100L
+        val sessionId = "sess-tool-working"
+        val accountId = "acc-tool-working"
+
+        var turnDoneCallback: (() -> Unit)? = null
+        val fakeProbe = object : com.yuzhiqiang.antigravity.contracts.port.SessionActivityProbe {
+            override fun probeSessionStatus(sessionId: String): com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus =
+                com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus.WORKING
+
+            override fun watchSession(sessionId: String, onTurnDone: () -> Unit): AutoCloseable {
+                turnDoneCallback = onTurnDone
+                return AutoCloseable { turnDoneCallback = null }
+            }
+        }
+
+        val oldProbe = ActivityRecorder.sessionActivityProbe
+        ActivityRecorder.sessionActivityProbe = fakeProbe
+
+        try {
+            val logId = ActivityRecorder.startActivity(
+                method = "POST",
+                path = "/v1internal:streamGenerateContent",
+                providerName = "Official Cloud Code",
+                isOfficialPassthrough = true,
+                sessionId = sessionId,
+                routedAccountId = accountId
+            )
+
+            // 物理请求结束，但响应中包含了工具调用 toolCallName = "take_snapshot"
+            ActivityRecorder.finishActivity(
+                id = logId,
+                statusCode = 200,
+                durationMs = 300L,
+                sessionId = sessionId,
+                routedAccountId = accountId,
+                toolCallName = "take_snapshot"
+            )
+
+            // 核心验证 1: 等待 250ms（已经远超 100ms 的 activeGracePeriodMs）
+            Thread.sleep(250L)
+
+            // 因为转录状态依然处于 Working / 监听中，账号和会话绝不会熄灭！跑马灯平稳持续点亮！
+            assertTrue(accountId in ActivityRecorder.activeServingAccountIds.value, "在工具执行 Working 期间，账号必须持续保持活跃！")
+            assertTrue(sessionId in ActivityRecorder.activeSessionIds.value, "在工具执行 Working 期间，会话必须持续保持活跃！")
+
+            // 核心验证 2: 智能体完成最终文本输出，触发 onTurnDone 回调
+            turnDoneCallback?.invoke()
+
+            // 触发后在短 Grace 周期后平滑淡出
+            Thread.sleep(200L)
+            assertFalse(accountId in ActivityRecorder.activeServingAccountIds.value, "收到 Turn 结束信号后，账号平滑淡出活跃态")
+            assertFalse(sessionId in ActivityRecorder.activeSessionIds.value, "收到 Turn 结束信号后，会话平滑淡出活跃态")
+        } finally {
+            ActivityRecorder.sessionActivityProbe = oldProbe
+        }
+    }
 }
 

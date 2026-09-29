@@ -10,6 +10,7 @@
 - **调度算法与选号顺位升级**：引入双窗口平滑综合打分与对数归一化，自适应优化选号策略；排序菜单直接对齐当前选号顺位，高配额与临期账号调度更均匀合理。
 - **配额刷新自适应与长周期配置**：配额自动刷新支持独立自适应唤醒，彻底杜绝多账号并发轮询偶联；新增“不刷新”选项，自定义刷新周期上限拓展至 24 小时。
 - **全链路响应性能大幅提升**：全面实施流式内存池化、日志与图表离屏渲染缓存；彻底消除账号呼吸动效对列表的重组穿透，低配设备与大量账号下的操作跟手度显著提升。
+- **智能体 Working 活跃度联动**：接入会话转录日志尾部毫秒级状态感知，在智能体调用工具、运行命令与截屏期间持续保持账号跑马灯点亮，并在任务完成时精准平滑淡出。
 - **会话与代理稳定性加固**：重构会话清理与批量管理交互；优化长报文与 SSE 旁路解析，完善 429 退避切换逻辑；修复 Windows 环境下特定的用量数据刷新与文件锁问题。
 - **macOS 双架构分发恢复**：安装包正式恢复对 macOS Intel (x64) 架构的原生分发支持，全平台覆盖 Apple Silicon 与 Intel 芯片。
 
@@ -21,6 +22,7 @@
 - **Enhanced Dispatch Scoring & Priority**: Introduces dual-window smooth scoring with logarithmic normalization; sort menus now directly reflect engine selection priority for smoother quota consumption.
 - **Adaptive Quota Refresh Intervals**: Decoupled active and background polling intervals to eliminate lock contention; added "Never" option and extended maximum custom interval to 24 hours.
 - **Comprehensive Performance Overhaul**: Deployed streaming buffer pooling and off-screen chart rendering; eliminated frame redraw penetrations for fluid desktop interactions under heavy account loads.
+- **Agent Working State Synchronizer**: Linked live transcript tail sensing to keep active servicing borders illuminated during local tool/command executions, gracefully fading out on turn completion.
 - **Session & Gateway Stability**: Overhauled session cleanup workflow; optimized SSE chunk sniffing with robust 429 backoff switching; fixed Windows-specific usage refresh file locks.
 - **Restored macOS Intel (x64) Builds**: Official release matrix now once again provides native DMG installers for both Apple Silicon and Intel Macs.
 

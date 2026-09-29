@@ -31,6 +31,9 @@ object ActivityRecorder : LiveActivityBuffer {
     @Volatile var modelRegistryProvider: () -> com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistry =
         com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistry::empty
 
+    @Volatile var sessionActivityProbe: com.yuzhiqiang.antigravity.contracts.port.SessionActivityProbe =
+        com.yuzhiqiang.antigravity.contracts.port.SessionActivityProbe.NO_OP
+
     override fun setPersistenceSink(sink: (ActivityLog) -> Unit) {
         persistenceSink = sink
     }
@@ -62,6 +65,12 @@ object ActivityRecorder : LiveActivityBuffer {
     /** 当前有 pending 请求的会话 ID 集合（请求结束自动移除） */
     override val activeSessionIds: StateFlow<Set<String>> = _activeSessionIds.asStateFlow()
 
+    // ── 智能体 Working 状态与会话转录监听追踪 ──
+    // sessionId -> AutoCloseable (监听句柄)
+    private val sessionWatchHandles = ConcurrentHashMap<String, AutoCloseable>()
+    // sessionId -> accountId
+    private val sessionWatchAccounts = ConcurrentHashMap<String, String>()
+
     // ── 账号最近活跃时间戳（持久记录账号最后一次处理请求的时间，排序稳定不回跳） ──
     private val _accountLastActiveTime = MutableStateFlow<Map<String, Long>>(emptyMap())
     /** 账号最后活跃（被请求命中）的时间戳映射 accountId -> epochMillis */
@@ -90,7 +99,7 @@ object ActivityRecorder : LiveActivityBuffer {
                     if (!coroutineContext.isActive) return@synchronized
                     // 严格比对持有对象，防止旧 Job 唤醒误删后发的有效 Job 或最新资历
                     if (accountGraceJobs[accountId] !== job) return@synchronized
-                    if (requestServingMap.values.none { it.accountId == accountId }) {
+                    if (requestServingMap.values.none { it.accountId == accountId } && !sessionWatchAccounts.containsValue(accountId)) {
                         accountGraceJobs.remove(accountId, job)
                         accountActiveStartTime.remove(accountId)
                         updateActiveTrackingLocked()
@@ -113,7 +122,7 @@ object ActivityRecorder : LiveActivityBuffer {
                     if (!coroutineContext.isActive) return@synchronized
                     // 严格比对持有对象，防止旧 Job 唤醒误删后发的有效 Job
                     if (sessionGraceJobs[sessionId] !== job) return@synchronized
-                    if (requestServingMap.values.none { it.sessionId == sessionId || it.parentSessionId == sessionId }) {
+                    if (requestServingMap.values.none { it.sessionId == sessionId || it.parentSessionId == sessionId } && !sessionWatchHandles.containsKey(sessionId)) {
                         sessionGraceJobs.remove(sessionId, job)
                         updateActiveTrackingLocked()
                     }
@@ -123,14 +132,52 @@ object ActivityRecorder : LiveActivityBuffer {
         }
     }
 
+    private fun onSessionTurnCompleted(sessionId: String, parentSessionId: String?, accountId: String) {
+        synchronized(trackingLock) {
+            sessionWatchHandles.remove(sessionId)?.close()
+            sessionWatchAccounts.remove(sessionId)
+            if (parentSessionId != null) {
+                sessionWatchHandles.remove(parentSessionId)?.close()
+                sessionWatchAccounts.remove(parentSessionId)
+            }
+
+            // 检查该账号是否还有其他在途请求或正在监听的会话
+            val hasInFlight = requestServingMap.values.any { it.accountId == accountId }
+            val hasOtherWatch = sessionWatchAccounts.values.any { it == accountId }
+            if (!hasInFlight && !hasOtherWatch) {
+                scheduleAccountGraceLocked(accountId)
+            }
+
+            // 检查会话
+            val hasInFlightSession = requestServingMap.values.any { it.sessionId == sessionId }
+            val hasOtherSessionWatch = sessionWatchHandles.containsKey(sessionId)
+            if (!hasInFlightSession && !hasOtherSessionWatch) {
+                scheduleSessionGraceLocked(sessionId)
+            }
+            if (parentSessionId != null) {
+                val hasInFlightParent = requestServingMap.values.any {
+                    it.sessionId == parentSessionId || it.parentSessionId == parentSessionId
+                }
+                val hasOtherParentWatch = sessionWatchHandles.containsKey(parentSessionId)
+                if (!hasInFlightParent && !hasOtherParentWatch) {
+                    scheduleSessionGraceLocked(parentSessionId)
+                }
+            }
+
+            updateActiveTrackingLocked()
+        }
+    }
+
     private fun updateActiveTrackingLocked() {
         val inFlight = requestServingMap.values
         val currentAccountIds = inFlight.mapNotNullTo(mutableSetOf()) { it.accountId }
         currentAccountIds.addAll(accountGraceJobs.filterValues { it.isActive }.keys)
+        currentAccountIds.addAll(sessionWatchAccounts.values)
 
         val currentSessionIds = inFlight.mapNotNullTo(mutableSetOf()) { it.sessionId }
         inFlight.mapNotNullTo(currentSessionIds) { it.parentSessionId }
         currentSessionIds.addAll(sessionGraceJobs.filterValues { it.isActive }.keys)
+        currentSessionIds.addAll(sessionWatchHandles.keys)
 
         _activeServingAccountIds.value = currentAccountIds
         _activeSessionIds.value = currentSessionIds
@@ -243,9 +290,13 @@ object ActivityRecorder : LiveActivityBuffer {
                     accountActiveStartTime.putIfAbsent(cleanAccountId, now)
                 }
                 if (cleanSessionId != null) {
+                    sessionWatchHandles.remove(cleanSessionId)?.close()
+                    sessionWatchAccounts.remove(cleanSessionId)
                     sessionGraceJobs.remove(cleanSessionId)?.cancel()
                 }
                 if (parentSessionId != null) {
+                    sessionWatchHandles.remove(parentSessionId)?.close()
+                    sessionWatchAccounts.remove(parentSessionId)
                     sessionGraceJobs.remove(parentSessionId)?.cancel()
                 }
                 requestServingMap[id] = ActiveRequest(cleanAccountId, cleanSessionId, parentSessionId)
@@ -318,7 +369,8 @@ object ActivityRecorder : LiveActivityBuffer {
                 if (oldAccountId != null && oldAccountId != accountId) {
                     previousAccountId = oldAccountId
                     val hasOtherOld = requestServingMap.values.any { it.accountId == oldAccountId }
-                    if (!hasOtherOld) {
+                    val hasOtherWatch = sessionWatchAccounts.values.any { it == oldAccountId }
+                    if (!hasOtherOld && !hasOtherWatch) {
                         scheduleAccountGraceLocked(oldAccountId)
                     }
                 }
@@ -327,13 +379,15 @@ object ActivityRecorder : LiveActivityBuffer {
                 if (oldAccountId != null) {
                     previousAccountId = oldAccountId
                     val hasOtherOld = requestServingMap.values.any { it.accountId == oldAccountId }
-                    if (!hasOtherOld) {
+                    val hasOtherWatch = sessionWatchAccounts.values.any { it == oldAccountId }
+                    if (!hasOtherOld && !hasOtherWatch) {
                         scheduleAccountGraceLocked(oldAccountId)
                     }
                 }
                 if (sessionId != null) {
                     val hasOtherSession = requestServingMap.values.any { it.sessionId == sessionId }
-                    if (!hasOtherSession) {
+                    val isWatching = sessionWatchHandles.containsKey(sessionId)
+                    if (!hasOtherSession && !isWatching) {
                         scheduleSessionGraceLocked(sessionId)
                     }
                 }
@@ -341,7 +395,8 @@ object ActivityRecorder : LiveActivityBuffer {
                     val hasOtherParent = requestServingMap.values.any {
                         it.sessionId == parentSessionId || it.parentSessionId == parentSessionId
                     }
-                    if (!hasOtherParent) {
+                    val isWatching = sessionWatchHandles.containsKey(parentSessionId)
+                    if (!hasOtherParent && !isWatching) {
                         scheduleSessionGraceLocked(parentSessionId)
                     }
                 }
@@ -452,43 +507,67 @@ object ActivityRecorder : LiveActivityBuffer {
                     accountId
                 }
 
-                if (accountId != null) {
-                    val hasOtherAccountRequests = requestServingMap.values.any { it.accountId == accountId }
-                    if (!hasOtherAccountRequests) {
-                        scheduleAccountGraceLocked(accountId)
-                    }
-                }
-
-                if (effectiveAccountId != null && effectiveAccountId != accountId) {
-                    val hasOtherEffective = requestServingMap.values.any { it.accountId == effectiveAccountId }
-                    if (!hasOtherEffective) {
-                        scheduleAccountGraceLocked(effectiveAccountId)
-                    }
-                }
-
                 val effectiveSessionId = params.sessionId?.takeIf { it.isNotBlank() } ?: sid
                 val parentSid = req.parentSessionId ?: (effectiveSessionId?.let {
                     parentSessionQuery.resolveParentSessionId(it)
                 })
 
-                if (effectiveSessionId != null) {
-                    val hasOtherSessionRequests = requestServingMap.values.any { it.sessionId == effectiveSessionId }
-                    if (!hasOtherSessionRequests) {
-                        scheduleSessionGraceLocked(effectiveSessionId)
+                val hasToolCall = !params.toolCallName.isNullOrBlank()
+                val probeStatus = effectiveSessionId?.let { sessionActivityProbe.probeSessionStatus(it) } ?: com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus.UNKNOWN
+                val isWorking = hasToolCall || probeStatus == com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus.WORKING
+
+                if (isWorking && effectiveSessionId != null && effectiveAccountId != null) {
+                    val watchTargetSid = effectiveSessionId
+                    val watchTargetAccId = effectiveAccountId
+                    sessionWatchAccounts[watchTargetSid] = watchTargetAccId
+                    if (parentSid != null) {
+                        sessionWatchAccounts[parentSid] = watchTargetAccId
                     }
-                }
-                if (sid != null && sid != effectiveSessionId) {
-                    val hasOtherSid = requestServingMap.values.any { it.sessionId == sid }
-                    if (!hasOtherSid) {
-                        scheduleSessionGraceLocked(sid)
+
+                    sessionWatchHandles.remove(watchTargetSid)?.close()
+                    val handle = sessionActivityProbe.watchSession(watchTargetSid) {
+                        onSessionTurnCompleted(watchTargetSid, parentSid, watchTargetAccId)
                     }
-                }
-                if (parentSid != null && parentSid != effectiveSessionId && parentSid != sid) {
-                    val hasOtherParentRequests = requestServingMap.values.any {
-                        it.sessionId == parentSid || it.parentSessionId == parentSid
+                    sessionWatchHandles[watchTargetSid] = handle
+                } else {
+                    if (accountId != null) {
+                        val hasOtherAccountRequests = requestServingMap.values.any { it.accountId == accountId }
+                        val hasOtherWatch = sessionWatchAccounts.values.any { it == accountId }
+                        if (!hasOtherAccountRequests && !hasOtherWatch) {
+                            scheduleAccountGraceLocked(accountId)
+                        }
                     }
-                    if (!hasOtherParentRequests) {
-                        scheduleSessionGraceLocked(parentSid)
+
+                    if (effectiveAccountId != null && effectiveAccountId != accountId) {
+                        val hasOtherEffective = requestServingMap.values.any { it.accountId == effectiveAccountId }
+                        val hasOtherWatch = sessionWatchAccounts.values.any { it == effectiveAccountId }
+                        if (!hasOtherEffective && !hasOtherWatch) {
+                            scheduleAccountGraceLocked(effectiveAccountId)
+                        }
+                    }
+
+                    if (effectiveSessionId != null) {
+                        val hasOtherSessionRequests = requestServingMap.values.any { it.sessionId == effectiveSessionId }
+                        val isWatching = sessionWatchHandles.containsKey(effectiveSessionId)
+                        if (!hasOtherSessionRequests && !isWatching) {
+                            scheduleSessionGraceLocked(effectiveSessionId)
+                        }
+                    }
+                    if (sid != null && sid != effectiveSessionId) {
+                        val hasOtherSid = requestServingMap.values.any { it.sessionId == sid }
+                        val isWatching = sessionWatchHandles.containsKey(sid)
+                        if (!hasOtherSid && !isWatching) {
+                            scheduleSessionGraceLocked(sid)
+                        }
+                    }
+                    if (parentSid != null && parentSid != effectiveSessionId && parentSid != sid) {
+                        val hasOtherParentRequests = requestServingMap.values.any {
+                            it.sessionId == parentSid || it.parentSessionId == parentSid
+                        }
+                        val isWatching = sessionWatchHandles.containsKey(parentSid)
+                        if (!hasOtherParentRequests && !isWatching) {
+                            scheduleSessionGraceLocked(parentSid)
+                        }
                     }
                 }
 
@@ -763,6 +842,9 @@ object ActivityRecorder : LiveActivityBuffer {
     override fun clear() {
         _logs.value = emptyList()
         synchronized(trackingLock) {
+            sessionWatchHandles.values.forEach { runCatching { it.close() } }
+            sessionWatchHandles.clear()
+            sessionWatchAccounts.clear()
             accountGraceJobs.values.forEach { it.cancel() }
             accountGraceJobs.clear()
             sessionGraceJobs.values.forEach { it.cancel() }
