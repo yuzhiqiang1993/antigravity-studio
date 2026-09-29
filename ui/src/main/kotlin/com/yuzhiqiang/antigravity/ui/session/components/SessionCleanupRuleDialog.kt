@@ -1,8 +1,13 @@
 package com.yuzhiqiang.antigravity.ui.session.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -11,38 +16,29 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.domain.model.session.SessionCleanupRule
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSummary
-import com.yuzhiqiang.antigravity.ui.components.StudioButton
-import com.yuzhiqiang.antigravity.ui.components.StudioCheckbox
-import com.yuzhiqiang.antigravity.ui.components.StudioDialogScaffold
-import com.yuzhiqiang.antigravity.ui.components.StudioOutlinedButton
-import com.yuzhiqiang.antigravity.ui.components.StudioTextField
-import com.yuzhiqiang.antigravity.ui.components.StudioTonalButton
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.pointerHoverIcon
+import com.yuzhiqiang.antigravity.ui.components.*
+import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 
-
 /**
- * 4. 自定义高级清理规则对话框
+ * 快速筛选与清理规则对话框 (SessionCleanupRuleDialog):
+ * - 默认即呈现 30天未打开 + 最多5步几乎没聊过 + 无法打开或损坏的全套推荐筛选状态
+ * - 优雅呼吸感配色，告别刺眼高饱和度红粉描边，提供轻量通透的卡片与分段器质感
  */
 @Composable
 fun SessionCleanupRuleDialog(
@@ -50,14 +46,31 @@ fun SessionCleanupRuleDialog(
     allSessions: List<SessionSummary>,
     onDismiss: () -> Unit,
     onApplyRule: (SessionCleanupRule) -> Unit,
+    onApplyAndBatchSelect: (SessionCleanupRule, Set<String>) -> Unit = { _, _ -> },
     onResetRule: () -> Unit
 ) {
     val s = strings()
-    var inactiveEnabled by remember { mutableStateOf(currentRule.inactiveDaysEnabled) }
-    var inactiveDays by remember { mutableIntStateOf(currentRule.inactiveDays) }
-    var lowInteractionEnabled by remember { mutableStateOf(currentRule.lowInteractionEnabled) }
-    var maxInteractions by remember { mutableIntStateOf(currentRule.maxInteractions) }
-    var abnormalEnabled by remember { mutableStateOf(currentRule.abnormalEnabled) }
+
+    // 默认即为推荐的选中状态：30天未活动 + 最多5步 + 损坏会话全部勾选
+    val initialRule = remember(currentRule) {
+        if (currentRule.isCustomActive) {
+            currentRule
+        } else {
+            SessionCleanupRule(
+                inactiveDaysEnabled = true,
+                inactiveDays = 30,
+                lowInteractionEnabled = true,
+                maxInteractions = 5,
+                abnormalEnabled = true
+            )
+        }
+    }
+
+    var inactiveEnabled by remember { mutableStateOf(initialRule.inactiveDaysEnabled) }
+    var inactiveDays by remember { mutableIntStateOf(initialRule.inactiveDays) }
+    var lowInteractionEnabled by remember { mutableStateOf(initialRule.lowInteractionEnabled) }
+    var maxInteractions by remember { mutableIntStateOf(initialRule.maxInteractions) }
+    var abnormalEnabled by remember { mutableStateOf(initialRule.abnormalEnabled) }
 
     val matchedSessions =
         remember(allSessions, inactiveEnabled, inactiveDays, lowInteractionEnabled, maxInteractions, abnormalEnabled) {
@@ -86,10 +99,18 @@ fun SessionCleanupRuleDialog(
     val matchedSizeBytes = remember(matchedSessions) { matchedSessions.sumOf { it.sizeBytes } }
     val isAnyRuleActive = inactiveEnabled || lowInteractionEnabled || abnormalEnabled
 
+    val ruleToApply = SessionCleanupRule(
+        inactiveDaysEnabled = inactiveEnabled,
+        inactiveDays = inactiveDays,
+        lowInteractionEnabled = lowInteractionEnabled,
+        maxInteractions = maxInteractions,
+        abnormalEnabled = abnormalEnabled
+    )
+
     StudioDialogScaffold(
         title = s.sessionsCleanupDialogTitle,
         subtitle = s.sessionsCleanupDialogSubtitle,
-        icon = Icons.Outlined.Tune,
+        icon = Icons.Outlined.FilterAlt,
         onDismiss = onDismiss,
         maxWidth = 640.dp,
         modifier = Modifier.width(640.dp),
@@ -99,28 +120,28 @@ fun SessionCleanupRuleDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 左侧实时命中统计胶囊（自适应宽度，防右侧按钮被挤压）
+                // 左侧实时命中统计胶囊（优雅半透明柔光，自适应宽度）
                 Surface(
                     shape = RoundedCornerShape(AppTokens.Radius.pill),
                     color = if (isAnyRuleActive && matchedCount > 0) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f),
+                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f),
                     border = BorderStroke(
-                        0.8.dp,
+                        1.dp,
                         if (isAnyRuleActive && matchedCount > 0) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
                     ),
                     modifier = Modifier.weight(1f, fill = false)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            if (isAnyRuleActive) Icons.Outlined.CheckCircle else Icons.Outlined.Info,
+                            if (isAnyRuleActive && matchedCount > 0) Icons.Outlined.CheckCircle else Icons.Outlined.Info,
                             contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = if (isAnyRuleActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            modifier = Modifier.size(15.dp),
+                            tint = if (isAnyRuleActive && matchedCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
                             text = if (isAnyRuleActive) {
@@ -128,9 +149,9 @@ fun SessionCleanupRuleDialog(
                             } else {
                                 s.sessionsCleanupNoRuleActive(allSessions.size)
                             },
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = if (isAnyRuleActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isAnyRuleActive && matchedCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -139,35 +160,41 @@ fun SessionCleanupRuleDialog(
 
                 Spacer(Modifier.width(12.dp))
 
-                // 右侧操作按钮组：高度统一 32dp，标准间距 8dp，禁止折行
+                // 右侧操作按钮组：高度统一 34dp，间距 8dp
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StudioOutlinedButton(
                         text = s.sessionsClearFilter,
-                        onClick = onResetRule
+                        onClick = {
+                            inactiveEnabled = false
+                            lowInteractionEnabled = false
+                            abnormalEnabled = false
+                            onResetRule()
+                        },
+                        height = 34.dp
                     )
+
                     StudioButton(
                         text = s.sessionsApplyFilter,
+                        icon = Icons.Outlined.FilterAlt,
+                        enabled = isAnyRuleActive,
+                        height = 34.dp,
                         onClick = {
-                            onApplyRule(
-                                SessionCleanupRule(
-                                    inactiveDaysEnabled = inactiveEnabled,
-                                    inactiveDays = inactiveDays,
-                                    lowInteractionEnabled = lowInteractionEnabled,
-                                    maxInteractions = maxInteractions,
-                                    abnormalEnabled = abnormalEnabled
-                                )
-                            )
+                            if (isAnyRuleActive && matchedCount > 0) {
+                                onApplyAndBatchSelect(ruleToApply, matchedSessions.map { it.id }.toSet())
+                            } else {
+                                onApplyRule(ruleToApply)
+                            }
                         }
                     )
                 }
             }
         }
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            // 顶部快捷预设
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // 顶部快捷预设栏
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -175,10 +202,27 @@ fun SessionCleanupRuleDialog(
             ) {
                 Text(
                     text = s.sessionsCleanupQuickPresets,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                // 推荐组合预设 (30天 + 5步 + 损坏全选)
+                val isDefaultPresetActive = inactiveEnabled && inactiveDays == 30 &&
+                        lowInteractionEnabled && maxInteractions == 5 &&
+                        abnormalEnabled
+                FilterPresetChip(
+                    label = "✦ 推荐快速清理",
+                    isSelected = isDefaultPresetActive,
+                    onClick = {
+                        inactiveEnabled = true
+                        inactiveDays = 30
+                        lowInteractionEnabled = true
+                        maxInteractions = 5
+                        abnormalEnabled = true
+                    }
+                )
+
                 FilterPresetChip(
                     label = s.sessionsCleanupPreset30Days,
                     isSelected = inactiveEnabled && inactiveDays == 30 && !lowInteractionEnabled && !abnormalEnabled,
@@ -189,6 +233,7 @@ fun SessionCleanupRuleDialog(
                         abnormalEnabled = false
                     }
                 )
+
                 FilterPresetChip(
                     label = s.sessionsCleanupPresetLowInteraction,
                     isSelected = lowInteractionEnabled && maxInteractions == 1 && !inactiveEnabled && !abnormalEnabled,
@@ -199,6 +244,7 @@ fun SessionCleanupRuleDialog(
                         abnormalEnabled = false
                     }
                 )
+
                 FilterPresetChip(
                     label = s.sessionsCleanupPresetCorruptedOnly,
                     isSelected = abnormalEnabled && !inactiveEnabled && !lowInteractionEnabled,
@@ -211,11 +257,11 @@ fun SessionCleanupRuleDialog(
             }
 
             HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                thickness = 0.8.dp
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                thickness = 1.dp
             )
 
-            // 1. 长时间未活动规则
+            // 1. 长时间未活动规则卡片
             FilterRuleCard(
                 title = s.sessionsCleanupInactiveTitle,
                 subtitle = s.sessionsCleanupInactiveSubtitle,
@@ -223,7 +269,12 @@ fun SessionCleanupRuleDialog(
                 isEnabled = inactiveEnabled,
                 onToggle = { inactiveEnabled = it },
                 content = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         listOf(7, 14, 30, 90).forEach { days ->
                             FilterSegmentChip(
                                 label = s.sessionsCleanupDays(days),
@@ -232,14 +283,15 @@ fun SessionCleanupRuleDialog(
                                 onClick = {
                                     inactiveDays = days
                                     inactiveEnabled = true
-                                }
+                                },
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }
                 }
             )
 
-            // 2. 几乎没聊过规则
+            // 2. 几乎没聊过规则卡片
             FilterRuleCard(
                 title = s.sessionsCleanupLowInteractionTitle,
                 subtitle = s.sessionsCleanupLowInteractionSubtitle,
@@ -247,7 +299,12 @@ fun SessionCleanupRuleDialog(
                 isEnabled = lowInteractionEnabled,
                 onToggle = { lowInteractionEnabled = it },
                 content = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         listOf(0, 1, 3, 5).forEach { count ->
                             FilterSegmentChip(
                                 label = if (count == 0) s.sessionsCleanupStepZero else s.sessionsCleanupStepMax(count),
@@ -256,14 +313,15 @@ fun SessionCleanupRuleDialog(
                                 onClick = {
                                     maxInteractions = count
                                     lowInteractionEnabled = true
-                                }
+                                },
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }
                 }
             )
 
-            // 3. 损坏会话规则
+            // 3. 损坏会话规则卡片
             FilterRuleCard(
                 title = s.sessionsCleanupAbnormalTitle,
                 subtitle = s.sessionsCleanupAbnormalSubtitle,
@@ -276,6 +334,9 @@ fun SessionCleanupRuleDialog(
     }
 }
 
+/**
+ * 顶部快捷预设微胶囊 (FilterPresetChip)
+ */
 @Composable
 private fun FilterPresetChip(
     label: String,
@@ -289,25 +350,27 @@ private fun FilterPresetChip(
     val chipBg by animateColorAsState(
         when {
             isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f)
-            isHovered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.45f else 0.65f)
-            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+            isHovered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.50f else 0.65f)
+            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.25f else 0.40f)
         },
-        animationSpec = tween(150)
+        animationSpec = tween(150),
+        label = "presetBg"
     )
     val borderClr by animateColorAsState(
         when {
-            isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.60f)
-            isHovered -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.70f)
-            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            isHovered -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
         },
-        animationSpec = tween(150)
+        animationSpec = tween(150),
+        label = "presetBorder"
     )
     val contentColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
 
     Surface(
         shape = RoundedCornerShape(AppTokens.Radius.pill),
         color = chipBg,
-        border = BorderStroke(0.8.dp, borderClr),
+        border = BorderStroke(1.dp, borderClr),
         modifier = Modifier
             .hoverable(interactionSource)
             .clip(RoundedCornerShape(AppTokens.Radius.pill))
@@ -317,7 +380,7 @@ private fun FilterPresetChip(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = StudioDesignTokens.TextSize.caption
+                fontSize = 11.5.sp
             ),
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
             color = contentColor,
@@ -326,12 +389,17 @@ private fun FilterPresetChip(
     }
 }
 
+/**
+ * 卡片内部选项分段器 (FilterSegmentChip):
+ * - 紧凑高质感微按钮，支持权重均分排列
+ */
 @Composable
 private fun FilterSegmentChip(
     label: String,
     isSelected: Boolean,
     isParentActive: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     activeColor: Color = MaterialTheme.colorScheme.primary
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -340,21 +408,23 @@ private fun FilterSegmentChip(
 
     val bg by animateColorAsState(
         when {
-            isSelected && isParentActive -> activeColor.copy(alpha = if (isDark) 0.22f else 0.12f)
-            isSelected -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.40f else 0.55f)
-            isHovered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.50f)
+            isSelected && isParentActive -> activeColor.copy(alpha = if (isDark) 0.20f else 0.12f)
+            isSelected -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.45f else 0.60f)
+            isHovered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.45f)
             else -> Color.Transparent
         },
-        animationSpec = tween(150)
+        animationSpec = tween(150),
+        label = "segmentBg"
     )
     val borderClr by animateColorAsState(
         when {
-            isSelected && isParentActive -> activeColor.copy(alpha = 0.65f)
+            isSelected && isParentActive -> activeColor.copy(alpha = 0.55f)
             isSelected -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.60f)
-            isHovered -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.80f)
+            isHovered -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.70f)
             else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
         },
-        animationSpec = tween(150)
+        animationSpec = tween(150),
+        label = "segmentBorder"
     )
     val textColor = when {
         isSelected && isParentActive -> activeColor
@@ -366,21 +436,21 @@ private fun FilterSegmentChip(
         shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
         color = bg,
         border = BorderStroke(1.dp, borderClr),
-        modifier = Modifier
-            .height(28.dp)
+        modifier = modifier
+            .height(30.dp)
             .hoverable(interactionSource)
             .clip(RoundedCornerShape(StudioDesignTokens.CornerRadius.sm))
             .clickable(onClick = onClick)
             .pointerHoverIcon(PointerIcon.Hand)
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 10.dp),
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxSize()
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = StudioDesignTokens.TextSize.caption
+                    fontSize = 11.5.sp
                 ),
                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                 color = textColor
@@ -389,6 +459,11 @@ private fun FilterSegmentChip(
     }
 }
 
+/**
+ * 筛选规则选项卡片 (FilterRuleCard):
+ * - 柔和品牌微高光，告别刺眼浓艳描边
+ * - 结构紧凑，图标底座精致，右侧集成原生交互 Checkbox
+ */
 @Composable
 private fun FilterRuleCard(
     title: String,
@@ -403,23 +478,26 @@ private fun FilterRuleCard(
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
-    val activeBorderClr = if (isWarning) AppStatusColors.warning else MaterialTheme.colorScheme.primary
+    val accentColor = if (isWarning) AppStatusColors.warning else MaterialTheme.colorScheme.primary
+
     val cardBg by animateColorAsState(
         when {
-            isEnabled && isWarning -> AppStatusColors.warning.copy(alpha = if (isDark) 0.12f else 0.08f)
-            isEnabled -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.12f else 0.06f)
-            isHovered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.50f)
-            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.20f else 0.30f)
+            isEnabled && isWarning -> AppStatusColors.warning.copy(alpha = if (isDark) 0.08f else 0.04f)
+            isEnabled -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.08f else 0.035f)
+            isHovered -> if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer
+            else -> if (isDark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface
         },
-        animationSpec = tween(150)
+        animationSpec = tween(150),
+        label = "cardBg"
     )
     val cardBorder by animateColorAsState(
         when {
-            isEnabled -> activeBorderClr.copy(alpha = 0.55f)
-            isHovered -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
+            isEnabled -> accentColor.copy(alpha = if (isDark) 0.45f else 0.35f)
+            isHovered -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
         },
-        animationSpec = tween(150)
+        animationSpec = tween(150),
+        label = "cardBorder"
     )
 
     Surface(
@@ -449,36 +527,34 @@ private fun FilterRuleCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(StudioDesignTokens.CornerRadius.sm))
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
                             .background(
-                                if (isEnabled) activeBorderClr.copy(alpha = 0.15f)
-                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                if (isEnabled) accentColor.copy(alpha = 0.12f)
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f)
                             ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             icon,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = if (isEnabled) activeBorderClr else MaterialTheme.colorScheme.onSurfaceVariant
+                            modifier = Modifier.size(17.dp),
+                            tint = if (isEnabled) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = title,
                             style = MaterialTheme.typography.titleSmall.copy(
-                                fontSize = StudioDesignTokens.TextSize.body
+                                fontSize = 13.sp
                             ),
                             fontWeight = FontWeight.SemiBold,
-                            color = if (isEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(
-                                alpha = 0.85f
-                            )
+                            color = if (isEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                         )
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = StudioDesignTokens.TextSize.caption
+                                fontSize = 11.sp
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                         )
@@ -488,18 +564,17 @@ private fun FilterRuleCard(
                 StudioCheckbox(
                     checked = isEnabled,
                     onCheckedChange = onToggle,
-                    checkedColor = activeBorderClr,
+                    checkedColor = accentColor,
                     modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
                 )
             }
 
             if (content != null) {
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 42.dp)
-                        .alpha(if (isEnabled) 1.0f else 0.65f),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(start = 44.dp)
+                        .alpha(if (isEnabled) 1.0f else 0.45f)
                 ) {
                     content()
                 }

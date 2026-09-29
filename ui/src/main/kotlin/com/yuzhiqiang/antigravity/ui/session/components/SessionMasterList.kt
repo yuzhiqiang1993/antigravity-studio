@@ -1,6 +1,8 @@
 package com.yuzhiqiang.antigravity.ui.session.components
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -152,54 +154,132 @@ fun SessionMasterList(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. 顶栏：全局检索与控制台 (集成规范工程下拉选择器与跨端接力微药丸)
+        // 1. 顶栏：全局检索控制台 + 来源分面过滤栏 (参考 AccountsTopBar 规范一体化卡片)
         SessionMasterHeader(
             state = state,
             workspaceSessionCounts = workspaceSessionCounts,
-            onIntent = onIntent,
-            onOpenCleanupRuleDialog = onOpenCleanupRuleDialog
-        )
-
-        // 2. 宿主工作台分面过滤栏 (独占一行平铺各真实宿主来源，杜绝挤压)
-        SessionFacetFilterBar(
-            state = state,
             onIntent = onIntent
         )
-        // 2. 批量多选浮动操作栏
+
+        // 2. 批量多选浮动操作栏 (卡片圆角、高度与内边距与顶栏保持一致，统一 50dp 规格)
         AnimatedVisibility(
             visible = state.isSelectionMode,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut()
+            enter = fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing)) +
+                    expandVertically(
+                        animationSpec = spring(
+                            dampingRatio = 0.86f,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        expandFrom = Alignment.Top,
+                        clip = true
+                    ),
+            exit = fadeOut(animationSpec = tween(120, easing = FastOutLinearInEasing)) +
+                   shrinkVertically(
+                       animationSpec = tween(150, easing = FastOutLinearInEasing),
+                       shrinkTowards = Alignment.Top,
+                       clip = true
+                   )
         ) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
+                shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card),
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.70f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.50f))
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(
+                            horizontal = StudioDesignTokens.Padding.topBarHorizontal,
+                            vertical = 8.dp
+                        ),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = s.sessionsBatchSelectedCount(state.selectedSessionIds.size),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
+                    val isCustomActive = state.currentFilter.cleanupRule.isCustomActive
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Checklist,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = s.sessionsBatchSelectedCount(state.selectedSessionIds.size),
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        if (isCustomActive) {
+                            Surface(
+                                shape = RoundedCornerShape(AppTokens.Radius.pill),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.10f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.40f else 0.30f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.FilterAlt,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(12.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = s.sessionsQuickFilterActiveBadge,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(CircleShape)
+                                            .clickable { onIntent(SessionIntent.ResetCleanupRule) }
+                                            .pointerHoverIcon(PointerIcon.Hand),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Close,
+                                            contentDescription = s.sessionsClearFilter,
+                                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(10.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        // 快速筛选：与全局主题色彩完全统一 (微药丸形态 + 品牌主色调)
+                        StudioOutlinedButton(
+                            text = s.sessionsQuickFilter,
+                            icon = Icons.Outlined.FilterAlt,
+                            onClick = onOpenCleanupRuleDialog,
+                            customColor = MaterialTheme.colorScheme.primary,
+                            height = 32.dp,
+                            shape = RoundedCornerShape(AppTokens.Radius.pill),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                        )
+
                         TextButton(
                             onClick = { onIntent(SessionIntent.ToggleSelectAllVisible) },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = Modifier.height(34.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
                         ) {
-                            Text(s.sessionsBatchSelectAll, style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                s.sessionsBatchSelectAll,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            )
                         }
                         if (onOpenBatchMoveWorkspaceDialog != null) {
                             StudioOutlinedButton(
@@ -212,7 +292,7 @@ fun SessionMasterList(
                                     }
                                 },
                                 enabled = state.selectedSessionIds.isNotEmpty(),
-                                height = 26.dp
+                                height = 34.dp
                             )
                         }
                         StudioButton(
@@ -222,7 +302,75 @@ fun SessionMasterList(
                             enabled = state.selectedSessionIds.isNotEmpty(),
                             containerColor = MaterialTheme.colorScheme.error,
                             contentColor = MaterialTheme.colorScheme.onError,
-                            height = 26.dp
+                            height = 34.dp
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2.5 清理规则生效中提示横幅（当未处于多选模式时，支持一键转入批量全选清理）
+        AnimatedVisibility(
+            visible = state.currentFilter.cleanupRule.isCustomActive && !state.isSelectionMode && state.filteredSessions.isNotEmpty(),
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.25f else 0.45f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = StudioDesignTokens.Padding.topBarHorizontal,
+                            vertical = 8.dp
+                        ),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FilterAlt,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "${s.sessionsCleanupActiveBanner} (${state.filteredSessions.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TextButton(
+                            onClick = { onIntent(SessionIntent.ResetCleanupRule) },
+                            modifier = Modifier.height(34.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text(s.sessionsClearFilter, style = MaterialTheme.typography.labelSmall)
+                        }
+                        StudioButton(
+                            text = s.sessionsCleanupSelectAllPrompt,
+                            icon = Icons.Outlined.Checklist,
+                            onClick = {
+                                onIntent(
+                                    SessionIntent.ApplyCleanupRuleAndSelect(
+                                        state.currentFilter.cleanupRule,
+                                        state.filteredSessions.map { it.id }.toSet()
+                                    )
+                                )
+                            },
+                            height = 34.dp
                         )
                     }
                 }
@@ -385,6 +533,3 @@ fun SessionMasterList(
         }
     }
 }
-
-
-

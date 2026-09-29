@@ -79,6 +79,7 @@ class SessionDelegate(
             is SessionIntent.ToggleSelectGroup -> _uiState.update { SessionFilterAndSorter.toggleSelectGroup(it, intent.groupKey) }
             is SessionIntent.SetSortOrder -> setSortOrder(intent.sortOrder)
             is SessionIntent.UpdateCleanupRule -> updateCleanupRule(intent.rule)
+            is SessionIntent.ApplyCleanupRuleAndSelect -> applyCleanupRuleAndSelect(intent.rule, intent.selectedIds)
             is SessionIntent.ResetCleanupRule -> updateCleanupRule(SessionCleanupRule())
             is SessionIntent.SelectSession -> selectSession(intent.sessionId)
             is SessionIntent.LoadMoreMessages -> loadMoreMessages(intent.limit)
@@ -170,6 +171,13 @@ class SessionDelegate(
     private fun toggleGroupByPath() = _uiState.update { SessionFilterAndSorter.updateFilter(it, it.currentFilter.copy(groupByPath = !it.currentFilter.groupByPath)) }
     private fun setSortOrder(order: SessionSortOrder) = _uiState.update { SessionFilterAndSorter.updateFilter(it, it.currentFilter.copy(sortOrder = order)) }
     private fun updateCleanupRule(rule: SessionCleanupRule) = _uiState.update { SessionFilterAndSorter.updateFilter(it, it.currentFilter.copy(cleanupRule = rule)) }
+    private fun applyCleanupRuleAndSelect(rule: SessionCleanupRule, selectedIds: Set<String>) = _uiState.update { state ->
+        val updated = SessionFilterAndSorter.updateFilter(state, state.currentFilter.copy(cleanupRule = rule), clearSelection = false)
+        updated.copy(
+            isSelectionMode = true,
+            selectedSessionIds = selectedIds
+        )
+    }
 
     private fun searchQueryChanged(query: String) {
         _uiState.update { state ->

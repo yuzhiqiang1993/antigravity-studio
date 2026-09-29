@@ -1,6 +1,13 @@
 package com.yuzhiqiang.antigravity.ui.session.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -104,12 +111,29 @@ internal fun SessionGroupHeader(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                if (isSelectionMode) {
-                    StudioCheckbox(
-                        checked = isGroupChecked,
-                        onCheckedChange = { onToggleGroupCheck() },
-                        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
-                    )
+                AnimatedVisibility(
+                    visible = isSelectionMode,
+                    enter = fadeIn(tween(160, easing = FastOutSlowInEasing)) +
+                            expandHorizontally(
+                                animationSpec = spring(
+                                    dampingRatio = 0.88f,
+                                    stiffness = Spring.StiffnessMediumLow
+                                ),
+                                expandFrom = Alignment.Start
+                            ),
+                    exit = fadeOut(tween(120, easing = FastOutLinearInEasing)) +
+                            shrinkHorizontally(
+                                animationSpec = tween(140, easing = FastOutLinearInEasing),
+                                shrinkTowards = Alignment.Start
+                            )
+                ) {
+                    Box(modifier = Modifier.padding(end = 2.dp)) {
+                        StudioCheckbox(
+                            checked = isGroupChecked,
+                            onCheckedChange = { onToggleGroupCheck() },
+                            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
+                        )
+                    }
                 }
 
                 // 折叠 / 展开微箭头 (平滑旋转 0 -> 90)
@@ -177,4 +201,3 @@ internal fun SessionGroupHeader(
         }
     }
 }
-

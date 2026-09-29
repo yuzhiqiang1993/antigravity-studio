@@ -41,30 +41,30 @@ private fun FacetDimensionLabel(
 ) {
     val isDark = MaterialTheme.isDark
     Surface(
-        shape = RoundedCornerShape(7.dp),
+        shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.14f else 0.08f),
         border = BorderStroke(
             1.dp,
             MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.32f else 0.20f)
         ),
-        modifier = modifier.height(28.dp)
+        modifier = modifier.height(34.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp),
+            modifier = Modifier.padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(13.dp),
+                modifier = Modifier.size(14.dp),
                 tint = MaterialTheme.colorScheme.primary
             )
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
                     letterSpacing = 0.5.sp
                 ),
                 color = MaterialTheme.colorScheme.primary
@@ -76,83 +76,95 @@ private fun FacetDimensionLabel(
 
 
 @Composable
-internal fun SessionFacetFilterBar(
+internal fun SessionFacetFilterBarRow(
     state: SessionUiState,
     onIntent: (SessionIntent) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val s = strings()
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = StudioDesignTokens.Padding.topBarHorizontal,
+                vertical = 8.dp
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        FacetDimensionLabel(
+            icon = Icons.Outlined.Devices,
+            text = s.sessionsDimensionSource
+        )
+
+        val sourceTabs = remember(
+            state.sessions.size,
+            state.appCount,
+            state.ideCount,
+            state.cliCount,
+            state.vscodeCount,
+            state.intellijCount,
+            state.androidStudioCount,
+            state.xcodeCount,
+            state.zedCount,
+            state.jetbrainsCount,
+            s
+        ) {
+            val list = mutableListOf<StudioTabItem<SessionSourceType?>>()
+            list.add(StudioTabItem(key = null, title = s.sessionsSourceAll, badge = state.sessions.size.toString()))
+
+            if (state.appCount > 0) {
+                list.add(StudioTabItem(key = SessionSourceType.STANDALONE_APP, title = SessionSourceType.STANDALONE_APP.displayName(), badge = state.appCount.toString()))
+            }
+            if (state.ideCount > 0) {
+                list.add(StudioTabItem(key = SessionSourceType.IDE, title = SessionSourceType.IDE.displayName(), badge = state.ideCount.toString()))
+            }
+            if (state.cliCount > 0) {
+                list.add(StudioTabItem(key = SessionSourceType.CLI, title = SessionSourceType.CLI.displayName(), badge = state.cliCount.toString()))
+            }
+            if (state.vscodeCount > 0) {
+                list.add(StudioTabItem(key = SessionSourceType.VSCODE, title = SessionSourceType.VSCODE.displayName(), badge = state.vscodeCount.toString()))
+            }
+            if (state.intellijCount > 0) {
+                list.add(StudioTabItem(key = SessionSourceType.INTELLIJ_IDEA, title = SessionSourceType.INTELLIJ_IDEA.displayName(), badge = state.intellijCount.toString()))
+            }
+            if (state.androidStudioCount > 0) {
+                list.add(StudioTabItem(key = SessionSourceType.ANDROID_STUDIO, title = SessionSourceType.ANDROID_STUDIO.displayName(), badge = state.androidStudioCount.toString()))
+            }
+            if (state.xcodeCount > 0) {
+                list.add(StudioTabItem(key = SessionSourceType.XCODE, title = SessionSourceType.XCODE.displayName(), badge = state.xcodeCount.toString()))
+            }
+            if (state.zedCount > 0) {
+                list.add(StudioTabItem(key = SessionSourceType.ZED, title = SessionSourceType.ZED.displayName(), badge = state.zedCount.toString()))
+            }
+            if (state.jetbrainsCount > 0) {
+                list.add(StudioTabItem(key = SessionSourceType.JETBRAINS, title = SessionSourceType.JETBRAINS.displayName(), badge = state.jetbrainsCount.toString()))
+            }
+            list
+        }
+
+        StudioSlidingTabLayout(
+            items = sourceTabs,
+            selectedKey = state.activeSourceTab,
+            onSelect = { onIntent(SessionIntent.SwitchSourceTab(it)) },
+            tabHeight = 34.dp,
+            scrollable = true,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+internal fun SessionFacetFilterBar(
+    state: SessionUiState,
+    onIntent: (SessionIntent) -> Unit,
+    modifier: Modifier = Modifier
+) {
     StudioGlassSurface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card),
         elevation = 0.dp
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FacetDimensionLabel(
-                icon = Icons.Outlined.Devices,
-                text = s.sessionsDimensionSource
-            )
-
-            val sourceTabs = remember(
-                state.sessions.size,
-                state.appCount,
-                state.ideCount,
-                state.cliCount,
-                state.vscodeCount,
-                state.intellijCount,
-                state.androidStudioCount,
-                state.xcodeCount,
-                state.zedCount,
-                state.jetbrainsCount,
-                s
-            ) {
-                val list = mutableListOf<StudioTabItem<SessionSourceType?>>()
-                list.add(StudioTabItem(key = null, title = s.sessionsSourceAll, badge = state.sessions.size.toString()))
-
-                if (state.appCount > 0) {
-                    list.add(StudioTabItem(key = SessionSourceType.STANDALONE_APP, title = SessionSourceType.STANDALONE_APP.displayName(), badge = state.appCount.toString()))
-                }
-                if (state.ideCount > 0) {
-                    list.add(StudioTabItem(key = SessionSourceType.IDE, title = SessionSourceType.IDE.displayName(), badge = state.ideCount.toString()))
-                }
-                if (state.cliCount > 0) {
-                    list.add(StudioTabItem(key = SessionSourceType.CLI, title = SessionSourceType.CLI.displayName(), badge = state.cliCount.toString()))
-                }
-                if (state.vscodeCount > 0) {
-                    list.add(StudioTabItem(key = SessionSourceType.VSCODE, title = SessionSourceType.VSCODE.displayName(), badge = state.vscodeCount.toString()))
-                }
-                if (state.intellijCount > 0) {
-                    list.add(StudioTabItem(key = SessionSourceType.INTELLIJ_IDEA, title = SessionSourceType.INTELLIJ_IDEA.displayName(), badge = state.intellijCount.toString()))
-                }
-                if (state.androidStudioCount > 0) {
-                    list.add(StudioTabItem(key = SessionSourceType.ANDROID_STUDIO, title = SessionSourceType.ANDROID_STUDIO.displayName(), badge = state.androidStudioCount.toString()))
-                }
-                if (state.xcodeCount > 0) {
-                    list.add(StudioTabItem(key = SessionSourceType.XCODE, title = SessionSourceType.XCODE.displayName(), badge = state.xcodeCount.toString()))
-                }
-                if (state.zedCount > 0) {
-                    list.add(StudioTabItem(key = SessionSourceType.ZED, title = SessionSourceType.ZED.displayName(), badge = state.zedCount.toString()))
-                }
-                if (state.jetbrainsCount > 0) {
-                    list.add(StudioTabItem(key = SessionSourceType.JETBRAINS, title = SessionSourceType.JETBRAINS.displayName(), badge = state.jetbrainsCount.toString()))
-                }
-                list
-            }
-
-            StudioSlidingTabLayout(
-                items = sourceTabs,
-                selectedKey = state.activeSourceTab,
-                onSelect = { onIntent(SessionIntent.SwitchSourceTab(it)) },
-                tabHeight = 30.dp,
-                scrollable = true,
-                modifier = Modifier.weight(1f)
-            )
-        }
+        SessionFacetFilterBarRow(state = state, onIntent = onIntent)
     }
 }

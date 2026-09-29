@@ -71,6 +71,7 @@ sealed interface SessionIntent {
     data class ToggleSelectGroup(val groupKey: String) : SessionIntent
     data class SetSortOrder(val sortOrder: SessionSortOrder) : SessionIntent
     data class UpdateCleanupRule(val rule: SessionCleanupRule) : SessionIntent
+    data class ApplyCleanupRuleAndSelect(val rule: SessionCleanupRule, val selectedIds: Set<String>) : SessionIntent
     data object ResetCleanupRule : SessionIntent
     data class SelectSession(val sessionId: String?) : SessionIntent
     data class LoadMoreMessages(val limit: Int = 50) : SessionIntent

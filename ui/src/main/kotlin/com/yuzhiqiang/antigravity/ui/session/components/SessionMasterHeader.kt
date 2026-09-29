@@ -13,11 +13,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSortOrder
 import com.yuzhiqiang.antigravity.ui.session.presentation.SessionIntent
@@ -36,7 +38,6 @@ internal fun SessionMasterHeader(
     state: SessionUiState,
     workspaceSessionCounts: Map<String, Int> = emptyMap(),
     onIntent: (SessionIntent) -> Unit,
-    onOpenCleanupRuleDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val s = strings()
@@ -50,16 +51,17 @@ internal fun SessionMasterHeader(
             shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card),
             elevation = 0.dp
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        horizontal = StudioDesignTokens.Padding.topBarHorizontal,
-                        vertical = StudioDesignTokens.Padding.topBarVertical
-                    ),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = StudioDesignTokens.Padding.topBarHorizontal,
+                            vertical = 8.dp
+                        ),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                 // 左侧检索与过滤控制组：搜索框 + 规范工程选择器 + 跨端接力快捷药丸
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -165,75 +167,100 @@ internal fun SessionMasterHeader(
                         }
                     }
 
-                    // 2. 动作分段微图标组 (清理规则 | 目录分组切换与展开折叠 | 批量管理模式，高 34dp)
+                    // 2. 视图组织区：平铺 vs 目录树双联文字分段 (清理已收归至批量栏，空间充裕大方)
                     val isGrouped = state.currentFilter.groupByPath
-                    val isCustomActive = state.currentFilter.cleanupRule.isCustomActive
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = StudioGlassTokens.innerPanelBackgroundColor(isDark),
+                        color = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
                         border = BorderStroke(
                             1.dp,
-                            StudioGlassTokens.innerPanelBorderColor(isDark)
+                            if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.70f)
                         ),
                         modifier = Modifier.height(34.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            // 2.1 清理规则
-                            StudioTooltip(text = if (isCustomActive) s.sessionsFilterCleanupActiveTooltip else s.sessionsFilterCleanupInactiveTooltip) {
-                                Box(
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(2.dp)
+                        ) {
+                            // 平铺列表
+                            StudioTooltip(text = s.sessionsViewFlatTooltip) {
+                                Row(
                                     modifier = Modifier
-                                        .size(34.dp)
-                                        .background(if (isCustomActive) AppStatusColors.warning.copy(alpha = 0.15f) else Color.Transparent)
-                                        .clickable(onClick = onOpenCleanupRuleDialog)
+                                        .height(28.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(
+                                            if (!isGrouped) MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.50f else 0.85f)
+                                            else Color.Transparent
+                                        )
+                                        .clickable { if (isGrouped) onIntent(SessionIntent.ToggleGroupByPath) }
+                                        .padding(horizontal = 9.dp)
                                         .pointerHoverIcon(PointerIcon.Hand),
-                                    contentAlignment = Alignment.Center
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.FilterList,
+                                        imageVector = Icons.AutoMirrored.Outlined.FormatListBulleted,
                                         contentDescription = null,
-                                        tint = if (isCustomActive) AppStatusColors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
+                                        tint = if (!isGrouped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = s.sessionsViewFlat,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 12.sp,
+                                            fontWeight = if (!isGrouped) FontWeight.SemiBold else FontWeight.Medium
+                                        ),
+                                        color = if (!isGrouped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
 
-                            VerticalDivider(
-                                modifier = Modifier.height(18.dp),
-                                thickness = 1.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                            )
-
-                            // 2.2 目录分组 / 平铺视图切换
-                            StudioTooltip(text = if (isGrouped) s.sessionsViewGroupedTooltip else s.sessionsViewFlatTooltip) {
-                                Box(
+                            // 目录分组
+                            StudioTooltip(text = s.sessionsViewGroupedTooltip) {
+                                Row(
                                     modifier = Modifier
-                                        .size(34.dp)
-                                        .background(if (isGrouped) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else Color.Transparent)
-                                        .clickable { onIntent(SessionIntent.ToggleGroupByPath) }
+                                        .height(28.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(
+                                            if (isGrouped) MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.50f else 0.85f)
+                                            else Color.Transparent
+                                        )
+                                        .clickable { if (!isGrouped) onIntent(SessionIntent.ToggleGroupByPath) }
+                                        .padding(horizontal = 9.dp)
                                         .pointerHoverIcon(PointerIcon.Hand),
-                                    contentAlignment = Alignment.Center
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Icon(
-                                        imageVector = if (isGrouped) Icons.Outlined.AccountTree else Icons.AutoMirrored.Outlined.FormatListBulleted,
+                                        imageVector = Icons.Outlined.AccountTree,
                                         contentDescription = null,
                                         tint = if (isGrouped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = s.sessionsViewGrouped,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 12.sp,
+                                            fontWeight = if (isGrouped) FontWeight.SemiBold else FontWeight.Medium
+                                        ),
+                                        color = if (isGrouped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
 
-                            // 2.3 当按工程目录分组激活时，无缝衔接一键折叠/展开全部（消除冗余外置大按钮）
+                            // 激活目录分组时的折叠/展开按钮
                             if (isGrouped) {
                                 val allExpanded = state.groups.isNotEmpty() && state.groups.all { it.isExpanded }
                                 VerticalDivider(
-                                    modifier = Modifier.height(18.dp),
+                                    modifier = Modifier.height(16.dp).padding(horizontal = 2.dp),
                                     thickness = 1.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
                                 )
                                 StudioTooltip(text = if (allExpanded) s.sessionsCollapseAll else s.sessionsExpandAll) {
                                     Box(
                                         modifier = Modifier
-                                            .size(34.dp)
+                                            .size(28.dp)
+                                            .clip(RoundedCornerShape(6.dp))
                                             .clickable { onIntent(SessionIntent.ToggleAllGroupsExpanded) }
                                             .pointerHoverIcon(PointerIcon.Hand),
                                         contentAlignment = Alignment.Center
@@ -242,37 +269,46 @@ internal fun SessionMasterHeader(
                                             imageVector = if (allExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(17.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
                                 }
                             }
-
-                            VerticalDivider(
-                                modifier = Modifier.height(18.dp),
-                                thickness = 1.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                            )
-
-                            // 2.4 批量管理模式
-                            StudioTooltip(text = if (state.isSelectionMode) s.sessionsBatchModeExitTooltip else s.sessionsBatchModeEnterTooltip) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .background(if (state.isSelectionMode) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else Color.Transparent)
-                                        .clickable { onIntent(SessionIntent.ToggleBatchMode) }
-                                        .pointerHoverIcon(PointerIcon.Hand),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (state.isSelectionMode) Icons.Outlined.Check else Icons.Outlined.Checklist,
-                                        contentDescription = null,
-                                        tint = if (state.isSelectionMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
                         }
+                    }
+
+                    // 3. 批量管理主操作按钮
+                    if (state.isSelectionMode) {
+                        val countText = if (state.selectedSessionIds.isNotEmpty()) " (" + state.selectedSessionIds.size + ")" else ""
+                        Button(
+                            onClick = { onIntent(SessionIntent.ToggleBatchMode) },
+                            modifier = Modifier.height(34.dp),
+                            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.sm),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = s.sessionsBatchModeExit + countText,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    } else {
+                        StudioOutlinedButton(
+                            text = s.sessionsBatchMode,
+                            icon = Icons.Outlined.Checklist,
+                            onClick = { onIntent(SessionIntent.ToggleBatchMode) },
+                            height = 34.dp
+                        )
                     }
 
                     // 3. 一体化刷新组合组件 (左侧点击即时手动刷新，右侧微型下拉设置自动刷新频率)
@@ -380,7 +416,18 @@ internal fun SessionMasterHeader(
                     }
                 }
             }
+
+            // 极细水平分割线 (参考 AccountsTopBar 账号池调度栏过渡方式)
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                thickness = 1.dp
+            )
+
+            // 第二行：宿主工作台分面过滤栏 (高度 50dp，左右 padding 16dp，上下 padding 8dp)
+            SessionFacetFilterBarRow(
+                state = state,
+                onIntent = onIntent
+            )
         }
-
-
+    }
 }

@@ -3,7 +3,6 @@ package com.yuzhiqiang.antigravity.ui.session.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -16,14 +15,15 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.StudioOutlinedButton
+import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
-import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
 
 /**
  * 会话列表空状态 (SessionListEmptyState):
- * 当无搜索结果、筛选无匹配或来源暂无会话时展示。
+ * 对齐 Studio 全局 EmptyStateView 标准规范，通透居中展示，彻底消除生硬外层线框
  */
 @Composable
 fun SessionListEmptyState(
@@ -35,39 +35,35 @@ fun SessionListEmptyState(
     val s = strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
-    Surface(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 24.dp, horizontal = 12.dp),
-        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card),
-        color = StudioGlassTokens.cardBackgroundColor(isDark),
-        border = BorderStroke(1.dp, StudioGlassTokens.cleanBorderColor(isDark))
+            .padding(vertical = 48.dp, horizontal = 16.dp),
+        contentAlignment = Alignment.Center
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.widthIn(max = 440.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f)),
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(AppTokens.Radius.large))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.50f else 0.65f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = if (query.isNotBlank()) Icons.Outlined.SearchOff else Icons.Outlined.ChatBubbleOutline,
                     contentDescription = null,
                     modifier = Modifier.size(24.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
             Text(
                 text = if (query.isNotBlank()) s.sessionsSearchNoResults(query) else s.sessionsEmptyTitle,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center
@@ -75,21 +71,21 @@ fun SessionListEmptyState(
 
             Text(
                 text = if (query.isNotBlank()) s.sessionsSearchNoResultsDesc else s.sessionsEmptyDesc,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                 textAlign = TextAlign.Center
             )
 
             if (hasFilter) {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(6.dp))
                 StudioOutlinedButton(
                     text = s.sessionsResetAllFilters,
                     icon = Icons.Outlined.Close,
                     onClick = onResetFilter,
-                    height = 30.dp
+                    height = 32.dp,
+                    shape = RoundedCornerShape(AppTokens.Radius.pill)
                 )
             }
         }
     }
 }
-

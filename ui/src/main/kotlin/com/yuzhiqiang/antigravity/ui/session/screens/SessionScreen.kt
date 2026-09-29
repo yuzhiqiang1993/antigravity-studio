@@ -161,6 +161,10 @@ fun SessionScreen(
                 sessionViewModel.onIntent(SessionIntent.UpdateCleanupRule(newRule))
                 showCleanupRuleDialog = false
             },
+            onApplyAndBatchSelect = { newRule, selectedIds ->
+                sessionViewModel.onIntent(SessionIntent.ApplyCleanupRuleAndSelect(newRule, selectedIds))
+                showCleanupRuleDialog = false
+            },
             onResetRule = {
                 sessionViewModel.onIntent(SessionIntent.ResetCleanupRule)
                 showCleanupRuleDialog = false

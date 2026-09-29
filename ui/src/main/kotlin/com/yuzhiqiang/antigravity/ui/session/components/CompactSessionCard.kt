@@ -1,6 +1,15 @@
 package com.yuzhiqiang.antigravity.ui.session.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -166,13 +175,30 @@ fun CompactSessionCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                    // 批量模式下的复选框 (统一采用 StudioCheckbox)
-                    if (isSelectionMode) {
-                        StudioCheckbox(
-                            checked = isChecked,
-                            onCheckedChange = { onToggleCheck() },
-                            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
-                        )
+                    // 批量模式下的复选框 (丝滑平滑水平展开与淡入淡出，彻底告别瞬间跳变与掉帧)
+                    AnimatedVisibility(
+                        visible = isSelectionMode,
+                        enter = fadeIn(tween(160, easing = FastOutSlowInEasing)) +
+                                expandHorizontally(
+                                    animationSpec = spring(
+                                        dampingRatio = 0.88f,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    ),
+                                    expandFrom = Alignment.Start
+                                ),
+                        exit = fadeOut(tween(120, easing = FastOutLinearInEasing)) +
+                                shrinkHorizontally(
+                                    animationSpec = tween(140, easing = FastOutLinearInEasing),
+                                    shrinkTowards = Alignment.Start
+                                )
+                    ) {
+                        Box(modifier = Modifier.padding(end = 2.dp)) {
+                            StudioCheckbox(
+                                checked = isChecked,
+                                onCheckedChange = { onToggleCheck() },
+                                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
+                            )
+                        }
                     }
 
                     // 核心卡片信息排布 (双行流式结构，呼吸感充足)
