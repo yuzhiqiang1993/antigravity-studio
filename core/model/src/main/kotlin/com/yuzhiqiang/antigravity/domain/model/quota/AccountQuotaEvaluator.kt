@@ -108,7 +108,12 @@ class AccountQuotaEvaluator {
 
         val targetFamily = (family ?: AccountQuotaSnapshot.resolveModelFamily(modelId))?.lowercase()
         val weekly = if (targetFamily != null) snapshot.weeklyQuotaForFamily(targetFamily) else snapshot.weeklyQuotas().firstOrNull()
-        val fiveHour = getFiveHourFraction(quotas, accountId, family, modelId)
+        val hasFiveHourBucket = if (targetFamily != null) {
+            snapshot.fiveHourQuotasForFamily(targetFamily, modelId).isNotEmpty()
+        } else {
+            snapshot.primaryQuotas().any { it.window == QuotaWindow.FIVE_HOUR } || snapshot.models.any { it.window == QuotaWindow.FIVE_HOUR }
+        }
+        val fiveHour = if (hasFiveHourBucket) getFiveHourFraction(quotas, accountId, family, modelId) else 1.0
 
         if (weekly != null) {
             if (weekly.isExhausted || weekly.percentage <= 0 || weekly.remainingFraction <= 0.0) return 0.0
@@ -152,6 +157,10 @@ class AccountQuotaEvaluator {
             return checkQuotas.any { !it.isExhausted && (it.percentage > 0 || (it.remainingFraction.isFinite() && it.remainingFraction > 0.0)) }
         }
         if (targetFamily != null) {
+            val weekly = snapshot.weeklyQuotaForFamily(targetFamily)
+            if (weekly != null && !weekly.isExhausted && (weekly.percentage > 0 || (weekly.remainingFraction.isFinite() && weekly.remainingFraction > 0.0))) {
+                return true
+            }
             return false
         }
         val primary = snapshot.primaryQuotas().filter { it.window == QuotaWindow.FIVE_HOUR }

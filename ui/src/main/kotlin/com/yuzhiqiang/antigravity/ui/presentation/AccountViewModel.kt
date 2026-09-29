@@ -74,6 +74,7 @@ class AccountViewModel(
     val refreshingAccountIds get() = quotaPoller.refreshingAccountIds
     val hostServingAccounts = accountPoolManager.hostServingAccounts
     val allServingAccountIds = accountPoolManager.allServingAccountIds
+    val activeRelayAssignments = accountPoolManager.activeRelayAssignments
     val sessionServingAccounts = accountPoolManager.sessionServingAccounts
     val sessions = sessionRepository.sessionsFlow
 

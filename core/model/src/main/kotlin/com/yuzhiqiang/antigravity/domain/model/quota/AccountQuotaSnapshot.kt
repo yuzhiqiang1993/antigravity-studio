@@ -35,10 +35,17 @@ data class AccountQuotaSnapshot(
      * 查找 Claude 3.7 / 3.5 主力配额
      */
     fun claudeQuota(): ModelQuotaInfo? {
-        return models.firstOrNull { (it.id.contains("claude-3-7") || it.id.contains("claude-3.7")) && it.window == QuotaWindow.FIVE_HOUR }
-            ?: models.firstOrNull { it.id.contains("claude") && it.window == QuotaWindow.FIVE_HOUR }
-            ?: groups.firstOrNull { it.family == "claude" }?.buckets?.firstOrNull { it.window == QuotaWindow.FIVE_HOUR }
-            ?: groups.firstOrNull { it.family == "claude" }?.buckets?.firstOrNull()
+        val claudeGroups = groups.filter { it.family.equals("claude", ignoreCase = true) }
+        if (claudeGroups.isNotEmpty()) {
+            return claudeGroups.flatMap { it.buckets }.firstOrNull { it.window == QuotaWindow.FIVE_HOUR }
+                ?: claudeGroups.flatMap { it.buckets }.firstOrNull()
+        }
+        if (groups.isEmpty()) {
+            return models.firstOrNull { (it.id.contains("claude-3-7") || it.id.contains("claude-3.7")) && it.window == QuotaWindow.FIVE_HOUR }
+                ?: models.firstOrNull { it.id.contains("claude") && it.window == QuotaWindow.FIVE_HOUR }
+                ?: models.firstOrNull { it.family?.equals("claude", ignoreCase = true) == true }
+        }
+        return null
     }
 
     /**
@@ -131,7 +138,31 @@ data class AccountQuotaSnapshot(
         val targetFamily = family.lowercase()
         val result = mutableListOf<ModelQuotaInfo>()
 
-        // 1. 若指定了具体模型 ID，优先匹配该模型的 5 小时配额
+        // 1. Claude 族配额按模型组统一管理（共享 5 小时配额池与周配额池），
+        // 且 models 列表中的 Claude 模型无动态配额（静态常驻 1.0）。
+        // 故对于 Claude 族，必须优先提取 groups 中真实的 5 小时配额，严禁被 models 中的静态满额项屏蔽！
+        if (targetFamily == "claude") {
+            val claudeGroups = groups.filter { it.family.equals("claude", ignoreCase = true) }
+            if (claudeGroups.isNotEmpty()) {
+                val fiveHourBuckets = claudeGroups.flatMap { it.buckets }.filter { it.window == QuotaWindow.FIVE_HOUR }
+                return fiveHourBuckets.distinctBy { it.id }
+            }
+            // 若 groups 完全为空（如精简测试环境仅 mock 了 models），才允许从 models 或 claudeQuota 回退
+            if (groups.isEmpty()) {
+                if (!specificModelId.isNullOrBlank()) {
+                    val cleanSpecific = specificModelId.removePrefix("models/").trim()
+                    models.firstOrNull {
+                        it.window == QuotaWindow.FIVE_HOUR &&
+                                (it.id.equals(specificModelId, ignoreCase = true) ||
+                                        it.id.removePrefix("models/").equals(cleanSpecific, ignoreCase = true))
+                    }?.let { return listOf(it) }
+                }
+                claudeQuota()?.takeIf { it.window == QuotaWindow.FIVE_HOUR }?.let { return listOf(it) }
+            }
+            return emptyList()
+        }
+
+        // 2. 若指定了具体模型 ID，优先匹配该模型的 5 小时配额（针对 Gemini 等具有模型级独立配额的体系）
         if (!specificModelId.isNullOrBlank()) {
             val cleanSpecific = specificModelId.removePrefix("models/").trim()
             val exactModel = models.firstOrNull {
@@ -150,12 +181,10 @@ data class AccountQuotaSnapshot(
                 } else if (cleanSpecific.contains("pro", ignoreCase = true)) {
                     geminiProQuota()?.let { return listOf(it) }
                 }
-            } else if (targetFamily == "claude") {
-                claudeQuota()?.let { return listOf(it) }
             }
         }
 
-        // 2. 优先从所有属于该族的 groups 中提取 5 小时 bucket
+        // 3. 优先从所有属于该族的 groups 中提取 5 小时 bucket
         val matchingGroups = groups.filter { it.family.equals(targetFamily, ignoreCase = true) }
         if (matchingGroups.isNotEmpty()) {
             val fiveHourBuckets = matchingGroups.flatMap { it.buckets }.filter { it.window == QuotaWindow.FIVE_HOUR }
@@ -164,13 +193,11 @@ data class AccountQuotaSnapshot(
             }
         }
 
-        // 3. 若 groups 中无该族的 5 小时 bucket，再从 models 中提取该族的 5 小时模型
+        // 4. 若 groups 中无该族的 5 小时 bucket，再从 models 中提取该族的 5 小时模型
         if (result.isEmpty()) {
             if (targetFamily == "gemini") {
                 geminiProQuota()?.takeIf { it.family == null || it.family.equals("gemini", ignoreCase = true) }?.let { result.add(it) }
                 geminiFlashQuota()?.takeIf { it.family == null || it.family.equals("gemini", ignoreCase = true) }?.let { result.add(it) }
-            } else if (targetFamily == "claude") {
-                claudeQuota()?.takeIf { it.family == null || it.family.equals("claude", ignoreCase = true) }?.let { result.add(it) }
             }
 
             models.filter {
@@ -275,7 +302,8 @@ data class AccountQuotaSnapshot(
             if (modelId.isNullOrBlank()) return null
             val lower = modelId.lowercase()
             return when {
-                lower.contains("claude") || lower.contains("anthropic") || lower.contains("gpt") || lower.contains("3p") -> "claude"
+                lower.contains("claude") || lower.contains("anthropic") || lower.contains("gpt") || lower.contains("3p") ||
+                        lower.contains("sonnet") || lower.contains("opus") || lower.contains("haiku") -> "claude"
                 lower.contains("gemini") || lower.contains("gemma") || lower.contains("gecko") -> "gemini"
                 else -> null
             }

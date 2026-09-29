@@ -375,4 +375,37 @@ class FailoverRelayAccountSelectorTest {
         assertNotNull(secondSelect)
         assertEquals(urgentBackup.id, secondSelect.id, "让渡接力后应持续由冲刺账号响应")
     }
+
+    @Test
+    fun testActiveRelayAssignmentsPreservesBothGeminiAndClaudeRelays() {
+        val host = createAccount("host", "host@example.com")
+        val backupGemini = createAccount("backup_gemini", "gemini@example.com")
+        val backupClaude = createAccount("backup_claude", "claude@example.com")
+
+        val selector = FailoverRelayAccountSelector()
+
+        // 为 host 分别设置 gemini 和 claude 接力
+        selector.setHostServingAccount(host.id, backupGemini.id, "gemini")
+        selector.setHostServingAccount(host.id, backupClaude.id, "claude")
+
+        val assignments = selector.activeRelayAssignments.value
+        assertEquals(2, assignments.size, "必须同时保留 Gemini 与 Claude 的活跃接力分配")
+
+        val geminiAssignment = assignments.firstOrNull { it.family == "gemini" }
+        assertNotNull(geminiAssignment)
+        assertEquals(backupGemini.id, geminiAssignment.servingAccountId)
+        assertEquals(host.id, geminiAssignment.hostAccountId)
+
+        val claudeAssignment = assignments.firstOrNull { it.family == "claude" }
+        assertNotNull(claudeAssignment)
+        assertEquals(backupClaude.id, claudeAssignment.servingAccountId)
+        assertEquals(host.id, claudeAssignment.hostAccountId)
+
+        // 验证解除 gemini 接力后，claude 接力依然安全保留
+        selector.setHostServingAccount(host.id, null, "gemini")
+        val remaining = selector.activeRelayAssignments.value
+        assertEquals(1, remaining.size)
+        assertEquals("claude", remaining.first().family)
+        assertEquals(backupClaude.id, remaining.first().servingAccountId)
+    }
 }

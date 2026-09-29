@@ -160,6 +160,9 @@ class AccountPoolManager(
     // 记录所有当前正在承载接力服务的账号 ID 集合（支持多模型族分别接力的全息展示）
     override val allServingAccountIds: StateFlow<Set<String>> get() = failoverRelaySelector.allServingAccountIds
 
+    // 记录所有各宿主及模型族的活跃接力分配列表 (hostAccountId, servingAccountId, family)
+    override val activeRelayAssignments: StateFlow<List<com.yuzhiqiang.antigravity.contracts.app.account.RelayServingAssignment>> get() = failoverRelaySelector.activeRelayAssignments
+
     // 记录会话隔离模式下各会话绑定的账号 ("sessionKey:family" -> servingAccountId)
     override val sessionServingAccounts: StateFlow<Map<String, String>> get() = stickySessionSelector.sessionServingAccounts
 

@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Icon
@@ -36,6 +37,7 @@ import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
+import com.yuzhiqiang.antigravity.ui.theme.StudioBadgeColors
 import com.yuzhiqiang.antigravity.ui.theme.statusColors
 import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 
@@ -45,12 +47,22 @@ import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
  */
 
 /**
+ * 活跃接力账号 UI 展示模型
+ */
+data class ActiveRelayAccountUiModel(
+    val account: AccountInfo,
+    val families: List<String> = emptyList(),
+    val hostAccountIds: List<String> = emptyList()
+)
+
+/**
  * 主备接力详情浮层内容
  */
 @Composable
 internal fun RelayDispatchPopoverContent(
-    servingAccount: AccountInfo?,
-    standbyAccounts: List<AccountInfo>,
+    servingAccount: AccountInfo? = null,
+    activeRelayAccounts: List<ActiveRelayAccountUiModel> = emptyList(),
+    standbyAccounts: List<AccountInfo> = emptyList(),
     summaries: List<AccountQuotaSnapshot>,
     isRelaying: Boolean,
     isPrivacyMode: Boolean,
@@ -59,6 +71,12 @@ internal fun RelayDispatchPopoverContent(
 ) {
     val s = strings()
     val status = MaterialTheme.statusColors
+
+    val effectiveRelays = if (activeRelayAccounts.isNotEmpty()) {
+        activeRelayAccounts
+    } else {
+        listOfNotNull(servingAccount?.let { ActiveRelayAccountUiModel(it, listOf("gemini")) })
+    }
 
     Column(
         modifier = Modifier.padding(14.dp),
@@ -95,9 +113,9 @@ internal fun RelayDispatchPopoverContent(
             }
         }
 
-        // 区域 1：当前接力账号（仅在实际接力中展示，待命期间无需展示主账号）
-        if (isRelaying && servingAccount != null) {
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        // 接力状态展示区域
+        if (isRelaying && effectiveRelays.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = s.accountsPoolRelayServingSection,
                     style = MaterialTheme.typography.labelSmall.copy(
@@ -107,191 +125,192 @@ internal fun RelayDispatchPopoverContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                 )
 
-                val servingEmail = if (isPrivacyMode) AppLog.maskEmail(servingAccount.email) else servingAccount.email
-                val servingSummary = summaries.firstOrNull { it.accountId == servingAccount.id }
-                val servingRatio = servingSummary.effectiveFiveHourRatio()
-
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = status.successContainer.copy(alpha = if (isDark) 0.25f else 0.35f),
-                    border = BorderStroke(
-                        1.dp,
-                        status.success.copy(alpha = 0.3f)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 280.dp)
+                        .verticalScroll(rememberScrollState())
                 ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.weight(1f, fill = false)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(status.success)
-                                )
-                                Text(
-                                    text = servingEmail,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                    effectiveRelays.forEach { relayItem ->
+                        val servingAcc = relayItem.account
+                        val servingEmail = if (isPrivacyMode) AppLog.maskEmail(servingAcc.email) else servingAcc.email
+                        val servingSummary = summaries.firstOrNull { it.accountId == servingAcc.id }
+                        val families = if (relayItem.families.isEmpty()) listOf("gemini") else relayItem.families
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = status.successContainer.copy(alpha = if (isDark) 0.25f else 0.35f),
+                            border = BorderStroke(
+                                1.dp,
+                                status.success.copy(alpha = 0.3f)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                if (servingRatio != null) {
-                                    Surface(
-                                        shape = RoundedCornerShape(4.dp),
-                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.weight(1f, fill = false)
                                     ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(status.success)
+                                        )
                                         Text(
-                                            text = s.accountsPoolQuotaRemaining(servingRatio),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 10.5.sp,
-                                                fontWeight = FontWeight.Medium
+                                            text = servingEmail,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 12.sp
                                             ),
-                                            color = if (servingRatio <= threshold) status.warning else MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        if (families.contains("gemini")) {
+                                            val geminiBadge = StudioBadgeColors.geminiRelayBadge(isDark)
+                                            val geminiQuota = servingSummary?.relevantQuotasForFamily("gemini", null)?.firstOrNull()?.percentage
+                                                ?: servingSummary?.geminiFlashQuota()?.percentage
+                                                ?: servingSummary?.effectiveFiveHourRatio()
+                                            Surface(
+                                                shape = RoundedCornerShape(4.dp),
+                                                color = geminiBadge.bg,
+                                                border = BorderStroke(1.dp, geminiBadge.border)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                ) {
+                                                    Text(
+                                                        text = s.accountsPoolRelayTagGemini,
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                                                        color = geminiBadge.text
+                                                    )
+                                                    if (geminiQuota != null) {
+                                                        Text(
+                                                            text = "$geminiQuota%",
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                                                            color = geminiBadge.text
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if (families.contains("claude")) {
+                                            val claudeBadge = StudioBadgeColors.claudeRelayBadge(isDark)
+                                            val claudeQuota = servingSummary?.claudeQuota()?.percentage
+                                                ?: servingSummary?.relevantQuotasForFamily("claude", null)?.firstOrNull()?.percentage
+                                            Surface(
+                                                shape = RoundedCornerShape(4.dp),
+                                                color = claudeBadge.bg,
+                                                border = BorderStroke(1.dp, claudeBadge.border)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                ) {
+                                                    Text(
+                                                        text = s.accountsPoolRelayTagClaude,
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                                                        color = claudeBadge.text
+                                                    )
+                                                    if (claudeQuota != null) {
+                                                        Text(
+                                                            text = "$claudeQuota%",
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                                                            color = claudeBadge.text
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Surface(
+                                            shape = RoundedCornerShape(4.dp),
+                                            color = status.success.copy(alpha = 0.15f)
+                                        ) {
+                                            Text(
+                                                text = s.accountsPoolRelayingBadge,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                                                color = status.success,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                            )
+                                        }
+                                    }
                                 }
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = status.success.copy(alpha = 0.15f)
-                                ) {
-                                    Text(
-                                        text = s.accountsPoolRelayingBadge,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                                        color = status.success,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                                    )
-                                }
+
+                                Text(
+                                    text = s.accountsPoolRelayServingRelayDesc,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                                )
                             }
                         }
-
+                    }
+                }
+            }
+        } else {
+            // 待命状态展示
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.5f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.3f else 0.4f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.6f else 0.8f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = s.accountsPoolRelayServingRelayDesc,
+                            text = s.accountsPoolRelayStandbyIdleTitle,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = s.accountsPoolRelayStandbyIdleDesc,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                         )
                     }
                 }
-            }
-        }
-
-        // 区域 2：待命备用队列
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = s.accountsPoolRelayStandbySection,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 11.sp
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                )
-                Text(
-                    text = s.accountsPoolRelayStandbyCount(standbyAccounts.size),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Normal
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                )
-            }
-
-            Text(
-                text = s.accountsGeminiStandbyHint,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (standbyAccounts.isNotEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 200.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    standbyAccounts.forEachIndexed { index, standby ->
-                        val standbyEmail = if (isPrivacyMode) AppLog.maskEmail(standby.email) else standby.email
-                        val standbySummary = summaries.firstOrNull { it.accountId == standby.id }
-                        val standbyRatio = com.yuzhiqiang.antigravity.ui.presentation.AccountDisplaySorter.sortingQuota(
-                            standbySummary,
-                            com.yuzhiqiang.antigravity.ui.screens.AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC,
-                            System.currentTimeMillis() / 1000L
-                        )?.percentage
-
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.3f else 0.4f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.35f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.weight(1f, fill = false)
-                                ) {
-                                    Text(
-                                        text = "#${index + 1}",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                    )
-                                    Text(
-                                        text = standbyEmail,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                if (standbyRatio != null) {
-                                    Text(
-                                        text = s.accountsPoolQuotaRemaining(standbyRatio),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.Medium
-                                        ),
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                PopoverEmptyBanner(s.accountsPoolRelayNoStandbyDesc, isDark)
             }
         }
 

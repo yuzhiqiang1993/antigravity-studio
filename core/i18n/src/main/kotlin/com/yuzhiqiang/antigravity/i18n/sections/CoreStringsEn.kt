@@ -193,6 +193,11 @@ object CoreStringsEn : CoreStrings {
     override val accountsPoolRelayNoStandbyDesc = "No standby accounts. Enable relay on accounts below."
     override fun accountsPoolRelayRuleTip(threshold: Int) = "Auto-relays when serving account drops below $threshold% or on rate limit (429)"
     override val accountsPoolRelayingBadge = "Relaying"
+    override val accountsPoolRelayTagGemini = "Gemini Relay"
+    override val accountsPoolRelayTagClaude = "Claude Relay"
+    override val accountsPoolRelayStandbyIdleTitle = "Smart Relay on Standby"
+    override val accountsPoolRelayStandbyIdleDesc = "Primary accounts are healthy; no relay triggered"
+    override fun accountsPoolStatusRelayingMulti(count: Int) = if (count <= 1) "Relaying · 1 Account" else "Relaying · $count Accounts"
 
     // Round Robin details popover
     override val accountsPoolRoundRobinDetails = "Load Balancing Pool"

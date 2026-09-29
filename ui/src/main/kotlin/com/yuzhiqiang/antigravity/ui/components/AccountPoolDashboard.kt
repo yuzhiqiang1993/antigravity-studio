@@ -58,8 +58,9 @@ fun AccountPoolDashboard(
     quotas: Map<String, AccountQuotaSnapshot>,
     relayConfig: AccountPoolRelayConfig,
     hostAccount: AccountInfo?,
-    servingAccount: AccountInfo?,
-    standbyAccounts: List<AccountInfo>,
+    servingAccount: AccountInfo? = null,
+    activeRelayAccounts: List<ActiveRelayAccountUiModel> = emptyList(),
+    standbyAccounts: List<AccountInfo> = emptyList(),
     isRelaying: Boolean,
     isPrivacyMode: Boolean,
     onOpenSettings: () -> Unit,
@@ -113,6 +114,7 @@ fun AccountPoolDashboard(
                             accounts = accounts,
                             relayConfig = relayConfig,
                             servingAccount = servingAccount,
+                            activeRelayAccounts = activeRelayAccounts,
                             standbyAccounts = standbyAccounts,
                             isRelaying = isRelaying,
                             isPrivacyMode = isPrivacyMode,
@@ -156,6 +158,7 @@ fun AccountPoolDashboard(
                             accounts = accounts,
                             relayConfig = relayConfig,
                             servingAccount = servingAccount,
+                            activeRelayAccounts = activeRelayAccounts,
                             standbyAccounts = standbyAccounts,
                             isRelaying = isRelaying,
                             isPrivacyMode = isPrivacyMode,
@@ -475,6 +478,7 @@ private fun PoolStatus(
     accounts: List<AccountInfo>,
     relayConfig: AccountPoolRelayConfig,
     servingAccount: AccountInfo?,
+    activeRelayAccounts: List<ActiveRelayAccountUiModel> = emptyList(),
     standbyAccounts: List<AccountInfo>,
     isRelaying: Boolean,
     isPrivacyMode: Boolean,
@@ -490,6 +494,16 @@ private fun PoolStatus(
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val status = MaterialTheme.statusColors
 
+    val effectiveActiveRelays = if (activeRelayAccounts.isNotEmpty()) {
+        activeRelayAccounts
+    } else {
+        listOfNotNull(servingAccount?.let { ActiveRelayAccountUiModel(it, listOf("gemini")) })
+    }
+    val relayCount = effectiveActiveRelays.size
+    val primaryServingEmail = effectiveActiveRelays.firstOrNull()?.account?.email?.let {
+        if (isPrivacyMode) AppLog.maskEmail(it) else it
+    }
+
     Box(modifier = modifier, contentAlignment = Alignment.CenterStart) {
         when {
             !relayConfig.enabled -> {
@@ -500,14 +514,16 @@ private fun PoolStatus(
             }
             relayConfig.strategy == AccountPoolRelayStrategy.FAILOVER_RELAY -> {
                 var showRelayDetails by remember { mutableStateOf(false) }
-                val servingEmail = servingAccount?.email?.let {
-                    if (isPrivacyMode) AppLog.maskEmail(it) else it
-                }
 
                 Box {
-                    if (isRelaying && servingEmail != null) {
+                    if (isRelaying && effectiveActiveRelays.isNotEmpty()) {
+                        val pillText = if (relayCount > 1) {
+                            s.accountsPoolStatusRelayingMulti(relayCount)
+                        } else {
+                            "${s.accountsPoolStatusRelaying} · $primaryServingEmail"
+                        }
                         StatusPill(
-                            text = "${s.accountsPoolStatusRelaying} · $servingEmail",
+                            text = pillText,
                             leadingDotColor = status.success,
                             backgroundColor = status.successContainer.copy(alpha = if (isDark) 0.45f else 0.65f),
                             borderColor = status.success.copy(alpha = 0.4f),
@@ -567,6 +583,7 @@ private fun PoolStatus(
                         }
                         RelayDispatchPopoverContent(
                             servingAccount = servingAccount,
+                            activeRelayAccounts = effectiveActiveRelays,
                             standbyAccounts = standbyAccounts,
                             summaries = snapshots,
                             isRelaying = isRelaying,

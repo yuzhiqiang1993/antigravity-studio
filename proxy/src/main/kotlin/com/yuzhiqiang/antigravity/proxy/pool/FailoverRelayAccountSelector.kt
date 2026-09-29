@@ -40,6 +40,9 @@ class FailoverRelayAccountSelector(
     private val _allServingAccountIds = MutableStateFlow<Set<String>>(emptySet())
     val allServingAccountIds: StateFlow<Set<String>> = _allServingAccountIds.asStateFlow()
 
+    private val _activeRelayAssignments = MutableStateFlow<List<com.yuzhiqiang.antigravity.contracts.app.account.RelayServingAssignment>>(emptyList())
+    val activeRelayAssignments: StateFlow<List<com.yuzhiqiang.antigravity.contracts.app.account.RelayServingAssignment>> = _activeRelayAssignments.asStateFlow()
+
     fun getHostServingAccount(hostId: String, family: String? = null): String? = synchronized(servingLock) {
         val targetFamily = family ?: "default"
         return hostServingAccountsByFamily["$hostId:$targetFamily"]
@@ -59,19 +62,30 @@ class FailoverRelayAccountSelector(
     private fun syncHostServingAccountsState() = synchronized(servingLock) {
         val map = mutableMapOf<String, String>()
         val servingSet = mutableSetOf<String>()
+        val assignments = mutableListOf<com.yuzhiqiang.antigravity.contracts.app.account.RelayServingAssignment>()
         for ((key, servingId) in hostServingAccountsByFamily) {
             val hostId = key.substringBefore(":")
+            val family = key.substringAfter(":", "default")
             map[hostId] = servingId
             servingSet.add(servingId)
+            assignments.add(
+                com.yuzhiqiang.antigravity.contracts.app.account.RelayServingAssignment(
+                    hostAccountId = hostId,
+                    servingAccountId = servingId,
+                    family = family
+                )
+            )
         }
         _hostServingAccounts.value = map
         _allServingAccountIds.value = servingSet
+        _activeRelayAssignments.value = assignments
     }
 
     fun clear() = synchronized(servingLock) {
         hostServingAccountsByFamily.clear()
         _hostServingAccounts.value = emptyMap()
         _allServingAccountIds.value = emptySet()
+        _activeRelayAssignments.value = emptyList()
     }
 
     fun checkAndRestoreHostRelay(

@@ -795,4 +795,91 @@ class AccountPoolDashboardSnapshotTest {
             scene.close()
         }
     }
+
+    @Test
+    fun testMultiModelRelayPopoverAndDashboardRendering() {
+        val accounts = mockAccounts()
+        val quotas = mockQuotas(accounts)
+        val isDarkTheme = false
+
+        val activeRelays = listOf(
+            ActiveRelayAccountUiModel(
+                account = accounts[1],
+                families = listOf("gemini"),
+                hostAccountIds = listOf(accounts[0].id)
+            ),
+            ActiveRelayAccountUiModel(
+                account = accounts[2],
+                families = listOf("claude"),
+                hostAccountIds = listOf(accounts[0].id)
+            )
+        )
+
+        val scene = ImageComposeScene(
+            width = 1000,
+            height = 800,
+            density = Density(2f)
+        )
+
+        scene.setContent {
+            CompositionLocalProvider(LocalStrings provides StringsZh) {
+                AntigravityTheme(themeMode = if (isDarkTheme) "dark" else "light") {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        AccountPoolDashboard(
+                            accounts = accounts,
+                            quotas = quotas,
+                            relayConfig = AccountPoolRelayConfig(
+                                enabled = true,
+                                strategy = AccountPoolRelayStrategy.FAILOVER_RELAY
+                            ),
+                            hostAccount = accounts[0],
+                            activeRelayAccounts = activeRelays,
+                            isRelaying = true,
+                            isPrivacyMode = false,
+                            onOpenSettings = {},
+                            onToggleEnabled = {}
+                        )
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                            modifier = Modifier.width(480.dp)
+                        ) {
+                            RelayDispatchPopoverContent(
+                                activeRelayAccounts = activeRelays,
+                                summaries = quotas.values.toList(),
+                                isRelaying = true,
+                                isPrivacyMode = false,
+                                threshold = 5,
+                                isDark = isDarkTheme
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                            modifier = Modifier.width(480.dp)
+                        ) {
+                            RelayDispatchPopoverContent(
+                                activeRelayAccounts = emptyList(),
+                                summaries = quotas.values.toList(),
+                                isRelaying = false,
+                                isPrivacyMode = false,
+                                threshold = 5,
+                                isDark = isDarkTheme
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        try {
+            val image = scene.render()
+            val data = image.encodeToData(EncodedImageFormat.PNG) ?: error("PNG 编码失败")
+            assertTrue(data.bytes.isNotEmpty())
+        } finally {
+            scene.close()
+        }
+    }
 }

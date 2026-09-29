@@ -140,6 +140,30 @@ object StudioBadgeColors {
     }
 
     /**
+     * Gemini 模型族接力徽章 (蓝紫强调色)
+     */
+    @Composable
+    fun geminiRelayBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
+        return BadgeStyle(
+            bg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.55f else 0.70f),
+            text = MaterialTheme.colorScheme.primary,
+            border = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.40f else 0.25f)
+        )
+    }
+
+    /**
+     * Claude 模型族接力徽章 (暖橙/琥珀色)
+     */
+    @Composable
+    fun claudeRelayBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
+        return BadgeStyle(
+            bg = if (isDark) Color(0x33D97706) else Color(0x1AD97706),
+            text = if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706),
+            border = if (isDark) Color(0x66F59E0B) else Color(0x40D97706)
+        )
+    }
+
+    /**
      * 待命候补徽章 (接力账号处于待命状态 - 灰色)
      */
     @Composable

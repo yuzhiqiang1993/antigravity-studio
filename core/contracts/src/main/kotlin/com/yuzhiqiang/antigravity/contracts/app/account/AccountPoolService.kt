@@ -14,6 +14,9 @@ interface AccountPoolService {
     /** 所有当前正在承载接力服务的账号 ID 集合 */
     val allServingAccountIds: StateFlow<Set<String>>
 
+    /** 记录所有各宿主及模型族的活跃接力分配列表 (hostAccountId, servingAccountId, family) */
+    val activeRelayAssignments: StateFlow<List<RelayServingAssignment>>
+
     /** 会话隔离模式下各会话绑定的账号 (sessionKey -> servingAccountId) */
     val sessionServingAccounts: StateFlow<Map<String, String>>
 
@@ -32,3 +35,12 @@ interface AccountPoolService {
     /** 解析会话的父级会话 ID（供 UI 层接力关联展示） */
     fun resolveParentSessionId(sessionId: String?): String? = null
 }
+
+/**
+ * 宿主与模型族维度的活跃接力承载记录。
+ */
+data class RelayServingAssignment(
+    val hostAccountId: String,
+    val servingAccountId: String,
+    val family: String
+)

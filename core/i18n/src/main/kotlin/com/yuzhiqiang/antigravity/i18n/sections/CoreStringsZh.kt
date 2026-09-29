@@ -192,6 +192,11 @@ object CoreStringsZh : CoreStrings {
     override val accountsPoolRelayNoStandbyDesc = "池内暂无待命备用账号，可在下方为其他账号开启“允许接力”"
     override fun accountsPoolRelayRuleTip(threshold: Int) = "服务账号额度低于 $threshold% 或遇到限流（429）时，按序自动接力"
     override val accountsPoolRelayingBadge = "接力中"
+    override val accountsPoolRelayTagGemini = "Gemini 接力"
+    override val accountsPoolRelayTagClaude = "Claude 接力"
+    override val accountsPoolRelayStandbyIdleTitle = "智能接力待命中"
+    override val accountsPoolRelayStandbyIdleDesc = "当前主账号配额健康，暂未触发换号"
+    override fun accountsPoolStatusRelayingMulti(count: Int) = "正在接力 · $count 个账号"
 
     // Round Robin details popover
     override val accountsPoolRoundRobinDetails = "负载均衡池详情"

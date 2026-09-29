@@ -190,6 +190,11 @@ interface CoreStrings {
     val accountsPoolRelayNoStandbyDesc: String
     fun accountsPoolRelayRuleTip(threshold: Int): String
     val accountsPoolRelayingBadge: String
+    val accountsPoolRelayTagGemini: String
+    val accountsPoolRelayTagClaude: String
+    val accountsPoolRelayStandbyIdleTitle: String
+    val accountsPoolRelayStandbyIdleDesc: String
+    fun accountsPoolStatusRelayingMulti(count: Int): String
 
     // Round Robin details popover
     val accountsPoolRoundRobinDetails: String
