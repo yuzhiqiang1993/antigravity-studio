@@ -3,6 +3,8 @@ package com.yuzhiqiang.antigravity.ui.screens.usage
 import com.yuzhiqiang.antigravity.domain.model.usage.DailyUsageBucket
 import com.yuzhiqiang.antigravity.domain.model.usage.HourlyUsageBucket
 import com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -92,5 +94,23 @@ class UsageTrendChartTest {
                 "Distance between index ${sortedList[i]} and ${sortedList[i+1]} is $dist, which is less than safety margin"
             }
         }
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun testUsageTrendChartRenderScene() {
+        val buckets = listOf(
+            DailyUsageBucket(date = "2026-09-01", input = 1000, output = 2000),
+            DailyUsageBucket(date = "2026-09-02", input = 1500, output = 2500),
+            DailyUsageBucket(date = "2026-09-03", input = 3000, output = 5000)
+        )
+        val scene = ImageComposeScene(width = 800, height = 400) {
+            UsageTrendChart(
+                dailyBuckets = buckets,
+                timeRange = UsageTimeRange.ROLLING_7D
+            )
+        }
+        scene.render()
+        scene.close()
     }
 }

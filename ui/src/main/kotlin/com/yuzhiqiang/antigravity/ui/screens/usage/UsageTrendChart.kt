@@ -96,7 +96,9 @@ fun UsageTrendChart(
     val buckets = remember(sourceBuckets, isHourlyTrend) {
         if (isHourlyTrend) sourceBuckets else downsampleDailyBuckets(sourceBuckets)
     }
-    var selectedIndex by remember { mutableStateOf<Int?>(null) }
+    val selectedIndexState = remember { mutableStateOf<Int?>(null) }
+    var selectedIndex by selectedIndexState
+    val selectedProvider: () -> Int? = remember { { selectedIndexState.value } }
 
     BoxWithConstraints(
         modifier = modifier
@@ -207,7 +209,7 @@ fun UsageTrendChart(
                         SmoothUsagePlot(
                             buckets = buckets,
                             maxTokens = maxTokens,
-                            selectedIndex = selectedIndex,
+                            selectedProvider = selectedProvider,
                             language = language,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -256,7 +258,7 @@ private data class CachedBadgeLayout(
 private fun SmoothUsagePlot(
     buckets: List<DailyUsageBucket>,
     maxTokens: Long,
-    selectedIndex: Int?,
+    selectedProvider: () -> Int?,
     language: AppLanguage,
     modifier: Modifier = Modifier,
     lineColor: Color = MaterialTheme.colorScheme.primary
@@ -517,6 +519,8 @@ private fun SmoothUsagePlot(
             }
 
             onDrawBehind {
+                val selected = selectedProvider()
+
                 // 1. Static Grid Lines & Labels
                 for (line in 0..3) {
                     val y = chartTop + chartHeight * line / 3f
@@ -541,7 +545,7 @@ private fun SmoothUsagePlot(
 
                 if (points.isNotEmpty()) {
                     // 2. Dynamic Hover Highlight Slice & Indicator Line (Decoupled from path regeneration)
-                    selectedIndex?.let { index ->
+                    selected?.let { index ->
                         points.getOrNull(index)?.let { point ->
                             drawRect(
                                 color = highlightSliceColor,
@@ -580,7 +584,7 @@ private fun SmoothUsagePlot(
                         if (bucket.totalTokens > 0L) {
                             val pt = points[idx]
                             val isPeak = idx == peakIndex
-                            val isSelected = idx == selectedIndex
+                            val isSelected = idx == selected
 
                             if (isPeak || isSelected) {
                                 drawCircle(

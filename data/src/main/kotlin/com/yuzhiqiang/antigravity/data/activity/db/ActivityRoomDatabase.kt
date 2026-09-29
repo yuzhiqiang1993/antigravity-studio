@@ -60,6 +60,8 @@ fun createActivityRoomDatabase(dbFile: File): ActivityRoomDatabase {
                 super.onOpen(connection)
                 connection.execSQL("PRAGMA journal_mode = WAL;")
                 connection.execSQL("PRAGMA busy_timeout = 3000;")
+                connection.execSQL("PRAGMA synchronous = NORMAL;")
+                connection.execSQL("PRAGMA temp_store = MEMORY;")
             }
         })
         .setQueryCoroutineContext(Dispatchers.IO)
