@@ -27,6 +27,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
@@ -161,7 +162,7 @@ fun <T> StudioSlidingTabLayout(
             if (indicatorWidth > 0.dp) {
                 Box(
                     modifier = Modifier
-                        .offset(x = indicatorOffset)
+                        .offset { IntOffset(indicatorOffset.roundToPx(), 0) }
                         .width(indicatorWidth)
                         .fillMaxHeight()
                         .shadow(elevation = 2.dp, shape = RoundedCornerShape(pillCornerRadius))
@@ -466,7 +467,7 @@ fun <T> StudioUnderlineTabLayout(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .offset(x = indicatorOffset)
+                    .offset { IntOffset(indicatorOffset.roundToPx(), 0) }
                     .width(indicatorWidth)
                     .height(2.5.dp)
                     .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))

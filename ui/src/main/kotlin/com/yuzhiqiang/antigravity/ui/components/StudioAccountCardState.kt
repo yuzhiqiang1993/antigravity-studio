@@ -1,10 +1,12 @@
 package com.yuzhiqiang.antigravity.ui.components
 
+import androidx.compose.runtime.Immutable
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 
 /**
  * 账号卡片状态数据模型，强类型收拢布尔标志、路由策略与运行时绑定的参数。
  */
+@Immutable
 data class AccountCardState(
     val isRefreshing: Boolean = false,
     val isPrivacyMode: Boolean = false,
@@ -30,6 +32,7 @@ data class AccountCardState(
 /**
  * 账号卡片用户交互事件回调集合。
  */
+@Immutable
 data class AccountCardActions(
     val onSetActive: () -> Unit,
     val onRefresh: () -> Unit,

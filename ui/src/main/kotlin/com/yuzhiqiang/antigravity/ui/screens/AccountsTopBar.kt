@@ -58,9 +58,9 @@ private fun exportAccountsToFile(
             ?: return
         val finalFile = if (targetFile.name.endsWith(".json", ignoreCase = true)) targetFile else File(targetFile.parentFile ?: File("."), "${targetFile.name}.json")
         val count = viewModel.accounts.value.count { it.tokens.refreshToken.isNotBlank() }
-        val exportedJson = viewModel.exportAccountsJson()
         viewModel.viewModelScope.launch(Dispatchers.IO) {
             try {
+                val exportedJson = viewModel.exportAccountsJson()
                 AtomicFileWriter.writeText(
                     target = finalFile,
                     content = exportedJson,

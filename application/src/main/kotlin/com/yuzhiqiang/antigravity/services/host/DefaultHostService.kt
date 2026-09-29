@@ -26,7 +26,7 @@ class DefaultHostService(
     override suspend fun inspectAll(port: Int) = withContext(Dispatchers.IO) {
         operations.inspectAll(port, isProxyRunning.value, config.value.customHostPaths)
     }
-    override suspend fun checkVersions(versions: Map<String, String?>, force: Boolean) = coroutineScope {
+    override suspend fun checkVersions(versions: Map<String, String?>, force: Boolean) = withContext(Dispatchers.IO) {
         versions.map { (key, version) -> async { operations.checkVersion(key, version, force) } }.awaitAll()
         Unit
     }

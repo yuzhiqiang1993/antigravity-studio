@@ -105,6 +105,7 @@ class QuotaPoller(
     }
 
     internal fun persistSnapshots(): Job = coroutineScope.launch(Dispatchers.IO) {
+        persistChannel.trySend(Unit)
         doPersist()
     }
 

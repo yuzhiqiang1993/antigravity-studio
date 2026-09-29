@@ -573,6 +573,9 @@ private val anomalyJson = Json {
     isLenient = true
 }
 
+private val validationFieldRegex = Regex(""""validation_?url"\s*:\s*"(https?://[^"]+)"""", RegexOption.IGNORE_CASE)
+private val accountsUrlRegex = Regex("""https?://accounts\.google\.com/[^\s"'<>]+""", RegexOption.IGNORE_CASE)
+
 private fun findValidationUrlInJson(element: JsonElement): String? {
     when (element) {
         is JsonObject -> {
@@ -640,13 +643,11 @@ internal fun extractVerificationUrl(rawError: String): String? {
     }
 
     // 3. 正则优先提取 "validation_url" 字段
-    val validationFieldRegex = Regex(""""validation_?url"\s*:\s*"(https?://[^"]+)"""", RegexOption.IGNORE_CASE)
     validationFieldRegex.find(rawError)?.groupValues?.getOrNull(1)?.let { matched ->
         return matched.replace("\\u0026", "&").replace("\\/", "/")
     }
 
     // 4. 正则兜底：提取 accounts.google.com/signin 链接
-    val accountsUrlRegex = Regex("""https?://accounts\.google\.com/[^\s"'<>]+""", RegexOption.IGNORE_CASE)
     accountsUrlRegex.find(rawError)?.value?.let { matched ->
         return matched.replace("\\u0026", "&").replace("\\/", "/").trimEnd(',', '}', ']', '"')
     }

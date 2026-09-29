@@ -134,35 +134,38 @@ fun DoctorDialog(
                     if (currentReport == null || isRunning) {
                         DoctorScanningView()
                     } else {
+                        val categories = listOf(
+                            DoctorCheckCategory.PROXY to s.doctorCategoryProxy,
+                            DoctorCheckCategory.NETWORK to s.doctorCategoryNetwork,
+                            DoctorCheckCategory.CONFIG to s.doctorCategoryConfig,
+                            DoctorCheckCategory.PROVIDER to s.doctorCategoryProvider,
+                            DoctorCheckCategory.HOST to s.doctorCategoryHost
+                        )
+
+                        val groupedItems = remember(currentReport.items) {
+                            categories.mapNotNull { (cat, title) ->
+                                val catItems = currentReport.items.filter { it.category == cat }
+                                if (catItems.isNotEmpty()) Triple(cat, title, catItems) else null
+                            }
+                        }
+
                         LazyColumn(
                             contentPadding = PaddingValues(horizontal = 22.dp, vertical = 18.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
                             // 顶部状态总览横幅
-                            item {
+                            item(key = "doctor_banner") {
                                 DoctorBanner(report = currentReport)
                             }
 
-                            // 5 个分类渲染
-                            val categories = listOf(
-                                DoctorCheckCategory.PROXY to s.doctorCategoryProxy,
-                                DoctorCheckCategory.NETWORK to s.doctorCategoryNetwork,
-                                DoctorCheckCategory.CONFIG to s.doctorCategoryConfig,
-                                DoctorCheckCategory.PROVIDER to s.doctorCategoryProvider,
-                                DoctorCheckCategory.HOST to s.doctorCategoryHost
-                            )
-
-                            for ((cat, title) in categories) {
-                                val catItems = currentReport.items.filter { it.category == cat }
-                                if (catItems.isNotEmpty()) {
-                                    item {
-                                        DoctorCategoryCard(
-                                            title = title,
-                                            items = catItems,
-                                            isDoctorRunning = isRunning,
-                                            onRunFix = { action -> viewModel.runDoctorAutoFix(action) }
-                                        )
-                                    }
+                            for ((cat, title, catItems) in groupedItems) {
+                                item(key = cat.name) {
+                                    DoctorCategoryCard(
+                                        title = title,
+                                        items = catItems,
+                                        isDoctorRunning = isRunning,
+                                        onRunFix = { action -> viewModel.runDoctorAutoFix(action) }
+                                    )
                                 }
                             }
                         }

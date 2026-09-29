@@ -19,6 +19,9 @@ import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +62,7 @@ fun ActivityDetailDialog(
     embedded: Boolean = false
 ) {
     val s = strings()
+    val scope = rememberCoroutineScope()
     val statusTone = when {
         log.isPending -> BadgeTone.INFO
         log.statusCode in 200..299 -> BadgeTone.SUCCESS
@@ -513,9 +517,13 @@ fun ActivityDetailDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = {
-                                val jsonString = log.toJsonString()
-                                if (copyToClipboard(jsonString)) {
-                                    onCopyNotice(s.commonCopied)
+                                scope.launch {
+                                    val jsonString = withContext(Dispatchers.Default) {
+                                        log.toJsonString()
+                                    }
+                                    if (copyToClipboard(jsonString)) {
+                                        onCopyNotice(s.commonCopied)
+                                    }
                                 }
                             },
                             modifier = Modifier.height(32.dp),

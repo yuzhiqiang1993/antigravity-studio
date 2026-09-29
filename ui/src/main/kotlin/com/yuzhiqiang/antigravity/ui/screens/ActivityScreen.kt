@@ -30,6 +30,7 @@ import com.yuzhiqiang.antigravity.ui.presentation.ActivityViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
+import kotlinx.coroutines.delay
 import org.koin.compose.viewmodel.koinViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -51,6 +52,11 @@ fun ActivityScreen(
     val autoScroll = config.activityAutoScroll
     val listState = rememberLazyListState()
     var searchQuery by remember { mutableStateOf("") }
+    var debouncedQuery by remember { mutableStateOf("") }
+    LaunchedEffect(searchQuery) {
+        delay(200)
+        debouncedQuery = searchQuery.trim()
+    }
     var activityFilter by remember { mutableStateOf(ActivityLogFilter()) }
     var filterResetKey by remember { mutableIntStateOf(0) }
     var selectedLog by remember { mutableStateOf<ActivityLog?>(null) }
@@ -61,11 +67,12 @@ fun ActivityScreen(
     var showModelLatencyStats by remember { mutableStateOf(false) }
     var showFilterDialog by remember { mutableStateOf(false) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
-    val normalizedQuery = searchQuery.trim()
+    val normalizedQuery = debouncedQuery
 
     fun resetActivityFilters() {
         activityFilter = ActivityLogFilter()
         searchQuery = ""
+        debouncedQuery = ""
         filterResetKey++
     }
 
@@ -79,7 +86,9 @@ fun ActivityScreen(
 
     LaunchedEffect(displayedLogs.firstOrNull()?.id, autoScroll, currentPage) {
         if (autoScroll && currentPage == 1 && displayedLogs.isNotEmpty()) {
-            listState.animateScrollToItem(0)
+            if (listState.firstVisibleItemIndex <= 1) {
+                listState.scrollToItem(0)
+            }
         }
     }
     val statistics = rememberActivityStatistics(displayedLogs)

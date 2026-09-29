@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -38,35 +39,38 @@ fun StudioAmbientBackground(
     val isPureWhite = !isDark && surfaceColor == Color.White
 
     // 1. 视口全屏底色：根据当前主题色动态合成流光大底板 (纯白主题下为绝对纯白)
-    val bgBrush = if (isDark) {
-        Brush.linearGradient(
-            colors = listOf(
-                surfaceColor,
-                containerLow,
-                MaterialTheme.colorScheme.surfaceContainer,
-                surfaceColor
-            ),
-            start = Offset(0f, 0f),
-            end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
-        )
-    } else if (isPureWhite) {
-        Brush.linearGradient(
-            colors = listOf(Color.White, Color.White),
-            start = Offset(0f, 0f),
-            end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(
-                surfaceColor,
-                surfaceColor,
-                primaryContainer.copy(alpha = 0.30f),
-                secondaryContainer.copy(alpha = 0.35f),
-                surfaceColor
-            ),
-            start = Offset(0f, 0f),
-            end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
-        )
+    val surfaceContainer = MaterialTheme.colorScheme.surfaceContainer
+    val bgBrush = remember(isDark, isPureWhite, surfaceColor, containerLow, surfaceContainer, primaryContainer, secondaryContainer) {
+        if (isDark) {
+            Brush.linearGradient(
+                colors = listOf(
+                    surfaceColor,
+                    containerLow,
+                    surfaceContainer,
+                    surfaceColor
+                ),
+                start = Offset(0f, 0f),
+                end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
+            )
+        } else if (isPureWhite) {
+            Brush.linearGradient(
+                colors = listOf(Color.White, Color.White),
+                start = Offset(0f, 0f),
+                end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
+            )
+        } else {
+            Brush.linearGradient(
+                colors = listOf(
+                    surfaceColor,
+                    surfaceColor,
+                    primaryContainer.copy(alpha = 0.30f),
+                    secondaryContainer.copy(alpha = 0.35f),
+                    surfaceColor
+                ),
+                start = Offset(0f, 0f),
+                end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
+            )
+        }
     }
 
     Box(

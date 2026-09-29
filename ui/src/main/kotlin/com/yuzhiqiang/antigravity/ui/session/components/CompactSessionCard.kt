@@ -187,7 +187,9 @@ fun CompactSessionCard(
                                 )
                             }
 
-                            val displayTitle = cleanDisplayTitle(session.title, session.id, language)
+                            val displayTitle = remember(session.title, session.id, language) {
+                                cleanDisplayTitle(session.title, session.id, language)
+                            }
                             Text(
                                 text = displayTitle,
                                 style = MaterialTheme.typography.titleSmall.copy(

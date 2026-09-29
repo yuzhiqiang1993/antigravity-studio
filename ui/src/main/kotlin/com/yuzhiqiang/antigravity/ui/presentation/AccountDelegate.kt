@@ -219,15 +219,17 @@ class AccountDelegate(
     }
 
     fun updateQuotaRefreshConfig(enabled: Boolean, activeIntervalSec: Int, backgroundIntervalSec: Int) {
-        configStore.updateConfig {
-            it.copy(
-                quotaAutoRefreshEnabled = enabled,
-                quotaActiveIntervalSeconds = activeIntervalSec,
-                quotaBackgroundIntervalSeconds = backgroundIntervalSec
-            )
+        scope.launch(Dispatchers.IO) {
+            configStore.updateConfig {
+                it.copy(
+                    quotaAutoRefreshEnabled = enabled,
+                    quotaActiveIntervalSeconds = activeIntervalSec,
+                    quotaBackgroundIntervalSeconds = backgroundIntervalSec
+                )
+            }
+            quotaPoller.restart()
+            showNotice(if (enabled) s.noticeQuotaAutoRefreshEnabled else s.noticeQuotaAutoRefreshDisabled, NoticeKind.INFO)
         }
-        quotaPoller.restart()
-        showNotice(if (enabled) s.noticeQuotaAutoRefreshEnabled else s.noticeQuotaAutoRefreshDisabled, NoticeKind.INFO)
     }
 
     fun removeAccount(idOrEmail: String) {

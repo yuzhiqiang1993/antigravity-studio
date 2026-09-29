@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
@@ -72,7 +73,7 @@ fun StudioSwitch(
     ) {
         Box(
             modifier = Modifier
-                .offset(x = thumbOffset - 2.dp)
+                .offset { IntOffset((thumbOffset - 2.dp).roundToPx(), 0) }
                 .size(18.dp)
                 .clip(CircleShape)
                 .background(Color.White)

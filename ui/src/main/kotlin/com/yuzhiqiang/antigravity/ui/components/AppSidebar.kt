@@ -41,6 +41,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -386,7 +387,7 @@ private fun SidebarUnifiedEdgeHandle(
 
     Surface(
         modifier = modifier
-            .offset(x = handleOffsetX, y = handleOffsetY)
+            .offset { IntOffset(handleOffsetX.roundToPx(), handleOffsetY.roundToPx()) }
             .size(width = 22.dp, height = 28.dp)
             .clip(shape)
             .hoverable(interactionSource = interactionSource)

@@ -41,8 +41,9 @@ class ActivityDelegate(
         .catch { emit(0) }
         .stateIn(scope, SharingStarted.WhileSubscribed(5000), 0)
 
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
     val activityLogs: StateFlow<List<ActivityLog>> = combine(
-        service.liveLogs,
+        service.liveLogs.sample(100L),
         _currentPage,
         _pageSize,
         _historicalLogs

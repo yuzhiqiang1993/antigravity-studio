@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -169,7 +170,9 @@ fun StudioAccountCard(
     val isCardHovered by cardInteractionSource.collectIsHoveredAsState()
 
     var showAnomalyDialog by remember { mutableStateOf(false) }
-    val anomaly = resolveAccountAnomaly(account = account, snapshot = quotaSnapshot, s = s)
+    val anomaly = remember(account, quotaSnapshot, s) {
+        resolveAccountAnomaly(account = account, snapshot = quotaSnapshot, s = s)
+    }
     val isRestricted = quotaSnapshot?.isForbidden == true
     val isAnomaly = anomaly != null
 
@@ -280,7 +283,7 @@ fun StudioAccountCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .offset(y = hoverLift)
+            .offset { IntOffset(0, hoverLift.roundToPx()) }
             .border(
                 width = animatedBorderWidth,
                 color = animatedBorderColor,
@@ -297,23 +300,22 @@ fun StudioAccountCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(
-                    if (activeBreathingAlpha > 0.001f) {
-                        Modifier.drawBehind {
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        breathingColor.copy(alpha = activeBreathingAlpha * 1.25f),
-                                        breathingColor.copy(alpha = activeBreathingAlpha * 0.40f),
-                                        Color.Transparent
-                                    ),
-                                    startY = 0f,
-                                    endY = size.height * 0.85f
-                                )
+                .drawBehind {
+                    val alpha = activeBreathingAlpha
+                    if (alpha > 0.001f) {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    breathingColor.copy(alpha = alpha * 1.25f),
+                                    breathingColor.copy(alpha = alpha * 0.40f),
+                                    Color.Transparent
+                                ),
+                                startY = 0f,
+                                endY = size.height * 0.85f
                             )
-                        }
-                    } else Modifier
-                )
+                        )
+                    }
+                }
                 .padding(StudioDesignTokens.Padding.cardInner),
             verticalArrangement = Arrangement.spacedBy(StudioDesignTokens.Padding.spaceBetweenRows)
         ) {
