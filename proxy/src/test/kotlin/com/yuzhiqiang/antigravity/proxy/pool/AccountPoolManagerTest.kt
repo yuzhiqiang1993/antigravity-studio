@@ -2119,4 +2119,98 @@ class AccountPoolManagerTest {
             "带 models/ 前缀的 flash 请求同样必须正确识别为可用"
         )
     }
+
+    @Test
+    fun claudeZeroQuotaInGroupsTriggersFailoverRelayEvenIfCatalogModelsHas100Pct() {
+        val hostSnapshot = AccountQuotaSnapshot(
+            accountId = accountA.id,
+            email = accountA.email,
+            models = listOf(
+                ModelQuotaInfo(
+                    id = "claude-3-7-sonnet",
+                    displayName = "Claude 3.7 Sonnet",
+                    family = "claude",
+                    window = QuotaWindow.FIVE_HOUR,
+                    remainingFraction = 1.0,
+                    percentage = 100,
+                    isExhausted = false
+                )
+            ),
+            groups = listOf(
+                QuotaGroup(
+                    family = "claude",
+                    label = "Claude",
+                    displayName = "Claude",
+                    buckets = listOf(
+                        ModelQuotaInfo(
+                            id = "claude-5h",
+                            displayName = "Claude 5小时配额",
+                            family = "claude",
+                            window = QuotaWindow.FIVE_HOUR,
+                            remainingFraction = 0.0,
+                            percentage = 0,
+                            isExhausted = true
+                        )
+                    )
+                )
+            )
+        )
+
+        val backupSnapshot = AccountQuotaSnapshot(
+            accountId = accountB.id,
+            email = accountB.email,
+            models = listOf(
+                ModelQuotaInfo(
+                    id = "claude-3-7-sonnet",
+                    displayName = "Claude 3.7 Sonnet",
+                    family = "claude",
+                    window = QuotaWindow.FIVE_HOUR,
+                    remainingFraction = 1.0,
+                    percentage = 100,
+                    isExhausted = false
+                )
+            ),
+            groups = listOf(
+                QuotaGroup(
+                    family = "claude",
+                    label = "Claude",
+                    displayName = "Claude",
+                    buckets = listOf(
+                        ModelQuotaInfo(
+                            id = "claude-5h",
+                            displayName = "Claude 5小时配额",
+                            family = "claude",
+                            window = QuotaWindow.FIVE_HOUR,
+                            remainingFraction = 1.0,
+                            percentage = 100,
+                            isExhausted = false
+                        )
+                    )
+                )
+            )
+        )
+
+        poolManager.quotasProvider = {
+            mapOf(
+                accountA.id to hostSnapshot,
+                accountB.id to backupSnapshot
+            )
+        }
+
+        assertTrue(
+            poolManager.isAccountBelowThreshold(accountA.id, "claude-3-7-sonnet"),
+            "主号 Claude 额度降为 0% 时，isAccountBelowThreshold 必须返回 true"
+        )
+        assertFalse(
+            poolManager.hasFiveHourQuotaRemaining(accountA.id, "claude", "claude-3-7-sonnet"),
+            "主号 Claude 额度降为 0% 时，hasFiveHourQuotaRemaining 必须返回 false"
+        )
+
+        val selected = poolManager.getOrSelectServingAccount(
+            hostAccount = accountA,
+            modelId = "claude-3-7-sonnet"
+        )
+        assertNotNull(selected)
+        assertEquals(accountB.id, selected.id, "主号 Claude 0% 时，智能接力必须选择健康的备用账号")
+    }
 }

@@ -73,7 +73,7 @@ class AccountUtilityComparatorContractTest {
         }.toMap()
         val cmp = comparator(quotas)
         for (input in permutations(accounts)) {
-            assertEquals(listOf("C", "B", "A"), input.sortedWith(cmp).map { it.id })
+            assertEquals(listOf("A", "B", "C"), input.sortedWith(cmp).map { it.id })
         }
     }
 

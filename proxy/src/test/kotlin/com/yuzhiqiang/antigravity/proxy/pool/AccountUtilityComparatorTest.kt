@@ -129,16 +129,15 @@ class AccountUtilityComparatorTest {
             nowEpochSecondsProvider = { fixedNow }
         )
 
-        // 冲刺号 (Tier 2) 应排在满额尾声号之前
-        val diffSprintVsFull = comparator.compare(accSprint, accFull)
-        assertTrue(diffSprintVsFull < 0, "临期冲刺号 (30%, 15m) 必须优先于尾声满额账号 (100%, 5m)")
+        // 纯综合分排序：满额号 burn-rate 最高 (5min 内要用完 100%) → 最优先
+        val diffFullVsSprint = comparator.compare(accFull, accSprint)
+        assertTrue(diffFullVsSprint < 0, "满额号 (100%, 5m, 高burn-rate) 应排在冲刺号 (30%, 15m) 之前")
 
-        // 平滑无阻断模型下：4h 待抢救的充裕号 (80%, 得分 5.55e-5) 优先于 5m 尾声满额号 (重置在即且本来就是满的)
-        val diffAbundantVsFull = comparator.compare(accAbundant, accFull)
-        assertTrue(diffAbundantVsFull < 0, "4h 充裕待消耗号 (80%) 优先于 5m 尾声满额号")
+        val diffSprintVsAbundant = comparator.compare(accSprint, accAbundant)
+        assertTrue(diffSprintVsAbundant < 0, "冲刺号 (30%, 15m) 应排在充裕号 (80%, 4h) 之前")
 
         val sorted = listOf(accAbundant, accSprint, accFull).sortedWith(comparator)
-        assertEquals(listOf(accSprint, accAbundant, accFull), sorted)
+        assertEquals(listOf(accFull, accSprint, accAbundant), sorted)
     }
 
     @Test
@@ -621,18 +620,18 @@ class AccountUtilityComparatorTest {
         assertEquals(AccountUrgencyDiagnosis.UrgencyTier.FIVE_HOUR_SPRINT, aDiag.tier)
         assertTrue(aDiag.isFiveHourUrgent)
         assertTrue(aDiag.fiveHourScore > 0.0)
-        // 满分 100 分规范下，极限冲刺得分饱和封顶为 100.0 分
-        assertEquals("100.0", aDiag.formattedFiveHourScore())
+        // 对数归一化后：原始 fiveHourScore=120 → 95.6，combinedScore=178 → 100.0 (超过锚点截断)
+        assertEquals("95.6", aDiag.formattedFiveHourScore())
         assertEquals("100.0", aDiag.formattedCombinedScore())
         assertEquals("100.0分", aDiag.primaryScoreSummary())
 
         val bDiag = comparator.diagnose(normalBAcc)
         assertEquals(AccountUrgencyDiagnosis.UrgencyTier.NORMAL, bDiag.tier)
         assertTrue(!bDiag.isNearDeath && !bDiag.isWeeklyUrgent && !bDiag.isFiveHourUrgent)
-        // 80% 剩余 / 30000s = 80 * 3600 / 30000 = 9.6分
-        assertEquals("9.6", bDiag.formattedFiveHourScore())
-        assertEquals("46.3", bDiag.formattedCombinedScore())
-        assertEquals("46.3分", bDiag.primaryScoreSummary())
+        // 对数归一化后：原始 fiveHourScore=9.6 → 47.1，combinedScore=46.3 → 76.9
+        assertEquals("47.1", bDiag.formattedFiveHourScore())
+        assertEquals("76.9", bDiag.formattedCombinedScore())
+        assertEquals("76.9分", bDiag.primaryScoreSummary())
     }
 }
 

@@ -74,53 +74,30 @@ class AccountUtilityComparator(
         val ma = getOrComputeMetrics(a)
         val mb = getOrComputeMetrics(b)
 
-        // 1. 安全红线：当前模型族濒死账号 (<=5% 或已耗尽) 严格后置，一票否决 (B2)
+        // 1. 安全红线：濒死账号严格后置（一票否决）
         if (ma.isNearDeath != mb.isNearDeath) {
             return if (ma.isNearDeath) 1 else -1
         }
-
-        // 若双方均处于濒死区，直接按常规配额比较保底
         if (ma.isNearDeath && mb.isNearDeath) {
             return compareNormalQuotas(a, b, ma, mb)
         }
 
-        // 2. 周配额急迫临期抢占 (周倒计时 <= 24h 且余量 > 5%)
-        if (ma.isWeeklyUrgent != mb.isWeeklyUrgent) {
-            return if (ma.isWeeklyUrgent) -1 else 1
-        }
-        if (ma.isWeeklyUrgent && mb.isWeeklyUrgent) {
-            if (ma.weeklyScore != mb.weeklyScore) {
-                return mb.weeklyScore.compareTo(ma.weeklyScore)
-            }
-            val aSec = ma.weeklyResetSec ?: Long.MAX_VALUE
-            val bSec = mb.weeklyResetSec ?: Long.MAX_VALUE
-            val timeDiff = aSec.compareTo(bSec)
-            if (timeDiff != 0) return timeDiff
-        }
+        // 2. 纯综合分排序：分高者优先（周临期加权已内含在 combinedScore 公式中）
+        val scoreDiff = mb.combinedScore.compareTo(ma.combinedScore)
+        if (scoreDiff != 0) return scoreDiff
 
-        // 3. 双窗口综合紧迫度冲刺 (5h 滚动窗口且有效)
-        if (ma.isFiveHourUrgent != mb.isFiveHourUrgent) {
-            return if (ma.isFiveHourUrgent) -1 else 1
-        }
-        if (ma.isFiveHourUrgent && mb.isFiveHourUrgent) {
-            if (ma.combinedScore != mb.combinedScore) {
-                return mb.combinedScore.compareTo(ma.combinedScore)
-            }
-            if (ma.fiveHourScore != mb.fiveHourScore) {
-                return mb.fiveHourScore.compareTo(ma.fiveHourScore)
-            }
-            val aWeeklySec = ma.weeklyResetSec ?: Long.MAX_VALUE
-            val bWeeklySec = mb.weeklyResetSec ?: Long.MAX_VALUE
-            val weeklyDiff = aWeeklySec.compareTo(bWeeklySec)
-            if (weeklyDiff != 0) return weeklyDiff
+        // 3. 综合分相同时的兜底：周重置早的优先 → 5h重置早的优先 → id
+        val aWeeklySec = ma.weeklyResetSec ?: Long.MAX_VALUE
+        val bWeeklySec = mb.weeklyResetSec ?: Long.MAX_VALUE
+        val weeklyDiff = aWeeklySec.compareTo(bWeeklySec)
+        if (weeklyDiff != 0) return weeklyDiff
 
-            val aSec = ma.fiveHourResetSec ?: Long.MAX_VALUE
-            val bSec = mb.fiveHourResetSec ?: Long.MAX_VALUE
-            val timeDiff = aSec.compareTo(bSec)
-            if (timeDiff != 0) return timeDiff
-        }
+        val a5hSec = ma.fiveHourResetSec ?: Long.MAX_VALUE
+        val b5hSec = mb.fiveHourResetSec ?: Long.MAX_VALUE
+        val fiveHourDiff = a5hSec.compareTo(b5hSec)
+        if (fiveHourDiff != 0) return fiveHourDiff
 
-        // 4. 常规降级保底 (周额度高 -> 周倒计时短 -> 5h额度高)
+        // 4. 兜底：综合分与重置时间均相同时，按剩余配额余量比较
         return compareNormalQuotas(a, b, ma, mb)
     }
 
