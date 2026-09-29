@@ -159,7 +159,12 @@ fun main() {
         cleanupAppResources()
     })
 
-    setupPlatformAppIcon()
+    Thread({
+        setupPlatformAppIcon()
+    }, "PlatformAppIconSetup").apply {
+        isDaemon = true
+        start()
+    }
 
     application {
         val exitScope = rememberCoroutineScope()

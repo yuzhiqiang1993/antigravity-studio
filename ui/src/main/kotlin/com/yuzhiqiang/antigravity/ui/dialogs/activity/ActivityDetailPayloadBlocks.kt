@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -69,38 +70,42 @@ fun HeadersDisplayBlock(
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
                 .padding(8.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                headers.forEach { (key, value) ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Text(
-                            text = "$key:",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.widthIn(min = 120.dp, max = 220.dp)
-                        )
-                        Text(
-                            text = value,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.5.sp
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
+            SelectionContainer {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    headers.forEach { (key, value) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Text(
+                                text = "$key:",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.widthIn(min = 120.dp, max = 220.dp)
+                            )
+                            Text(
+                                text = value,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.5.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
         }
     }
 }
+
+private const val MAX_SAFE_RENDER_CHARS = 24_000
 
 @Composable
 fun PayloadDisplayBlock(
@@ -110,6 +115,7 @@ fun PayloadDisplayBlock(
     s: Strings
 ) {
     var isFormatted by remember { mutableStateOf(true) }
+    var showFullPayload by remember { mutableStateOf(false) }
     val isJsonLikely = remember(payload) {
         val trimmed = payload.trim()
         (trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))
@@ -124,6 +130,16 @@ fun PayloadDisplayBlock(
         }
     }
 
+    val (textToRender, isTruncated) = remember(displayedText, showFullPayload) {
+        if (!showFullPayload && displayedText.length > MAX_SAFE_RENDER_CHARS) {
+            val cutIndex = displayedText.lastIndexOf('\n', MAX_SAFE_RENDER_CHARS).let { idx ->
+                if (idx > MAX_SAFE_RENDER_CHARS / 2) idx else MAX_SAFE_RENDER_CHARS
+            }
+            (displayedText.substring(0, cutIndex) + "\n\n/* ... TRUNCATED ... */") to true
+        } else {
+            displayedText to false
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -184,15 +200,47 @@ fun PayloadDisplayBlock(
                 .padding(10.dp)
         ) {
             Box(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                SelectionContainer {
+                    Text(
+                        text = textToRender,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+
+        if (isTruncated) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = displayedText,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.5.sp,
-                        lineHeight = 16.sp
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface
+                    text = s.activityDetailPayloadTruncated(displayedText.length, textToRender.length),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
                 )
+                TextButton(
+                    onClick = { showFullPayload = true },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.height(24.dp)
+                ) {
+                    Text(
+                        text = s.activityDetailShowFullPayload,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
         }
     }

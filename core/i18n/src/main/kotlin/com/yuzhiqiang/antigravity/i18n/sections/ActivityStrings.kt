@@ -171,6 +171,8 @@ interface ActivityStrings {
     val activityDetailRawText: String
     val activityDetailCopyHeaders: String
     val activityDetailCopyBody: String
+    val activityDetailShowFullPayload: String
+    fun activityDetailPayloadTruncated(totalChars: Int, previewChars: Int): String
 
     // Pagination
     val activityPagePrev: String
@@ -391,6 +393,9 @@ object ActivityStringsZh : ActivityStrings {
     override val activityDetailRawText = "原始报文"
     override val activityDetailCopyHeaders = "复制请求头"
     override val activityDetailCopyBody = "复制数据"
+    override val activityDetailShowFullPayload = "强制展示全文"
+    override fun activityDetailPayloadTruncated(totalChars: Int, previewChars: Int) =
+        "报文体量过大（共 $totalChars 字符），已截断预览前 $previewChars 字符以防止界面卡顿。可点击右上角复制完整报文。"
 
     // Pagination
     override val activityPagePrev = "上一页"
@@ -614,6 +619,9 @@ object ActivityStringsEn : ActivityStrings {
     override val activityDetailRawText = "Raw Text"
     override val activityDetailCopyHeaders = "Copy Headers"
     override val activityDetailCopyBody = "Copy Body"
+    override val activityDetailShowFullPayload = "Render Full Payload"
+    override fun activityDetailPayloadTruncated(totalChars: Int, previewChars: Int) =
+        "Payload is too large ($totalChars chars). Showing first $previewChars chars to maintain smooth rendering. Use Copy button for complete payload."
 
     // Pagination
     override val activityPagePrev = "Prev"

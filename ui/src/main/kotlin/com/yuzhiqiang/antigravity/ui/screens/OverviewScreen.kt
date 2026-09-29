@@ -161,215 +161,233 @@ fun OverviewScreen(
             modifier = Modifier.tourAnchor(TourStep.OVERVIEW_PROXY, tourManager)
         )
 
-        // 宿主环境卡片网格
-        val hostCardItems = remember(
-            isIdeActive, isIdeRunning, isIdeInstalled, ideDetailedStatus,
+        // 宿主环境卡片（每个客户端独立局部 remember，单客户端刷新不再触发其余客户端重组）
+        val appCardData = remember(
             isAppActive, isAppRunning, isAppInstalled, appDetailedStatus,
-            isCliActive, isCliInstalled, cliDetailedStatus,
-            isExtensionActive, isExtensionRunning, isExtensionInstalled, extensionDetailedStatus,
-            operatingHostKeys, refreshingHostKeys, config.customHostPaths, actualPort, hostVersions, s
+            "app" in operatingHostKeys, "app" in refreshingHostKeys,
+            config.customHostPaths["app"], actualPort, hostVersions["app"], s
+        ) {
+            val appVer = hostVersions["app"]
+            HostCardData(
+                title = s.hostAppTitle,
+                subtitle = s.hostAppSubtitle,
+                hostType = com.yuzhiqiang.antigravity.domain.model.host.HostType.APP,
+                statusLabel = when {
+                    appDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
+                    isAppRunning -> s.hostStatusRunning
+                    isAppInstalled -> s.hostStatusInstalled
+                    else -> s.hostStatusNotInstalled
+                },
+                statusTone = when {
+                    appDetailedStatus.needsUpdate -> BadgeTone.WARNING
+                    isAppRunning -> BadgeTone.SUCCESS
+                    isAppInstalled -> BadgeTone.INFO
+                    else -> BadgeTone.NEUTRAL
+                },
+                desc = when {
+                    isAppRunning -> s.hostAppRunning
+                    isAppInstalled -> s.hostAppReady
+                    else -> s.hostAppNotDetected
+                },
+                isProxyActive = isAppActive,
+                isInstalled = isAppInstalled,
+                needsUpdate = appDetailedStatus.needsUpdate,
+                version = appDetailedStatus.version,
+                latestVersion = appVer?.latestVersion,
+                hasVersionUpdate = appVer?.hasUpdate == true,
+                versionUpdateUrl = appVer?.releaseUrl,
+                officialUrl = com.yuzhiqiang.antigravity.domain.model.host.HostType.APP.officialUrl,
+                configuredEndpoint = appDetailedStatus.configuredEndpoint,
+                targetEndpoint = appDetailedStatus.targetEndpoint,
+                integrationDetail = when {
+                    appDetailedStatus.needsUpdate -> s.hostAppPendingUpdate(actualPort)
+                    isAppRunning && isAppActive -> s.hostAppActiveRunningDesc
+                    isAppActive -> s.hostAppActiveDesc
+                    else -> s.hostAppOfficialDirectDesc
+                },
+                onToggle = { hostViewModel.toggleAppHost() },
+                actionLabel = if (isAppRunning) s.hostRestart else if (isAppInstalled) s.hostLaunch else null,
+                onAction = if (isAppInstalled) ({ hostViewModel.requestRestartOrLaunchApp(isAppRunning) }) else null,
+                onKill = if (isAppRunning) ({ hostViewModel.requestKillApp() }) else null,
+                killLabel = s.hostKill,
+                onRefresh = { hostViewModel.refreshHost("app", forceVersionCheck = true) },
+                onConfigurePath = { hostViewModel.openHostPathDialog("app", s.hostAppTitle) },
+                customPath = config.customHostPaths["app"],
+                isLoading = "app" in operatingHostKeys,
+                isRefreshing = "app" in refreshingHostKeys
+            )
+        }
+
+        val ideCardData = remember(
+            isIdeActive, isIdeRunning, isIdeInstalled, ideDetailedStatus,
+            "ide" in operatingHostKeys, "ide" in refreshingHostKeys,
+            config.customHostPaths["ide"], actualPort, hostVersions["ide"], s
         ) {
             val ideVer = hostVersions["ide"]
-            val appVer = hostVersions["app"]
-            val cliVer = hostVersions["cli"]
+            HostCardData(
+                title = s.hostIdeTitle,
+                subtitle = s.hostIdeSubtitle,
+                hostType = com.yuzhiqiang.antigravity.domain.model.host.HostType.IDE,
+                statusLabel = when {
+                    ideDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
+                    isIdeRunning -> s.hostStatusRunning
+                    isIdeInstalled -> s.hostStatusInstalled
+                    else -> s.hostStatusNotInstalled
+                },
+                statusTone = when {
+                    ideDetailedStatus.needsUpdate -> BadgeTone.WARNING
+                    isIdeRunning -> BadgeTone.SUCCESS
+                    isIdeInstalled -> BadgeTone.INFO
+                    else -> BadgeTone.NEUTRAL
+                },
+                desc = when {
+                    isIdeRunning -> s.hostIdeRunning
+                    isIdeInstalled -> s.hostIdeReady
+                    else -> s.hostIdeNotDetected
+                },
+                isProxyActive = isIdeActive,
+                isInstalled = isIdeInstalled,
+                needsUpdate = ideDetailedStatus.needsUpdate,
+                version = ideDetailedStatus.version,
+                latestVersion = ideVer?.latestVersion,
+                hasVersionUpdate = ideVer?.hasUpdate == true,
+                versionUpdateUrl = ideVer?.releaseUrl,
+                officialUrl = com.yuzhiqiang.antigravity.domain.model.host.HostType.IDE.officialUrl,
+                configuredEndpoint = ideDetailedStatus.configuredEndpoint,
+                targetEndpoint = ideDetailedStatus.targetEndpoint,
+                integrationDetail = when {
+                    ideDetailedStatus.needsUpdate -> s.hostIdePendingUpdate(actualPort)
+                    isIdeRunning && isIdeActive -> s.hostIdeActiveRunningDesc
+                    isIdeActive -> s.hostIdeActiveDesc
+                    else -> s.hostOfficialDirectDesc
+                },
+                onToggle = { hostViewModel.toggleIdeHost() },
+                actionLabel = if (isIdeRunning) s.hostRestart else if (isIdeInstalled) s.hostLaunch else null,
+                onAction = if (isIdeInstalled) ({ hostViewModel.requestRestartOrLaunchIde(isIdeRunning) }) else null,
+                onKill = if (isIdeRunning) ({ hostViewModel.requestKillIde() }) else null,
+                killLabel = s.hostKill,
+                onRefresh = { hostViewModel.refreshHost("ide", forceVersionCheck = true) },
+                onConfigurePath = { hostViewModel.openHostPathDialog("ide", s.hostIdeTitle) },
+                customPath = config.customHostPaths["ide"],
+                isLoading = "ide" in operatingHostKeys,
+                isRefreshing = "ide" in refreshingHostKeys
+            )
+        }
+
+        val extensionCardData = remember(
+            isExtensionActive, isExtensionRunning, isExtensionInstalled, extensionDetailedStatus,
+            "extension" in operatingHostKeys, "extension" in refreshingHostKeys,
+            config.customHostPaths["extension"], actualPort, hostVersions["extension"], s
+        ) {
             val extVer = hostVersions["extension"]
-            listOf(
-                // 1. Antigravity 2.0 (App)
-                HostCardData(
-                    title = s.hostAppTitle,
-                    subtitle = s.hostAppSubtitle,
-                    hostType = com.yuzhiqiang.antigravity.domain.model.host.HostType.APP,
-                    statusLabel = when {
-                        appDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
-                        isAppRunning -> s.hostStatusRunning
-                        isAppInstalled -> s.hostStatusInstalled
-                        else -> s.hostStatusNotInstalled
-                    },
-                    statusTone = when {
-                        appDetailedStatus.needsUpdate -> BadgeTone.WARNING
-                        isAppRunning -> BadgeTone.SUCCESS
-                        isAppInstalled -> BadgeTone.INFO
-                        else -> BadgeTone.NEUTRAL
-                    },
-                    desc = when {
-                        isAppRunning -> s.hostAppRunning
-                        isAppInstalled -> s.hostAppReady
-                        else -> s.hostAppNotDetected
-                    },
-                    isProxyActive = isAppActive,
-                    isInstalled = isAppInstalled,
-                    needsUpdate = appDetailedStatus.needsUpdate,
-                    version = appDetailedStatus.version,
-                    latestVersion = appVer?.latestVersion,
-                    hasVersionUpdate = appVer?.hasUpdate == true,
-                    versionUpdateUrl = appVer?.releaseUrl,
-                    officialUrl = com.yuzhiqiang.antigravity.domain.model.host.HostType.APP.officialUrl,
-                    configuredEndpoint = appDetailedStatus.configuredEndpoint,
-                    targetEndpoint = appDetailedStatus.targetEndpoint,
-                    integrationDetail = when {
-                        appDetailedStatus.needsUpdate -> s.hostAppPendingUpdate(actualPort)
-                        isAppRunning && isAppActive -> s.hostAppActiveRunningDesc
-                        isAppActive -> s.hostAppActiveDesc
-                        else -> s.hostAppOfficialDirectDesc
-                    },
-                    onToggle = { hostViewModel.toggleAppHost() },
-                    actionLabel = if (isAppRunning) s.hostRestart else if (isAppInstalled) s.hostLaunch else null,
-                    onAction = if (isAppInstalled) ({ hostViewModel.requestRestartOrLaunchApp(isAppRunning) }) else null,
-                    onKill = if (isAppRunning) ({ hostViewModel.requestKillApp() }) else null,
-                    killLabel = s.hostKill,
-                    onRefresh = { hostViewModel.refreshHost("app", forceVersionCheck = true) },
-                    onConfigurePath = { hostViewModel.openHostPathDialog("app", s.hostAppTitle) },
-                    customPath = config.customHostPaths["app"],
-                    isLoading = "app" in operatingHostKeys,
-                    isRefreshing = "app" in refreshingHostKeys
-                ),
-                // 2. Antigravity IDE
-                HostCardData(
-                    title = s.hostIdeTitle,
-                    subtitle = s.hostIdeSubtitle,
-                    hostType = com.yuzhiqiang.antigravity.domain.model.host.HostType.IDE,
-                    statusLabel = when {
-                        ideDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
-                        isIdeRunning -> s.hostStatusRunning
-                        isIdeInstalled -> s.hostStatusInstalled
-                        else -> s.hostStatusNotInstalled
-                    },
-                    statusTone = when {
-                        ideDetailedStatus.needsUpdate -> BadgeTone.WARNING
-                        isIdeRunning -> BadgeTone.SUCCESS
-                        isIdeInstalled -> BadgeTone.INFO
-                        else -> BadgeTone.NEUTRAL
-                    },
-                    desc = when {
-                        isIdeRunning -> s.hostIdeRunning
-                        isIdeInstalled -> s.hostIdeReady
-                        else -> s.hostIdeNotDetected
-                    },
-                    isProxyActive = isIdeActive,
-                    isInstalled = isIdeInstalled,
-                    needsUpdate = ideDetailedStatus.needsUpdate,
-                    version = ideDetailedStatus.version,
-                    latestVersion = ideVer?.latestVersion,
-                    hasVersionUpdate = ideVer?.hasUpdate == true,
-                    versionUpdateUrl = ideVer?.releaseUrl,
-                    officialUrl = com.yuzhiqiang.antigravity.domain.model.host.HostType.IDE.officialUrl,
-                    configuredEndpoint = ideDetailedStatus.configuredEndpoint,
-                    targetEndpoint = ideDetailedStatus.targetEndpoint,
-                    integrationDetail = when {
-                        ideDetailedStatus.needsUpdate -> s.hostIdePendingUpdate(actualPort)
-                        isIdeRunning && isIdeActive -> s.hostIdeActiveRunningDesc
-                        isIdeActive -> s.hostIdeActiveDesc
-                        else -> s.hostOfficialDirectDesc
-                    },
-                    onToggle = { hostViewModel.toggleIdeHost() },
-                    actionLabel = if (isIdeRunning) s.hostRestart else if (isIdeInstalled) s.hostLaunch else null,
-                    onAction = if (isIdeInstalled) ({ hostViewModel.requestRestartOrLaunchIde(isIdeRunning) }) else null,
-                    onKill = if (isIdeRunning) ({ hostViewModel.requestKillIde() }) else null,
-                    killLabel = s.hostKill,
-                    onRefresh = { hostViewModel.refreshHost("ide", forceVersionCheck = true) },
-                    onConfigurePath = { hostViewModel.openHostPathDialog("ide", s.hostIdeTitle) },
-                    customPath = config.customHostPaths["ide"],
-                    isLoading = "ide" in operatingHostKeys,
-                    isRefreshing = "ide" in refreshingHostKeys
-                ),
-                // 3. Antigravity for VS Code
-                HostCardData(
-                    title = s.hostExtensionTitle,
-                    subtitle = s.hostExtensionSubtitle,
-                    hostType = com.yuzhiqiang.antigravity.domain.model.host.HostType.EXTENSION,
-                    statusLabel = when {
-                        extensionDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
-                        isExtensionRunning -> s.hostStatusRunning
-                        isExtensionInstalled -> s.hostStatusInstalled
-                        else -> s.hostStatusNotInstalled
-                    },
-                    statusTone = when {
-                        extensionDetailedStatus.needsUpdate -> BadgeTone.WARNING
-                        isExtensionRunning -> BadgeTone.SUCCESS
-                        isExtensionInstalled -> BadgeTone.INFO
-                        else -> BadgeTone.NEUTRAL
-                    },
-                    desc = when {
-                        isExtensionRunning -> s.hostExtensionRunning
-                        isExtensionInstalled -> s.hostExtensionReady
-                        else -> s.hostExtensionNotDetected
-                    },
-                    isProxyActive = isExtensionActive,
-                    isInstalled = isExtensionInstalled,
-                    needsUpdate = extensionDetailedStatus.needsUpdate,
-                    version = extensionDetailedStatus.version,
-                    latestVersion = extVer?.latestVersion,
-                    hasVersionUpdate = extVer?.hasUpdate == true,
-                    versionUpdateUrl = extVer?.releaseUrl,
-                    officialUrl = com.yuzhiqiang.antigravity.domain.model.host.HostType.EXTENSION.officialUrl,
-                    configuredEndpoint = extensionDetailedStatus.configuredEndpoint,
-                    targetEndpoint = extensionDetailedStatus.targetEndpoint,
-                    integrationDetail = when {
-                        extensionDetailedStatus.needsUpdate -> s.hostExtensionPendingUpdate(actualPort)
-                        isExtensionRunning && isExtensionActive -> s.hostExtensionActiveRunningDesc
-                        isExtensionActive -> s.hostExtensionActiveDesc
-                        else -> s.hostExtensionOfficialDirectDesc
-                    },
-                    onToggle = { hostViewModel.toggleExtensionHost() },
-                    actionLabel = if (isExtensionRunning) s.hostRestart else if (isExtensionInstalled) s.hostLaunch else null,
-                    onAction = if (isExtensionInstalled) ({ hostViewModel.requestRestartOrLaunchExtension(isExtensionRunning) }) else null,
-                    onKill = if (isExtensionRunning) ({ hostViewModel.requestKillExtension() }) else null,
-                    killLabel = s.hostKill,
-                    onRefresh = { hostViewModel.refreshHost("extension", forceVersionCheck = true) },
-                    onConfigurePath = { hostViewModel.openHostPathDialog("extension", s.hostExtensionTitle) },
-                    customPath = config.customHostPaths["extension"],
-                    isLoading = "extension" in operatingHostKeys,
-                    isRefreshing = "extension" in refreshingHostKeys
-                ),
-                // 4. Antigravity CLI
-                HostCardData(
-                    title = s.hostCliTitle,
-                    subtitle = s.hostCliSubtitle,
-                    hostType = com.yuzhiqiang.antigravity.domain.model.host.HostType.CLI,
-                    statusLabel = when {
-                        cliDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
-                        isCliInstalled -> s.hostStatusInstalled
-                        else -> s.hostStatusNotInstalled
-                    },
-                    statusTone = when {
-                        cliDetailedStatus.needsUpdate -> BadgeTone.WARNING
-                        isCliInstalled -> BadgeTone.INFO
-                        else -> BadgeTone.NEUTRAL
-                    },
-                    desc = when {
-                        isCliInstalled -> s.hostCliInstalledDesc
-                        else -> s.hostCliNotDetected
-                    },
-                    isProxyActive = isCliActive,
-                    isInstalled = isCliInstalled,
-                    needsUpdate = cliDetailedStatus.needsUpdate,
-                    version = cliDetailedStatus.version,
-                    latestVersion = cliVer?.latestVersion,
-                    hasVersionUpdate = cliVer?.hasUpdate == true,
-                    versionUpdateUrl = cliVer?.releaseUrl,
-                    officialUrl = com.yuzhiqiang.antigravity.domain.model.host.HostType.CLI.officialUrl,
-                    configuredEndpoint = cliDetailedStatus.configuredEndpoint,
-                    targetEndpoint = cliDetailedStatus.targetEndpoint,
-                    integrationDetail = when {
-                        cliDetailedStatus.needsUpdate -> s.hostCliPendingUpdate(actualPort)
-                        isCliActive -> s.hostCliActiveDesc
-                        else -> s.hostCliOfficialDirectDesc
-                    },
-                    onToggle = { hostViewModel.toggleCliHost() },
-                    actionLabel = s.hostCopyCliLaunchCommand,
-                    onAction = { hostViewModel.copyCliLaunchCommand() },
-                    onRefresh = { hostViewModel.refreshHost("cli", forceVersionCheck = true) },
-                    onConfigurePath = { hostViewModel.openHostPathDialog("cli", s.hostCliTitle) },
-                    customPath = config.customHostPaths["cli"],
-                    isLoading = "cli" in operatingHostKeys,
-                    isRefreshing = "cli" in refreshingHostKeys
-                )
+            HostCardData(
+                title = s.hostExtensionTitle,
+                subtitle = s.hostExtensionSubtitle,
+                hostType = com.yuzhiqiang.antigravity.domain.model.host.HostType.EXTENSION,
+                statusLabel = when {
+                    extensionDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
+                    isExtensionRunning -> s.hostStatusRunning
+                    isExtensionInstalled -> s.hostStatusInstalled
+                    else -> s.hostStatusNotInstalled
+                },
+                statusTone = when {
+                    extensionDetailedStatus.needsUpdate -> BadgeTone.WARNING
+                    isExtensionRunning -> BadgeTone.SUCCESS
+                    isExtensionInstalled -> BadgeTone.INFO
+                    else -> BadgeTone.NEUTRAL
+                },
+                desc = when {
+                    isExtensionRunning -> s.hostExtensionRunning
+                    isExtensionInstalled -> s.hostExtensionReady
+                    else -> s.hostExtensionNotDetected
+                },
+                isProxyActive = isExtensionActive,
+                isInstalled = isExtensionInstalled,
+                needsUpdate = extensionDetailedStatus.needsUpdate,
+                version = extensionDetailedStatus.version,
+                latestVersion = extVer?.latestVersion,
+                hasVersionUpdate = extVer?.hasUpdate == true,
+                versionUpdateUrl = extVer?.releaseUrl,
+                officialUrl = com.yuzhiqiang.antigravity.domain.model.host.HostType.EXTENSION.officialUrl,
+                configuredEndpoint = extensionDetailedStatus.configuredEndpoint,
+                targetEndpoint = extensionDetailedStatus.targetEndpoint,
+                integrationDetail = when {
+                    extensionDetailedStatus.needsUpdate -> s.hostExtensionPendingUpdate(actualPort)
+                    isExtensionRunning && isExtensionActive -> s.hostExtensionActiveRunningDesc
+                    isExtensionActive -> s.hostExtensionActiveDesc
+                    else -> s.hostExtensionOfficialDirectDesc
+                },
+                onToggle = { hostViewModel.toggleExtensionHost() },
+                actionLabel = if (isExtensionRunning) s.hostRestart else if (isExtensionInstalled) s.hostLaunch else null,
+                onAction = if (isExtensionInstalled) ({ hostViewModel.requestRestartOrLaunchExtension(isExtensionRunning) }) else null,
+                onKill = if (isExtensionRunning) ({ hostViewModel.requestKillExtension() }) else null,
+                killLabel = s.hostKill,
+                onRefresh = { hostViewModel.refreshHost("extension", forceVersionCheck = true) },
+                onConfigurePath = { hostViewModel.openHostPathDialog("extension", s.hostExtensionTitle) },
+                customPath = config.customHostPaths["extension"],
+                isLoading = "extension" in operatingHostKeys,
+                isRefreshing = "extension" in refreshingHostKeys
+            )
+        }
+
+        val cliCardData = remember(
+            isCliActive, isCliInstalled, cliDetailedStatus,
+            "cli" in operatingHostKeys, "cli" in refreshingHostKeys,
+            config.customHostPaths["cli"], actualPort, hostVersions["cli"], s
+        ) {
+            val cliVer = hostVersions["cli"]
+            HostCardData(
+                title = s.hostCliTitle,
+                subtitle = s.hostCliSubtitle,
+                hostType = com.yuzhiqiang.antigravity.domain.model.host.HostType.CLI,
+                statusLabel = when {
+                    cliDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
+                    isCliInstalled -> s.hostStatusInstalled
+                    else -> s.hostStatusNotInstalled
+                },
+                statusTone = when {
+                    cliDetailedStatus.needsUpdate -> BadgeTone.WARNING
+                    isCliInstalled -> BadgeTone.INFO
+                    else -> BadgeTone.NEUTRAL
+                },
+                desc = when {
+                    isCliInstalled -> s.hostCliInstalledDesc
+                    else -> s.hostCliNotDetected
+                },
+                isProxyActive = isCliActive,
+                isInstalled = isCliInstalled,
+                needsUpdate = cliDetailedStatus.needsUpdate,
+                version = cliDetailedStatus.version,
+                latestVersion = cliVer?.latestVersion,
+                hasVersionUpdate = cliVer?.hasUpdate == true,
+                versionUpdateUrl = cliVer?.releaseUrl,
+                officialUrl = com.yuzhiqiang.antigravity.domain.model.host.HostType.CLI.officialUrl,
+                configuredEndpoint = cliDetailedStatus.configuredEndpoint,
+                targetEndpoint = cliDetailedStatus.targetEndpoint,
+                integrationDetail = when {
+                    cliDetailedStatus.needsUpdate -> s.hostCliPendingUpdate(actualPort)
+                    isCliActive -> s.hostCliActiveDesc
+                    else -> s.hostCliOfficialDirectDesc
+                },
+                onToggle = { hostViewModel.toggleCliHost() },
+                actionLabel = s.hostCopyCliLaunchCommand,
+                onAction = { hostViewModel.copyCliLaunchCommand() },
+                onRefresh = { hostViewModel.refreshHost("cli", forceVersionCheck = true) },
+                onConfigurePath = { hostViewModel.openHostPathDialog("cli", s.hostCliTitle) },
+                customPath = config.customHostPaths["cli"],
+                isLoading = "cli" in operatingHostKeys,
+                isRefreshing = "cli" in refreshingHostKeys
             )
         }
 
         // 区分已安装宿主（保持稳定固定顺序，避免操作或状态变化时卡片跳动）
-        val installedHosts = remember(hostCardItems) {
-            hostCardItems.filter { it.isInstalled }
+        val installedHosts = remember(appCardData, ideCardData, extensionCardData, cliCardData) {
+            listOf(appCardData, ideCardData, extensionCardData, cliCardData).filter { it.isInstalled }
+        }
+
+        // 已安装宿主标题序列（仅当安装集合变动时才触发串行入场动效，后台客户端心跳刷新不会误触发动效）
+        val installedHostTitles = remember(installedHosts) {
+            installedHosts.map { it.title }
         }
 
         // 目前支持 4 个客户端。若已安装 1~3 个，使用占位卡片表达支持更多客户端（与单客户端体验一致），而非另起折叠行
@@ -388,14 +406,13 @@ fun OverviewScreen(
         // 串行执行动画控制器：集中调度卡片按序入场，彻底消除并发时差与抖动闪烁
         val revealedCardKeys = remember { mutableStateListOf<String>() }
 
-        LaunchedEffect(installedHosts) {
-            val targetKeys = installedHosts.map { it.title }
-            if (targetKeys.isEmpty()) {
+        LaunchedEffect(installedHostTitles) {
+            if (installedHostTitles.isEmpty()) {
                 revealedCardKeys.clear()
                 return@LaunchedEffect
             }
             // 严格串行执行：前一张卡片开始浮现后，等待 110ms 再点亮下一张，形成节奏鲜明、绝不冲突的阶梯波浪
-            targetKeys.forEach { key ->
+            installedHostTitles.forEach { key ->
                 if (key !in revealedCardKeys) {
                     revealedCardKeys.add(key)
                     kotlinx.coroutines.delay(110L)

@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.domain.model.usage.DailyUsageBucket
@@ -47,7 +48,7 @@ internal fun FloatingTrendTooltip(
 
     Column(
         modifier = modifier
-            .offset(x = leftOffset, y = 8.dp)
+            .offset { IntOffset(leftOffset.roundToPx(), 8.dp.roundToPx()) }
             .width(tooltipWidth)
     ) {
         Surface(
@@ -181,7 +182,7 @@ internal fun FloatingTrendTooltip(
         // 气泡底部向下小三角形箭头
         Canvas(
             modifier = Modifier
-                .offset(x = arrowOffsetX, y = (-1).dp)
+                .offset { IntOffset(arrowOffsetX.roundToPx(), (-1).dp.roundToPx()) }
                 .size(width = arrowWidth, height = arrowHeight)
         ) {
             val arrowPath = Path().apply {

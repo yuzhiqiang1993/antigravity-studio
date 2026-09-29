@@ -132,6 +132,16 @@ internal fun WorkspaceFilterDropdown(
     val bg = if (isDark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow
     val borderClr = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.45f else 0.70f)
     var searchQuery by remember(expanded) { mutableStateOf("") }
+    var debouncedQuery by remember(expanded) { mutableStateOf("") }
+
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isBlank()) {
+            debouncedQuery = ""
+        } else {
+            kotlinx.coroutines.delay(120L)
+            debouncedQuery = searchQuery.trim().lowercase()
+        }
+    }
 
     val cleanCurrentWs = currentWorkspace?.let { WorkspacePathUtils.sanitizeWorkspacePath(it) }
 
@@ -145,15 +155,14 @@ internal fun WorkspaceFilterDropdown(
         )
     }
 
-    val filteredWorkspaces = remember(sortedWorkspaces, searchQuery) {
-        if (searchQuery.isBlank()) {
+    val filteredWorkspaces = remember(sortedWorkspaces, debouncedQuery) {
+        if (debouncedQuery.isBlank()) {
             sortedWorkspaces
         } else {
-            val q = searchQuery.trim().lowercase()
             sortedWorkspaces.filter { ws ->
                 val name = File(WorkspacePathUtils.sanitizeWorkspacePath(ws)).name.lowercase()
                 val path = ws.lowercase()
-                name.contains(q) || path.contains(q)
+                name.contains(debouncedQuery) || path.contains(debouncedQuery)
             }
         }
     }
@@ -242,7 +251,7 @@ internal fun WorkspaceFilterDropdown(
                     .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                if (searchQuery.isBlank() || s.sessionsFilterAllWorkspaces.contains(searchQuery.trim(), ignoreCase = true)) {
+                if (debouncedQuery.isBlank() || s.sessionsFilterAllWorkspaces.contains(debouncedQuery, ignoreCase = true)) {
                     WorkspaceMenuItemRow(
                         title = s.sessionsFilterAllWorkspaces,
                         subtitle = s.sessionsViewAllSubtitle,

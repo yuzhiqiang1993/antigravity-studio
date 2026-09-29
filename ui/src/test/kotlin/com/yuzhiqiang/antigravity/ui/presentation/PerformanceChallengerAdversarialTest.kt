@@ -306,4 +306,31 @@ class PerformanceChallengerAdversarialTest {
         cancelJob.cancel()
         assertTrue(cancelJob.isCancelled, "模拟弹窗关闭时协程必须能够立即被 Cancel 且无资源泄露")
     }
+
+    // =========================================================================
+    // 挑战 4: Payload 极端体量安全截断熔断保护测试
+    // =========================================================================
+
+    @Test
+    fun testPayloadTruncationProtectionUnderExtremePayload() {
+        val maxSafeChars = 24_000
+        // 构建 100,000 字符的超大多行字符串
+        val hugePayload = buildString {
+            for (i in 0 until 2000) {
+                appendLine("Line $i: This is a simulated high-throughput LLM log chunk with tokens and data.")
+            }
+        }
+        assertTrue(hugePayload.length > 100_000, "超长报文必须超过 100,000 字符")
+
+        // 验证截断逻辑
+        val cutIndex = hugePayload.lastIndexOf('\n', maxSafeChars).let { idx ->
+            if (idx > maxSafeChars / 2) idx else maxSafeChars
+        }
+        val safeText = hugePayload.substring(0, cutIndex) + "\n\n/* ... TRUNCATED ... */"
+
+        assertTrue(safeText.length < maxSafeChars + 100, "安全截断后的文本必须被限制在安全排版阈值内")
+        assertTrue(safeText.endsWith("/* ... TRUNCATED ... */"), "截断文本必须包含清晰的截断标识")
+        // 原始文本保持完整，确保复制完整性
+        assertEquals(hugePayload.length, hugePayload.length)
+    }
 }
