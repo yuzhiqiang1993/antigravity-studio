@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.usage.DailyUsageBucket
@@ -63,9 +64,8 @@ import kotlin.math.roundToLong
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.i18n.LocalAppLanguage
 import com.yuzhiqiang.antigravity.ui.components.StudioGlassCard
-import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.animation.rememberAnimatedNumberLong
 import androidx.compose.ui.graphics.luminance
-import com.yuzhiqiang.antigravity.ui.render.AdaptiveRenderPolicy
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -174,8 +174,10 @@ fun UsageTrendChart(
                         ),
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                    val totalTokens = remember(buckets) { buckets.sumOf { it.totalTokens } }
+                    val animatedTotalTokens by rememberAnimatedNumberLong(targetValue = totalTokens)
                     Text(
-                        text = s.usageTokensCount(UsageNumberFormatter.formatTokens(buckets.sumOf { it.totalTokens }, language)),
+                        text = s.usageTokensCount(UsageNumberFormatter.formatTokens(animatedTotalTokens, language)),
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontSize = UsageVisualTokens.Typography.legendText,
                             fontWeight = FontWeight.SemiBold
@@ -274,6 +276,14 @@ private fun SmoothUsagePlot(
     val isFirstRender = remember { mutableStateOf(true) }
     val animProgress = remember { Animatable(1f) }
 
+    // 【核心修复】：在重组期确保 currentRatios 的大小与 targetRatios.size 严格对齐！
+    // 如果点数量变化（如 7 桶与 24 桶相互切换），立即基于当前视觉曲线进行平滑重采样，
+    // 使得随后的 drawWithCache 首帧绘制时，每个点都平滑延续上一周期的形态，
+    // 绝对不会因 getOrElse(index) { 0f } 导致后半段曲线跌落到底部平滑线拉直闪烁！
+    if (!isFirstRender.value && currentRatios.value.size != targetRatios.size) {
+        currentRatios.value = resampleRatios(currentRatios.value, targetRatios.size)
+    }
+
     LaunchedEffect(targetRatios, maxTokens) {
         if (isFirstRender.value) {
             isFirstRender.value = false
@@ -283,30 +293,13 @@ private fun SmoothUsagePlot(
             return@LaunchedEffect
         }
 
-        val fromRatios = currentRatios.value
+        val fromRatios = resampleRatios(currentRatios.value, targetRatios.size)
         val fromMaxTokens = currentAnimatedMaxTokens.value
         val toRatios = targetRatios
         val toMaxTokens = maxTokens
 
-        // 如果点数量不同（比如从 今天 24 桶 切换到 7 天 7 桶），对 fromRatios 按相对横坐标进行平滑重采样，使起点曲线平滑匹配目标点数
-        val alignedFromRatios = if (fromRatios.size == toRatios.size) {
-            fromRatios
-        } else if (fromRatios.isNotEmpty() && toRatios.isNotEmpty()) {
-            List(toRatios.size) { i ->
-                val u = if (toRatios.size <= 1) 0f else i.toFloat() / (toRatios.size - 1)
-                val prevFloatIndex = u * (fromRatios.size - 1).coerceAtLeast(0)
-                val i0 = kotlin.math.floor(prevFloatIndex).toInt().coerceIn(0, fromRatios.size - 1)
-                val i1 = kotlin.math.ceil(prevFloatIndex).toInt().coerceIn(0, fromRatios.size - 1)
-                val f = prevFloatIndex - i0
-                fromRatios[i0] + (fromRatios[i1] - fromRatios[i0]) * f
-            }
-        } else {
-            List(toRatios.size) { 0f }
-        }
-
-        val hasChange = alignedFromRatios.size != toRatios.size ||
-                fromMaxTokens != toMaxTokens ||
-                alignedFromRatios.indices.any { kotlin.math.abs(alignedFromRatios[it] - toRatios[it]) > 0.0001f }
+        val hasChange = fromMaxTokens != toMaxTokens ||
+                fromRatios.indices.any { kotlin.math.abs(fromRatios[it] - toRatios[it]) > 0.0001f }
 
         if (!hasChange) {
             currentRatios.value = toRatios
@@ -314,14 +307,9 @@ private fun SmoothUsagePlot(
             return@LaunchedEffect
         }
 
-        val animDuration = AdaptiveRenderPolicy.getAnimationDurationMillis(defaultDurationMillis = 350)
-        if (animDuration <= 0) {
-            currentRatios.value = toRatios
-            currentAnimatedMaxTokens.value = toMaxTokens
-            return@LaunchedEffect
-        }
-
+        val animDuration = 350
         try {
+            currentRatios.value = fromRatios
             animProgress.snapTo(0f)
             animProgress.animateTo(
                 targetValue = 1f,
@@ -330,7 +318,7 @@ private fun SmoothUsagePlot(
                 val p = this.value
                 currentAnimatedMaxTokens.value = (fromMaxTokens + (toMaxTokens - fromMaxTokens) * p.toDouble()).roundToLong()
                 currentRatios.value = List(toRatios.size) { i ->
-                    val start = alignedFromRatios.getOrElse(i) { 0f }
+                    val start = fromRatios.getOrElse(i) { 0f }
                     val target = toRatios[i]
                     start + (target - start) * p
                 }
@@ -426,19 +414,10 @@ private fun SmoothUsagePlot(
                 Offset(x, y)
             }
 
-            val useSimplifiedGeometry = AdaptiveRenderPolicy.shouldUseSimplifiedGeometry()
-            val onlyPeakBadge = AdaptiveRenderPolicy.shouldRenderPeakBadgeOnly()
-
             val linePath = Path().apply {
                 if (points.isNotEmpty()) {
                     moveTo(points.first().x, points.first().y)
-                    if (useSimplifiedGeometry) {
-                        for (i in 1 until points.size) {
-                            lineTo(points[i].x, points[i].y)
-                        }
-                    } else {
-                        appendSmoothSegments(points)
-                    }
+                    appendSmoothSegments(points)
                 }
             }
 
@@ -446,13 +425,7 @@ private fun SmoothUsagePlot(
                 if (points.isNotEmpty()) {
                     moveTo(points.first().x, plotBottom)
                     lineTo(points.first().x, points.first().y)
-                    if (useSimplifiedGeometry) {
-                        for (i in 1 until points.size) {
-                            lineTo(points[i].x, points[i].y)
-                        }
-                    } else {
-                        appendSmoothSegments(points)
-                    }
+                    appendSmoothSegments(points)
                     lineTo(points.last().x, plotBottom)
                     close()
                 }
@@ -474,11 +447,7 @@ private fun SmoothUsagePlot(
             val cachedBadges = mutableListOf<CachedBadgeLayout>()
             val occupiedRanges = mutableListOf<ClosedFloatingPointRange<Float>>()
 
-            val targetIndices = if (onlyPeakBadge) {
-                peakIndex?.let { listOf(it) } ?: emptyList()
-            } else {
-                activeIndices
-            }
+            val targetIndices = activeIndices
 
             for (idx in targetIndices) {
                 val measured = cachedMeasuredBadges.getOrNull(idx) ?: continue
@@ -692,7 +661,7 @@ private fun UsageAxisLabels(
 
                 Column(
                     modifier = Modifier
-                        .offset(x = leftOffset)
+                        .offset { IntOffset(leftOffset.roundToPx(), 0) }
                         .width(itemApproxWidth),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(UsageVisualTokens.Chart.axisSpacing)
@@ -800,5 +769,26 @@ internal fun downsampleDailyBuckets(buckets: List<DailyUsageBucket>): List<Daily
             pricingMatched = chunk.all { it.pricingMatched },
             costLowerBound = chunk.any { it.costLowerBound }
         )
+    }
+}
+
+/**
+ * 对比率列表按相对横向坐标进行平滑重采样，使起点曲线平滑匹配目标点数，杜绝闪烁或数组越界
+ */
+internal fun resampleRatios(sourceRatios: List<Float>, targetSize: Int): List<Float> {
+    if (targetSize <= 0) return emptyList()
+    if (sourceRatios.isEmpty()) return List(targetSize) { 0f }
+    if (sourceRatios.size == targetSize) return sourceRatios
+    if (sourceRatios.size == 1) return List(targetSize) { sourceRatios[0].coerceIn(0f, 1f) }
+
+    return List(targetSize) { i ->
+        val u = if (targetSize <= 1) 0f else i.toFloat() / (targetSize - 1)
+        val prevFloatIndex = u * (sourceRatios.size - 1)
+        val i0 = kotlin.math.floor(prevFloatIndex).toInt().coerceIn(0, sourceRatios.size - 1)
+        val i1 = kotlin.math.ceil(prevFloatIndex).toInt().coerceIn(0, sourceRatios.size - 1)
+        val f = prevFloatIndex - i0
+        val r0 = sourceRatios[i0]
+        val r1 = sourceRatios[i1]
+        (r0 + (r1 - r0) * f).coerceIn(0f, 1f)
     }
 }

@@ -31,7 +31,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.yuzhiqiang.antigravity.ui.render.AdaptiveRenderPolicy
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 import kotlin.math.roundToLong
@@ -113,11 +112,6 @@ fun rememberAnimatedQuotaPercentage(
     val currentValue = remember { mutableStateOf(targetPercentage.toFloat()) }
     val lastTarget = remember { mutableStateOf(targetPercentage) }
 
-    if (AdaptiveRenderPolicy.shouldSkipTransitionAnimation()) {
-        currentValue.value = targetPercentage.toFloat()
-        lastTarget.value = targetPercentage
-    }
-
     LaunchedEffect(targetPercentage) {
         if (lastTarget.value == targetPercentage) {
             return@LaunchedEffect
@@ -127,12 +121,6 @@ fun rememberAnimatedQuotaPercentage(
         val to = targetPercentage.toFloat()
 
         if (from == to) {
-            progress.snapTo(1f)
-            return@LaunchedEffect
-        }
-
-        if (AdaptiveRenderPolicy.shouldSkipTransitionAnimation()) {
-            currentValue.value = to
             progress.snapTo(1f)
             return@LaunchedEffect
         }
@@ -164,11 +152,6 @@ fun rememberAnimatedQuotaProgress(
     val currentValue = remember { mutableStateOf(targetFraction) }
     val lastTarget = remember { mutableStateOf(targetFraction) }
 
-    if (AdaptiveRenderPolicy.shouldSkipTransitionAnimation()) {
-        currentValue.value = targetFraction
-        lastTarget.value = targetFraction
-    }
-
     LaunchedEffect(targetFraction) {
         if (lastTarget.value == targetFraction) {
             return@LaunchedEffect
@@ -177,12 +160,6 @@ fun rememberAnimatedQuotaProgress(
         lastTarget.value = targetFraction
 
         if (from == targetFraction) {
-            progress.snapTo(1f)
-            return@LaunchedEffect
-        }
-
-        if (AdaptiveRenderPolicy.shouldSkipTransitionAnimation()) {
-            currentValue.value = targetFraction
             progress.snapTo(1f)
             return@LaunchedEffect
         }
@@ -216,11 +193,6 @@ fun rememberAnimatedNumberLong(
     val currentValue = remember { mutableStateOf(targetValue) }
     val lastTarget = remember { mutableStateOf(targetValue) }
 
-    if (AdaptiveRenderPolicy.shouldSkipTransitionAnimation()) {
-        currentValue.value = targetValue
-        lastTarget.value = targetValue
-    }
-
     LaunchedEffect(targetValue) {
         if (lastTarget.value == targetValue) {
             return@LaunchedEffect
@@ -230,12 +202,6 @@ fun rememberAnimatedNumberLong(
         lastTarget.value = targetValue
 
         if (from == targetValue) {
-            progress.snapTo(1f)
-            return@LaunchedEffect
-        }
-
-        if (AdaptiveRenderPolicy.shouldSkipTransitionAnimation()) {
-            currentValue.value = targetValue
             progress.snapTo(1f)
             return@LaunchedEffect
         }

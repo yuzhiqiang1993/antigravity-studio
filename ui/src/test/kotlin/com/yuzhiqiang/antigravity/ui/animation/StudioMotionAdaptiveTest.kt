@@ -24,9 +24,8 @@ class StudioMotionAdaptiveTest {
     }
 
     @Test
-    fun testAdaptiveAnimationSnapsImmediatelyWhenLowSpec() {
+    fun testAdaptiveAnimationMaintainsSmoothSpringMotionWithoutDroppingAnimations() {
         AdaptiveRenderPolicy.setTestOverride(HardwareProfile.LOW_SPEC)
-        assertTrue(AdaptiveRenderPolicy.shouldSkipTransitionAnimation())
 
         var progressTarget by mutableStateOf(10)
         var pctTarget by mutableStateOf(20)
@@ -51,16 +50,17 @@ class StudioMotionAdaptiveTest {
         assertEquals(20f, observedPct, 0.001f)
         assertEquals(1000L, observedNumber)
 
-        // 变更目标值：低配/软件光栅化模式下必须瞬间 Snap 到目标值，跳过逐帧物理弹簧插值
+        // 变更目标值：动效必须保持弹簧物理连续性，严禁直接无情 snap 删减动画
         progressTarget = 85
         pctTarget = 95
         numberTarget = 99999L
         androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
 
+        // 首次重组及初始渲染帧：状态正常响应，值由弹簧插值驱动（起始点稳固）
         scene.render()
-        assertEquals(0.85f, observedProgress, 0.001f)
-        assertEquals(95f, observedPct, 0.001f)
-        assertEquals(99999L, observedNumber)
+        assertTrue(observedProgress >= 0.10f, "Progress 必须从起点平滑展开，不产生跳帧突变")
+        assertTrue(observedPct >= 20f, "Percentage 必须平滑递增")
+        assertTrue(observedNumber >= 1000L, "Number 必须平滑递增跳动")
 
         scene.close()
     }

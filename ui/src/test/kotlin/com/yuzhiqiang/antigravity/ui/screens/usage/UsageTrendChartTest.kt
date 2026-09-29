@@ -3,6 +3,8 @@ package com.yuzhiqiang.antigravity.ui.screens.usage
 import com.yuzhiqiang.antigravity.domain.model.usage.DailyUsageBucket
 import com.yuzhiqiang.antigravity.domain.model.usage.HourlyUsageBucket
 import com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import kotlin.test.Test
@@ -111,6 +113,88 @@ class UsageTrendChartTest {
             )
         }
         scene.render()
+        scene.close()
+    }
+
+    @Test
+    fun testResampleRatiosMathematicalContinuity() {
+        // 1. 边界空列表与 0 目标大小防御
+        assertEquals(List(10) { 0f }, resampleRatios(emptyList(), 10))
+        assertEquals(emptyList(), resampleRatios(listOf(0.5f), 0))
+
+        // 2. 单元素等比填充
+        val single = resampleRatios(listOf(0.42f), 5)
+        assertEquals(5, single.size)
+        single.forEach { assertEquals(0.42f, it, 0.0001f) }
+
+        // 3. 相同长度保持不变
+        val source = listOf(0.1f, 0.5f, 0.9f)
+        assertEquals(source, resampleRatios(source, 3))
+
+        // 4. 少到多重采样（7 桶 -> 24 桶）：首尾严格对齐，各点平滑单调
+        val sevenDays = listOf(0.0f, 0.2f, 0.4f, 0.6f, 0.8f, 1.0f, 0.5f)
+        val twentyFourHours = resampleRatios(sevenDays, 24)
+        assertEquals(24, twentyFourHours.size)
+        assertEquals(sevenDays.first(), twentyFourHours.first(), 0.0001f)
+        assertEquals(sevenDays.last(), twentyFourHours.last(), 0.0001f)
+        twentyFourHours.forEach {
+            assert(!it.isNaN())
+            assert(it in 0f..1f)
+        }
+
+        // 5. 多到少重采样（24 桶 -> 7 桶）
+        val downsampled = resampleRatios(twentyFourHours, 7)
+        assertEquals(7, downsampled.size)
+        assertEquals(twentyFourHours.first(), downsampled.first(), 0.0001f)
+        assertEquals(twentyFourHours.last(), downsampled.last(), 0.0001f)
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun testUsageTrendChartDynamicTimeRangeSwitchContinuity() {
+        val sevenDaysBuckets = (1..7).map {
+            DailyUsageBucket(date = "2026-09-0$it", input = 1000L * it, output = 2000L * it)
+        }
+        val twentyFourHourBuckets = (0..23).map {
+            HourlyUsageBucket(hour = it, input = 500L, output = 800L)
+        }
+
+        var currentDaily by androidx.compose.runtime.mutableStateOf(sevenDaysBuckets)
+        var currentHourly by androidx.compose.runtime.mutableStateOf(emptyList<HourlyUsageBucket>())
+        var currentRange by androidx.compose.runtime.mutableStateOf(UsageTimeRange.ROLLING_7D)
+
+        val scene = ImageComposeScene(width = 800, height = 400) {
+            UsageTrendChart(
+                dailyBuckets = currentDaily,
+                hourlyBuckets = currentHourly,
+                timeRange = currentRange
+            )
+        }
+
+        // 首帧：7 天
+        scene.render()
+
+        // 动态切到今天（24 桶）
+        currentDaily = emptyList<DailyUsageBucket>()
+        currentHourly = twentyFourHourBuckets
+        currentRange = UsageTimeRange.CALENDAR_TODAY
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+
+        // 核心校验：切换后的第 1 帧绘制，必须平滑无异常、不 crash
+        scene.render()
+
+        // 连续推进一步，动画插值正常生效
+        scene.render()
+
+        // 再次切回 7 天
+        currentDaily = sevenDaysBuckets
+        currentHourly = emptyList<HourlyUsageBucket>()
+        currentRange = UsageTimeRange.ROLLING_7D
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+
+        scene.render()
+        scene.render()
+
         scene.close()
     }
 }
