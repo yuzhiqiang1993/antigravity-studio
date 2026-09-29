@@ -148,6 +148,7 @@ class QuotaPoller(
     }
 
     private var lastBackgroundFetchTime = 0L
+    private var lastActiveFetchTime = 0L
     private var currentAccountsProvider: (() -> List<AccountInfo>)? = null
     private var currentActiveAccountsProvider: (() -> List<AccountInfo>)? = null
     private var currentConfigProvider: (() -> com.yuzhiqiang.antigravity.domain.model.AppConfig)? = null
@@ -176,16 +177,18 @@ class QuotaPoller(
                 val canRefreshActive = isEnabled && activeIntervalSec > 0
                 val canRefreshBg = isEnabled && backgroundIntervalSec > 0
 
-                if (canRefreshActive || canRefreshBg) {
+                val now = System.currentTimeMillis()
+                val shouldFetchActive = canRefreshActive && (now - lastActiveFetchTime) >= activeIntervalMs
+                val shouldFetchBg = canRefreshBg && (now - lastBackgroundFetchTime) >= backgroundIntervalMs
+
+                if (shouldFetchActive || shouldFetchBg) {
                     try {
                         val accounts = accountsProvider()
                         val activeAccounts = activeAccountsProvider().distinctBy { it.id }
                         if (accounts.isNotEmpty()) {
-                            val now = System.currentTimeMillis()
-                            val shouldFetchBg = canRefreshBg && (now - lastBackgroundFetchTime) >= backgroundIntervalMs
-
                             // 1. 优先并发刷新所有激活宿主账号 (IDE / App / CLI)
-                            if (canRefreshActive) {
+                            if (shouldFetchActive) {
+                                lastActiveFetchTime = now
                                 activeAccounts.forEach { active ->
                                     launch { refreshSingleInternal(active, isActiveAccount = true) }
                                 }
@@ -213,11 +216,18 @@ class QuotaPoller(
                     } catch (_: Exception) {
                     }
                 }
+
+                val nextActiveDelay = if (canRefreshActive) {
+                    (lastActiveFetchTime + activeIntervalMs - System.currentTimeMillis()).coerceAtLeast(1_000L)
+                } else Long.MAX_VALUE
+
+                val nextBgDelay = if (canRefreshBg) {
+                    (lastBackgroundFetchTime + backgroundIntervalMs - System.currentTimeMillis()).coerceAtLeast(1_000L)
+                } else Long.MAX_VALUE
+
                 val sleepMs = when {
                     !isEnabled || (!canRefreshActive && !canRefreshBg) -> 30_000L
-                    canRefreshActive -> activeIntervalMs.coerceAtLeast(10_000L)
-                    canRefreshBg -> backgroundIntervalMs.coerceIn(10_000L, 60_000L)
-                    else -> 30_000L
+                    else -> minOf(nextActiveDelay, nextBgDelay).coerceIn(1_000L, 30_000L)
                 }
                 delay(sleepMs)
             }
