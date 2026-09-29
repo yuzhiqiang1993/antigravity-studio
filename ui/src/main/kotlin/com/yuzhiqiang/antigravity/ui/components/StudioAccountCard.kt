@@ -534,7 +534,6 @@ fun StudioAccountCard(
                 isForbidden = quotaSnapshot?.isForbidden == true,
                 isError = quotaSnapshot?.isError == true,
                 isDebugMode = state.isDebugMode,
-                tier = tier,
                 geminiUrgencyDiagnosis = state.geminiUrgencyDiagnosis,
                 claudeUrgencyDiagnosis = state.claudeUrgencyDiagnosis
             )
@@ -756,4 +755,5 @@ fun StudioAccountCard(
         modifier = modifier
     )
 }
+
 

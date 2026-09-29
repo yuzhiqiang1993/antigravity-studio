@@ -25,8 +25,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
-import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
-import com.yuzhiqiang.antigravity.domain.model.quota.QuotaCapacityBenchmark
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
@@ -53,7 +51,6 @@ internal fun RingQuotaMatrixBlock(
     isForbidden: Boolean = false,
     isError: Boolean = false,
     isDebugMode: Boolean = false,
-    tier: AccountTier = AccountTier.PRO,
     geminiUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
     claudeUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
     modifier: Modifier = Modifier
@@ -90,8 +87,6 @@ internal fun RingQuotaMatrixBlock(
                         RingFamilySection(
                             group = geminiGroup,
                             isDark = isDark,
-                            tier = tier,
-                            isDebugMode = isDebugMode,
                             urgencyDiagnosis = if (isDebugMode) geminiUrgencyDiagnosis else null
                         )
                     } else {
@@ -116,8 +111,6 @@ internal fun RingQuotaMatrixBlock(
                         RingFamilySection(
                             group = claudeGroup,
                             isDark = isDark,
-                            tier = tier,
-                            isDebugMode = isDebugMode,
                             claudeStatus = claudeStatus,
                             urgencyDiagnosis = if (isDebugMode) claudeUrgencyDiagnosis else null
                         )
@@ -335,8 +328,6 @@ private fun SkeletonQuotaRow(
 private fun RingFamilySection(
     group: QuotaGroup,
     isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f,
-    tier: AccountTier = AccountTier.PRO,
-    isDebugMode: Boolean = false,
     claudeStatus: ClaudeStatus? = null,
     urgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null
 ) {
@@ -347,12 +338,6 @@ private fun RingFamilySection(
         ?: group.buckets.getOrNull(1)
 
     val isClaude = group.family == "claude" || group.label.contains("claude", ignoreCase = true)
-
-    val capacityReport = remember(group, tier, isDebugMode) {
-        if (isDebugMode) {
-            QuotaCapacityBenchmark.estimateCapacity(group, tier)
-        } else null
-    }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // 模型族标题栏 (左侧：模型族名与状态点；右侧：紧迫度微指标，两端对齐拉齐网格)
@@ -376,13 +361,6 @@ private fun RingFamilySection(
 
                 if (isClaude && claudeStatus != null) {
                     ClaudeStatusBadge(status = claudeStatus, isDark = isDark)
-                }
-
-                if (isDebugMode && capacityReport != null) {
-                    QuotaCapacityBadge(
-                        report = capacityReport,
-                        isDark = isDark
-                    )
                 }
             }
 

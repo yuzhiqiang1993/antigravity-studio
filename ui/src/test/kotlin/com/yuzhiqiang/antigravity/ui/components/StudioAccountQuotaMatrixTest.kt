@@ -12,7 +12,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
-import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
@@ -92,81 +91,6 @@ class StudioAccountQuotaMatrixTest {
                 } finally {
                     scene.close()
                 }
-            }
-        }
-    }
-
-    @Test
-    fun testDebugModeCardRendersCapacityBadgeWithoutClipping() {
-        val now = System.currentTimeMillis() / 1000L
-        val account = AccountInfo(
-            id = "matrix-debug-preview",
-            profile = AccountProfile(email = "pro@example.com", name = "Debug Card", tier = AccountTier.PRO),
-            tokens = OAuthTokens("access", "refresh", 0),
-            claudeStatus = ClaudeStatus.AVAILABLE
-        )
-        val state = AccountCardState(isDebugMode = true)
-        val actions = AccountCardActions(onSetActive = {}, onRefresh = {}, onCopyToken = {}, onDelete = {})
-
-        val groups = listOf("gemini", "claude").map { family ->
-            QuotaGroup(
-                family = family,
-                label = family.replaceFirstChar { it.uppercase() },
-                displayName = if (family == "claude") "Claude 模型" else "Gemini 模型",
-                buckets = listOf(
-                    ModelQuotaInfo(
-                        id = "$family-five_hour",
-                        displayName = "五小时额度",
-                        family = family,
-                        window = QuotaWindow.FIVE_HOUR,
-                        remainingFraction = 0.8,
-                        percentage = 80,
-                        resetTimeEpochSeconds = now + 7200
-                    ),
-                    ModelQuotaInfo(
-                        id = "$family-weekly",
-                        displayName = "周额度",
-                        family = family,
-                        window = QuotaWindow.WEEKLY,
-                        remainingFraction = 0.9,
-                        percentage = 90,
-                        resetTimeEpochSeconds = now + 180000
-                    )
-                )
-            )
-        }
-
-        for (theme in listOf("light", "dark")) {
-            val scene = ImageComposeScene(width = 800, height = 800, density = Density(2f)) {
-                CompositionLocalProvider(LocalStrings provides StringsZh) {
-                    AntigravityTheme(themeMode = theme) {
-                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(16.dp)) {
-                            StudioAccountCard(
-                                account = account,
-                                quotaSnapshot = AccountQuotaSnapshot(
-                                    accountId = account.id,
-                                    email = account.email,
-                                    tier = AccountTier.PRO,
-                                    isPro = true,
-                                    models = groups.flatMap { it.buckets },
-                                    groups = groups
-                                ),
-                                state = state,
-                                actions = actions,
-                                modifier = Modifier.width(420.dp)
-                            )
-                        }
-                    }
-                }
-            }
-            try {
-                val bytes = requireNotNull(scene.render().encodeToData(EncodedImageFormat.PNG)).bytes
-                val output = File("build/debug_account_card_$theme.png")
-                output.parentFile.mkdirs()
-                output.writeBytes(bytes)
-                assertTrue(bytes.size > 2000)
-            } finally {
-                scene.close()
             }
         }
     }

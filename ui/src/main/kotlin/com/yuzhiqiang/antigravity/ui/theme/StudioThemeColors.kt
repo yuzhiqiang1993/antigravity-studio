@@ -219,20 +219,6 @@ object StudioBadgeColors {
             )
         }
     }
-
-    /**
-     * 开发者模式配额容量与价值微徽章 (Debug 专用，蓝青精致高对比配色)
-     */
-    @Composable
-    fun debugCapacityBadge(
-        isDark: Boolean = MaterialTheme.isDark
-    ): BadgeStyle {
-        return BadgeStyle(
-            bg = if (isDark) Color(0x1F38BDF8) else Color(0x120284C7),
-            text = if (isDark) Color(0xFF38BDF8) else Color(0xFF0369A1),
-            border = if (isDark) Color(0x4038BDF8) else Color(0x2E0284C7)
-        )
-    }
 }
 
 /**
