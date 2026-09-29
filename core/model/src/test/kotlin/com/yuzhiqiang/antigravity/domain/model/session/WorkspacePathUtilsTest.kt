@@ -62,4 +62,10 @@ class WorkspacePathUtilsTest {
         assertEquals("~/my_project", formatDisplayPath("file:///C:/Users/Tester/my_project", userHome))
         assertEquals("~/my_project", formatDisplayPath("""C:\Users\Tester\my_project""", userHome))
     }
+
+    @Test
+    fun testSanitizeWorkspacePathFiltersControlCharacters() {
+        val dirtyPath = "file:///Users/john/project\u0000\u000b\u001f"
+        assertEquals("/Users/john/project", WorkspacePathUtils.sanitizeWorkspacePath(dirtyPath))
+    }
 }

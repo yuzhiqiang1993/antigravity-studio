@@ -18,6 +18,10 @@ object WorkspacePathUtils {
     fun sanitizeWorkspacePath(rawUri: String): String {
         if (rawUri.isBlank()) return ""
         var cleaned = rawUri.trim()
+        if (cleaned.any { it < ' ' || it.code == 127 }) {
+            cleaned = cleaned.filter { it >= ' ' && it.code != 127 }.trim()
+        }
+        if (cleaned.isBlank()) return ""
         if (cleaned.startsWith("file://", ignoreCase = true)) {
             cleaned = cleaned.substring(7)
             if (cleaned.startsWith("localhost/")) {

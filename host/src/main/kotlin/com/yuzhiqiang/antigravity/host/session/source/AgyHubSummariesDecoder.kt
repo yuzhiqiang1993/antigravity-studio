@@ -18,6 +18,17 @@ data class AgyHubSummaryItem(
 private val URI_REGEX = Regex("""(?:file|vscode-remote|ssh)://[^\x00-\x1F\x7F]+""")
 private val TIME_FIELD_NUMBERS = intArrayOf(3, 10, 7)
 
+private fun isValidWorkspaceUri(uri: String): Boolean {
+    if (uri.isBlank()) return false
+    if (uri.any { it < ' ' || it.code == 127 }) return false
+    if (uri.endsWith(':')) return false
+    return uri.startsWith("file://") ||
+            uri.startsWith("vscode-remote://") ||
+            uri.startsWith("ssh://") ||
+            uri.startsWith("/") ||
+            (uri.length >= 3 && uri[1] == ':' && (uri[2] == '/' || uri[2] == '\\'))
+}
+
 /**
  * 独立 App 端 agyhub_summaries_proto.pb 解码器
  */
@@ -55,15 +66,59 @@ object AgyHubSummariesDecoder {
                 val isSubagent = ProtobufLite.findField(sumFields, 23, 0) != null
 
                 val allWorkspaces = mutableListOf<String>()
+
+                // 1. 优先从 Field 9 (WorkspaceInfo) 与 Field 17 (TrajectoryMetadataBlob) 精准提取
                 for (sf in sumFields) {
-                    val sfBytes = sf.bytes
-                    if (sf.wireType == 2 && sfBytes != null) {
-                        val text = sf.asString().trim()
-                        val match = URI_REGEX.find(text)
-                        if (match != null) {
-                            allWorkspaces.add(WorkspacePathUtils.sanitizeWorkspacePath(match.value))
-                        } else if (text.startsWith("file://") || text.startsWith("/")) {
-                            allWorkspaces.add(WorkspacePathUtils.sanitizeWorkspacePath(text))
+                    val sfBytes = sf.bytes ?: continue
+                    if (sf.wireType != 2) continue
+
+                    if (sf.number == 9) {
+                        val subFields = ProtobufLite.readFields(sfBytes)
+                        for (sub in subFields) {
+                            if (sub.wireType == 2 && (sub.number == 1 || sub.number == 2)) {
+                                val uri = sub.asString().trim()
+                                if (isValidWorkspaceUri(uri)) {
+                                    allWorkspaces.add(WorkspacePathUtils.sanitizeWorkspacePath(uri))
+                                }
+                            }
+                        }
+                    } else if (sf.number == 17) {
+                        val f17Fields = ProtobufLite.readFields(sfBytes)
+                        for (f17 in f17Fields) {
+                            if (f17.wireType == 2 && f17.number == 7) {
+                                val uri = f17.asString().trim()
+                                if (isValidWorkspaceUri(uri)) {
+                                    allWorkspaces.add(WorkspacePathUtils.sanitizeWorkspacePath(uri))
+                                }
+                            } else if (f17.wireType == 2 && f17.number == 1) {
+                                val subBytes = f17.bytes ?: continue
+                                val subFields = ProtobufLite.readFields(subBytes)
+                                for (sub in subFields) {
+                                    if (sub.wireType == 2 && (sub.number == 1 || sub.number == 2)) {
+                                        val uri = sub.asString().trim()
+                                        if (isValidWorkspaceUri(uri)) {
+                                            allWorkspaces.add(WorkspacePathUtils.sanitizeWorkspacePath(uri))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2. 兜底回退：若未从规范字段中获取，且存在其它包含合规 URI 的字段（排除标题、快照等非路径字段）
+                if (allWorkspaces.isEmpty()) {
+                    for (sf in sumFields) {
+                        if (sf.number == 1 || sf.number == 15 || sf.number == 23) continue
+                        val sfBytes = sf.bytes ?: continue
+                        if (sf.wireType == 2) {
+                            val text = sf.asString().trim()
+                            val match = URI_REGEX.find(text)
+                            if (match != null) {
+                                allWorkspaces.add(WorkspacePathUtils.sanitizeWorkspacePath(match.value))
+                            } else if (isValidWorkspaceUri(text) && (text.startsWith("file://") || text.startsWith("/"))) {
+                                allWorkspaces.add(WorkspacePathUtils.sanitizeWorkspacePath(text))
+                            }
                         }
                     }
                 }

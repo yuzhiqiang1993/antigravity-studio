@@ -213,6 +213,36 @@ class SessionHostSyncWorkspaceTest {
         assertEquals("yuzhiqiang1993/antigravity-studio", meta.repoName)
     }
 
+    @Test
+    fun testAgyHubDecoderDoesNotTreatField15SnapshotAsWorkspace() {
+        val appDir = File(tempHome, ".gemini/antigravity").apply { mkdirs() }
+        val pbFile = File(appDir, "agyhub_summaries_proto.pb")
+
+        val realWsUri = "file:///Users/fixture/workspace/personal/antigravity-studio-core"
+        val wsBytes = SessionHostSyncService.buildWorkspaceInfoBytes(realWsUri, null)
+
+        // 构造模拟真实事故的 Field 15: Tag 0x0A (subfield 1, wire 2), 长度 47 (ASCII '/'), 内容为标题
+        val titleText = "重构 E2E TPS 与 TPS 性能指标统计方案"
+        val fakeSubfield1 = ProtobufLite.encodeString(1, titleText)
+        val fakeSubfield7 = ProtobufLite.encodeVarintField(7, 123456L)
+        val field15Bytes = fakeSubfield1 + fakeSubfield7
+
+        val summary = ProtobufLite.encodeString(1, titleText) +
+                ProtobufLite.encodeLengthDelimited(9, wsBytes) +
+                ProtobufLite.encodeLengthDelimited(15, field15Bytes)
+
+        val entry = ProtobufLite.encodeString(1, "session-ghost-workspace-test") +
+                ProtobufLite.encodeLengthDelimited(2, summary)
+        pbFile.writeBytes(ProtobufLite.encodeLengthDelimited(1, entry))
+
+        val decoded = AgyHubSummariesDecoder.decodeFile(pbFile)
+        val item = decoded["session-ghost-workspace-test"]
+        assertNotNull(item)
+        assertEquals("/Users/fixture/workspace/personal/antigravity-studio-core", item.workspacePath)
+        assertEquals(listOf("/Users/fixture/workspace/personal/antigravity-studio-core"), item.workspacePaths)
+        assertFalse(item.workspacePaths.any { it.contains(":") || it.contains("方案") }, "绝对不可将 Field 15 标题快照误判为工作区")
+    }
+
 
     private fun readStateDbKey(dbFile: File, key: String): String? {
         DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
