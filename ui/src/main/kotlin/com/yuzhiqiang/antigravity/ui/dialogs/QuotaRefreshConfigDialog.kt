@@ -51,6 +51,7 @@ private enum class IntervalUnit(val multiplierSeconds: Int) {
  * 将秒数智能拆分为最佳显示数值与单位（完全对齐 Cockpit 插件 splitRefreshInterval）
  */
 private fun splitIntervalSeconds(seconds: Int): Pair<Double, IntervalUnit> {
+    if (seconds <= 0) return 0.0 to IntervalUnit.MINUTES
     val sec = seconds.coerceAtLeast(1)
     return when {
         sec % 3600 == 0 -> (sec / 3600.0) to IntervalUnit.HOURS
@@ -144,15 +145,41 @@ private fun IntervalPresetChip(
 /**
  * 额度自动刷新频率配置弹窗 (1:1 复刻 Cockpit 原生交互 + Studio 沉稳精致设计)
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QuotaRefreshConfigDialog(
     viewModel: AccountViewModel,
     onDismiss: () -> Unit
 ) {
+    val config by viewModel.config.collectAsState()
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        QuotaRefreshConfigPanel(
+            config = config,
+            onSave = { enabled, activeSec, bgSec ->
+                viewModel.updateQuotaRefreshConfig(
+                    enabled = enabled,
+                    activeIntervalSec = activeSec,
+                    backgroundIntervalSec = bgSec
+                )
+                onDismiss()
+            },
+            onDismiss = onDismiss
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun QuotaRefreshConfigPanel(
+    config: com.yuzhiqiang.antigravity.domain.model.AppConfig,
+    onSave: (enabled: Boolean, activeSec: Int, bgSec: Int) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val s = strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val config by viewModel.config.collectAsState()
 
     // 默认常量 (1:1 对齐 Cockpit 插件规范)
     val defaultActiveSeconds = 60
@@ -160,10 +187,11 @@ fun QuotaRefreshConfigDialog(
 
     val minActiveSeconds = 10
     val minBackgroundSeconds = 60
-    val maxSeconds = 3600
+    val maxSeconds = 24 * 3600 // 支持最长设置至 24 小时
 
     // 预设值列表 (单位: 秒)
     val activePresets = listOf(
+        0 to s.quotaRefreshOptionNever,
         10 to "10s",
         30 to "30s",
         60 to s.quotaRefreshPresetRecommended("1m"),
@@ -173,6 +201,7 @@ fun QuotaRefreshConfigDialog(
     )
 
     val backgroundPresets = listOf(
+        0 to s.quotaRefreshOptionNever,
         60 to "1m",
         180 to "3m",
         300 to "5m",
@@ -183,12 +212,12 @@ fun QuotaRefreshConfigDialog(
 
     // 当前活跃账号状态
     var activeSelectedPreset by remember(config) {
-        val current = config.quotaActiveIntervalSeconds
+        val current = if (!config.quotaAutoRefreshEnabled) 0 else config.quotaActiveIntervalSeconds
         mutableStateOf(if (activePresets.any { it.first == current }) current else -1)
     }
     var activeCustomValue by remember(config) {
         val split = splitIntervalSeconds(config.quotaActiveIntervalSeconds)
-        mutableStateOf(formatNumberTrimZero(split.first))
+        mutableStateOf(if (config.quotaActiveIntervalSeconds <= 0) "" else formatNumberTrimZero(split.first))
     }
     var activeCustomUnit by remember(config) {
         val split = splitIntervalSeconds(config.quotaActiveIntervalSeconds)
@@ -197,12 +226,12 @@ fun QuotaRefreshConfigDialog(
 
     // 其他账号状态
     var bgSelectedPreset by remember(config) {
-        val current = config.quotaBackgroundIntervalSeconds
+        val current = if (!config.quotaAutoRefreshEnabled) 0 else config.quotaBackgroundIntervalSeconds
         mutableStateOf(if (backgroundPresets.any { it.first == current }) current else -1)
     }
     var bgCustomValue by remember(config) {
         val split = splitIntervalSeconds(config.quotaBackgroundIntervalSeconds)
-        mutableStateOf(formatNumberTrimZero(split.first))
+        mutableStateOf(if (config.quotaBackgroundIntervalSeconds <= 0) "" else formatNumberTrimZero(split.first))
     }
     var bgCustomUnit by remember(config) {
         val split = splitIntervalSeconds(config.quotaBackgroundIntervalSeconds)
@@ -249,12 +278,8 @@ fun QuotaRefreshConfigDialog(
 
     val canSave = activeValidation.second && bgValidation.second
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        StudioDialogSurface(
-            modifier = Modifier
+    StudioDialogSurface(
+        modifier = modifier
                 .widthIn(min = 480.dp, max = 540.dp)
                 .padding(16.dp),
             shape = RoundedCornerShape(24.dp)
@@ -522,12 +547,10 @@ fun QuotaRefreshConfigDialog(
                         Button(
                             onClick = {
                                 if (canSave) {
-                                    viewModel.updateQuotaRefreshConfig(
-                                        enabled = true,
-                                        activeIntervalSec = activeValidation.first,
-                                        backgroundIntervalSec = bgValidation.first
-                                    )
-                                    onDismiss()
+                                    val activeSec = activeValidation.first
+                                    val bgSec = bgValidation.first
+                                    val isAutoEnabled = activeSec > 0 || bgSec > 0
+                                    onSave(isAutoEnabled, activeSec, bgSec)
                                 }
                             },
                             enabled = canSave,
@@ -539,5 +562,4 @@ fun QuotaRefreshConfigDialog(
                 }
             }
         }
-    }
 }

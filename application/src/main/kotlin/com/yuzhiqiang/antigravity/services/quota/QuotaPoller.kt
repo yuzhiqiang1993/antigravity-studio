@@ -167,20 +167,28 @@ class QuotaPoller(
             while (isActive) {
                 val cfg = configProvider?.invoke()
                 val isEnabled = cfg?.quotaAutoRefreshEnabled ?: true
-                val activeIntervalMs = (cfg?.quotaActiveIntervalSeconds ?: 60).toLong() * 1000L
-                val backgroundIntervalMs = (cfg?.quotaBackgroundIntervalSeconds ?: 600).toLong() * 1000L
+                val activeIntervalSec = cfg?.quotaActiveIntervalSeconds ?: 60
+                val backgroundIntervalSec = cfg?.quotaBackgroundIntervalSeconds ?: 600
 
-                if (isEnabled) {
+                val activeIntervalMs = activeIntervalSec.toLong() * 1000L
+                val backgroundIntervalMs = backgroundIntervalSec.toLong() * 1000L
+
+                val canRefreshActive = isEnabled && activeIntervalSec > 0
+                val canRefreshBg = isEnabled && backgroundIntervalSec > 0
+
+                if (canRefreshActive || canRefreshBg) {
                     try {
                         val accounts = accountsProvider()
                         val activeAccounts = activeAccountsProvider().distinctBy { it.id }
                         if (accounts.isNotEmpty()) {
                             val now = System.currentTimeMillis()
-                            val shouldFetchBg = (now - lastBackgroundFetchTime) >= backgroundIntervalMs
+                            val shouldFetchBg = canRefreshBg && (now - lastBackgroundFetchTime) >= backgroundIntervalMs
 
                             // 1. 优先并发刷新所有激活宿主账号 (IDE / App / CLI)
-                            activeAccounts.forEach { active ->
-                                launch { refreshSingleInternal(active, isActiveAccount = true) }
+                            if (canRefreshActive) {
+                                activeAccounts.forEach { active ->
+                                    launch { refreshSingleInternal(active, isActiveAccount = true) }
+                                }
                             }
 
                             // 2. 非阻塞异步并发刷新后台账号
@@ -205,7 +213,12 @@ class QuotaPoller(
                     } catch (_: Exception) {
                     }
                 }
-                val sleepMs = if (isEnabled) activeIntervalMs.coerceAtLeast(10_000L) else 30_000L
+                val sleepMs = when {
+                    !isEnabled || (!canRefreshActive && !canRefreshBg) -> 30_000L
+                    canRefreshActive -> activeIntervalMs.coerceAtLeast(10_000L)
+                    canRefreshBg -> backgroundIntervalMs.coerceIn(10_000L, 60_000L)
+                    else -> 30_000L
+                }
                 delay(sleepMs)
             }
         }

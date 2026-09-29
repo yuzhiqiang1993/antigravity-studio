@@ -44,6 +44,7 @@ interface AdvancedStrings {
     val quotaRefreshUnitMinute: String
     val quotaRefreshUnitHour: String
     fun quotaRefreshPresetRecommended(label: String): String
+    val quotaRefreshOptionNever: String
     val quotaRefreshInputInvalid: String
     fun quotaRefreshMinActiveSeconds(sec: Int): String
     fun quotaRefreshMinBackgroundMinutes(min: Int): String
@@ -245,6 +246,7 @@ object AdvancedStringsZh : AdvancedStrings {
     override val quotaRefreshUnitMinute = "分钟"
     override val quotaRefreshUnitHour = "小时"
     override fun quotaRefreshPresetRecommended(label: String) = "$label (推荐)"
+    override val quotaRefreshOptionNever = "不刷新"
     override val quotaRefreshInputInvalid = "请输入有效的时间数值"
     override fun quotaRefreshMinActiveSeconds(sec: Int) = "活跃账号最短为 $sec 秒"
     override fun quotaRefreshMinBackgroundMinutes(min: Int) = "其他账号最短为 $min 分钟"
@@ -329,8 +331,10 @@ object AdvancedStringsZh : AdvancedStrings {
     override val accountsAddAccountTooltip = "添加单个 Refresh Token 或批量导入多个凭据"
     override val accountsRefreshAllTooltip = "立即并发刷新所有账号的最新配额数据"
     override fun accountsAutoRefreshTooltip(activeSec: Int, bgMin: Int): String {
-        val activeStr = if (activeSec >= 60 && activeSec % 60 == 0) "${activeSec / 60}m" else "${activeSec}s"
-        return "配额自动刷新：活跃账号 $activeStr / 其他账号 ${bgMin}m"
+        if (activeSec <= 0 && bgMin <= 0) return "配额自动刷新：已停用"
+        val activeStr = if (activeSec <= 0) "不刷新" else if (activeSec >= 60 && activeSec % 60 == 0) "${activeSec / 60}m" else "${activeSec}s"
+        val bgStr = if (bgMin <= 0) "不刷新" else "${bgMin}m"
+        return "配额自动刷新：活跃账号 $activeStr / 其他账号 $bgStr"
     }
 
     override val accountsPrivacyHideTooltip = "开启隐私脱敏，隐藏邮箱敏感字符"
@@ -478,6 +482,7 @@ object AdvancedStringsEn : AdvancedStrings {
     override val quotaRefreshUnitMinute = "min"
     override val quotaRefreshUnitHour = "hr"
     override fun quotaRefreshPresetRecommended(label: String) = "$label (Recommended)"
+    override val quotaRefreshOptionNever = "Never"
     override val quotaRefreshInputInvalid = "Please enter a valid interval value"
     override fun quotaRefreshMinActiveSeconds(sec: Int) = "Minimum interval for active accounts is $sec seconds"
     override fun quotaRefreshMinBackgroundMinutes(min: Int) = "Minimum interval for other accounts is $min minutes"
@@ -562,8 +567,10 @@ object AdvancedStringsEn : AdvancedStrings {
     override val accountsAddAccountTooltip = "Add single Refresh Token or import in bulk"
     override val accountsRefreshAllTooltip = "Concurrently refresh quotas for all accounts"
     override fun accountsAutoRefreshTooltip(activeSec: Int, bgMin: Int): String {
-        val activeStr = if (activeSec >= 60 && activeSec % 60 == 0) "${activeSec / 60}m" else "${activeSec}s"
-        return "Quota auto-refresh: Active $activeStr / Other ${bgMin}m"
+        if (activeSec <= 0 && bgMin <= 0) return "Quota auto-refresh: Disabled"
+        val activeStr = if (activeSec <= 0) "Never" else if (activeSec >= 60 && activeSec % 60 == 0) "${activeSec / 60}m" else "${activeSec}s"
+        val bgStr = if (bgMin <= 0) "Never" else "${bgMin}m"
+        return "Quota auto-refresh: Active $activeStr / Other $bgStr"
     }
 
     override val accountsPrivacyHideTooltip = "Enable privacy mode to mask email"

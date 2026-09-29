@@ -397,11 +397,17 @@ internal fun AccountsTopBar(
                             }
 
                             // 配额自动刷新设置
+                            val isAutoRefreshActive = config.quotaAutoRefreshEnabled &&
+                                    (config.quotaActiveIntervalSeconds > 0 || config.quotaBackgroundIntervalSeconds > 0)
                             StudioTooltip(
-                                text = s.accountsAutoRefreshTooltip(
-                                    config.quotaActiveIntervalSeconds,
-                                    config.quotaBackgroundIntervalSeconds / 60
-                                )
+                                text = if (!config.quotaAutoRefreshEnabled) {
+                                    s.accountsAutoRefreshTooltip(0, 0)
+                                } else {
+                                    s.accountsAutoRefreshTooltip(
+                                        config.quotaActiveIntervalSeconds,
+                                        config.quotaBackgroundIntervalSeconds / 60
+                                    )
+                                }
                             ) {
                                 IconButton(
                                     onClick = { onOpenQuotaRefreshConfigDialog() },
@@ -411,7 +417,7 @@ internal fun AccountsTopBar(
                                         imageVector = Icons.Outlined.Timer,
                                         contentDescription = s.quotaRefreshTitle,
                                         modifier = Modifier.size(StudioDesignTokens.Sizes.topIconInnerSize),
-                                        tint = if (config.quotaAutoRefreshEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        tint = if (isAutoRefreshActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
