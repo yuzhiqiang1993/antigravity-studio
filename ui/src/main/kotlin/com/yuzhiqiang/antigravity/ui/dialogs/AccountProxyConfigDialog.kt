@@ -1,41 +1,48 @@
 package com.yuzhiqiang.antigravity.ui.dialogs
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyConfig
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyMode
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyProtocol
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProxyConfig
+import com.yuzhiqiang.antigravity.ui.components.*
 import com.yuzhiqiang.antigravity.ui.i18n.strings
-import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenu
-import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.isDark
 import kotlinx.coroutines.launch
 
+/**
+ * 账号专属网络代理配置对话框 (遵循 Antigravity Studio MD3 桌面端设计规范)。
+ */
 @Composable
 fun AccountProxyConfigDialog(
     account: AccountInfo,
@@ -44,7 +51,7 @@ fun AccountProxyConfigDialog(
     onTestProxy: (suspend (OutboundProxyConfig) -> OutboundProxyTestResult)? = null
 ) {
     val s = strings()
-    val statusColors = AppStatusColors
+    val isDark = MaterialTheme.isDark
     val coroutineScope = rememberCoroutineScope()
 
     val initialConfig = account.proxyConfig
@@ -59,6 +66,10 @@ fun AccountProxyConfigDialog(
     var isTesting by remember { mutableStateOf(false) }
     var testResultText by remember { mutableStateOf<String?>(null) }
     var isTestSuccess by remember { mutableStateOf<Boolean?>(null) }
+
+    val isPortValid = portText.toIntOrNull()?.let { it in 1..65535 } == true
+    val isHostValid = host.isNotBlank()
+    val canSave = !isCustomMode || (isHostValid && isPortValid)
 
     fun runTest() {
         val port = portText.toIntOrNull() ?: return
@@ -88,162 +99,147 @@ fun AccountProxyConfigDialog(
         }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier.width(460.dp),
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
-            shadowElevation = 18.dp
+    StudioDialogScaffold(
+        title = account.email.ifBlank { account.displayName },
+        subtitle = s.accountsProxyConfigDesc,
+        icon = Icons.Outlined.Dns,
+        onDismiss = onDismiss,
+        maxWidth = 490.dp,
+        actions = {
+            StudioOutlinedButton(
+                text = s.commonCancel,
+                onClick = onDismiss
+            )
+            Spacer(modifier = Modifier.width(AppTokens.Spacing.sm))
+            StudioButton(
+                text = s.commonSave,
+                onClick = {
+                    if (!isCustomMode) {
+                        onSave(null)
+                    } else {
+                        val port = portText.toIntOrNull() ?: 1080
+                        val config = AccountProxyConfig(
+                            enabled = true,
+                            protocol = protocol,
+                            host = host.trim(),
+                            port = port,
+                            username = username.trim().takeIf { it.isNotBlank() },
+                            password = password.trim().takeIf { it.isNotBlank() }
+                        )
+                        onSave(config)
+                    }
+                },
+                enabled = canSave
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+            // 1. 模式分段选择器 (SegmentedControl 胶囊切换，各占 50% 宽度)
+            val modeTabs = remember(s) {
+                listOf(
+                    StudioTabItem(false, s.accountsProxyInheritGlobal),
+                    StudioTabItem(true, s.accountsProxyCustomDedicated)
+                )
+            }
+            StudioSegmentedControl(
+                items = modeTabs,
+                selectedKey = isCustomMode,
+                onSelect = {
+                    isCustomMode = it
+                    testResultText = null
+                },
+                equalWidth = true,
+                height = 34.dp,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // 2. 模式内容面板
+            AnimatedVisibility(
+                visible = !isCustomMode,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
             ) {
-                // 标题与说明
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Dns,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = "${s.accountsProxyConfigTitle} · ${account.displayName}",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    Text(
-                        text = s.accountsProxyConfigDesc,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(AppTokens.Radius.medium),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.28f else 0.45f),
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.55f)
                     )
-                }
-
-                // 模式选择: 跟随全局 vs 独立专属
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // 选项 1: 跟随全局
+                ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (!isCustomMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-                            )
-                            .border(
-                                1.dp,
-                                if (!isCustomMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                RoundedCornerShape(8.dp)
-                            )
-                            .clickable {
-                                isCustomMode = false
-                                testResultText = null
-                            }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        RadioButton(
-                            selected = !isCustomMode,
-                            onClick = {
-                                isCustomMode = false
-                                testResultText = null
-                            },
-                            colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
-                        )
-                        Text(
-                            text = s.accountsProxyInheritGlobal,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 13.sp,
-                                fontWeight = if (!isCustomMode) FontWeight.SemiBold else FontWeight.Normal
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
-                    // 选项 2: 独立专属
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (isCustomMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.18f else 0.10f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Public,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(19.dp)
                             )
-                            .border(
-                                1.dp,
-                                if (isCustomMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                RoundedCornerShape(8.dp)
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = s.accountsProxyInheritGlobal,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
                             )
-                            .clickable { isCustomMode = true }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        RadioButton(
-                            selected = isCustomMode,
-                            onClick = { isCustomMode = true },
-                            colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
-                        )
-                        Text(
-                            text = s.accountsProxyCustomDedicated,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 13.sp,
-                                fontWeight = if (isCustomMode) FontWeight.SemiBold else FontWeight.Normal
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                            Text(
+                                text = s.accountsProxyInheritGlobalDesc,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
+            }
 
-                // 独立专属表单
-                AnimatedVisibility(visible = isCustomMode) {
+            AnimatedVisibility(
+                visible = isCustomMode,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(AppTokens.Radius.medium),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.22f else 0.40f),
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.55f)
+                    )
+                ) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // 协议 + 主机 + 端口
+                        // 第一行：协议 + 主机 + 端口
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // 协议下拉
-                            Box(modifier = Modifier.width(110.dp)) {
-                                OutlinedButton(
-                                    onClick = { expandedProtocolMenu = true },
-                                    modifier = Modifier.fillMaxWidth().height(42.dp),
-                                    shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(protocol.name, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
-                                        Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(14.dp))
-                                    }
-                                }
+                            // 协议选择下拉
+                            Box(modifier = Modifier.width(112.dp)) {
+                                StudioSelectField(
+                                    label = protocol.name,
+                                    isExpanded = expandedProtocolMenu,
+                                    onClick = { expandedProtocolMenu = true }
+                                )
                                 StudioDropdownMenu(
                                     expanded = expandedProtocolMenu,
                                     onDismissRequest = { expandedProtocolMenu = false }
@@ -254,135 +250,136 @@ fun AccountProxyConfigDialog(
                                             onClick = {
                                                 protocol = p
                                                 expandedProtocolMenu = false
+                                                testResultText = null
                                             }
                                         )
                                     }
                                 }
                             }
 
-                            // 主机
-                            OutlinedTextField(
+                            // 主机 / IP 输入框
+                            StudioTextField(
                                 value = host,
-                                onValueChange = { host = it },
-                                placeholder = { Text(s.accountsProxyHost, fontSize = 12.sp) },
-                                modifier = Modifier.weight(1f).height(48.dp),
+                                onValueChange = {
+                                    host = it
+                                    testResultText = null
+                                },
+                                placeholder = s.accountsProxyHost,
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Dns,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                },
                                 singleLine = true,
-                                shape = RoundedCornerShape(8.dp),
-                                textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp)
+                                modifier = Modifier.weight(1f)
                             )
 
-                            // 端口
-                            OutlinedTextField(
+                            // 端口输入框
+                            StudioTextField(
                                 value = portText,
-                                onValueChange = { portText = it.filter { ch -> ch.isDigit() }.take(5) },
-                                placeholder = { Text(s.accountsProxyPort, fontSize = 12.sp) },
-                                modifier = Modifier.width(80.dp).height(48.dp),
+                                onValueChange = {
+                                    portText = it.filter { ch -> ch.isDigit() }.take(5)
+                                    testResultText = null
+                                },
+                                placeholder = s.accountsProxyPort,
                                 singleLine = true,
-                                shape = RoundedCornerShape(8.dp),
-                                textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp)
+                                modifier = Modifier.width(88.dp)
                             )
                         }
 
-                        // 用户名 + 密码 (选填)
+                        // 第二行：用户名 + 密码 (选填)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            OutlinedTextField(
+                            StudioTextField(
                                 value = username,
                                 onValueChange = { username = it },
-                                placeholder = { Text(s.accountsProxyUsername, fontSize = 12.sp) },
-                                modifier = Modifier.weight(1f).height(48.dp),
+                                placeholder = s.accountsProxyUsername,
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.PersonOutline,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                },
                                 singleLine = true,
-                                shape = RoundedCornerShape(8.dp),
-                                textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp)
+                                modifier = Modifier.weight(1f)
                             )
-                            OutlinedTextField(
+
+                            StudioTextField(
                                 value = password,
                                 onValueChange = { password = it },
-                                placeholder = { Text(s.accountsProxyPassword, fontSize = 12.sp) },
-                                modifier = Modifier.weight(1f).height(48.dp),
+                                placeholder = s.accountsProxyPassword,
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Lock,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                },
                                 singleLine = true,
-                                shape = RoundedCornerShape(8.dp),
-                                textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp)
+                                modifier = Modifier.weight(1f)
                             )
                         }
 
-                        // 测试按钮与结果展示
+                        // 第三行：连通性测试按钮与结果状态徽章
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            OutlinedButton(
+                            StudioOutlinedButton(
+                                text = if (isTesting) s.accountsProxyTesting else s.accountsProxyTestBtn,
                                 onClick = ::runTest,
-                                enabled = !isTesting && host.isNotBlank() && portText.toIntOrNull() != null,
-                                shape = RoundedCornerShape(6.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                modifier = Modifier.height(28.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    if (isTesting) {
-                                        CircularProgressIndicator(modifier = Modifier.size(11.dp), strokeWidth = 2.dp)
-                                        Text(s.accountsProxyTesting, fontSize = 11.5.sp)
-                                    } else {
-                                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(12.dp))
-                                        Text(s.accountsProxyTestBtn, fontSize = 11.5.sp)
+                                icon = if (isTesting) null else Icons.Outlined.Refresh,
+                                isLoading = isTesting,
+                                enabled = !isTesting && isHostValid && isPortValid,
+                                height = 30.dp
+                            )
+
+                            if (testResultText != null) {
+                                val isSuccess = isTestSuccess == true
+                                val badgeColor = if (isSuccess) AppStatusColors.success else MaterialTheme.colorScheme.error
+                                StudioTooltip(text = testResultText.orEmpty()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(AppTokens.Radius.xs),
+                                        color = badgeColor.copy(alpha = if (isDark) 0.18f else 0.10f),
+                                        border = BorderStroke(1.dp, badgeColor.copy(alpha = if (isDark) 0.40f else 0.30f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isSuccess) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
+                                                contentDescription = null,
+                                                tint = badgeColor,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Text(
+                                                text = testResultText.orEmpty(),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.Medium
+                                                ),
+                                                color = badgeColor,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.widthIn(max = 240.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
-
-                            if (testResultText != null) {
-                                val success = isTestSuccess == true
-                                Text(
-                                    text = testResultText.orEmpty(),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                                    color = if (success) statusColors.success else MaterialTheme.colorScheme.error,
-                                    maxLines = 1
-                                )
-                            }
                         }
-                    }
-                }
-
-                // 底部操作栏
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(
-                        onClick = onDismiss,
-                        shape = RoundedCornerShape(AppTokens.Radius.small)
-                    ) {
-                        Text(s.commonCancel)
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            if (!isCustomMode) {
-                                onSave(null)
-                            } else {
-                                val port = portText.toIntOrNull() ?: 1080
-                                val config = AccountProxyConfig(
-                                    enabled = true,
-                                    protocol = protocol,
-                                    host = host.trim(),
-                                    port = port,
-                                    username = username.trim().takeIf { it.isNotBlank() },
-                                    password = password.trim().takeIf { it.isNotBlank() }
-                                )
-                                onSave(config)
-                            }
-                        },
-                        enabled = !isCustomMode || (host.isNotBlank() && portText.toIntOrNull() != null),
-                        shape = RoundedCornerShape(AppTokens.Radius.small)
-                    ) {
-                        Text(s.commonSave)
                     }
                 }
             }

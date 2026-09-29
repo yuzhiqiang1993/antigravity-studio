@@ -101,6 +101,7 @@ object CoreStringsZh : CoreStrings {
     override val accountsProxyConfigTitle = "专属网络代理"
     override val accountsProxyConfigDesc = "为该账号配置独立的出网代理"
     override val accountsProxyInheritGlobal = "跟随全局网络代理 (默认)"
+    override val accountsProxyInheritGlobalDesc = "该账号出网请求将跟随全局设置中的网络代理配置，无需独立维护"
     override val accountsProxyCustomDedicated = "配置独立专属代理"
     override val accountsProxyHost = "代理主机 / IP"
     override val accountsProxyPort = "代理端口"

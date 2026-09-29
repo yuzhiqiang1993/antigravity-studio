@@ -102,6 +102,7 @@ object CoreStringsEn : CoreStrings {
     override val accountsProxyConfigTitle = "Dedicated Network Proxy"
     override val accountsProxyConfigDesc = "Configure a dedicated outbound proxy for this account"
     override val accountsProxyInheritGlobal = "Inherit Global Proxy (Default)"
+    override val accountsProxyInheritGlobalDesc = "Outbound requests for this account will follow the global proxy configuration"
     override val accountsProxyCustomDedicated = "Custom Dedicated Proxy"
     override val accountsProxyHost = "Proxy Host / IP"
     override val accountsProxyPort = "Proxy Port"

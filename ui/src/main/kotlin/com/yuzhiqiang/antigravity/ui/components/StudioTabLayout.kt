@@ -61,6 +61,7 @@ fun <T> StudioSlidingTabLayout(
     modifier: Modifier = Modifier,
     tabHeight: Dp = 40.dp,
     scrollable: Boolean = true,
+    equalWidth: Boolean = false,
     containerColor: Color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
     activePillColor: Color = MaterialTheme.colorScheme.surface,
     activeContentColor: Color = MaterialTheme.colorScheme.primary,
@@ -151,6 +152,7 @@ fun <T> StudioSlidingTabLayout(
         } else {
             Modifier
                 .fillMaxHeight()
+                .then(if (equalWidth) Modifier.fillMaxWidth() else Modifier)
                 .padding(containerPadding)
         }
 
@@ -178,7 +180,9 @@ fun <T> StudioSlidingTabLayout(
 
             // Tab 选项列表
             Row(
-                modifier = Modifier.fillMaxHeight(),
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .then(if (equalWidth) Modifier.fillMaxWidth() else Modifier),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
@@ -196,9 +200,16 @@ fun <T> StudioSlidingTabLayout(
                         animationSpec = tween(150)
                     )
 
-                    Box(
-                        modifier = Modifier
+                    val itemModifier = if (equalWidth) {
+                        Modifier
+                            .weight(1f)
                             .fillMaxHeight()
+                    } else {
+                        Modifier.fillMaxHeight()
+                    }
+
+                    Box(
+                        modifier = itemModifier
                             .onGloballyPositioned { coordinates ->
                                 val position = coordinates.positionInParent()
                                 with(density) {
@@ -215,7 +226,7 @@ fun <T> StudioSlidingTabLayout(
                             ) {
                                 onSelect(item.key)
                             }
-                            .padding(horizontal = tabHorizontalPadding),
+                            .padding(horizontal = if (equalWidth) 4.dp else tabHorizontalPadding),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
@@ -491,7 +502,8 @@ fun <T> StudioSegmentedControl(
     containerColor: Color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
     activePillColor: Color = MaterialTheme.colorScheme.surface,
     activeContentColor: Color = MaterialTheme.colorScheme.primary,
-    inactiveContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
+    inactiveContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    equalWidth: Boolean = false
 ) {
     StudioSlidingTabLayout(
         items = items,
@@ -500,6 +512,7 @@ fun <T> StudioSegmentedControl(
         modifier = modifier,
         tabHeight = height,
         scrollable = false,
+        equalWidth = equalWidth,
         containerColor = containerColor,
         activePillColor = activePillColor,
         activeContentColor = activeContentColor,

@@ -101,6 +101,7 @@ interface CoreStrings {
     val accountsProxyConfigTitle: String
     val accountsProxyConfigDesc: String
     val accountsProxyInheritGlobal: String
+    val accountsProxyInheritGlobalDesc: String
     val accountsProxyCustomDedicated: String
     val accountsProxyHost: String
     val accountsProxyPort: String
