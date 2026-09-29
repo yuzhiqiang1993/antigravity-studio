@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.domain.model.quota
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
+import kotlin.math.ln
 
 /**
  * 账号池选举比较器：纯函数式实现，用于挑选当前最该被消耗的账号。
@@ -221,16 +222,17 @@ class AccountUtilityComparator(
 
     /**
      * 诊断指定账号的紧迫性评分与选举状态归属，供 Debug 日志与开发者模式监控面板统一消费。
-     * 所有对外诊断得分严格遵循 100 分满分规范 (0.0 .. 100.0)，得分越高表示越紧迫。
+     * 所有对外诊断得分经对数归一化映射到 0.0 .. 100.0 展示区间，得分越高表示越紧迫。
      */
     fun diagnose(account: AccountInfo): AccountUrgencyDiagnosis {
         val nearDeath = isNearDeath(account)
         val weeklyUrgent = !nearDeath && isWeeklyUrgent(account)
         val fiveHourUrgent = !nearDeath && !weeklyUrgent && isFiveHourUrgent(account)
-        // 统一规范为满分 100 分体系 (0.0 .. 100.0)，得分越高越紧迫
-        val weeklyScore = getWeeklyUrgencyScore(account).coerceIn(0.0, 100.0)
-        val fiveHourScore = getFiveHourUrgencyScore(account).coerceIn(0.0, 100.0)
-        val combinedScore = getCombinedUrgencyScore(account).coerceIn(0.0, 100.0)
+        // 对数归一化：将原始 burn-rate 得分（可能超过 100）映射到 0..100 展示区间，
+        // 保留不同账号之间的区分度，同时不影响比较器的排序行为。
+        val weeklyScore = AccountUrgencyDiagnosis.normalizeForDisplay(getWeeklyUrgencyScore(account))
+        val fiveHourScore = AccountUrgencyDiagnosis.normalizeForDisplay(getFiveHourUrgencyScore(account))
+        val combinedScore = AccountUrgencyDiagnosis.normalizeForDisplay(getCombinedUrgencyScore(account))
         val weeklySec = secondsUntilWeeklyReset(account)
         val fiveHourSec = secondsUntilFiveHourReset(account)
 
@@ -401,10 +403,30 @@ data class AccountUrgencyDiagnosis(
     }
 
     companion object {
+        /**
+         * 对数归一化的参考锚点：原始分等于此值时映射为 100.0。
+         *
+         * 典型范围参考：
+         * - FIVE_HOUR_SPRINT 综合分原始值约 70~150 → 归一化后约 85~100
+         * - WEEKLY_URGENT 综合分原始值约 100~200+ → 归一化后约 92~100
+         * - NORMAL 综合分原始值约 0~50 → 归一化后约 0~78
+         */
+        private const val DISPLAY_SCORE_REF_POINT = 150.0
+
+        /**
+         * 将原始 burn-rate 得分映射到 0..100 展示区间。
+         * 使用对数函数压缩无限域，保证不同原始值在展示区间内可区分。
+         * 排序比较器不使用此函数，仅供 [diagnose] 的可视化输出。
+         */
+        fun normalizeForDisplay(rawScore: Double): Double {
+            if (rawScore <= 0.0) return 0.0
+            val normalized = 100.0 * ln(1.0 + rawScore) / ln(1.0 + DISPLAY_SCORE_REF_POINT)
+            return normalized.coerceIn(0.0, 100.0)
+        }
+
         fun formatScore(score: Double): String {
             if (score <= 0.0) return "0.0"
-            val clamped = score.coerceIn(0.0, 100.0)
-            return String.format(java.util.Locale.US, "%.1f", clamped)
+            return String.format(java.util.Locale.US, "%.1f", score.coerceIn(0.0, 100.0))
         }
     }
 }
