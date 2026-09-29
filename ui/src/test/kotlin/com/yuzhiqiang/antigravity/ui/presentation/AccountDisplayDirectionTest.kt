@@ -21,7 +21,7 @@ import kotlin.test.assertEquals
 class AccountDisplayDirectionTest {
     private val now = 1_000_000L
     private val quotaModes = setOf(AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC, AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC)
-    private val windowModes = AccountsSortMode.entries.filter { it != AccountsSortMode.EMAIL_ASC && it != AccountsSortMode.CLAUDE_AVAILABILITY }
+    private val windowModes = AccountsSortMode.entries.filter { it != AccountsSortMode.EMAIL_ASC && it != AccountsSortMode.CLAUDE_AVAILABILITY && it != AccountsSortMode.CLAUDE_PRIORITY }
 
     private fun account(id: String, addedAt: Long = 0) = AccountInfo(
         id = id, profile = AccountProfile(email = "$id@test.com", name = id),
@@ -53,8 +53,9 @@ class AccountDisplayDirectionTest {
 
     @Test
     fun everyModeDeclaresItsExpectedDefaultDirection() {
+        val descModes = quotaModes + setOf(AccountsSortMode.DEFAULT, AccountsSortMode.CLAUDE_PRIORITY)
         for (mode in AccountsSortMode.entries) {
-            assertEquals(if (mode in quotaModes) AccountsSortDirection.DESC else AccountsSortDirection.ASC,
+            assertEquals(if (mode in descModes) AccountsSortDirection.DESC else AccountsSortDirection.ASC,
                 mode.defaultDirection, mode.name)
         }
     }
@@ -74,7 +75,7 @@ class AccountDisplayDirectionTest {
             "d" to snapshot("d", slot(50, 0.4), slot(15, 0.6, QuotaWindow.WEEKLY))
         )
         val ascending = mapOf(
-            AccountsSortMode.DEFAULT to listOf("b", "d", "c", "a"),
+            AccountsSortMode.DEFAULT to listOf("a", "c", "d", "b"),
             AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC to listOf("b", "d", "c", "a"),
             AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC to listOf("a", "c", "d", "b"),
             AccountsSortMode.GEMINI_FIVE_HOUR_RESET_ASC to listOf("c", "b", "a", "d"),
@@ -82,11 +83,14 @@ class AccountDisplayDirectionTest {
             AccountsSortMode.CLAUDE_AVAILABILITY to listOf("b", "d", "a", "c"),
             AccountsSortMode.EMAIL_ASC to listOf("a", "b", "c", "d")
         )
-        assertEquals(AccountsSortMode.entries.toSet(), ascending.keys)
+        // CLAUDE_PRIORITY 排除：测试数据没有 claude 配额，无法区分方向
+        val coveredModes = AccountsSortMode.entries.toSet() - AccountsSortMode.CLAUDE_PRIORITY
+        assertEquals(coveredModes, ascending.keys)
+        val descDefaultModes = quotaModes + setOf(AccountsSortMode.DEFAULT)
         for ((mode, ids) in ascending) {
             assertEquals(ids, sort(accounts.reversed(), quotas, mode, AccountsSortDirection.ASC), "$mode / ASC")
             assertEquals(ids.reversed(), sort(accounts, quotas, mode, AccountsSortDirection.DESC), "$mode / DESC")
-            assertEquals(if (mode in quotaModes) ids.reversed() else ids, sort(accounts, quotas, mode), "$mode / default")
+            assertEquals(if (mode in descDefaultModes) ids.reversed() else ids, sort(accounts, quotas, mode), "$mode / default")
         }
     }
 
@@ -99,7 +103,7 @@ class AccountDisplayDirectionTest {
             "restricted" to snapshot("restricted", slot(1, 1.0), slot(1, 1.0, QuotaWindow.WEEKLY), restricted = true)
         )
         for (mode in windowModes) {
-            val ascKnown = if (mode == AccountsSortMode.DEFAULT) listOf("b", "a") else listOf("a", "b")
+            val ascKnown = listOf("a", "b") // DEFAULT 和其他模式 ascending 统一为相同方向
             assertEquals(ascKnown + listOf("unknown", "restricted"), sort(accounts, quotas, mode, AccountsSortDirection.ASC), mode.name)
             assertEquals(ascKnown.reversed() + listOf("unknown", "restricted"), sort(accounts, quotas, mode, AccountsSortDirection.DESC), mode.name)
         }
@@ -116,7 +120,7 @@ class AccountDisplayDirectionTest {
             acc.id to snapshot(acc.id, *slots.toTypedArray())
         }
         for (mode in windowModes) {
-            val ascOrder = if (mode == AccountsSortMode.DEFAULT) listOf("b", "a") else listOf("a", "b")
+            val ascOrder = listOf("a", "b") // ascending 统一为值小在前
             assertEquals(ascOrder, sort(accounts, quotas, mode, AccountsSortDirection.ASC), mode.name)
             assertEquals(ascOrder.reversed(), sort(accounts, quotas, mode, AccountsSortDirection.DESC), mode.name)
             val selected = AccountDisplaySorter.sortingQuota(quotas["a"], mode, now)
@@ -159,8 +163,8 @@ class AccountDisplayDirectionTest {
     }
     @Test
     fun everyModeHasExactChineseAndEnglishLabelsInBothDirections() {
-        val zhField = listOf("默认排序", "Gemini 5小时余量", "Gemini 周余量", "Gemini 5小时重置时间", "Gemini 周重置时间", "Claude 可用性", "邮箱字母")
-        val enField = listOf("Default Order", "Gemini 5-hour remaining", "Gemini weekly remaining", "Gemini 5-hour reset", "Gemini weekly reset", "Claude Availability", "Email")
+        val zhField = listOf("Gemini 选号顺位", "Claude 选号顺位", "Gemini 5小时余量", "Gemini 周余量", "Gemini 5小时重置时间", "Gemini 周重置时间", "Claude 可用性", "邮箱字母")
+        val enField = listOf("Gemini Routing Order", "Claude Routing Order", "Gemini 5-hour remaining", "Gemini weekly remaining", "Gemini 5-hour reset", "Gemini weekly reset", "Claude Availability", "Email")
         val zhAsc = zhField.map { "$it · 升序" }
         val zhDesc = zhField.map { "$it · 降序" }
         val enAsc = enField.map { "$it · Ascending" }
@@ -180,8 +184,9 @@ class AccountDisplayDirectionTest {
             assertEquals(enDescOrder[index], mode.directionLabel(AccountsSortDirection.DESC, StringsEn))
             assertEquals(zhField[index], mode.fieldLabel(StringsZh))
             assertEquals(enField[index], mode.fieldLabel(StringsEn))
-            assertEquals(if (mode in quotaModes) zhDesc[index] else zhAsc[index], mode.label(StringsZh))
-            assertEquals(if (mode in quotaModes) enDesc[index] else enAsc[index], mode.label(StringsEn))
+            val isDescDefault = mode in quotaModes || mode == AccountsSortMode.DEFAULT || mode == AccountsSortMode.CLAUDE_PRIORITY
+            assertEquals(if (isDescDefault) zhDesc[index] else zhAsc[index], mode.label(StringsZh))
+            assertEquals(if (isDescDefault) enDesc[index] else enAsc[index], mode.label(StringsEn))
         }
     }
 

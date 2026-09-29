@@ -144,11 +144,16 @@ internal fun AccountsTopBar(
                         // 排序与筛选复用一个入口，避免让展示偏好混入请求调度。
                         var sortMenuExpanded by remember { mutableStateOf(false) }
                         val sortLabel = sortMode.label(s, direction)
+                        val isDesc = direction == AccountsSortDirection.DESC
                         val sortHint = when (sortMode) {
-                            AccountsSortMode.DEFAULT -> "${s.accountsDefaultSortHint}\n${s.accountsSortBasisHint}"
-                            AccountsSortMode.CLAUDE_AVAILABILITY -> s.accountsSortByClaudeAvailabilityTooltip
+                            AccountsSortMode.DEFAULT -> s.accountsDefaultSortHint(isDesc)
+                            AccountsSortMode.CLAUDE_PRIORITY -> s.accountsSortByClaudePriorityTooltip(isDesc)
+                            AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC,
+                            AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC -> s.accountsGeminiFieldSortHint(isDesc, isQuota = true)
+                            AccountsSortMode.GEMINI_FIVE_HOUR_RESET_ASC,
+                            AccountsSortMode.GEMINI_WEEKLY_RESET_ASC -> s.accountsGeminiFieldSortHint(isDesc, isQuota = false)
+                            AccountsSortMode.CLAUDE_AVAILABILITY -> s.accountsSortByClaudeAvailabilityTooltip(isDesc)
                             AccountsSortMode.EMAIL_ASC -> s.accountsSortByEmailAscTooltip
-                            else -> s.accountsSortBasisHint
                         }
                         val sortTooltip = listOfNotNull(
                             sortLabel, sortHint, s.accountsDisplayOnlyHint

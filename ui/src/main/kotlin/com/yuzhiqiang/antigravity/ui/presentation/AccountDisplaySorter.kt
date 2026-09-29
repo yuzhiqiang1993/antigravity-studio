@@ -79,23 +79,29 @@ object AccountDisplaySorter {
             return 50
         }
         val values = list.associate { it.id to sortingQuota(quotas[it.id], sortMode, nowEpochSeconds) }
-        val utilityComparator = if (sortMode == AccountsSortMode.DEFAULT) {
+        val utilityFamily = when (sortMode) {
+            AccountsSortMode.DEFAULT -> "gemini"
+            AccountsSortMode.CLAUDE_PRIORITY -> "claude"
+            else -> null
+        }
+        val utilityComparator = utilityFamily?.let { family ->
             AccountUtilityComparator(
                 quotas = quotas,
-                family = "gemini",
+                family = family,
                 tieBreakById = false,
                 nowEpochSecondsProvider = { nowEpochSeconds },
                 thresholdPercent = candidateMinPercent
             )
-        } else null
-        val usableForDefault = if (sortMode == AccountsSortMode.DEFAULT) {
+        }
+        val usableForDefault = if (utilityComparator != null) {
             list.associate { it.id to hasUsableGeminiQuota(quotas[it.id], nowEpochSeconds) }
         } else emptyMap()
 
         val ascendingFieldOrder = when (sortMode) {
-            AccountsSortMode.DEFAULT -> Comparator<AccountInfo> { a, b ->
+            AccountsSortMode.DEFAULT,
+            AccountsSortMode.CLAUDE_PRIORITY -> Comparator<AccountInfo> { a, b ->
                 if (usableForDefault[a.id] != true || usableForDefault[b.id] != true) 0
-                else utilityComparator!!.compare(a, b)
+                else utilityComparator!!.compare(b, a) // 反转为升序（分低在前），外层 DESC 时再 reversed 回分高在前
             }
             AccountsSortMode.GEMINI_FIVE_HOUR_RESET_ASC,
             AccountsSortMode.GEMINI_WEEKLY_RESET_ASC ->
@@ -118,7 +124,7 @@ object AccountDisplaySorter {
         val fieldOrder = compareBy<AccountInfo> {
             when {
                 !usesQuota -> false
-                sortMode == AccountsSortMode.DEFAULT -> usableForDefault[it.id] != true
+                sortMode == AccountsSortMode.DEFAULT || sortMode == AccountsSortMode.CLAUDE_PRIORITY -> usableForDefault[it.id] != true
                 else -> values[it.id] == null
             }
         }.then(if (direction == AccountsSortDirection.ASC) ascendingFieldOrder else ascendingFieldOrder.reversed())
@@ -183,7 +189,8 @@ object AccountDisplaySorter {
     ): ModelQuotaInfo? {
         if (snapshot == null) return null
         val windows = when (sortMode) {
-            AccountsSortMode.DEFAULT -> listOf(QuotaWindow.FIVE_HOUR, QuotaWindow.WEEKLY)
+            AccountsSortMode.DEFAULT,
+            AccountsSortMode.CLAUDE_PRIORITY -> listOf(QuotaWindow.FIVE_HOUR, QuotaWindow.WEEKLY)
             AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC,
             AccountsSortMode.GEMINI_FIVE_HOUR_RESET_ASC -> listOf(QuotaWindow.FIVE_HOUR)
             AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC,
@@ -208,7 +215,7 @@ object AccountDisplaySorter {
                 .minWithOrNull(compareBy<ModelQuotaInfo> { it.remainingFraction }.thenBy { it.id })
             else -> slots.filter {
                 (it.resetTimeEpochSeconds ?: Long.MIN_VALUE) > nowEpochSeconds &&
-                    (sortMode != AccountsSortMode.DEFAULT ||
+                    ((sortMode != AccountsSortMode.DEFAULT && sortMode != AccountsSortMode.CLAUDE_PRIORITY) ||
                         (!it.isExhausted && it.remainingFraction.isFinite() && it.remainingFraction > 0.0 && it.remainingFraction <= 1.0))
             }.minWithOrNull(compareBy<ModelQuotaInfo> { it.resetTimeEpochSeconds }.thenBy { it.id })
         }

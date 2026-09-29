@@ -30,6 +30,7 @@ import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.ui.components.AccountCardActions
 import com.yuzhiqiang.antigravity.ui.components.AccountCardState
+import com.yuzhiqiang.antigravity.ui.components.ActiveRelayAccountUiModel
 import com.yuzhiqiang.antigravity.ui.presentation.AccountDisplaySorter
 import com.yuzhiqiang.antigravity.ui.theme.isDark
 import kotlinx.coroutines.Dispatchers
@@ -98,6 +99,7 @@ private enum class AccountsViewMode {
 
 enum class AccountsSortMode {
     DEFAULT,
+    CLAUDE_PRIORITY,
     GEMINI_FIVE_HOUR_QUOTA_DESC,
     GEMINI_WEEKLY_QUOTA_DESC,
     GEMINI_FIVE_HOUR_RESET_ASC,
@@ -106,9 +108,11 @@ enum class AccountsSortMode {
     EMAIL_ASC;
 
     val defaultDirection: AccountsSortDirection
-        get() = if (this == GEMINI_FIVE_HOUR_QUOTA_DESC || this == GEMINI_WEEKLY_QUOTA_DESC) {
-            AccountsSortDirection.DESC
-        } else AccountsSortDirection.ASC
+        get() = when (this) {
+            DEFAULT, CLAUDE_PRIORITY,
+            GEMINI_FIVE_HOUR_QUOTA_DESC, GEMINI_WEEKLY_QUOTA_DESC -> AccountsSortDirection.DESC
+            else -> AccountsSortDirection.ASC
+        }
 }
 
 enum class AccountsSortDirection {
@@ -174,6 +178,7 @@ fun AccountsScreen(
     val isAccountSwitching by accountViewModel.isAccountSwitching.collectAsState()
     val hostServingAccounts by accountViewModel.hostServingAccounts.collectAsState()
     val allServingAccountIds by accountViewModel.allServingAccountIds.collectAsState()
+    val activeRelayAssignments by accountViewModel.activeRelayAssignments.collectAsState()
     val sessionServingAccounts by accountViewModel.sessionServingAccounts.collectAsState()
     val activeServingAccountIds by activityViewModel.activeServingAccountIds.collectAsState()
     val activeAccountStartTimes by activityViewModel.activeAccountStartTimes.collectAsState()
@@ -235,13 +240,45 @@ fun AccountsScreen(
         }
     }
     val isFailoverRelayStrategy = isRelayEnabled && config.accountPoolRelayConfig.strategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY
-    val isCurrentlyRelaying = isFailoverRelayStrategy && servingAccountId != null && servingAccountId != dashboardHostAccount?.id
+
+    val activeRelayAccounts = remember(activeRelayAssignments, accounts, isFailoverRelayStrategy, servingAccountId, dashboardHostAccount) {
+        if (!isFailoverRelayStrategy) {
+            emptyList()
+        } else {
+            val list = activeRelayAssignments
+                .filter { it.servingAccountId != it.hostAccountId }
+                .groupBy { it.servingAccountId }
+                .mapNotNull { (servingId, assignments) ->
+                    val acc = accounts.firstOrNull { it.id == servingId } ?: return@mapNotNull null
+                    val families = assignments.map { it.family.lowercase() }.distinct()
+                    val hostIds = assignments.map { it.hostAccountId }.distinct()
+                    ActiveRelayAccountUiModel(
+                        account = acc,
+                        families = families,
+                        hostAccountIds = hostIds
+                    )
+                }
+            if (list.isEmpty() && servingAccountId != null && servingAccountId != dashboardHostAccount?.id) {
+                accounts.firstOrNull { it.id == servingAccountId }?.let {
+                    listOf(ActiveRelayAccountUiModel(account = it, families = listOf("gemini"), hostAccountIds = listOfNotNull(dashboardHostAccount?.id)))
+                } ?: emptyList()
+            } else {
+                list
+            }
+        }
+    }
+
+    val isCurrentlyRelaying = isFailoverRelayStrategy && activeRelayAccounts.isNotEmpty()
 
     val currentRelayAccount: AccountInfo? = topRelayAccounts.firstOrNull()
     val nextRelayAccount: AccountInfo? = topRelayAccounts.getOrNull(1)
 
-    val servingAccountIds = remember(isFailoverRelayStrategy, hostServingAccounts) {
-        if (isFailoverRelayStrategy) hostServingAccounts.values.toSet() else emptySet()
+    val servingAccountIds = remember(isFailoverRelayStrategy, hostServingAccounts, activeRelayAccounts, allServingAccountIds) {
+        if (isFailoverRelayStrategy) {
+            (hostServingAccounts.values + activeRelayAccounts.map { it.account.id } + allServingAccountIds).toSet()
+        } else {
+            emptySet()
+        }
     }
     val activeSessionIds by activityViewModel.activeSessionIds.collectAsState()
     val boundCounts = remember(sessionServingAccounts, activeSessionIds) {
@@ -503,6 +540,7 @@ fun AccountsScreen(
                             relayConfig = config.accountPoolRelayConfig,
                             hostAccount = dashboardHostAccount,
                             servingAccount = accounts.firstOrNull { it.id == servingAccountId },
+                            activeRelayAccounts = activeRelayAccounts,
                             standbyAccounts = topRelayAccounts,
                             isRelaying = isCurrentlyRelaying,
                             isPrivacyMode = isPrivacyMode,

@@ -33,6 +33,7 @@ internal fun AccountsSortMode.directionLabel(direction: AccountsSortDirection, s
 
 internal fun AccountsSortMode.fieldLabel(s: Strings): String = when (this) {
     AccountsSortMode.DEFAULT -> s.accountsSortByDefault
+    AccountsSortMode.CLAUDE_PRIORITY -> s.accountsSortByClaudePriority
     AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC -> s.accountsGeminiWindowField(weekly = false, isQuota = true)
     AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC -> s.accountsGeminiWindowField(weekly = true, isQuota = true)
     AccountsSortMode.GEMINI_FIVE_HOUR_RESET_ASC -> s.accountsGeminiWindowField(weekly = false, isQuota = false)

@@ -284,7 +284,7 @@ class AccountDisplayResetSorterTest {
     }
 
     @Test
-    fun allSevenModesHaveExactFieldOrderWithoutHiddenIdleRanks() {
+    fun allEightModesHaveExactFieldOrderWithoutHiddenIdleRanks() {
         val accounts = listOf(
             account("history").copy(claudeStatus = ClaudeStatus.UNTESTED),
             account("standby").copy(claudeStatus = ClaudeStatus.AVAILABLE),
@@ -299,6 +299,7 @@ class AccountDisplayResetSorterTest {
         )
         val expected = mapOf(
             AccountsSortMode.DEFAULT to listOf("standby", "pool", "normal", "history"),
+            AccountsSortMode.CLAUDE_PRIORITY to listOf("history", "normal", "pool", "standby"),
             AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC to listOf("history", "pool", "normal", "standby"),
             AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC to listOf("standby", "normal", "pool", "history"),
             AccountsSortMode.GEMINI_FIVE_HOUR_RESET_ASC to listOf("pool", "standby", "history", "normal"),
