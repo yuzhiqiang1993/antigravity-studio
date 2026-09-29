@@ -132,12 +132,18 @@ class AccountPoolManager(
 
     private val cooldownTracker = AccountCooldownTracker()
     private val quotaEvaluator = AccountQuotaEvaluator()
+    val telemetryTracker = AccountTelemetryTracker()
+    val circuitBreaker: AccountCircuitBreaker get() = cooldownTracker.circuitBreaker
 
     val failoverRelaySelector = FailoverRelayAccountSelector(
         onRelayEvent = { _relayEvents.tryEmit(it) }
     )
     val stickySessionSelector = StickySessionAccountSelector(parentSessionQuery = parentSessionQuery)
-    val roundRobinSelector = RoundRobinAccountSelector(stickySessionSelector, parentSessionQuery = parentSessionQuery)
+    val roundRobinSelector = RoundRobinAccountSelector(
+        stickySessionSelector = stickySessionSelector,
+        parentSessionQuery = parentSessionQuery,
+        telemetryTracker = telemetryTracker
+    )
     private var bindingStrategy = configRepository.currentConfig.accountPoolRelayConfig.strategy
 
     private val strategyEngine = AccountSelectionStrategyEngine(
@@ -730,6 +736,7 @@ class AccountPoolManager(
         cooldownTracker.clear()
         failoverRelaySelector.clear()
         stickySessionSelector.clear()
+        telemetryTracker.resetAll()
         AppLog.i(logTag) { "已重置代理层出口，恢复由主账号原生服务" }
     }
 

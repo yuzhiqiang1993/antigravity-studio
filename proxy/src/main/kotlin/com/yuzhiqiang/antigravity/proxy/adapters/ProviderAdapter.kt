@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.adapters
 
+import com.yuzhiqiang.antigravity.core.buffer.ByteArrayPool
 import com.yuzhiqiang.antigravity.domain.model.ParameterOverrides
 import com.yuzhiqiang.antigravity.domain.model.Provider
 import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
@@ -252,19 +253,20 @@ interface ProviderAdapter {
                 } else {
                     ByteArrayOutputStream()
                 }
-                val buffer = ByteArray(16 * 1024)
-                var totalBytes = 0L
-                while (true) {
-                    val read = channel.readAvailable(buffer)
-                    if (read < 0) break
-                    if (read == 0) continue
-                    totalBytes += read
-                    if (totalBytes > maxBytes) {
-                        return Result.failure(
-                            IllegalStateException("Response body exceeded 64 MiB limit")
-                        )
+                ByteArrayPool.useBuffer(16 * 1024) { buffer ->
+                    var totalBytes = 0L
+                    while (true) {
+                        val read = channel.readAvailable(buffer)
+                        if (read < 0) break
+                        if (read == 0) continue
+                        totalBytes += read
+                        if (totalBytes > maxBytes) {
+                            return Result.failure(
+                                IllegalStateException("Response body exceeded 64 MiB limit")
+                            )
+                        }
+                        output.write(buffer, 0, read)
                     }
-                    output.write(buffer, 0, read)
                 }
                 channel.closedCause?.let { cause -> return Result.failure(cause) }
                 Result.success(output.toByteArray())

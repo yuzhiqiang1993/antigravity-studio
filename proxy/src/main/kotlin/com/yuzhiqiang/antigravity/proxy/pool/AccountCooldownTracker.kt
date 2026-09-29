@@ -8,7 +8,9 @@ import java.util.concurrent.ConcurrentHashMap
  * 账号 429 冷却与耗尽状态追踪器。
  * 负责维护各账号按模型族划分的 429 冷却截止时间戳与耗尽版本，并在配额恢复且冷却期已满时执行状态清除。
  */
-class AccountCooldownTracker {
+class AccountCooldownTracker(
+    val circuitBreaker: AccountCircuitBreaker = AccountCircuitBreaker()
+) {
     private val logTag = "Proxy/AccountCooldown"
 
     // 记录遭遇 429 时的配额版本；key 格式为 "$accountId:$family" 或 "$accountId:default"
@@ -61,6 +63,13 @@ class AccountCooldownTracker {
     }
 
     fun isAccountRateLimited(accountId: String, family: String?, effectiveCooldownMs: Long): Boolean {
+        if (!circuitBreaker.canAcquireLease(accountId, family)) {
+            return true
+        }
+        if (family == null && circuitBreaker.isAnyOpen(accountId)) {
+            return true
+        }
+
         if (effectiveCooldownMs > 0L) {
             val now = System.currentTimeMillis()
             val targetFamily = family ?: "default"
@@ -92,6 +101,7 @@ class AccountCooldownTracker {
             rateLimitExpirations["$failedAccountId:$targetFamily"] = now + effectiveCooldownMs
         }
         exhaustedQuotaVersions["$failedAccountId:$targetFamily"] = fetchedAt
+        circuitBreaker.recordFailure(failedAccountId, targetFamily, 429)
     }
 
     fun cleanRecoveredExpirations(
@@ -133,6 +143,7 @@ class AccountCooldownTracker {
             }
             if (isHealthy && exhaustedQuotaVersions.remove(exhaustedKey, failedVersion)) {
                 rateLimitExpirations.remove(exhaustedKey)
+                circuitBreaker.recordSuccess(accountId, targetFamily)
                 AppLog.i(logTag) { "账号 $accountId 针对模型族 [$targetFamily] 配额已恢复健康且冷却期已满，自动解除耗尽标记" }
                 onRecovered?.invoke(accountId, targetFamily)
             }
@@ -142,5 +153,6 @@ class AccountCooldownTracker {
     fun clear() {
         exhaustedQuotaVersions.clear()
         rateLimitExpirations.clear()
+        circuitBreaker.resetAll()
     }
 }

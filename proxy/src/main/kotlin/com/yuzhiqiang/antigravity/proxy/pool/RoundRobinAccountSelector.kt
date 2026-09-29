@@ -6,19 +6,22 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis
 import com.yuzhiqiang.antigravity.logging.AppLog
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.roundToInt
 
 /**
  * 负载均衡策略选择器。
  *
  * 核心机制：
- * 1. 全池轮换分摊：在健康的宿主主号与已勾选备用号间平滑轮询；
+ * 1. 平滑加权轮询 (SWRR)：基于账号配额紧迫度与 EWMA 健康评分动态计算权重，在健康的宿主主号与备用号间平滑分摊；
  * 2. 子代理穿透：子代理透明跟随父会话最近分配到的账号，避免复杂任务跨账号上下文漂移；
- * 3. 429 故障转移：遇限流时快速切换至健康池内的下一个账号。
+ * 3. 429 与 5xx 故障转移：遇故障时快速切换至健康池内的下一个账号。
  */
 class RoundRobinAccountSelector(
     private val stickySessionSelector: StickySessionAccountSelector? = null,
-    private val parentSessionQuery: ParentSessionQuery = ParentSessionQuery { null }
+    private val parentSessionQuery: ParentSessionQuery = ParentSessionQuery { null },
+    private val telemetryTracker: AccountTelemetryTracker? = null
 ) : AccountSelector {
     override val strategy: AccountPoolRelayStrategy = AccountPoolRelayStrategy.ROUND_ROBIN
 
@@ -27,6 +30,41 @@ class RoundRobinAccountSelector(
     }
 
     internal val roundRobinCounter = AtomicInteger(0)
+    private val currentWeights = ConcurrentHashMap<String, Int>()
+    private val swrrLock = Any()
+
+    internal fun smoothWeightedRoundRobin(
+        candidates: List<AccountInfo>,
+        weights: Map<String, Int>
+    ): AccountInfo {
+        if (candidates.size == 1) return candidates[0]
+
+        synchronized(swrrLock) {
+            val totalWeight = candidates.sumOf { weights[it.id] ?: 1 }
+            var maxAccount: AccountInfo? = null
+            var maxCurrentWeight = Int.MIN_VALUE
+
+            for (candidate in candidates) {
+                val effectiveW = weights[candidate.id] ?: 1
+                val updatedCurrent = (currentWeights[candidate.id] ?: 0) + effectiveW
+                currentWeights[candidate.id] = updatedCurrent
+                if (updatedCurrent > maxCurrentWeight) {
+                    maxCurrentWeight = updatedCurrent
+                    maxAccount = candidate
+                }
+            }
+
+            val selected = maxAccount ?: candidates[0]
+            currentWeights[selected.id] = (currentWeights[selected.id] ?: 0) - totalWeight
+
+            if (currentWeights.size > candidates.size * 2 + 16) {
+                val candidateIds = candidates.map { it.id }.toSet()
+                currentWeights.keys.retainAll(candidateIds)
+            }
+
+            return selected
+        }
+    }
 
     override fun selectAccount(
         context: AccountSelectionContext,
@@ -68,15 +106,15 @@ class RoundRobinAccountSelector(
             val hasHighUrgency = topDiag.isWeeklyUrgent ||
                     (topDiag.isFiveHourUrgent && topDiag.fiveHourScore >= 20.0)
 
-            // 若首位账号处于临期紧急冲刺状态，自适应为其赋予更高轮询分摊权重，兼顾并发平摊与临期抢占
-            val dispatchPool = if (hasHighUrgency && sortedPool.size > 1) {
-                listOf(sortedPool[0], sortedPool[0]) + sortedPool.drop(1)
-            } else {
-                routingPool
+            val candidateWeights = routingPool.associate { account ->
+                val health = (telemetryTracker?.getHealthScore(account.id) ?: 1.0).coerceIn(0.01, 1.0)
+                val isTopUrgent = hasHighUrgency && account.id == sortedPool.first().id
+                val baseMultiplier = if (isTopUrgent) 2.0 else 1.0
+                account.id to (baseMultiplier * health * 10.0).roundToInt().coerceAtLeast(1)
             }
 
-            val idx = (roundRobinCounter.getAndIncrement() and Int.MAX_VALUE) % dispatchPool.size
-            val selected = dispatchPool[idx]
+            roundRobinCounter.incrementAndGet()
+            val selected = smoothWeightedRoundRobin(routingPool, candidateWeights)
             // 记录主会话本次分配到的账号，供后续子代理跟随
             if (!effectiveSessionId.isNullOrBlank() && !isSubagentSession && stickySessionSelector != null) {
                 stickySessionSelector.bindSession("$effectiveSessionId:${family ?: "default"}", selected.id)
@@ -114,13 +152,14 @@ class RoundRobinAccountSelector(
             val hasHighUrgency = topDiag.isWeeklyUrgent ||
                     (topDiag.isFiveHourUrgent && topDiag.fiveHourScore >= 20.0)
 
-            val dispatchPool = if (hasHighUrgency && sortedPool.size > 1) {
-                listOf(sortedPool[0], sortedPool[0]) + sortedPool.drop(1)
-            } else {
-                routingPool
+            val candidateWeights = routingPool.associate { account ->
+                val health = (telemetryTracker?.getHealthScore(account.id) ?: 1.0).coerceIn(0.01, 1.0)
+                val isTopUrgent = hasHighUrgency && account.id == sortedPool.first().id
+                val baseMultiplier = if (isTopUrgent) 2.0 else 1.0
+                account.id to (baseMultiplier * health * 10.0).roundToInt().coerceAtLeast(1)
             }
-            val idx = (roundRobinCounter.getAndIncrement() and Int.MAX_VALUE) % dispatchPool.size
-            dispatchPool[idx]
+            roundRobinCounter.incrementAndGet()
+            smoothWeightedRoundRobin(routingPool, candidateWeights)
         } else {
             AccountSelectionStrategyEngine.rankBackupCandidates(context, tracker, evaluator)
                 .firstOrNull { it.id != failedAccountId }

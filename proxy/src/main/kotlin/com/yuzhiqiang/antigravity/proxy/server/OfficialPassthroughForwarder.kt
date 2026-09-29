@@ -34,8 +34,14 @@ internal class OfficialPassthroughForwarder(
     private val messageFormatter: ProxyMessageFormatter = ProxyMessageFormatter.Default,
     private val externalFallbackEmailProvider: () -> String? = { null },
     private val modelRegistryPort: ModelRegistryPort,
-    private val gatewayClientProvider: (com.yuzhiqiang.antigravity.domain.model.account.AccountInfo?) -> HttpClient = { StudioHttpClientFactory.gatewayClient }
+    private val gatewayClientProvider: (com.yuzhiqiang.antigravity.domain.model.account.AccountInfo?) -> HttpClient = { StudioHttpClientFactory.gatewayClient },
+    circuitBreaker: com.yuzhiqiang.antigravity.proxy.pool.AccountCircuitBreaker? = null,
+    telemetryTracker: com.yuzhiqiang.antigravity.proxy.pool.AccountTelemetryTracker? = null
 ) {
+    private val circuitBreaker: com.yuzhiqiang.antigravity.proxy.pool.AccountCircuitBreaker =
+        circuitBreaker ?: accountPoolManager?.circuitBreaker ?: com.yuzhiqiang.antigravity.proxy.pool.AccountCircuitBreaker()
+    private val telemetryTracker: com.yuzhiqiang.antigravity.proxy.pool.AccountTelemetryTracker =
+        telemetryTracker ?: accountPoolManager?.telemetryTracker ?: com.yuzhiqiang.antigravity.proxy.pool.AccountTelemetryTracker()
     private val responseHandler = OfficialPassthroughResponseHandler(actualPortProvider)
 
     suspend fun forwardOfficial(
@@ -229,7 +235,6 @@ internal class OfficialPassthroughForwarder(
         }
         val officialUrl = officialUrlResult.getOrThrow()
         val maxRetries = 6
-        val account429Counts = mutableMapOf<String, Int>()
         var lastInPlaceBackoffMs = 0L
         val baseDelayMs = 500L
         var attempt = 0
@@ -272,8 +277,13 @@ internal class OfficialPassthroughForwarder(
                         // 1. 首包前遭遇 429 ResourceExhausted / Rate Limit
                         if (lastStatus == 429) {
                             val failedId = currentAccount?.id ?: hostAccount?.id
-                            val attemptCount = (account429Counts[failedId] ?: 0) + 1
-                            account429Counts[failedId ?: ""] = attemptCount
+                            if (failedId != null) {
+                                circuitBreaker.recordFailure(failedId, family, 429)
+                                telemetryTracker.recordObservation(failedId, timing.elapsedMs(), false)
+                            }
+                            val breakerState = if (failedId != null) circuitBreaker.getBreakerState(failedId, family) else null
+                            val consecutiveFailures = breakerState?.consecutiveFailures ?: 1
+                            val isBreakerOpen = breakerState?.state == com.yuzhiqiang.antigravity.proxy.pool.AccountCircuitBreaker.State.OPEN
 
                             val hasHealthyBackup = if (accountPoolManager?.isRelayEnabled == true && failedId != null) {
                                 accountPoolManager.getRankedBackupCandidates(hostAccount?.id, resolvedModelId)
@@ -295,28 +305,28 @@ internal class OfficialPassthroughForwarder(
                             )
                             val totalSameAccountAttempts = effectiveMaxInPlaceRetries + 1
 
-                            // 1.1 偶发瞬时速率/并发抖动：按自适应次数与缩短梯度原地退避并使用同账号重试
-                            if (attemptCount <= effectiveMaxInPlaceRetries) {
+                            // 1.1 偶发瞬时速率/并发抖动：断路器未熔断且在原地重试限额内
+                            if (!isBreakerOpen && consecutiveFailures <= effectiveMaxInPlaceRetries) {
                                 val inPlaceBackoff = calculateInPlace429BackoffMs(
-                                    attemptCount = attemptCount,
+                                    attemptCount = consecutiveFailures,
                                     hasHealthyBackup = hasHealthyBackup
                                 )
                                 lastInPlaceBackoffMs = inPlaceBackoff
                                 AppLog.w("Proxy/Forwarder") {
-                                    "⚠️ 账号 $respondingAccountEmail 遭遇 429 速率限制（同账号第 $attemptCount/$totalSameAccountAttempts 次），原地退避 ${inPlaceBackoff}ms 后使用同一账号重试..."
+                                    "⚠️ 账号 $respondingAccountEmail 遭遇 429 速率限制（同账号第 $consecutiveFailures/$totalSameAccountAttempts 次），原地退避 ${inPlaceBackoff}ms 后使用同一账号重试..."
                                 }
                                 return@execute OfficialResponseHandlingResult(
                                     status = 429,
                                     retryNeeded = true,
-                                    errorMessage = "账号 $respondingAccountEmail 遇到瞬时速率限制，正在退避重试 ($attemptCount/$totalSameAccountAttempts)...",
+                                    errorMessage = "账号 $respondingAccountEmail 遇到瞬时速率限制，正在退避重试 ($consecutiveFailures/$totalSameAccountAttempts)...",
                                     errorSource = StreamErrorSource.UPSTREAM_RESPONSE
                                 )
                             }
 
-                            // 1.2 达到同账号重试上限或满足快速切号条件：触发智能切号接力
+                            // 1.2 达到同账号重试上限或断路器已熔断：触发智能切号接力
                             if (accountPoolManager?.isRelayEnabled == true) {
                                 AppLog.w("Proxy/Forwarder") {
-                                    "⚠️ 账号 $respondingAccountEmail 遭遇 429（已尝试 $attemptCount 次），触发智能切号接力..."
+                                    "⚠️ 账号 $respondingAccountEmail 遭遇 429 (连续失败 $consecutiveFailures 次, 断路器=${breakerState?.state})，触发智能切号接力..."
                                 }
                                 val nextAccount = if (failedId != null) {
                                     accountPoolManager.handle429AndSelectNext(
@@ -355,6 +365,47 @@ internal class OfficialPassthroughForwarder(
                                         status = 429,
                                         retryNeeded = false,
                                         errorMessage = exhaustedMsg,
+                                        errorSource = StreamErrorSource.UPSTREAM_RESPONSE
+                                    )
+                                }
+                            }
+                        }
+
+                        // 1.3 首包前遭遇 5xx Upstream Server Error (500..599)
+                        if (lastStatus in 500..599) {
+                            val failedId = currentAccount?.id ?: hostAccount?.id
+                            if (failedId != null) {
+                                circuitBreaker.recordFailure(failedId, family, lastStatus)
+                                telemetryTracker.recordObservation(failedId, timing.elapsedMs(), false)
+                            }
+                            if (accountPoolManager?.isRelayEnabled == true && failedId != null) {
+                                AppLog.w("Proxy/Forwarder") {
+                                    "⚠️ 账号 $respondingAccountEmail 遭遇上游服务错误 HTTP $lastStatus，触发智能切号故障转移..."
+                                }
+                                val nextAccount = accountPoolManager.handle429AndSelectNext(
+                                    failedAccountId = failedId,
+                                    hostAccountId = hostAccount?.id,
+                                    reason = RelayReason.Custom("上游服务错误 HTTP $lastStatus"),
+                                    modelId = resolvedModelId,
+                                    sessionId = sessionId
+                                )
+                                if (nextAccount != null) {
+                                    currentAccount = nextAccount
+                                    isRelayed = true
+                                    lastInPlaceBackoffMs = 0L
+                                    if (logId != null) {
+                                        ActivityRecorder.updateRoutedAccount(
+                                            logId,
+                                            nextAccount.id,
+                                            nextAccount.email,
+                                            isRelayed = (activeStrategy == null || activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY),
+                                            routingStrategy = activeStrategy
+                                        )
+                                    }
+                                    return@execute OfficialResponseHandlingResult(
+                                        status = lastStatus,
+                                        retryNeeded = true,
+                                        errorMessage = messageFormatter.accountsRelayNotice(respondingAccountEmail, nextAccount.email, "上游服务异常(HTTP $lastStatus)"),
                                         errorSource = StreamErrorSource.UPSTREAM_RESPONSE
                                     )
                                 }
@@ -479,9 +530,19 @@ internal class OfficialPassthroughForwarder(
                     if (result.errorSource != null) lastErrorSource = result.errorSource
 
                     if (responseStarted) {
+                        val respondingId = currentAccount?.id ?: hostAccount?.id ?: effectiveAccountId
+                        if (respondingId != null && lastStatus in 200..299) {
+                            circuitBreaker.recordSuccess(respondingId, family)
+                            telemetryTracker.recordObservation(respondingId, timing.elapsedMs(), true)
+                        }
                         return
                     }
                     if (!retryNeeded) {
+                        val respondingId = currentAccount?.id ?: hostAccount?.id ?: effectiveAccountId
+                        if (respondingId != null && lastStatus in 200..299) {
+                            circuitBreaker.recordSuccess(respondingId, family)
+                            telemetryTracker.recordObservation(respondingId, timing.elapsedMs(), true)
+                        }
                         break
                     }
                 } catch (error: Exception) {
@@ -489,6 +550,38 @@ internal class OfficialPassthroughForwarder(
                     if (error is kotlinx.coroutines.CancellationException) throw error
                     lastErrorMessage = error.message ?: "Official Cloud Code passthrough failed"
                     lastErrorSource = StreamErrorSource.UPSTREAM_TRANSPORT
+                    val failedId = currentAccount?.id ?: hostAccount?.id
+                    if (failedId != null) {
+                        circuitBreaker.recordFailure(failedId, family, 502)
+                        telemetryTracker.recordObservation(failedId, timing.elapsedMs(), false)
+                    }
+
+                    // 遇到上游异常立即故障转移至健康备用账号，避免在同一故障账号上盲目耗时等待
+                    if (accountPoolManager?.isRelayEnabled == true && failedId != null && attempt <= maxRetries) {
+                        val nextAccount = accountPoolManager.handle429AndSelectNext(
+                            failedAccountId = failedId,
+                            hostAccountId = hostAccount?.id,
+                            reason = RelayReason.Custom(lastErrorMessage ?: "上游连接异常"),
+                            modelId = resolvedModelId,
+                            sessionId = sessionId
+                        )
+                        if (nextAccount != null) {
+                            currentAccount = nextAccount
+                            isRelayed = true
+                            lastInPlaceBackoffMs = 0L
+                            if (logId != null) {
+                                ActivityRecorder.updateRoutedAccount(
+                                    logId,
+                                    nextAccount.id,
+                                    nextAccount.email,
+                                    isRelayed = (activeStrategy == null || activeStrategy == com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY),
+                                    routingStrategy = activeStrategy
+                                )
+                            }
+                            continue
+                        }
+                    }
+
                     if (attempt <= maxRetries) {
                         val backoffMs = com.yuzhiqiang.antigravity.core.concurrency.calculateExponentialBackoff(attempt, baseDelayMs)
                         delay(backoffMs)

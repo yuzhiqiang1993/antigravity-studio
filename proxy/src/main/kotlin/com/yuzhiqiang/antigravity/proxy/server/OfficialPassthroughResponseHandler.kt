@@ -6,6 +6,8 @@ import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityStatisticsWorker
 import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
 import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
+import com.yuzhiqiang.antigravity.core.buffer.ByteArrayPool
+import com.yuzhiqiang.antigravity.core.buffer.PooledChunk
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralUsage
 import com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource
@@ -18,9 +20,11 @@ import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondBytesWriter
 import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.copyTo
 import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
@@ -182,17 +186,24 @@ internal class OfficialPassthroughResponseHandler(
         isRelayed: Boolean = false
     ): OfficialResponseHandlingResult {
         val source: ByteReadChannel = response.body()
-        val firstBuffer = ByteArray(8192)
+        val firstBuffer = ByteArrayPool.acquire(8192)
+        var firstBufferReleased = false
         var firstRead = -1
         var firstReadError: Throwable? = null
         try {
             firstRead = source.readAvailable(firstBuffer)
         } catch (error: Throwable) {
-            if (error is kotlinx.coroutines.CancellationException) throw error
+            if (error is kotlinx.coroutines.CancellationException) {
+                ByteArrayPool.release(firstBuffer)
+                firstBufferReleased = true
+                throw error
+            }
             firstReadError = error
         }
 
         if (firstReadError != null || firstRead <= 0) {
+            ByteArrayPool.release(firstBuffer)
+            firstBufferReleased = true
             return OfficialResponseHandlingResult(
                 status = 502,
                 retryNeeded = true,
@@ -274,104 +285,163 @@ internal class OfficialPassthroughResponseHandler(
             call.response.headers.append("X-Accel-Buffering", "no")
             OfficialPassthroughHttpSupport.copyForwardResponseHeaders(call, response)
             call.respondBytesWriter(contentType = responseContentType, status = response.status) {
-                val observationChannel = Channel<Triple<ByteArray, Long, Long>>(128)
-                var deliveryId = 0L
-                observationJob = ActivityStatisticsWorker.observationScope.launch {
-                    val observer = OfficialSseByteObserver(onRawEvent = { debugStreamBody?.append(it) })
+                if (logId == null && !isDebug) {
                     try {
-                        for ((chunkBytes, atMs, id) in observationChannel) {
-                            observer.accept(chunkBytes, atMs, id, ::recordObservation)
+                        writeFully(firstBuffer, 0, firstRead)
+                        flush()
+                        ByteArrayPool.release(firstBuffer)
+                        firstBufferReleased = true
+
+                        source.copyTo(this)
+                    } catch (streamError: Throwable) {
+                        if (streamError is kotlinx.coroutines.CancellationException) throw streamError
+                        streamErrorCaught = streamError
+                        val cloudCode = path.contains("/v1internal")
+                        val encoder = ResponseEncoder.newStreamEncoder(cloudCode, modelId)
+                        val errFrames = encoder.encode(
+                            NeutralStreamChunk.Error(
+                                streamError.message ?: "Official stream connection interrupted",
+                                502
+                            )
+                        )
+                        errFrames.forEach { frame ->
+                            writeFully(frame.toByteArray(Charsets.UTF_8))
+                            flush()
+                        }
+                    } finally {
+                        responseDurationMs = timing.elapsedMs()
+                    }
+                } else {
+                    val observationChannel = Channel<PooledChunk>(128, onUndeliveredElement = { it.close() })
+                    var deliveryId = 0L
+                    observationJob = ActivityStatisticsWorker.observationScope.launch {
+                        val observer = OfficialSseByteObserver(onRawEvent = { debugStreamBody?.append(it) })
+                        try {
+                            for (chunk in observationChannel) {
+                                try {
+                                    observer.accept(chunk, ::recordObservation)
+                                    publishFirstToken()
+                                } finally {
+                                    chunk.close()
+                                }
+                            }
+                            // 有缺口的未完成帧不能与 EOF 拼接，更不能成为“首字”。
+                            if (!observationLost.get()) observer.finish(::recordObservation)
                             publishFirstToken()
-                        }
-                        // 有缺口的未完成帧不能与 EOF 拼接，更不能成为“首字”。
-                        if (!observationLost.get()) observer.finish(::recordObservation)
-                        publishFirstToken()
-                    } catch (t: Throwable) {
-                        if (t is kotlinx.coroutines.CancellationException) throw t
-                        observationLost.set(true)
-                        observationChannel.cancel()
-                        AppLog.w("Proxy/Passthrough", throwable = t) { "流式旁路观测解析异常" }
-                    }
-                    val (finalStatus, failure, completedDurationMs) = responseCompleted.await()
-                    if (logId != null) {
-                        val streamTiming = timingTracker.deliveredSnapshot()
-                        val reason = when {
-                            observationLost.get() -> SpeedUnmeasurableReason.OBSERVATION_LOST
-                            hasUnsupportedContent -> SpeedUnmeasurableReason.UNSUPPORTED_CONTENT
-                            totalContentText.exceededLimit -> SpeedUnmeasurableReason.CONTENT_LIMIT_EXCEEDED
-                            !totalContentText.isNotEmpty() -> SpeedUnmeasurableReason.INSUFFICIENT_TOKENS
-                            else -> SpeedUnmeasurableReason.STATISTICS_PENDING
-                        }
-                        // 用量先完整落入内存日志供 UI 实时展示；分词队列过载只影响性能指标，不丢弃用量。
-                        // 若处于 STATISTICS_PENDING 状态，不在此处刷盘，而是交由 completePerformanceAsync 统一单次落盘，彻底消除写放大。
-                        ActivityRecorder.finishActivity(
-                            id = logId, statusCode = finalStatus, durationMs = completedDurationMs,
-                            errorMessage = failure?.message,
-                            errorSource = failure?.let {
-                                if (streamErrorCaught != null) StreamErrorSource.UPSTREAM_TRANSPORT.name
-                                else StreamErrorSource.STUDIO_PROXY.name
-                            },
-                            firstTokenMs = streamTiming.firstTokenMs, lastTokenMs = streamTiming.lastTokenMs,
-                            maxChunkGapMs = streamTiming.maxChunkGapMs,
-                            stallCount = streamTiming.stallCount, stallDurationMs = streamTiming.stallDurationMs,
-                            meaningfulChunkCount = streamTiming.meaningfulEventCount,
-                            speedUnmeasurableReason = reason, isStreaming = true,
-                            usage = latestUsage, responseModelId = latestResponseModelId,
-                            retryCount = attempt - 1, sessionId = sessionId, hostAccountEmail = hostAccountEmail,
-                            routedAccountId = routedAccountId, routedAccountEmail = routedAccountEmail,
-                            isRelayed = isRelayed, responseHeaders = responseHeaders,
-                            responseBody = debugStreamBody?.toString(),
-                            persistToDatabase = (reason != SpeedUnmeasurableReason.STATISTICS_PENDING)
-                        )
-                        if (reason == SpeedUnmeasurableReason.STATISTICS_PENDING) {
-                            ActivityRecorder.completePerformanceAsync(logId, totalContentText, firstChunkText, streamTiming.meaningfulEventCount)
-                        }
-                    }
-                }
-
-                try {
-                    // 1. 首包先写出并 flush，不等待统计解析。
-                    writeFully(firstBuffer, 0, firstRead)
-                    flush()
-                    val firstDeliveredAt = timing.nowMs()
-                    if (observationChannel.trySend(Triple(firstBuffer.copyOf(firstRead), firstDeliveredAt, deliveryId++)).isFailure)
-                        observationLost.set(true)
-
-                    val buffer = ByteArray(8192)
-                    while (!source.isClosedForRead) {
-                        val read = source.readAvailable(buffer)
-                        if (read <= 0) {
-                            if (read < 0) break
-                            continue
-                        }
-                        // 2. 先发后审：立即写出给客户端，消除主传输管道上的 JSON 阻塞
-                        writeFully(buffer, 0, read)
-                        flush()
-                        val deliveredAt = timing.nowMs()
-                        // 3. 异步旁路投递给后台协程，非阻塞解析 Usage 与 TTFT
-                        // 第一次丢帧后停止投递，后台只解析连续前缀，不再复制或逐帧写警告。
-                        if (!observationLost.get() &&
-                            observationChannel.trySend(Triple(buffer.copyOf(read), deliveredAt, deliveryId++)).isFailure)
+                        } catch (t: Throwable) {
                             observationLost.set(true)
+                            observationChannel.cancel()
+                            if (t is kotlinx.coroutines.CancellationException && !isActive) throw t
+                            AppLog.w("Proxy/Passthrough", throwable = t) { "流式旁路观测解析异常" }
+                        }
+                        val (finalStatus, failure, completedDurationMs) = responseCompleted.await()
+                        if (logId != null) {
+                            val streamTiming = timingTracker.deliveredSnapshot()
+                            val reason = when {
+                                observationLost.get() -> SpeedUnmeasurableReason.OBSERVATION_LOST
+                                hasUnsupportedContent -> SpeedUnmeasurableReason.UNSUPPORTED_CONTENT
+                                totalContentText.exceededLimit -> SpeedUnmeasurableReason.CONTENT_LIMIT_EXCEEDED
+                                !totalContentText.isNotEmpty() -> SpeedUnmeasurableReason.INSUFFICIENT_TOKENS
+                                else -> SpeedUnmeasurableReason.STATISTICS_PENDING
+                            }
+                            // 用量先完整落入内存日志供 UI 实时展示；分词队列过载只影响性能指标，不丢弃用量。
+                            // 若处于 STATISTICS_PENDING 状态，不在此处刷盘，而是交由 completePerformanceAsync 统一单次落盘，彻底消除写放大。
+                            ActivityRecorder.finishActivity(
+                                id = logId, statusCode = finalStatus, durationMs = completedDurationMs,
+                                errorMessage = failure?.message,
+                                errorSource = failure?.let {
+                                    if (streamErrorCaught != null) StreamErrorSource.UPSTREAM_TRANSPORT.name
+                                    else StreamErrorSource.STUDIO_PROXY.name
+                                },
+                                firstTokenMs = streamTiming.firstTokenMs, lastTokenMs = streamTiming.lastTokenMs,
+                                maxChunkGapMs = streamTiming.maxChunkGapMs,
+                                stallCount = streamTiming.stallCount, stallDurationMs = streamTiming.stallDurationMs,
+                                meaningfulChunkCount = streamTiming.meaningfulEventCount,
+                                speedUnmeasurableReason = reason, isStreaming = true,
+                                usage = latestUsage, responseModelId = latestResponseModelId,
+                                retryCount = attempt - 1, sessionId = sessionId, hostAccountEmail = hostAccountEmail,
+                                routedAccountId = routedAccountId, routedAccountEmail = routedAccountEmail,
+                                isRelayed = isRelayed, responseHeaders = responseHeaders,
+                                responseBody = debugStreamBody?.toString(),
+                                persistToDatabase = (reason != SpeedUnmeasurableReason.STATISTICS_PENDING)
+                            )
+                            if (reason == SpeedUnmeasurableReason.STATISTICS_PENDING) {
+                                ActivityRecorder.completePerformanceAsync(logId, totalContentText, firstChunkText, streamTiming.meaningfulEventCount)
+                            }
+                        }
                     }
-                } catch (streamError: Throwable) {
-                    if (streamError is kotlinx.coroutines.CancellationException) throw streamError
-                    streamErrorCaught = streamError
-                    val cloudCode = path.contains("/v1internal")
-                    val encoder = ResponseEncoder.newStreamEncoder(cloudCode, modelId)
-                    val errFrames = encoder.encode(
-                        NeutralStreamChunk.Error(
-                            streamError.message ?: "Official stream connection interrupted",
-                            502
-                        )
-                    )
-                    errFrames.forEach { frame ->
-                        writeFully(frame.toByteArray(Charsets.UTF_8))
+                    observationJob?.invokeOnCompletion { cause ->
+                        if (cause != null) {
+                            observationLost.set(true)
+                            observationChannel.cancel()
+                        }
+                    }
+
+                    try {
+                        // 1. 首包先写出并 flush，不等待统计解析。
+                        writeFully(firstBuffer, 0, firstRead)
                         flush()
+                        val firstDeliveredAt = timing.nowMs()
+                        val obsFirstBuffer = ByteArrayPool.acquire(firstRead)
+                        System.arraycopy(firstBuffer, 0, obsFirstBuffer, 0, firstRead)
+                        val firstChunk = PooledChunk(obsFirstBuffer, firstRead, firstDeliveredAt, deliveryId++)
+                        if (observationChannel.trySend(firstChunk).isFailure) {
+                            firstChunk.close()
+                            observationLost.set(true)
+                        }
+                        ByteArrayPool.release(firstBuffer)
+                        firstBufferReleased = true
+
+                        val buffer = ByteArrayPool.acquire(8192)
+                        try {
+                            while (!source.isClosedForRead) {
+                                val read = source.readAvailable(buffer)
+                                if (read <= 0) {
+                                    if (read < 0) break
+                                    continue
+                                }
+                                // 2. 先发后审：立即写出给客户端，消除主传输管道上的 JSON 阻塞
+                                writeFully(buffer, 0, read)
+                                flush()
+                                val deliveredAt = timing.nowMs()
+                                // 3. 异步旁路投递给后台协程，非阻塞解析 Usage 与 TTFT
+                                // 第一次丢帧后停止投递，后台只解析连续前缀，不再复制或逐帧写警告。
+                                if (!observationLost.get()) {
+                                    val obsBuffer = ByteArrayPool.acquire(read)
+                                    System.arraycopy(buffer, 0, obsBuffer, 0, read)
+                                    val chunk = PooledChunk(obsBuffer, read, deliveredAt, deliveryId++)
+                                    if (observationChannel.trySend(chunk).isFailure) {
+                                        chunk.close()
+                                        observationLost.set(true)
+                                    }
+                                }
+                            }
+                        } finally {
+                            ByteArrayPool.release(buffer)
+                        }
+                    } catch (streamError: Throwable) {
+                        streamErrorCaught = streamError
+                        if (streamError is kotlinx.coroutines.CancellationException) throw streamError
+                        val cloudCode = path.contains("/v1internal")
+                        val encoder = ResponseEncoder.newStreamEncoder(cloudCode, modelId)
+                        val errFrames = encoder.encode(
+                            NeutralStreamChunk.Error(
+                                streamError.message ?: "Official stream connection interrupted",
+                                502
+                            )
+                        )
+                        errFrames.forEach { frame ->
+                            writeFully(frame.toByteArray(Charsets.UTF_8))
+                            flush()
+                        }
+                    } finally {
+                        responseDurationMs = timing.elapsedMs()
+                        if (streamErrorCaught != null || observationLost.get() || observationJob?.isActive != true) {
+                            observationChannel.cancel()
+                        } else {
+                            observationChannel.close()
+                        }
                     }
-                } finally {
-                    responseDurationMs = timing.elapsedMs()
-                    observationChannel.close()
                 }
             }
             val isCancelled = isClientCancellationException(streamErrorCaught)
@@ -380,6 +450,11 @@ internal class OfficialPassthroughResponseHandler(
             val isCancelled = isClientCancellationException(error) || isClientCancellationException(streamErrorCaught)
             finishStatistics(if (isCancelled) 499 else 502, streamErrorCaught ?: error)
             if (error is kotlinx.coroutines.CancellationException) throw error
+        } finally {
+            if (!firstBufferReleased) {
+                ByteArrayPool.release(firstBuffer)
+                firstBufferReleased = true
+            }
         }
 
         return OfficialResponseHandlingResult(

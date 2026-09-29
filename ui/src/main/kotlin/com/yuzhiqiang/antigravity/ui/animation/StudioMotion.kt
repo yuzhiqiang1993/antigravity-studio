@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -14,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -303,7 +305,9 @@ fun <T> StudioCrossfade(
 
 /**
  * 统一环形物理弹簧进度圈组件 (Studio Circular Quota Ring Gauge)：
- * 采用智能记忆进度动画，首次进入稳定呈现，数据变化时平滑舒展
+ * 采用智能记忆进度动画，首次进入稳定呈现，数据变化时平滑舒展；
+ * 采用 drawWithCache 缓存 Stroke、Offset、Size，将动画进度读取完全延后至 Draw 阶段，
+ * 消除动画插值过程中的频繁 Recomposition 与每帧堆对象分配。
  */
 @Composable
 fun StudioCircularGauge(
@@ -315,35 +319,44 @@ fun StudioCircularGauge(
     strokeWidth: Dp = 3.dp
 ) {
     val targetPct = percentage.coerceIn(0, 100)
-    val animatedProgress by rememberAnimatedQuotaProgress(targetPercentage = targetPct)
+    val animatedProgressState = rememberAnimatedQuotaProgress(targetPercentage = targetPct)
 
-    Canvas(modifier = modifier.size(size)) {
-        val stroke = Stroke(width = strokeWidth.toPx(), cap = StrokeCap.Round)
-        val arcSize = size.toPx() - strokeWidth.toPx()
-        val topLeft = Offset(strokeWidth.toPx() / 2f, strokeWidth.toPx() / 2f)
+    Spacer(
+        modifier = modifier
+            .size(size)
+            .drawWithCache {
+                val strokeWidthPx = strokeWidth.toPx()
+                val stroke = Stroke(width = strokeWidthPx, cap = StrokeCap.Round)
+                val arcSize = this.size.minDimension - strokeWidthPx
+                val topLeft = Offset(strokeWidthPx / 2f, strokeWidthPx / 2f)
+                val arcBoundsSize = Size(arcSize, arcSize)
 
-        // 1. 底槽圆环
-        drawArc(
-            color = trackColor,
-            startAngle = 0f,
-            sweepAngle = 360f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = Size(arcSize, arcSize),
-            style = stroke
-        )
+                onDrawBehind {
+                    // 1. 底槽圆环
+                    drawArc(
+                        color = trackColor,
+                        startAngle = 0f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcBoundsSize,
+                        style = stroke
+                    )
 
-        // 2. 动态进度圆环 (正上方 -90 度顺时针弹性展开)
-        if (animatedProgress > 0f) {
-            drawArc(
-                color = barColor,
-                startAngle = -90f,
-                sweepAngle = 360f * animatedProgress,
-                useCenter = false,
-                topLeft = topLeft,
-                size = Size(arcSize, arcSize),
-                style = stroke
-            )
-        }
-    }
+                    // 2. 动态进度圆环 (正上方 -90 度顺时针弹性展开)
+                    val progress = animatedProgressState.value
+                    if (progress > 0f) {
+                        drawArc(
+                            color = barColor,
+                            startAngle = -90f,
+                            sweepAngle = 360f * progress,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcBoundsSize,
+                            style = stroke
+                        )
+                    }
+                }
+            }
+    )
 }

@@ -238,4 +238,47 @@ class RoundRobinAccountSelectorTest {
         assertEquals(2, urgentCount, "急迫临期冲刺账号应获得倾斜的轮询权重以优先抢救临期配额")
         assertEquals(1, normalCount, "普通正常账号依然参与并发分摊，保持负载均衡稳定性")
     }
+
+    @Test
+    fun testAdaptiveRoundRobinIncorporatesTelemetryHealthScore() {
+        val accHealthy = createAccount("acc_healthy", "healthy@example.com")
+        val accDegraded = createAccount("acc_degraded", "degraded@example.com")
+        val allAccounts = listOf(accHealthy, accDegraded)
+
+        val quotas = mapOf(
+            accHealthy.id to createSnapshot(accHealthy, 100),
+            accDegraded.id to createSnapshot(accDegraded, 100)
+        )
+
+        val telemetryTracker = AccountTelemetryTracker()
+        // accHealthy 保持极佳健康度
+        telemetryTracker.recordObservation(accHealthy.id, latencyMs = 300L, isSuccess = true)
+        // accDegraded 遭遇高延迟与连续失败
+        repeat(10) {
+            telemetryTracker.recordObservation(accDegraded.id, latencyMs = 3000L, isSuccess = false)
+        }
+
+        val selector = RoundRobinAccountSelector(telemetryTracker = telemetryTracker)
+        val tracker = AccountCooldownTracker()
+        val evaluator = AccountQuotaEvaluator()
+
+        val context = AccountSelectionContext(
+            allAccounts = allAccounts,
+            effectiveHost = accHealthy,
+            config = AccountPoolRelayConfig(enabled = true, strategy = AccountPoolRelayStrategy.ROUND_ROBIN),
+            quotas = quotas,
+            effectiveCooldownMs = 60_000L,
+            modelId = "gemini-2.5-pro",
+            sessionId = null
+        )
+
+        val picks = (1..11).map {
+            selector.selectAccount(context, tracker, evaluator)!!.id
+        }
+        val healthyCount = picks.count { it == accHealthy.id }
+        val degradedCount = picks.count { it == accDegraded.id }
+
+        assertTrue(healthyCount >= 9, "健康优质账号应获得绝大多数分摊流量 (实际: $healthyCount/11)")
+        assertTrue(degradedCount <= 2, "高延迟劣化账号应被 SWRR 自适应降权 (实际: $degradedCount/11)")
+    }
 }
