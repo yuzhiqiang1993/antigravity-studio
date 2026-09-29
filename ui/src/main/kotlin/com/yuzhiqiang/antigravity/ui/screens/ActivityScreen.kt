@@ -84,11 +84,24 @@ fun ActivityScreen(
         s = s
     )
 
+    // 切换到日志模块时立即滚动到最顶部
+    LaunchedEffect(Unit) {
+        if (currentPage == 1 && displayedLogs.isNotEmpty()) {
+            listState.scrollToItem(0)
+        }
+    }
+
+    // 实时日志到达、自动滚动开关开启、或切回第一页时，及时瞬时滚动到最顶部
     LaunchedEffect(displayedLogs.firstOrNull()?.id, autoScroll, currentPage) {
         if (autoScroll && currentPage == 1 && displayedLogs.isNotEmpty()) {
-            if (listState.firstVisibleItemIndex <= 1) {
-                listState.scrollToItem(0)
-            }
+            listState.scrollToItem(0)
+        }
+    }
+
+    // 分页切换或每页条数变动时，滚动到当前页最顶部
+    LaunchedEffect(currentPage, pageSize) {
+        if (displayedLogs.isNotEmpty()) {
+            listState.scrollToItem(0)
         }
     }
     val statistics = rememberActivityStatistics(displayedLogs)
