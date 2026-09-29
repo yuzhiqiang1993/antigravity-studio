@@ -30,6 +30,9 @@ import androidx.compose.material.icons.outlined.Check
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis
 import com.yuzhiqiang.antigravity.domain.model.quota.FamilyCapacityReport
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaCapacityBenchmark
+import com.yuzhiqiang.antigravity.i18n.AppLanguage
+import com.yuzhiqiang.antigravity.ui.i18n.LocalAppLanguage
+import com.yuzhiqiang.antigravity.ui.screens.usage.UsageNumberFormatter
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Dns
@@ -569,25 +572,39 @@ internal fun QuotaCapacityBadge(
     isDark: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val language = LocalAppLanguage.current
+    val isZh = language == AppLanguage.ZH_CN
+    val s = strings()
     val badgeStyle = StudioBadgeColors.debugCapacityBadge(isDark = isDark)
-    val tooltipText = remember(report) {
+
+    fun fmtTokens(tokens: Long): String = UsageNumberFormatter.formatTokens(tokens, language)
+    fun fmtCost(costUsd: Double): String = FamilyCapacityReport.formatCostCompact(costUsd)
+
+    val targetBucket = report.fiveHourEstimate ?: report.weeklyEstimate
+    val compactText = if (targetBucket != null) {
+        "~" + fmtTokens(targetBucket.remainingTokens) + " | ~" + fmtCost(targetBucket.remainingCostUsd)
+    } else ""
+
+    val tooltipText = remember(report, language) {
         buildString {
-            append("【" + report.displayName + " 额度与价值诊断 (Debug)】\n")
+            val familyTitle = s.accountsModelFamily(if (report.family == "claude") "Claude" else "Gemini")
+            append("【" + familyTitle + " 额度与价值诊断 (Debug)】\n")
             append("• 账号等级: " + report.tier.name + " (基准倍率: " + QuotaCapacityBenchmark.tierMultiplier(report.tier) + "x)\n")
             append("• 参考基准模型: " + report.benchmarkModelName + "\n")
-            append("• 官方牌价 (8:2 I/O): $" + report.blendedPricePerMillionUsd + " / 1M Tokens\n")
+            val perMillionUnit = if (isZh) "100 万 Tokens" else "1M Tokens"
+            append("• 官方牌价 (8:2 I/O): $" + report.blendedPricePerMillionUsd + " / " + perMillionUnit + "\n")
             append("────────────────────────────\n")
             val fiveHour = report.fiveHourEstimate
             if (fiveHour != null) {
                 append("• 5小时额度:\n")
-                append("  - 满桶总容量: ~" + FamilyCapacityReport.formatTokensCompact(fiveHour.totalTokens) + " Tokens (价值 ~" + FamilyCapacityReport.formatCostCompact(fiveHour.totalCostUsd) + ")\n")
-                append("  - 当前剩余量: ~" + FamilyCapacityReport.formatTokensCompact(fiveHour.remainingTokens) + " Tokens (价值 ~" + FamilyCapacityReport.formatCostCompact(fiveHour.remainingCostUsd) + ", 余量 " + fiveHour.percentage + "%)\n")
+                append("  - 满桶总容量: ~" + fmtTokens(fiveHour.totalTokens) + " Tokens (价值 ~" + fmtCost(fiveHour.totalCostUsd) + ")\n")
+                append("  - 当前剩余量: ~" + fmtTokens(fiveHour.remainingTokens) + " Tokens (价值 ~" + fmtCost(fiveHour.remainingCostUsd) + ", 余量 " + fiveHour.percentage + "%)\n")
             }
             val weekly = report.weeklyEstimate
             if (weekly != null) {
                 append("• 周总额度 (按周满桶比 13% 换算):\n")
-                append("  - 满周总容量: ~" + FamilyCapacityReport.formatTokensCompact(weekly.totalTokens) + " Tokens (价值 ~" + FamilyCapacityReport.formatCostCompact(weekly.totalCostUsd) + ")\n")
-                append("  - 当前剩余量: ~" + FamilyCapacityReport.formatTokensCompact(weekly.remainingTokens) + " Tokens (价值 ~" + FamilyCapacityReport.formatCostCompact(weekly.remainingCostUsd) + ", 余量 " + weekly.percentage + "%)\n")
+                append("  - 满周总容量: ~" + fmtTokens(weekly.totalTokens) + " Tokens (价值 ~" + fmtCost(weekly.totalCostUsd) + ")\n")
+                append("  - 当前剩余量: ~" + fmtTokens(weekly.remainingTokens) + " Tokens (价值 ~" + fmtCost(weekly.remainingCostUsd) + ", 余量 " + weekly.percentage + "%)\n")
             }
             append("────────────────────────────\n")
             append("注: 基于官方滑动窗口与公开牌价推算，非官方绝对下发")
@@ -610,7 +627,7 @@ internal fun QuotaCapacityBadge(
                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
             ) {
                 Text(
-                    text = report.compactSummary(),
+                    text = compactText,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Medium,

@@ -34,17 +34,30 @@ data class FamilyCapacityReport(
     val fiveHourEstimate: WindowCapacityEstimate?,
     val weeklyEstimate: WindowCapacityEstimate?
 ) {
-    /** 快捷摘要：例如 "~320k | ~$1.73" */
-    fun compactSummary(): String {
+    /** 快捷摘要：例如 "~32 万 | ~$1.73" (中文) 或 "~320k | ~$1.73" (英文) */
+    fun compactSummary(isChinese: Boolean = false): String {
         val target = fiveHourEstimate ?: weeklyEstimate ?: return ""
-        val tokenStr = formatTokensCompact(target.remainingTokens)
+        val tokenStr = formatTokensCompact(target.remainingTokens, isChinese)
         val costStr = formatCostCompact(target.remainingCostUsd)
         return "~$tokenStr | ~$costStr"
     }
 
     companion object {
-        fun formatTokensCompact(tokens: Long): String {
+        fun formatTokensCompact(tokens: Long, isChinese: Boolean = false): String {
             val safe = tokens.coerceAtLeast(0L)
+            if (isChinese) {
+                return when {
+                    safe >= 100_000_000L -> {
+                        val yi = safe / 100_000_000.0
+                        String.format(Locale.US, "%.2f", yi).trimEnd('0').trimEnd('.') + " 亿"
+                    }
+                    safe >= 10_000L -> {
+                        val wan = safe / 10_000.0
+                        String.format(Locale.US, "%.2f", wan).trimEnd('0').trimEnd('.') + " 万"
+                    }
+                    else -> safe.toString()
+                }
+            }
             return when {
                 safe >= 100_000_000L -> String.format(Locale.US, "%.1fM", safe / 1_000_000.0)
                 safe >= 1_000_000L -> {

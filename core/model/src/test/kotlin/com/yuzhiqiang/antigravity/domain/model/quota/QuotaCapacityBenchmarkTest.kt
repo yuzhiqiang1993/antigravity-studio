@@ -60,6 +60,10 @@ class QuotaCapacityBenchmarkTest {
         val summary = report.compactSummary()
         assertTrue(summary.contains("320k"))
         assertTrue(summary.contains("$1.73"))
+
+        val zhSummary = report.compactSummary(isChinese = true)
+        assertTrue(zhSummary.contains("32 万"))
+        assertTrue(zhSummary.contains("$1.73"))
     }
 
     @Test
@@ -107,5 +111,11 @@ class QuotaCapacityBenchmarkTest {
         assertEquals("400k", FamilyCapacityReport.formatTokensCompact(400_000L))
         assertEquals("1.25M", FamilyCapacityReport.formatTokensCompact(1_250_000L))
         assertEquals("15.4M", FamilyCapacityReport.formatTokensCompact(15_384_615L))
+
+        // 中文单位测试
+        assertEquals("32 万", FamilyCapacityReport.formatTokensCompact(320_000L, isChinese = true))
+        assertEquals("154 万", FamilyCapacityReport.formatTokensCompact(1_540_000L, isChinese = true))
+        assertEquals("200 万", FamilyCapacityReport.formatTokensCompact(2_000_000L, isChinese = true))
+        assertEquals("1538.46 万", FamilyCapacityReport.formatTokensCompact(15_384_615L, isChinese = true))
     }
 }
