@@ -28,6 +28,8 @@ import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Check
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis
+import com.yuzhiqiang.antigravity.domain.model.quota.FamilyCapacityReport
+import com.yuzhiqiang.antigravity.domain.model.quota.QuotaCapacityBenchmark
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Dns
@@ -551,6 +553,68 @@ internal fun UrgencyScoreBadge(
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Normal,
                     color = badgeStyle.text.copy(alpha = 0.70f)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 开发者模式容量与价值微徽章 (Debug 模式专用：展示该模型族 5h/周总额度与折算金额)
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun QuotaCapacityBadge(
+    report: FamilyCapacityReport,
+    isDark: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val badgeStyle = StudioBadgeColors.debugCapacityBadge(isDark = isDark)
+    val tooltipText = remember(report) {
+        buildString {
+            append("【" + report.displayName + " 额度与价值诊断 (Debug)】\n")
+            append("• 账号等级: " + report.tier.name + " (基准倍率: " + QuotaCapacityBenchmark.tierMultiplier(report.tier) + "x)\n")
+            append("• 参考基准模型: " + report.benchmarkModelName + "\n")
+            append("• 官方牌价 (8:2 I/O): $" + report.blendedPricePerMillionUsd + " / 1M Tokens\n")
+            append("────────────────────────────\n")
+            val fiveHour = report.fiveHourEstimate
+            if (fiveHour != null) {
+                append("• 5小时额度:\n")
+                append("  - 满桶总容量: ~" + FamilyCapacityReport.formatTokensCompact(fiveHour.totalTokens) + " Tokens (价值 ~" + FamilyCapacityReport.formatCostCompact(fiveHour.totalCostUsd) + ")\n")
+                append("  - 当前剩余量: ~" + FamilyCapacityReport.formatTokensCompact(fiveHour.remainingTokens) + " Tokens (价值 ~" + FamilyCapacityReport.formatCostCompact(fiveHour.remainingCostUsd) + ", 余量 " + fiveHour.percentage + "%)\n")
+            }
+            val weekly = report.weeklyEstimate
+            if (weekly != null) {
+                append("• 周总额度 (按周满桶比 13% 换算):\n")
+                append("  - 满周总容量: ~" + FamilyCapacityReport.formatTokensCompact(weekly.totalTokens) + " Tokens (价值 ~" + FamilyCapacityReport.formatCostCompact(weekly.totalCostUsd) + ")\n")
+                append("  - 当前剩余量: ~" + FamilyCapacityReport.formatTokensCompact(weekly.remainingTokens) + " Tokens (价值 ~" + FamilyCapacityReport.formatCostCompact(weekly.remainingCostUsd) + ", 余量 " + weekly.percentage + "%)\n")
+            }
+            append("────────────────────────────\n")
+            append("注: 基于官方滑动窗口与公开牌价推算，非官方绝对下发")
+        }
+    }
+
+    StudioTooltip(
+        text = tooltipText,
+        positioning = TooltipAnchorPosition.Below
+    ) {
+        Surface(
+            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+            color = badgeStyle.bg,
+            border = BorderStroke(0.5.dp, badgeStyle.border),
+            modifier = modifier
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.5.dp),
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = report.compactSummary(),
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                    color = badgeStyle.text
                 )
             }
         }
