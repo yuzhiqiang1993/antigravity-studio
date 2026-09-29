@@ -56,12 +56,12 @@ internal fun calculateFilterCounts(logs: List<ActivityLog>): ActivityFilterCount
     )
 }
 
+private val EMPTY_ACTIVITY_FILTER_COUNTS = ActivityFilterCounts()
+
 @Composable
 internal fun rememberActivityFilterCounts(logs: List<ActivityLog>): ActivityFilterCounts {
-    return produceState(initialValue = remember(logs.isEmpty()) { calculateFilterCounts(logs) }, key1 = logs) {
-        if (logs.isNotEmpty()) {
-            delay(80)
-        }
+    if (logs.isEmpty()) return EMPTY_ACTIVITY_FILTER_COUNTS
+    return produceState(initialValue = EMPTY_ACTIVITY_FILTER_COUNTS, key1 = logs) {
         val result = withContext(Dispatchers.Default) {
             calculateFilterCounts(logs)
         }
@@ -119,12 +119,19 @@ data class ModelLatencyStat(
     val totalRequests: Int
 )
 
+private val EMPTY_ACTIVITY_STATISTICS = ActivityStatistics(
+    failedCount = 0,
+    averageDuration = 0L,
+    averageFirstTokenMs = null,
+    averageTps = null,
+    averageE2eTps = null,
+    overallCacheHitRate = null
+)
+
 @Composable
 internal fun rememberActivityStatistics(logs: List<ActivityLog>): ActivityStatistics {
-    return produceState(initialValue = remember(logs.isEmpty()) { calculateActivityStatistics(logs) }, key1 = logs) {
-        if (logs.isNotEmpty()) {
-            delay(80)
-        }
+    if (logs.isEmpty()) return EMPTY_ACTIVITY_STATISTICS
+    return produceState(initialValue = EMPTY_ACTIVITY_STATISTICS, key1 = logs) {
         val result = withContext(Dispatchers.Default) {
             calculateActivityStatistics(logs)
         }
@@ -173,10 +180,8 @@ internal fun calculateActivityStatistics(logs: List<ActivityLog>): ActivityStati
 
 @Composable
 internal fun rememberModelLatencyStats(logs: List<ActivityLog>): List<ModelLatencyStat> {
-    return produceState(initialValue = remember(logs.isEmpty()) { calculateModelLatencyStats(logs) }, key1 = logs) {
-        if (logs.isNotEmpty()) {
-            delay(80)
-        }
+    if (logs.isEmpty()) return emptyList()
+    return produceState(initialValue = emptyList<ModelLatencyStat>(), key1 = logs) {
         val result = withContext(Dispatchers.Default) {
             calculateModelLatencyStats(logs)
         }

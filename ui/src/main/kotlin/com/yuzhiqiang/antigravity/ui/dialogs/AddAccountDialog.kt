@@ -41,6 +41,9 @@ import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 import com.yuzhiqiang.antigravity.ui.utils.readFromClipboard
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class AddAccountMode {
     BROWSER_OAUTH,
@@ -377,6 +380,7 @@ private fun ManualTokenContent(
     onSubmit: () -> Unit
 ) {
     val s = strings()
+    val scope = rememberCoroutineScope()
     val parsedEntries = remember(token) {
         RefreshTokenParser.parse(token)
     }
@@ -401,9 +405,13 @@ private fun ManualTokenContent(
         ) {
             OutlinedButton(
                 onClick = {
-                    val fileContent = pickJsonFile(s)
-                    if (!fileContent.isNullOrBlank()) {
-                        onTokenChange(fileContent)
+                    scope.launch(Dispatchers.IO) {
+                        val fileContent = pickJsonFile(s)
+                        if (!fileContent.isNullOrBlank()) {
+                            withContext(Dispatchers.Main) {
+                                onTokenChange(fileContent)
+                            }
+                        }
                     }
                 },
                 modifier = Modifier.height(34.dp),

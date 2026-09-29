@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import com.yuzhiqiang.antigravity.domain.model.averageGenerationTokensPerSecond
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +54,18 @@ import com.yuzhiqiang.antigravity.ui.utils.toColor
  * - 文案通俗易懂，过滤非必要的复杂工程指标
  * - 底部标准 Action 栏统一消费 s.commonClose
  */
+private data class ModelLatencyOverallSummary(
+    val validStats: List<ModelLatencyStat>,
+    val totalCompletedRequests: Int,
+    val activeModelCount: Int,
+    val overallAvgTtft: Long?,
+    val overallAvgTps: Double?,
+    val overallAvgDuration: Long,
+    val maxAvgTtft: Long,
+    val maxAvgTps: Double,
+    val maxAvgDuration: Long
+)
+
 @Composable
 fun ModelLatencyStatsDialog(
     logs: List<ActivityLog>,
@@ -64,28 +77,42 @@ fun ModelLatencyStatsDialog(
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val stats = rememberModelLatencyStats(logs)
 
-    val validStats = stats.filter { it.sampleCount > 0 || it.completedCount > 0 }
-    val totalCompletedRequests = validStats.sumOf { it.completedCount }
-    val activeModelCount = validStats.size
-    // 与 calculateModelLatencyStats 保持相同的模型归属口径，避免无模型日志只进入均值分子。
-    val modelLatencyLogs = logs.filter { it.modelIdentity?.primaryModelId?.isNotBlank() == true }
+    val summary = remember(stats, logs) {
+        val valid = stats.filter { it.sampleCount > 0 || it.completedCount > 0 }
+        val totalCompleted = valid.sumOf { it.completedCount }
+        val activeCount = valid.size
+        // 与 calculateModelLatencyStats 保持相同的模型归属口径，避免无模型日志只进入均值分子。
+        val modelLatencyLogs = logs.filter { it.modelIdentity?.primaryModelId?.isNotBlank() == true }
 
-    val overallAvgTtft = firstTokenSamples(modelLatencyLogs)
-        .takeIf { it.isNotEmpty() }?.average()?.toLong()
+        val avgTtft = firstTokenSamples(modelLatencyLogs)
+            .takeIf { it.isNotEmpty() }?.average()?.toLong()
 
-    val successfulLogs = modelLatencyLogs.filter { !it.isPending && it.statusCode in 200..399 }
-    val overallAvgTps = averageGenerationTokensPerSecond(successfulLogs)
+        val successfulLogs = modelLatencyLogs.filter { !it.isPending && it.statusCode in 200..399 }
+        val avgTps = averageGenerationTokensPerSecond(successfulLogs)
 
-    val overallAvgDuration = if (totalCompletedRequests > 0) {
-        val totalDurationMs = modelLatencyLogs.filter { !it.isPending && it.durationMs > 0 }.sumOf { it.durationMs }
-        totalDurationMs / totalCompletedRequests
-    } else {
-        0L
+        val avgDuration = if (totalCompleted > 0) {
+            val totalDurationMs = modelLatencyLogs.filter { !it.isPending && it.durationMs > 0 }.sumOf { it.durationMs }
+            totalDurationMs / totalCompleted
+        } else {
+            0L
+        }
+
+        val maxTtft = valid.maxOfOrNull { it.averageFirstTokenMs }?.coerceAtLeast(1L) ?: 1L
+        val maxTps = valid.mapNotNull { it.averageTps }.maxOrNull()?.coerceAtLeast(1.0) ?: 100.0
+        val maxDuration = valid.maxOfOrNull { it.averageDurationMs }?.coerceAtLeast(1L) ?: 1L
+
+        ModelLatencyOverallSummary(
+            validStats = valid,
+            totalCompletedRequests = totalCompleted,
+            activeModelCount = activeCount,
+            overallAvgTtft = avgTtft,
+            overallAvgTps = avgTps,
+            overallAvgDuration = avgDuration,
+            maxAvgTtft = maxTtft,
+            maxAvgTps = maxTps,
+            maxAvgDuration = maxDuration
+        )
     }
-
-    val maxAvgTtft = validStats.maxOfOrNull { it.averageFirstTokenMs }?.coerceAtLeast(1L) ?: 1L
-    val maxAvgTps = validStats.mapNotNull { it.averageTps }.maxOrNull()?.coerceAtLeast(1.0) ?: 100.0
-    val maxAvgDuration = validStats.maxOfOrNull { it.averageDurationMs }?.coerceAtLeast(1L) ?: 1L
 
     Dialog(onDismissRequest = onDismiss) {
         StudioDialogSurface(
@@ -144,15 +171,15 @@ fun ModelLatencyStatsDialog(
                 ) {
                     LatencySummaryCard(
                         label = s.activityModelLatencyActiveModels,
-                        value = activeModelCount.toString(),
+                        value = summary.activeModelCount.toString(),
                         isDark = isDark,
                         modifier = Modifier.weight(1f)
                     )
 
-                    val overallTtftTier = getFirstTokenLatencyTier(overallAvgTtft)
+                    val overallTtftTier = getFirstTokenLatencyTier(summary.overallAvgTtft)
                     LatencySummaryCard(
                         label = s.activityModelLatencyOverallAvg,
-                        value = formatDuration(overallAvgTtft),
+                        value = formatDuration(summary.overallAvgTtft),
                         valueColor = overallTtftTier?.toColor(),
                         isDark = isDark,
                         modifier = Modifier.weight(1f)
@@ -160,17 +187,17 @@ fun ModelLatencyStatsDialog(
 
                     LatencySummaryCard(
                         label = s.activityModelLatencyOverallAvgTps,
-                        value = overallAvgTps?.let { formatTps(it) } ?: "--",
-                        valueColor = overallAvgTps?.let { MaterialTheme.colorScheme.secondary },
+                        value = summary.overallAvgTps?.let { formatTps(it) } ?: "--",
+                        valueColor = summary.overallAvgTps?.let { MaterialTheme.colorScheme.secondary },
                         isDark = isDark,
                         modifier = Modifier.weight(1f)
                     )
 
-                    val overallDurationTier = getDurationLatencyTier(overallAvgDuration)
+                    val overallDurationTier = getDurationLatencyTier(summary.overallAvgDuration)
                     LatencySummaryCard(
                         label = s.activityModelLatencyOverallAvgDuration,
-                        value = if (overallAvgDuration > 0) formatDuration(overallAvgDuration) else "--",
-                        valueColor = if (overallAvgDuration > 0) overallDurationTier?.toColor() else null,
+                        value = if (summary.overallAvgDuration > 0) formatDuration(summary.overallAvgDuration) else "--",
+                        valueColor = if (summary.overallAvgDuration > 0) overallDurationTier?.toColor() else null,
                         isDark = isDark,
                         modifier = Modifier.weight(1f)
                     )
@@ -183,7 +210,7 @@ fun ModelLatencyStatsDialog(
                         .weight(1f)
                         .padding(horizontal = AppTokens.Spacing.card)
                 ) {
-                    if (validStats.isEmpty()) {
+                    if (summary.validStats.isEmpty()) {
                         EmptyStateView(
                             icon = Icons.Outlined.Timer,
                             title = s.activityModelLatencyEmpty,
@@ -197,15 +224,15 @@ fun ModelLatencyStatsDialog(
                             contentPadding = PaddingValues(bottom = 12.dp)
                         ) {
                             items(
-                                items = validStats,
+                                items = summary.validStats,
                                 key = { it.modelId },
                                 contentType = { "model_latency_card" }
                             ) { stat ->
                                 MultiMetricModelCard(
                                     stat = stat,
-                                    maxAvgTtft = maxAvgTtft,
-                                    maxAvgTps = maxAvgTps,
-                                    maxAvgDuration = maxAvgDuration,
+                                    maxAvgTtft = summary.maxAvgTtft,
+                                    maxAvgTps = summary.maxAvgTps,
+                                    maxAvgDuration = summary.maxAvgDuration,
                                     config = config,
                                     officialModels = officialModels,
                                     s = s,

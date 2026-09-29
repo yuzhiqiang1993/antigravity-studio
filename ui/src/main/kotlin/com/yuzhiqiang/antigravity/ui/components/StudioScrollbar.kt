@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -162,9 +163,6 @@ fun StudioVerticalScrollbar(
             val thumbHeightPx = rawThumbHeightPx.coerceIn(minThumbHeightPx, viewportHeightPx)
             val trackLengthPx = (viewportHeightPx - thumbHeightPx).coerceAtLeast(1f)
 
-            val scrollRatio = (scrollState.value.toFloat() / maxValuePx).coerceIn(0f, 1f)
-            val thumbOffsetPx = scrollRatio * trackLengthPx
-
             val draggableState = rememberDraggableState { delta ->
                 if (trackLengthPx > 0f && maxValuePx > 0f) {
                     val scrollDelta = (delta / trackLengthPx) * maxValuePx
@@ -192,7 +190,11 @@ fun StudioVerticalScrollbar(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .offset { IntOffset(x = 0, y = thumbOffsetPx.roundToInt()) }
+                        .offset {
+                            val ratio = if (maxValuePx > 0f) (scrollState.value.toFloat() / maxValuePx).coerceIn(0f, 1f) else 0f
+                            val offsetPx = ratio * trackLengthPx
+                            IntOffset(x = 0, y = offsetPx.roundToInt())
+                        }
                         .height(with(density) { thumbHeightPx.toDp() })
                         .width(thumbWidth)
                         .clip(style.shape)
@@ -250,10 +252,13 @@ fun StudioVerticalScrollbar(
         label = "lazyThumbColor"
     )
 
-    val layoutInfo = lazyListState.layoutInfo
-    val totalItems = layoutInfo.totalItemsCount
-    val visibleItems = layoutInfo.visibleItemsInfo
-    val isVisible = totalItems > 0 && visibleItems.size < totalItems
+    val isVisible by remember(lazyListState) {
+        derivedStateOf {
+            val layoutInfo = lazyListState.layoutInfo
+            val total = layoutInfo.totalItemsCount
+            total > 0 && layoutInfo.visibleItemsInfo.size < total
+        }
+    }
 
     AnimatedVisibility(
         visible = isVisible,
@@ -267,6 +272,8 @@ fun StudioVerticalScrollbar(
                 .hoverable(interactionSource)
                 .background(style.trackColor)
         ) {
+            val totalItems = lazyListState.layoutInfo.totalItemsCount
+            val visibleItems = lazyListState.layoutInfo.visibleItemsInfo
             val viewportHeightPx = constraints.maxHeight.toFloat()
             val minThumbHeightPx = with(density) { style.minThumbLength.toPx() }
 
@@ -275,11 +282,6 @@ fun StudioVerticalScrollbar(
             val rawThumbHeightPx = (visibleCount / estimatedTotalItems) * viewportHeightPx
             val thumbHeightPx = rawThumbHeightPx.coerceIn(minThumbHeightPx, viewportHeightPx)
             val trackLengthPx = (viewportHeightPx - thumbHeightPx).coerceAtLeast(1f)
-
-            val firstVisibleIndex = lazyListState.firstVisibleItemIndex.toFloat()
-            val maxFirstIndex = (totalItems - visibleItems.size).toFloat().coerceAtLeast(1f)
-            val scrollRatio = (firstVisibleIndex / maxFirstIndex).coerceIn(0f, 1f)
-            val thumbOffsetPx = scrollRatio * trackLengthPx
 
             val draggableState = rememberDraggableState { delta ->
                 if (trackLengthPx > 0f) {
@@ -308,7 +310,13 @@ fun StudioVerticalScrollbar(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .offset { IntOffset(x = 0, y = thumbOffsetPx.roundToInt()) }
+                        .offset {
+                            val firstVisibleIndex = lazyListState.firstVisibleItemIndex.toFloat()
+                            val maxFirstIndex = (totalItems - visibleItems.size).toFloat().coerceAtLeast(1f)
+                            val scrollRatio = (firstVisibleIndex / maxFirstIndex).coerceIn(0f, 1f)
+                            val thumbOffsetPx = scrollRatio * trackLengthPx
+                            IntOffset(x = 0, y = thumbOffsetPx.roundToInt())
+                        }
                         .height(with(density) { thumbHeightPx.toDp() })
                         .width(thumbWidth)
                         .clip(style.shape)

@@ -210,26 +210,31 @@ private object ModernTrayMenu {
     private var cachedIsDark: Boolean = false
     @Volatile
     private var lastCheckedMs: Long = 0L
+    private val isChecking = java.util.concurrent.atomic.AtomicBoolean(false)
 
     fun isWindowsSystemDark(): Boolean {
         val now = System.currentTimeMillis()
-        if (now - lastCheckedMs < 5000L) {
-            return cachedIsDark
+        if (now - lastCheckedMs > 10_000L && isChecking.compareAndSet(false, true)) {
+            Thread({
+                try {
+                    val result = ProcessCommand.runCommand(
+                        "reg", "query",
+                        "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                        "/v", "AppsUseLightTheme",
+                        timeoutSeconds = 1
+                    )
+                    cachedIsDark = result.output.contains("0x0")
+                    lastCheckedMs = System.currentTimeMillis()
+                } catch (_: Exception) {
+                } finally {
+                    isChecking.set(false)
+                }
+            }, "TrayMenuThemeChecker").apply {
+                isDaemon = true
+                start()
+            }
         }
-        return try {
-            val result = ProcessCommand.runCommand(
-                "reg", "query",
-                "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-                "/v", "AppsUseLightTheme",
-                timeoutSeconds = 1
-            )
-            val dark = result.output.contains("0x0")
-            cachedIsDark = dark
-            lastCheckedMs = now
-            dark
-        } catch (_: Exception) {
-            cachedIsDark
-        }
+        return cachedIsDark
     }
 
     fun createMenuPanel(

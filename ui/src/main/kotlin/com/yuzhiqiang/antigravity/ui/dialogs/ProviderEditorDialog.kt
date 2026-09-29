@@ -19,7 +19,9 @@ import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
 import com.yuzhiqiang.antigravity.ui.dialogs.provider.*
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 @Composable
@@ -178,16 +180,21 @@ fun ProviderEditorDialog(
             fetchError = null
             try {
                 val tempProvider = currentProvider()
-                val catalogResult = modelService.fetchProviderCatalog(tempProvider)
+                val catalogResult = withContext(Dispatchers.IO) {
+                    modelService.fetchProviderCatalog(tempProvider)
+                }
                 val discoveredList = catalogResult.models
                 val catalogErrorMessage = catalogResult.errorMessage
                 if (catalogErrorMessage != null) {
                     fetchError = s.providerFetchFailedWithError(catalogErrorMessage)
                 } else if (discoveredList.isNotEmpty()) {
-                    fetchedModelConfigs = ProviderModelConfigMapper.mergeDiscoveredCatalogConfigs(
-                        discoveredList = discoveredList,
-                        initialModels = initialModels
-                    )
+                    val mergedConfigs = withContext(Dispatchers.Default) {
+                        ProviderModelConfigMapper.mergeDiscoveredCatalogConfigs(
+                            discoveredList = discoveredList,
+                            initialModels = initialModels
+                        )
+                    }
+                    fetchedModelConfigs = mergedConfigs
                     selectedModelIds = initialModels.map { it.providerModelId }.toSet()
                     currentStep = ProviderEditStep.SELECT_MODELS
                 } else {
@@ -208,7 +215,10 @@ fun ProviderEditorDialog(
         scope.launch {
             isDebugFetching = true
             try {
-                val result = modelService.fetchProviderCatalog(currentProvider())
+                val tempProvider = currentProvider()
+                val result = withContext(Dispatchers.IO) {
+                    modelService.fetchProviderCatalog(tempProvider)
+                }
                 val rawBody = result.rawBody?.takeIf { it.isNotBlank() }
                 onViewModelCatalog(
                     rawBody ?: s.providerModelsResponseUnavailable(result.errorMessage ?: s.commonUnknown)
