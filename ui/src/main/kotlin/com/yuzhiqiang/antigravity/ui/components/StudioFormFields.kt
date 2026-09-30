@@ -69,7 +69,9 @@ fun StudioSearchField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    placeholder: String? = null
+    placeholder: String? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null
 ) {
     val s = strings()
     val effectivePlaceholder = placeholder ?: s.commonSearch
@@ -115,6 +117,7 @@ fun StudioSearchField(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                leadingContent?.invoke()
                 Icon(
                     imageVector = Icons.Outlined.Search,
                     contentDescription = null,
@@ -132,7 +135,8 @@ fun StudioSearchField(
                                 fontSize = StudioDesignTokens.TextSize.body
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     innerTextField()
@@ -150,6 +154,7 @@ fun StudioSearchField(
                         )
                     }
                 }
+                trailingContent?.invoke()
             }
         }
     )

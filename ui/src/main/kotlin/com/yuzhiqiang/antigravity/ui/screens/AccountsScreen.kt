@@ -106,8 +106,9 @@ enum class AccountsSortDirection {
 internal fun calculateAccountsBadge(
     totalCount: Int,
     displayCount: Int,
-    searchQuery: String
-): String = if (searchQuery.isNotBlank()) "$displayCount/$totalCount" else "$totalCount"
+    searchQuery: String,
+    selectedTag: String? = null
+): String = if (searchQuery.isNotBlank() || selectedTag != null) "$displayCount/$totalCount" else "$totalCount"
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -351,11 +352,12 @@ fun AccountsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. 顶部主标题
-            val badge = remember(accounts.size, displayAccounts.size, searchQuery) {
+            val badge = remember(accounts.size, displayAccounts.size, searchQuery, selectedTag) {
                 calculateAccountsBadge(
                     totalCount = accounts.size,
                     displayCount = displayAccounts.size,
-                    searchQuery = searchQuery
+                    searchQuery = searchQuery,
+                    selectedTag = selectedTag
                 )
             }
             PageHeader(

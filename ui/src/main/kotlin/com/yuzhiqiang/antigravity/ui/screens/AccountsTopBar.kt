@@ -3,15 +3,10 @@ package com.yuzhiqiang.antigravity.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.yuzhiqiang.antigravity.ui.dialogs.ManageAccountTagsDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.CreateOrRenameTagDialog
-import androidx.compose.foundation.BorderStroke
-import com.yuzhiqiang.antigravity.ui.theme.isDark
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.automirrored.outlined.TrendingDown
@@ -25,7 +20,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
@@ -104,6 +98,16 @@ internal fun AccountsTopBar(
     poolRelayContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val accountsList by viewModel.accounts.collectAsState()
+    val selectedTag by viewModel.selectedTag.collectAsState()
+    val allAvailableTags by viewModel.allAvailableTags.collectAsState()
+    var tagToRename by remember { mutableStateOf<String?>(null) }
+    var showCreateTagDialog by remember { mutableStateOf(false) }
+    var showManageTagsDialog by remember { mutableStateOf(false) }
+    val tagCounts = remember(accountsList) {
+        accountsList.flatMap { it.tags }.groupingBy { it }.eachCount()
+    }
+
         StudioGlassSurface(
             modifier = modifier
                 .fillMaxWidth()
@@ -129,12 +133,18 @@ internal fun AccountsTopBar(
                         horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.sm)
                     ) {
                         // 搜索输入框 (Studio 沉稳精致设计)
-                        StudioSearchField(
-                            value = searchQuery,
-                            onValueChange = onSearchQueryChange,
-                            placeholder = s.accountsSearchPlaceholder,
+                        AccountTagSearchField(
+                            searchQuery = searchQuery,
+                            onSearchQueryChange = onSearchQueryChange,
+                            selectedTag = selectedTag,
+                            onSelectTag = viewModel::selectTag,
+                            allAvailableTags = allAvailableTags,
+                            tagCounts = tagCounts,
+                            totalCount = accountsList.size,
+                            onManageTags = { showManageTagsDialog = true },
+                            s = s,
                             modifier = Modifier
-                                .width(StudioDesignTokens.Sizes.searchFieldWidth)
+                                .width(StudioDesignTokens.Sizes.searchFieldWidth + 80.dp)
                                 .height(StudioDesignTokens.Sizes.searchFieldHeight)
                         )
 
@@ -492,153 +502,29 @@ internal fun AccountsTopBar(
                 }
             }
 
-            // 第二行：账号标签分组过滤栏
-            val accountsList by viewModel.accounts.collectAsState()
-            val selectedTag by viewModel.selectedTag.collectAsState()
-            val allAvailableTags by viewModel.allAvailableTags.collectAsState()
-
-            var tagToRename by remember { mutableStateOf<String?>(null) }
-            var showCreateTagDialog by remember { mutableStateOf(false) }
-
-            val tagCounts = remember(accountsList) {
-                accountsList.flatMap { it.tags }.groupingBy { it }.eachCount()
-            }
-            val untaggedCount = remember(accountsList) {
-                accountsList.count { it.tags.isEmpty() }
-            }
-
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                thickness = 1.dp
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        horizontal = StudioDesignTokens.Padding.topBarHorizontal,
-                        vertical = 5.dp
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                // 左侧可横向滑动的 Filter Chips
-                val scrollState = rememberScrollState()
-                Row(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .horizontalScroll(scrollState),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    AccountTagFilterChip(
-                        text = s.accountsTagAll,
-                        count = accountsList.size,
-                        isSelected = selectedTag == null,
-                        onClick = { viewModel.selectTag(null) }
-                    )
-
-                    allAvailableTags.forEach { tag ->
-                        val count = tagCounts[tag] ?: 0
-                        var showTagMenu by remember { mutableStateOf(false) }
-                        Box {
-                            AccountTagFilterChip(
-                                text = tag,
-                                count = count,
-                                isSelected = selectedTag == tag,
-                                onClick = {
-                                    viewModel.selectTag(if (selectedTag == tag) null else tag)
-                                },
-                                onLongClick = { showTagMenu = true }
+            if (showManageTagsDialog) {
+                ManageAccountTagsDialog(
+                    tags = allAvailableTags,
+                    tagCounts = tagCounts,
+                    onDismiss = { showManageTagsDialog = false },
+                    onCreate = { showCreateTagDialog = true },
+                    onRename = { tagToRename = it },
+                    onDelete = { tag ->
+                        UiEventBus.showConfirmDialog(
+                            UiEventBus.ConfirmDialogState(
+                                title = s.accountsTagDelete,
+                                message = s.accountsTagDeleteConfirm(tag),
+                                confirmLabel = s.commonDelete,
+                                isDestructive = true,
+                                onConfirm = {
+                                    viewModel.deleteCustomTag(tag)
+                                    if (viewModel.selectedTag.value == tag) viewModel.selectTag(null)
+                                }
                             )
-
-                            StudioDropdownMenu(
-                                expanded = showTagMenu,
-                                onDismissRequest = { showTagMenu = false }
-                            ) {
-                                StudioDropdownMenuItem(
-                                    text = s.accountsTagRename,
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Outlined.Edit,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize)
-                                        )
-                                    },
-                                    onClick = {
-                                        showTagMenu = false
-                                        tagToRename = tag
-                                    }
-                                )
-                                StudioDropdownMenuItem(
-                                    text = s.accountsTagDelete,
-                                    isDestructive = true,
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Outlined.Delete,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize)
-                                        )
-                                    },
-                                    onClick = {
-                                        showTagMenu = false
-                                        UiEventBus.showConfirmDialog(
-                                            UiEventBus.ConfirmDialogState(
-                                                title = s.accountsTagDelete,
-                                                message = s.accountsTagDeleteConfirm(tag),
-                                                confirmLabel = s.commonDelete,
-                                                isDestructive = true,
-                                                onConfirm = {
-                                                    viewModel.deleteCustomTag(tag)
-                                                    if (viewModel.selectedTag.value == tag) {
-                                                        viewModel.selectTag(null)
-                                                    }
-                                                }
-                                            )
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    if (untaggedCount > 0) {
-                        AccountTagFilterChip(
-                            text = s.accountsTagUntagged,
-                            count = untaggedCount,
-                            isSelected = selectedTag == "__UNTAGGED__",
-                            onClick = {
-                                viewModel.selectTag(if (selectedTag == "__UNTAGGED__") null else "__UNTAGGED__")
-                            }
                         )
-                    }
-                }
-
-                // 右侧：新建标签按钮
-                StudioTooltip(text = s.accountsTagAdd) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(StudioDesignTokens.CornerRadius.xs))
-                            .pointerHoverIcon(PointerIcon.Hand)
-                            .clickable { showCreateTagDialog = true }
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Add,
-                            contentDescription = s.accountsTagAdd,
-                            modifier = Modifier.size(13.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = s.accountsTagAdd,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
+                    },
+                    s = s
+                )
             }
 
             if (showCreateTagDialog) {
@@ -657,6 +543,7 @@ internal fun AccountsTopBar(
                     onDismiss = { tagToRename = null },
                     onConfirm = { newName ->
                         viewModel.renameCustomTag(oldTag, newName)
+                        if (viewModel.selectedTag.value == oldTag) viewModel.selectTag(newName)
                         tagToRename = null
                     }
                 )
@@ -670,77 +557,6 @@ internal fun AccountsTopBar(
                 )
                 poolRelayContent()
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun AccountTagFilterChip(
-    text: String,
-    count: Int,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null
-) {
-    val isDark = MaterialTheme.isDark
-    val shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs)
-
-    val containerColor = if (isSelected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.6f else 0.85f)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.25f else 0.45f)
-    }
-
-    val borderColor = if (isSelected) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-    }
-
-    val textColor = if (isSelected) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-    Surface(
-        shape = shape,
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
-        modifier = Modifier
-            .height(26.dp)
-            .clip(shape)
-            .pointerHoverIcon(PointerIcon.Hand)
-            .let { mod ->
-                if (onLongClick != null) {
-                    mod.combinedClickable(onClick = onClick, onLongClick = onLongClick)
-                } else {
-                    mod.clickable(onClick = onClick)
-                }
-            }
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.5.dp)
-        ) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.5.sp,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                ),
-                color = textColor
-            )
-            Text(
-                text = count.toString(),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = if (isSelected) textColor else textColor.copy(alpha = 0.65f)
-            )
         }
     }
 }

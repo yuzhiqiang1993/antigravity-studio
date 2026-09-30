@@ -213,6 +213,7 @@ interface CoreStrings {
     fun accountsPoolQuotaSampleCount(count: Int): String
 
     // Account Tags & Groups
+    val accountsTagFilter: String
     val accountsTagSection: String
     val accountsTagAll: String
     val accountsTagUntagged: String

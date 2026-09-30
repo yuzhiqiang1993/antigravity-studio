@@ -216,6 +216,7 @@ object CoreStringsEn : CoreStrings {
     override fun accountsPoolQuotaSampleCount(count: Int) = if (count <= 1) "1 account" else "$count accounts"
 
     // Account Tags & Groups
+    override val accountsTagFilter = "Tags"
     override val accountsTagSection = "Groups & Tags"
     override val accountsTagAll = "All"
     override val accountsTagUntagged = "Untagged"

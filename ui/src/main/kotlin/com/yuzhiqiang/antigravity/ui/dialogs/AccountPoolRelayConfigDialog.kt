@@ -163,9 +163,6 @@ internal fun AccountPoolRelayPanel(
     val candidateTagCounts = remember(candidateAccounts) {
         candidateAccounts.flatMap { it.tags }.groupingBy { it }.eachCount()
     }
-    val candidateUntaggedCount = remember(candidateAccounts) {
-        candidateAccounts.count { it.tags.isEmpty() }
-    }
 
     val hasScreenedClaude = remember(candidateAccounts) {
         candidateAccounts.any { it.claudeStatus != ClaudeStatus.UNTESTED }
@@ -190,11 +187,7 @@ internal fun AccountPoolRelayPanel(
             candidateAccounts
         }
         if (!selectedTag.isNullOrBlank()) {
-            baseList = if (selectedTag == "__UNTAGGED__") {
-                baseList.filter { it.tags.isEmpty() }
-            } else {
-                baseList.filter { it.tags.contains(selectedTag) }
-            }
+            baseList = baseList.filter { it.tags.contains(selectedTag) }
         }
         if (searchQuery.isBlank()) {
             baseList
@@ -620,17 +613,6 @@ internal fun AccountPoolRelayPanel(
                                     selected = selectedTag == tag,
                                     onClick = {
                                         selectedTag = if (selectedTag == tag) null else tag
-                                    },
-                                    isDark = isDark
-                                )
-                            }
-
-                            if (candidateUntaggedCount > 0) {
-                                RelayFilterChip(
-                                    label = "${s.accountsTagUntagged} ($candidateUntaggedCount)",
-                                    selected = selectedTag == "__UNTAGGED__",
-                                    onClick = {
-                                        selectedTag = if (selectedTag == "__UNTAGGED__") null else "__UNTAGGED__"
                                     },
                                     isDark = isDark
                                 )

@@ -215,6 +215,7 @@ object CoreStringsZh : CoreStrings {
     override fun accountsPoolQuotaSampleCount(count: Int) = "$count 个账号"
 
     // Account Tags & Groups
+    override val accountsTagFilter = "标签"
     override val accountsTagSection = "分组与标签"
     override val accountsTagAll = "全部"
     override val accountsTagUntagged = "无标签"

@@ -12,6 +12,14 @@ import kotlin.test.assertEquals
 class AccountsHeaderBadgeTest {
 
     @Test
+    fun selectedTagShowsDisplayOverTotalWithoutSearch() {
+        assertEquals("3/20", calculateAccountsBadge(20, 3, "", selectedTag = "保留"))
+        assertEquals("17/20", calculateAccountsBadge(20, 17, "   ", selectedTag = "group"))
+        assertEquals("0/20", calculateAccountsBadge(20, 0, "", selectedTag = "empty"))
+        assertEquals("1/20", calculateAccountsBadge(20, 1, "alice", selectedTag = "保留"))
+    }
+
+    @Test
     fun blankOrEmptySearchQueryShowsTotalCountOnly() {
         assertEquals("0", calculateAccountsBadge(totalCount = 0, displayCount = 0, searchQuery = ""))
         assertEquals("3", calculateAccountsBadge(totalCount = 3, displayCount = 3, searchQuery = ""))
