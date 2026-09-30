@@ -22,6 +22,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
@@ -90,6 +91,21 @@ class AccountViewModel(
     private val _pinActive = MutableStateFlow(true)
     val pinActive: StateFlow<Boolean> = _pinActive.asStateFlow()
 
+    private val _selectedTag = MutableStateFlow<String?>(null)
+    val selectedTag: StateFlow<String?> = _selectedTag.asStateFlow()
+
+    fun selectTag(tag: String?) {
+        _selectedTag.value = tag
+    }
+
+    val customTags: StateFlow<List<String>> = accountDelegate.customTagsFlow
+    val allAvailableTags: StateFlow<List<String>> = kotlinx.coroutines.flow.combine(
+        accounts,
+        customTags
+    ) { accs, custom ->
+        (custom + accs.flatMap { it.tags }).distinct().filter { it.isNotBlank() }
+    }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptyList())
+
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
     }
@@ -134,6 +150,11 @@ class AccountViewModel(
     fun removeAccount(idOrEmail: String) = accountDelegate.removeAccount(idOrEmail)
     fun refreshAccountTokens(email: String) = accountDelegate.refreshAccountTokens(email)
     fun updateAccountNote(id: String, note: String?) = accountDelegate.updateAccountNote(id, note)
+    fun updateAccountTags(id: String, tags: List<String>, note: String? = null) =
+        accountDelegate.updateAccountTags(id, tags, note)
+    fun createCustomTag(tag: String) = accountDelegate.createCustomTag(tag)
+    fun renameCustomTag(oldTag: String, newTag: String) = accountDelegate.renameCustomTag(oldTag, newTag)
+    fun deleteCustomTag(tag: String) = accountDelegate.deleteCustomTag(tag)
     fun togglePinAccount(id: String) = accountDelegate.togglePinAccount(id)
     fun cleanInvalidAccounts() = accountDelegate.cleanInvalidAccounts()
     fun exportAccountsJson(): String = accountDelegate.exportAccountsJson()

@@ -566,5 +566,51 @@ class AccountStoreTest {
         assertEquals(ClaudeStatus.AVAILABLE, reloadedStore.currentAccounts().first { it.id == "acc_1" }.claudeStatus)
         assertEquals(ClaudeStatus.RESTRICTED, reloadedStore.currentAccounts().first { it.id == "acc_2" }.claudeStatus)
     }
+
+    @Test
+    fun testAccountTagsManagement() = runBlocking {
+        val account = AccountInfo(
+            id = "acc_tag_1",
+            profile = AccountProfile(email = "tagtest@example.com", name = "Tag User"),
+            tokens = OAuthTokens("access", "refresh", System.currentTimeMillis() / 1000L + 3600L),
+            isActive = true
+        )
+        accountStore.upsertAccount(account)
+
+        // 1. 更新 tags 与 note
+        val updateRes = accountStore.updateAccountTags("acc_tag_1", listOf("主力", "个人"), note = "特别账号")
+        assertTrue(updateRes.isSuccess)
+        val storedAcc = accountStore.currentAccounts().first { it.id == "acc_tag_1" }
+        assertEquals(listOf("主力", "个人"), storedAcc.tags)
+        assertEquals("特别账号", storedAcc.customNote)
+        assertTrue(accountStore.currentCustomTags().containsAll(listOf("主力", "个人")))
+
+        // 2. 创建自定义 tag
+        accountStore.createCustomTag("备用池")
+        assertTrue(accountStore.currentCustomTags().contains("备用池"))
+
+        // 3. 重命名 tag
+        val renameRes = accountStore.renameCustomTag("主力", "核心主力")
+        assertTrue(renameRes.isSuccess)
+        val renamedAcc = accountStore.currentAccounts().first { it.id == "acc_tag_1" }
+        assertEquals(listOf("核心主力", "个人"), renamedAcc.tags)
+        assertTrue(accountStore.currentCustomTags().contains("核心主力"))
+        assertFalse(accountStore.currentCustomTags().contains("主力"))
+
+        // 4. 删除 tag
+        val deleteRes = accountStore.deleteCustomTag("个人")
+        assertTrue(deleteRes.isSuccess)
+        val accAfterDelete = accountStore.currentAccounts().first { it.id == "acc_tag_1" }
+        assertEquals(listOf("核心主力"), accAfterDelete.tags)
+        assertFalse(accountStore.currentCustomTags().contains("个人"))
+
+        // 5. 重新加载持久化校验
+        val reloadedStore = AccountStore(customRootDir = tempDir, readExternalAccount = credentials::importAccount)
+        val reloadedAcc = reloadedStore.currentAccounts().first { it.id == "acc_tag_1" }
+        assertEquals(listOf("核心主力"), reloadedAcc.tags)
+        assertEquals("特别账号", reloadedAcc.customNote)
+        assertTrue(reloadedStore.currentCustomTags().contains("核心主力"))
+        assertTrue(reloadedStore.currentCustomTags().contains("备用池"))
+    }
 }
 

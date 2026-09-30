@@ -59,6 +59,8 @@ data class AccountInfo(
     val lastErrorMessage: String? = null,
     @SerialName("custom_note")
     val customNote: String? = null,
+    @SerialName("tags")
+    val tags: List<String> = emptyList(),
     @SerialName("proxy_config")
     val proxyConfig: AccountProxyConfig? = null,
     @SerialName("claude_status")
@@ -86,6 +88,7 @@ data class AccountInfo(
         if (q.isEmpty()) return true
         return email.lowercase().contains(q) ||
             customNote?.lowercase()?.contains(q) == true ||
+            tags.any { it.lowercase().contains(q) } ||
             profile.name?.lowercase()?.contains(q) == true
     }
 }

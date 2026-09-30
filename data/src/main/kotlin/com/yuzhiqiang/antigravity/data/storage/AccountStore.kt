@@ -30,7 +30,8 @@ import java.util.UUID
 data class AccountStoreData(
     val version: Int = 1,
     val accounts: List<AccountInfo> = emptyList(),
-    val activeAccountId: String? = null
+    val activeAccountId: String? = null,
+    val customTags: List<String> = emptyList()
 )
 
 @Serializable
@@ -78,6 +79,9 @@ class AccountStore(
     private val _activeAccountState = MutableStateFlow<AccountInfo?>(null)
     override val activeAccountState: StateFlow<AccountInfo?> = _activeAccountState.asStateFlow()
 
+    private val _customTagsState = MutableStateFlow<List<String>>(emptyList())
+    override val customTagsState: StateFlow<List<String>> = _customTagsState.asStateFlow()
+
     private val _loadError = MutableStateFlow<String?>(null)
     override val loadError: StateFlow<String?> = _loadError.asStateFlow()
 
@@ -88,6 +92,8 @@ class AccountStore(
     override fun currentAccounts(): List<AccountInfo> = _accountsState.value
 
     override fun currentActiveAccount(): AccountInfo? = _activeAccountState.value
+
+    override fun currentCustomTags(): List<String> = _customTagsState.value
 
     /**
      * 加载本地账号列表。
@@ -107,12 +113,14 @@ class AccountStore(
                 }
                 _accountsState.value = emptyList()
                 _activeAccountState.value = null
+                _customTagsState.value = emptyList()
                 _loadError.value = null
                 return Result.success(emptyList())
             }
 
             val text = accountsFile.readText(Charsets.UTF_8)
             val data = json.decodeFromString<AccountStoreData>(text)
+            _customTagsState.value = data.customTags
             val rawAccounts = data.accounts
 
             // 过滤历史残留的无效/占位账号（如 default-user@antigravity 或数据不全账号）
@@ -140,7 +148,7 @@ class AccountStore(
             }
 
             if (hadDirtyData || normalizedAccounts != rawAccounts) {
-                saveAccountsInternal(normalizedAccounts, active?.id)
+                saveAccountsInternal(normalizedAccounts, active?.id, data.customTags)
             }
 
             _accountsState.value = normalizedAccounts
@@ -183,6 +191,7 @@ class AccountStore(
                     ),
                     tokens = existing.tokens.mergeRefreshResult(account.tokens),
                     customNote = account.customNote ?: existing.customNote,
+                    tags = if (account.tags.isNotEmpty()) account.tags else existing.tags,
                     status = account.status,
                     lastRefreshedAt = account.lastRefreshedAt,
                     lastErrorMessage = account.lastErrorMessage
@@ -387,6 +396,95 @@ class AccountStore(
         }
     }
 
+    /**
+     * 更新账号标签与备注
+     */
+    override suspend fun updateAccountTags(id: String, tags: List<String>, note: String?): Result<Unit> = withStoreLock {
+        try {
+            val current = _accountsState.value.toMutableList()
+            val index = current.indexOfFirst { it.id == id }
+            if (index < 0) return@withStoreLock Result.failure(IllegalArgumentException("未找到账号: $id"))
+
+            val cleanedTags = tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            var updated = current[index].copy(tags = cleanedTags)
+            if (note != null) {
+                updated = updated.copy(customNote = note.trim().takeIf { it.isNotEmpty() })
+            }
+            current[index] = updated
+
+            val updatedCustomTags = (_customTagsState.value + cleanedTags).distinct()
+            _customTagsState.value = updatedCustomTags
+
+            saveAccountsInternal(current, _activeAccountState.value?.id, updatedCustomTags)
+            _accountsState.value = current
+            if (current[index].isActive) {
+                _activeAccountState.value = current[index]
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun createCustomTag(tag: String): Result<Unit> = withStoreLock {
+        try {
+            val trimmed = tag.trim()
+            if (trimmed.isEmpty()) return@withStoreLock Result.success(Unit)
+            val current = _customTagsState.value
+            if (!current.contains(trimmed)) {
+                val updated = current + trimmed
+                _customTagsState.value = updated
+                saveAccountsInternal(_accountsState.value, _activeAccountState.value?.id, updated)
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun renameCustomTag(oldTag: String, newTag: String): Result<Unit> = withStoreLock {
+        try {
+            val trimmedOld = oldTag.trim()
+            val trimmedNew = newTag.trim()
+            if (trimmedOld.isEmpty() || trimmedNew.isEmpty() || trimmedOld == trimmedNew) {
+                return@withStoreLock Result.success(Unit)
+            }
+            val updatedAccounts = _accountsState.value.map { acc ->
+                if (acc.tags.contains(trimmedOld)) {
+                    val newTags = acc.tags.map { if (it == trimmedOld) trimmedNew else it }.distinct()
+                    acc.copy(tags = newTags)
+                } else acc
+            }
+            val updatedTags = _customTagsState.value.map { if (it == trimmedOld) trimmedNew else it }.distinct()
+            _customTagsState.value = updatedTags
+            saveAccountsInternal(updatedAccounts, _activeAccountState.value?.id, updatedTags)
+            _accountsState.value = updatedAccounts
+            _activeAccountState.value = updatedAccounts.firstOrNull { it.isActive }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteCustomTag(tag: String): Result<Unit> = withStoreLock {
+        try {
+            val trimmed = tag.trim()
+            val updatedAccounts = _accountsState.value.map { acc ->
+                if (acc.tags.contains(trimmed)) {
+                    acc.copy(tags = acc.tags.filterNot { it == trimmed })
+                } else acc
+            }
+            val updatedTags = _customTagsState.value.filterNot { it == trimmed }
+            _customTagsState.value = updatedTags
+            saveAccountsInternal(updatedAccounts, _activeAccountState.value?.id, updatedTags)
+            _accountsState.value = updatedAccounts
+            _activeAccountState.value = updatedAccounts.firstOrNull { it.isActive }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     override suspend fun updateAccountProxyConfig(id: String, proxyConfig: AccountProxyConfig?): Result<Unit> = withStoreLock {
         try {
             val current = _accountsState.value.toMutableList()
@@ -537,12 +635,14 @@ class AccountStore(
 
     private fun saveAccountsInternal(
         accounts: List<AccountInfo>,
-        activeAccountId: String?
+        activeAccountId: String?,
+        customTags: List<String> = _customTagsState.value
     ) {
         val data = AccountStoreData(
             version = 1,
             accounts = accounts,
-            activeAccountId = activeAccountId
+            activeAccountId = activeAccountId,
+            customTags = customTags
         )
         val text = json.encodeToString(AccountStoreData.serializer(), data)
         backupInvalidAccountsBeforeOverwrite()

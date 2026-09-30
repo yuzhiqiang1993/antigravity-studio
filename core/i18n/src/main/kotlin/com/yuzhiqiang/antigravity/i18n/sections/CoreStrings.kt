@@ -211,6 +211,24 @@ interface CoreStrings {
     val accountsPoolQuotaNoData: String
     fun accountsPoolQuotaSampleCount(count: Int): String
 
+    // Account Tags & Groups
+    val accountsTagSection: String
+    val accountsTagAll: String
+    val accountsTagUntagged: String
+    val accountsTagAdd: String
+    val accountsTagManage: String
+    val accountsTagRename: String
+    val accountsTagDelete: String
+    fun accountsTagDeleteConfirm(tag: String): String
+    val accountsManageTagsDialogTitle: String
+    val accountsCurrentTagsLabel: String
+    val accountsQuickAddTagPlaceholder: String
+    val accountsAvailableTagsLabel: String
+    val accountsCustomNoteLabel: String
+    val accountsCustomNotePlaceholder: String
+    val accountsTagSaveSuccess: String
+    val accountsTagQuickFilterTooltip: String
+
     // Overview & Proxy Card
     val overviewProxyCardTitle: String
     val overviewProxyRunning: String

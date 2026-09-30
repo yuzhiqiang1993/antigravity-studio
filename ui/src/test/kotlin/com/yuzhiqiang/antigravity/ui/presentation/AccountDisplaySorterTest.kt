@@ -609,5 +609,70 @@ class AccountDisplaySorterTest {
             assertEquals(1, res.size, "Search query '$q' should match account")
         }
     }
+
+    @Test
+    fun testSelectedTagFilter() {
+        val acc1 = AccountInfo(
+            id = "1",
+            profile = AccountProfile(email = "acc1@test.com", name = "One", tier = AccountTier.FREE),
+            tokens = OAuthTokens(accessToken = "t", refreshToken = "r", expiryTimestamp = 0L),
+            tags = listOf("主力", "高额度")
+        )
+        val acc2 = AccountInfo(
+            id = "2",
+            profile = AccountProfile(email = "acc2@test.com", name = "Two", tier = AccountTier.FREE),
+            tokens = OAuthTokens(accessToken = "t", refreshToken = "r", expiryTimestamp = 0L),
+            tags = listOf("备用")
+        )
+        val acc3 = AccountInfo(
+            id = "3",
+            profile = AccountProfile(email = "acc3@test.com", name = "Three", tier = AccountTier.FREE),
+            tokens = OAuthTokens(accessToken = "t", refreshToken = "r", expiryTimestamp = 0L),
+            tags = emptyList()
+        )
+        val all = listOf(acc1, acc2, acc3)
+
+        // 1. 无标签过滤（全部）
+        val allResult = AccountDisplaySorter.calculateDisplayAccounts(
+            accounts = all,
+            searchQuery = "",
+            sortMode = AccountsSortMode.EMAIL_ASC,
+            quotas = emptyMap(),
+            effectiveHostAccount = null,
+            ideActiveEmail = null,
+            appCliActiveEmail = null,
+            isRelayEnabled = false,
+            selectedTag = null
+        ).map { it.id }
+        assertEquals(listOf("1", "2", "3"), allResult)
+
+        // 2. 筛选 "主力"
+        val primaryResult = AccountDisplaySorter.calculateDisplayAccounts(
+            accounts = all,
+            searchQuery = "",
+            sortMode = AccountsSortMode.EMAIL_ASC,
+            quotas = emptyMap(),
+            effectiveHostAccount = null,
+            ideActiveEmail = null,
+            appCliActiveEmail = null,
+            isRelayEnabled = false,
+            selectedTag = "主力"
+        ).map { it.id }
+        assertEquals(listOf("1"), primaryResult)
+
+        // 3. 筛选无标签 "__UNTAGGED__"
+        val untaggedResult = AccountDisplaySorter.calculateDisplayAccounts(
+            accounts = all,
+            searchQuery = "",
+            sortMode = AccountsSortMode.EMAIL_ASC,
+            quotas = emptyMap(),
+            effectiveHostAccount = null,
+            ideActiveEmail = null,
+            appCliActiveEmail = null,
+            isRelayEnabled = false,
+            selectedTag = "__UNTAGGED__"
+        ).map { it.id }
+        assertEquals(listOf("3"), untaggedResult)
+    }
 }
 

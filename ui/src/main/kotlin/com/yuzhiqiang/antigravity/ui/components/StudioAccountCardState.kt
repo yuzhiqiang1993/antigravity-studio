@@ -40,5 +40,7 @@ data class AccountCardActions(
     val onCopyEmail: (() -> Unit)? = null,
     val onResetToHost: (() -> Unit)? = null,
     val onConfigureProxy: (() -> Unit)? = null,
-    val onNavigateToSession: ((String) -> Unit)? = null
+    val onNavigateToSession: ((String) -> Unit)? = null,
+    val onManageTags: (() -> Unit)? = null,
+    val onSelectTag: ((String) -> Unit)? = null
 )

@@ -36,11 +36,17 @@ object AccountDisplaySorter {
         pinActive: Boolean = true,
         direction: AccountsSortDirection = sortMode.defaultDirection,
         nowEpochSeconds: Long = System.currentTimeMillis() / 1000L,
-        candidateMinPercent: Int = AccountPoolRelayConfig.DEFAULT_CANDIDATE_MIN_PERCENT
+        candidateMinPercent: Int = AccountPoolRelayConfig.DEFAULT_CANDIDATE_MIN_PERCENT,
+        selectedTag: String? = null
     ): List<AccountInfo> {
         val query = searchQuery.trim()
         val list = accounts.filter { account ->
-            account.matchesSearchQuery(query)
+            val matchesTag = when {
+                selectedTag.isNullOrBlank() -> true
+                selectedTag == "__UNTAGGED__" -> account.tags.isEmpty()
+                else -> account.tags.contains(selectedTag)
+            }
+            matchesTag && account.matchesSearchQuery(query)
         }
         val hasExplicitHostLogin = !ideActiveEmail.isNullOrBlank() || !appCliActiveEmail.isNullOrBlank()
         val isRoundRobinActive = isRelayEnabled && strategy == AccountPoolRelayStrategy.ROUND_ROBIN

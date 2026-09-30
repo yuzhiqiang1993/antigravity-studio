@@ -160,12 +160,15 @@ fun AccountsScreen(
     val sortMode by accountViewModel.sortMode.collectAsState()
     val sortDirection by accountViewModel.sortDirection.collectAsState()
     val pinActive by accountViewModel.pinActive.collectAsState()
+    val selectedTag by accountViewModel.selectedTag.collectAsState()
+    val allAvailableTags by accountViewModel.allAvailableTags.collectAsState()
 
     var showAddDialog by remember { mutableStateOf(false) }
     var showQuotaRefreshConfigDialog by remember { mutableStateOf(false) }
     var showAccountPoolRelayConfigDialog by remember { mutableStateOf(false) }
     var accountToSwitch by remember { mutableStateOf<AccountInfo?>(null) }
     var accountToConfigureProxy by remember { mutableStateOf<AccountInfo?>(null) }
+    var accountToManageTags by remember { mutableStateOf<AccountInfo?>(null) }
 
     // 自动换号运行态状态与候选排序
     val isRelayEnabled = config.accountPoolRelayConfig.enabled
@@ -310,7 +313,8 @@ fun AccountsScreen(
         boundCounts,
         config.accountPoolRelayConfig.strategy,
         activeKeyForSort,
-        activeTimesKeyForSort
+        activeTimesKeyForSort,
+        selectedTag
     ) {
         val now = System.currentTimeMillis() / 1000L
         AccountDisplaySorter.calculateDisplayAccounts(
@@ -333,7 +337,8 @@ fun AccountsScreen(
             activeAccountStartTimes = activeAccountStartTimes,
             pinActive = pinActive,
             nowEpochSeconds = now,
-            candidateMinPercent = config.accountPoolRelayConfig.effectiveCandidateMinPercent
+            candidateMinPercent = config.accountPoolRelayConfig.effectiveCandidateMinPercent,
+            selectedTag = selectedTag
         )
     }
 
@@ -582,6 +587,12 @@ fun AccountsScreen(
                                         },
                                         onNavigateToSession = { targetSid: String ->
                                             onNavigateToSession(targetSid)
+                                        },
+                                        onManageTags = {
+                                            accountToManageTags = acc
+                                        },
+                                        onSelectTag = { tag ->
+                                            accountViewModel.selectTag(tag)
                                         }
                                     )
                                 }
@@ -704,6 +715,17 @@ fun AccountsScreen(
                 accountToConfigureProxy = null
             },
             onTestProxy = accountViewModel::testOutboundProxy
+        )
+    }
+
+    accountToManageTags?.let { acc ->
+        com.yuzhiqiang.antigravity.ui.dialogs.AccountTagsDialog(
+            account = acc,
+            allAvailableTags = allAvailableTags,
+            onDismiss = { accountToManageTags = null },
+            onSave = { tags, note ->
+                accountViewModel.updateAccountTags(acc.id, tags, note)
+            }
         )
     }
 }

@@ -256,6 +256,36 @@ class AccountDelegate(
         }
     }
 
+    val customTagsFlow: StateFlow<List<String>> get() = accountStore.customTagsState
+
+    fun updateAccountTags(id: String, tags: List<String>, note: String? = null) {
+        scope.launch(Dispatchers.IO) {
+            val result = accountStore.updateAccountTags(id, tags, note)
+            result.fold(
+                onSuccess = { showNotice(s.accountsTagSaveSuccess, NoticeKind.SUCCESS) },
+                onFailure = { showNotice(it.message ?: s.commonUnknown, NoticeKind.ERROR) }
+            )
+        }
+    }
+
+    fun createCustomTag(tag: String) {
+        scope.launch(Dispatchers.IO) {
+            accountStore.createCustomTag(tag)
+        }
+    }
+
+    fun renameCustomTag(oldTag: String, newTag: String) {
+        scope.launch(Dispatchers.IO) {
+            accountStore.renameCustomTag(oldTag, newTag)
+        }
+    }
+
+    fun deleteCustomTag(tag: String) {
+        scope.launch(Dispatchers.IO) {
+            accountStore.deleteCustomTag(tag)
+        }
+    }
+
     fun togglePinAccount(id: String) {
         scope.launch(Dispatchers.IO) {
             accountStore.togglePinAccount(id)

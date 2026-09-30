@@ -20,9 +20,14 @@ open class FakeAccountPersistence(
     private val _loadError = MutableStateFlow<String?>(null)
     override val loadError: StateFlow<String?> = _loadError.asStateFlow()
 
+    private val _customTagsState = MutableStateFlow<List<String>>(emptyList())
+    override val customTagsState: StateFlow<List<String>> = _customTagsState.asStateFlow()
+
     override fun currentAccounts(): List<AccountInfo> = _accountsState.value
 
     override fun currentActiveAccount(): AccountInfo? = _accountsState.value.firstOrNull { it.isActive }
+
+    override fun currentCustomTags(): List<String> = _customTagsState.value
 
     override suspend fun upsertAccount(account: AccountInfo): Result<Unit> {
         val list = _accountsState.value.toMutableList()
@@ -117,6 +122,46 @@ open class FakeAccountPersistence(
     }
 
     override suspend fun updateAccountNote(id: String, note: String?): Result<Unit> = Result.success(Unit)
+    override suspend fun updateAccountTags(id: String, tags: List<String>, note: String?): Result<Unit> {
+        val list = _accountsState.value.toMutableList()
+        val idx = list.indexOfFirst { it.id == id }
+        if (idx >= 0) {
+            val curr = list[idx]
+            list[idx] = curr.copy(
+                tags = tags,
+                customNote = if (note != null) note.trim().takeIf { it.isNotEmpty() } else curr.customNote
+            )
+            _accountsState.value = list
+            _customTagsState.value = (_customTagsState.value + tags).distinct()
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun createCustomTag(tag: String): Result<Unit> {
+        _customTagsState.value = (_customTagsState.value + tag.trim()).distinct()
+        return Result.success(Unit)
+    }
+
+    override suspend fun renameCustomTag(oldTag: String, newTag: String): Result<Unit> {
+        _customTagsState.value = _customTagsState.value.map { if (it == oldTag) newTag else it }.distinct()
+        _accountsState.value = _accountsState.value.map { acc ->
+            if (acc.tags.contains(oldTag)) {
+                acc.copy(tags = acc.tags.map { if (it == oldTag) newTag else it }.distinct())
+            } else acc
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun deleteCustomTag(tag: String): Result<Unit> {
+        _customTagsState.value = _customTagsState.value.filterNot { it == tag }
+        _accountsState.value = _accountsState.value.map { acc ->
+            if (acc.tags.contains(tag)) {
+                acc.copy(tags = acc.tags.filterNot { it == tag })
+            } else acc
+        }
+        return Result.success(Unit)
+    }
+
     override suspend fun togglePinAccount(id: String): Result<Unit> = Result.success(Unit)
     override suspend fun updateAccountProxyConfig(id: String, proxyConfig: AccountProxyConfig?): Result<Unit> = Result.success(Unit)
     override suspend fun cleanInvalidAccounts(): Result<Int> = Result.success(0)

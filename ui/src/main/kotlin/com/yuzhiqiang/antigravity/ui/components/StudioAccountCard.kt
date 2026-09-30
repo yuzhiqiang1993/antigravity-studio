@@ -325,9 +325,9 @@ fun StudioAccountCard(
                 val emailInteractionSource = remember { MutableInteractionSource() }
                 val isEmailHovered by emailInteractionSource.collectIsHoveredAsState()
 
-                Row(
+                Column(
                     modifier = Modifier.weight(1f, fill = false).padding(end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     StudioTooltip(
                         text = s.accountsEmailTooltip(account.email),
@@ -353,13 +353,13 @@ fun StudioAccountCard(
                                         onCopyEmail?.invoke()
                                     }
                                 }
-                                .padding(horizontal = 2.dp, vertical = 2.dp)
+                                .padding(horizontal = 2.dp, vertical = 1.dp)
                         ) {
                             Text(
                                 text = displayEmail,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
+                                    fontSize = 14.5.sp,
                                     letterSpacing = (-0.2).sp
                                 ),
                                 color = if (isEmailHovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
@@ -372,13 +372,81 @@ fun StudioAccountCard(
                                 Text(
                                     text = "($customNote)",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 12.sp,
+                                        fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Medium
                                     ),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                            }
+                        }
+                    }
+
+                    // 账号标签 (Tags) 列表行
+                    if (account.tags.isNotEmpty() || actions.onManageTags != null) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(3.5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            account.tags.take(3).forEach { tag ->
+                                StudioTooltip(text = s.accountsTagQuickFilterTooltip) {
+                                    Surface(
+                                        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.5f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                                        modifier = Modifier
+                                            .pointerHoverIcon(PointerIcon.Hand)
+                                            .clickable { actions.onSelectTag?.invoke(tag) }
+                                    ) {
+                                        Text(
+                                            text = tag,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Medium
+                                            ),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                            if (account.tags.size > 3) {
+                                Surface(
+                                    shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                    modifier = Modifier
+                                        .pointerHoverIcon(PointerIcon.Hand)
+                                        .clickable { actions.onManageTags?.invoke() }
+                                ) {
+                                    Text(
+                                        text = "+${account.tags.size - 3}",
+                                        fontSize = 9.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
+                                    )
+                                }
+                            }
+                            if (actions.onManageTags != null) {
+                                StudioTooltip(text = s.accountsTagManage) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(15.dp)
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .pointerHoverIcon(PointerIcon.Hand)
+                                            .clickable { actions.onManageTags.invoke() },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (account.tags.isEmpty()) Icons.Outlined.Add else Icons.Outlined.Edit,
+                                            contentDescription = s.accountsTagManage,
+                                            modifier = Modifier.size(11.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -597,6 +665,24 @@ fun StudioAccountCard(
                             expanded = showMoreMenu,
                             onDismissRequest = { showMoreMenu = false }
                         ) {
+                            // 管理账号标签与备注
+                            if (actions.onManageTags != null) {
+                                StudioDropdownMenuItem(
+                                    text = s.accountsTagManage,
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Outlined.LocalOffer,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize)
+                                        )
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        actions.onManageTags.invoke()
+                                    }
+                                )
+                            }
+
                             // 复制 Token (钥匙图标增强语义)
                             StudioDropdownMenuItem(
                                 text = s.accountsCopyToken,
