@@ -106,8 +106,8 @@ internal class OfficialPassthroughForwarder(
         val fallbackEmail = if (currentAccount == null && hostAccount == null) {
             externalFallbackEmailProvider()
         } else null
-        val effectiveAccountId = if (isRelayed) currentAccount.id else (hostAccount?.id ?: fallbackEmail)
-        val effectiveAccountEmail = if (isRelayed) currentAccount.email else (hostAccount?.email ?: fallbackEmail)
+        val effectiveAccountId = currentAccount?.id ?: hostAccount?.id ?: fallbackEmail
+        val effectiveAccountEmail = currentAccount?.email ?: hostAccount?.email ?: fallbackEmail
         val hostEmail = hostAccount?.email ?: fallbackEmail
 
         val routeTag = when {

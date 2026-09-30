@@ -239,4 +239,22 @@ class OfficialPassthroughUsageTest {
         assertTrue(observation.hasMeaningfulContent)
     }
 
+    @Test
+    fun extractsToolCallNameFromClaudeToolUsePayload() {
+        val sse = "data: {\"type\": \"message\", \"content\": [{\"type\": \"tool_use\", \"id\": \"toolu_1\", \"name\": \"view_file\", \"input\": {\"path\": \"file.kt\"}}]}\n\n"
+        val buffer = StringBuilder(sse)
+        val observation = OfficialPassthroughUsage.extractObservationFromSseBuffer(buffer)
+        assertEquals("view_file", observation.toolCallName)
+        assertTrue(observation.hasMeaningfulContent)
+    }
+
+    @Test
+    fun extractsToolCallNameFromClaudeContentBlockStart() {
+        val sse = "data: {\"type\": \"content_block_start\", \"content_block\": {\"type\": \"tool_use\", \"name\": \"execute_command\"}}\n\n"
+        val buffer = StringBuilder(sse)
+        val observation = OfficialPassthroughUsage.extractObservationFromSseBuffer(buffer)
+        assertEquals("execute_command", observation.toolCallName)
+        assertTrue(observation.hasMeaningfulContent)
+    }
+
 }

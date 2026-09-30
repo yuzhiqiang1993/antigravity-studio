@@ -290,13 +290,9 @@ object ActivityRecorder : LiveActivityBuffer {
                     accountActiveStartTime.putIfAbsent(cleanAccountId, now)
                 }
                 if (cleanSessionId != null) {
-                    sessionWatchHandles.remove(cleanSessionId)?.close()
-                    sessionWatchAccounts.remove(cleanSessionId)
                     sessionGraceJobs.remove(cleanSessionId)?.cancel()
                 }
                 if (parentSessionId != null) {
-                    sessionWatchHandles.remove(parentSessionId)?.close()
-                    sessionWatchAccounts.remove(parentSessionId)
                     sessionGraceJobs.remove(parentSessionId)?.cancel()
                 }
                 requestServingMap[id] = ActiveRequest(cleanAccountId, cleanSessionId, parentSessionId)
@@ -524,12 +520,21 @@ object ActivityRecorder : LiveActivityBuffer {
                         sessionWatchAccounts[parentSid] = watchTargetAccId
                     }
 
-                    sessionWatchHandles.remove(watchTargetSid)?.close()
-                    val handle = sessionActivityProbe.watchSession(watchTargetSid) {
-                        onSessionTurnCompleted(watchTargetSid, parentSid, watchTargetAccId)
+                    if (!sessionWatchHandles.containsKey(watchTargetSid)) {
+                        val handle = sessionActivityProbe.watchSession(watchTargetSid) {
+                            onSessionTurnCompleted(watchTargetSid, parentSid, watchTargetAccId)
+                        }
+                        sessionWatchHandles[watchTargetSid] = handle
                     }
-                    sessionWatchHandles[watchTargetSid] = handle
                 } else {
+                    if (effectiveSessionId != null) {
+                        sessionWatchHandles.remove(effectiveSessionId)?.close()
+                        sessionWatchAccounts.remove(effectiveSessionId)
+                    }
+                    if (parentSid != null) {
+                        sessionWatchHandles.remove(parentSid)?.close()
+                        sessionWatchAccounts.remove(parentSid)
+                    }
                     if (accountId != null) {
                         val hasOtherAccountRequests = requestServingMap.values.any { it.accountId == accountId }
                         val hasOtherWatch = sessionWatchAccounts.values.any { it == accountId }
