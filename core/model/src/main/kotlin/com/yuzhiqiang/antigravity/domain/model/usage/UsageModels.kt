@@ -341,6 +341,10 @@ data class DeepUsageStats(
         get() = totalCacheRead
 
     /** 兼容旧调用方；新代码应使用可区分“不可计算”与 0% 的 [promptCacheHitRatio]。 */
+    @Deprecated(
+        message = "请迁移至可区分'不可计算'与0%的 promptCacheHitRatio",
+        replaceWith = ReplaceWith("promptCacheHitRatio ?: 0.0")
+    )
     val cacheHitRatio: Double
         get() = promptCacheHitRatio ?: 0.0
 

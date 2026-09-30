@@ -9,21 +9,6 @@ import kotlin.math.ceil
 object ChartGeometryCalculator {
 
     /**
-     * 二维平面点数据模型（纯 Kotlin，不依赖任何平台与 UI 框架）
-     */
-    data class Point(val x: Float, val y: Float)
-
-    /**
-     * 三次贝塞尔曲线控制分段
-     */
-    data class CubicBezierSegment(
-        val start: Point,
-        val control1: Point,
-        val control2: Point,
-        val end: Point
-    )
-
-    /**
      * 计算 X 轴可见刻度索引集合：
      * 采用物理边界防碰撞与首尾锚点保护算法：
      * 1. 首端锚点（0）与尾端锚点（bucketCount - 1，即当前最新时间）必须保证展示；
@@ -80,49 +65,5 @@ object ChartGeometryCalculator {
 
         result.add(0)
         return result.toSet()
-    }
-
-    /**
-     * 将两点间的一阶线性过渡计算为平滑三次贝塞尔曲线的控制点
-     */
-    fun calculateCubicBezier(start: Point, end: Point): CubicBezierSegment {
-        val middleX = (start.x + end.x) / 2f
-        return CubicBezierSegment(
-            start = start,
-            control1 = Point(middleX, start.y),
-            control2 = Point(middleX, end.y),
-            end = end
-        )
-    }
-
-    /**
-     * 将数值列表投影映射为绘图区域内的二维绝对坐标点集
-     */
-    fun projectValuesToPoints(
-        values: List<Double>,
-        plotWidth: Float,
-        plotHeight: Float,
-        paddingHorizontal: Float = 0f,
-        paddingVertical: Float = 0f
-    ): List<Point> {
-        if (values.isEmpty()) return emptyList()
-        if (values.size == 1) {
-            return listOf(Point(paddingHorizontal + plotWidth / 2f, paddingVertical + plotHeight / 2f))
-        }
-
-        val maxVal = values.maxOrNull()?.coerceAtLeast(0.0) ?: 0.0
-        val safeMax = if (maxVal > 0.0) maxVal else 1.0
-
-        val usableWidth = (plotWidth - paddingHorizontal * 2).coerceAtLeast(1f)
-        val usableHeight = (plotHeight - paddingVertical * 2).coerceAtLeast(1f)
-        val xStep = usableWidth / (values.size - 1)
-
-        return values.mapIndexed { index, value ->
-            val safeValue = value.coerceAtLeast(0.0)
-            val normalizedY = (safeValue / safeMax).toFloat().coerceIn(0f, 1f)
-            val x = paddingHorizontal + index * xStep
-            val y = paddingVertical + usableHeight * (1f - normalizedY)
-            Point(x, y)
-        }
     }
 }

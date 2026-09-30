@@ -20,17 +20,6 @@ class ModelViewModel(
     val accounts: StateFlow<List<AccountInfo>> = providerModelDelegate.accounts
     val modelService get() = providerModelDelegate.service
 
-    private val _openProviderEditorRequest = MutableStateFlow(false)
-    val openProviderEditorRequest: StateFlow<Boolean> = _openProviderEditorRequest.asStateFlow()
-
-    fun requestOpenProviderEditor() {
-        _openProviderEditorRequest.value = true
-    }
-
-    fun consumeOpenProviderEditorRequest() {
-        _openProviderEditorRequest.value = false
-    }
-
     val officialModels: StateFlow<List<OfficialCatalogModel>> get() = providerModelDelegate.officialModels
     val isFetchingOfficialModels: StateFlow<Boolean> get() = providerModelDelegate.isFetchingOfficialModels
     val officialModelsError: StateFlow<String?> get() = providerModelDelegate.officialModelsError

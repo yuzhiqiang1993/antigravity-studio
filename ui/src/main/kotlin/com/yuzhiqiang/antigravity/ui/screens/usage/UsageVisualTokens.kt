@@ -12,14 +12,6 @@ import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 object UsageVisualTokens {
     // 布局与卡片基础尺寸（遵循 8dp 网格体系与 MD3 规范）
     val cardPadding = 16.dp
-    val cardVerticalPadding = 16.dp
-    val cardGap = 12.dp
-    val sectionGap = 16.dp
-    val innerRadius = 12.dp
-    val progressHeight = 6.dp
-    val progressRadius = 3.dp
-    val detailGap = 8.dp
-    val pillRadius = 999.dp
 
     // 图表与 X 轴尺寸令牌
     object Chart {
@@ -28,15 +20,9 @@ object UsageVisualTokens {
         val plotBottomPadding = 12.dp
         val plotHorizontalPadding = 12.dp
         val axisHeight = 40.dp
-        val axisItemWidth = 72.dp
         val axisTopPadding = 4.dp
         val axisSpacing = 2.dp
-        val legendDotSize = 8.5.dp
-        val legendSpacing = 16.dp
         val strokeWidth = 2.dp
-        val dotRadius = 3.5.dp
-        val dotHaloRadius = 7.dp
-        val dotStrokeWidth = 1.5.dp
     }
 
     // 悬浮气泡 Tooltip 样式令牌
@@ -61,19 +47,14 @@ object UsageVisualTokens {
     // 字体字号令牌 (Typography Sp)
     object Typography {
         val cardTitle = 14.sp
-        val overviewTitle = 13.5.sp
-        val heroValue = 24.sp
         val modelTitle = 13.5.sp
-        val sectionBadge = 12.sp
         val legendText = 12.sp
-        val heroTitle = 12.sp
         val heroSupporting = 11.5.sp
         val axisTime = 11.sp
         val axisTokens = 11.5.sp
         val tooltipTitle = 12.5.sp
         val tooltipLabel = 11.sp
         val tooltipValue = 12.sp
-        val modelMeta = 11.5.sp
         val badgeText = 10.5.sp
         val rankNumber = 11.sp
     }
@@ -82,8 +63,6 @@ object UsageVisualTokens {
     object ModelList {
         val rankBadgeSize = 22.dp
         val barHeight = 6.dp
-        val itemSpacing = 10.dp
-        val rowGap = 8.dp
         val headerGap = 8.dp
     }
 }

@@ -7,8 +7,6 @@ package com.yuzhiqiang.antigravity.domain.model
  * 3/4: 历史端到端吞吐量，分别使用标准/原生 Token。
  * 5: 标准分词生成速率，扣除首批交付 Token，使用首尾有效内容的交付时间差。
  */
-const val SPEED_METRICS_VERSION_LEGACY = 1
-const val SPEED_METRICS_VERSION_AA = 2
 const val SPEED_METRICS_VERSION_VLLM = 3
 // 同一吞吐公式，但使用供应商原生 Token；不得与标准分词计数混合聚合。
 const val SPEED_METRICS_VERSION_NATIVE = 4

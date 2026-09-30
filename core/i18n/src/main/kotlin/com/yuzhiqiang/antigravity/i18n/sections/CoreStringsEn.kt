@@ -187,10 +187,7 @@ object CoreStringsEn : CoreStrings {
     // Relay dispatch details popover
     override val accountsPoolRelayDetails = "Relay Dispatch Details"
     override val accountsPoolRelayServingSection = "Active Relay Account"
-    override val accountsPoolRelayStandbySection = "Gemini Backup Candidates"
     override val accountsPoolRelayServingRelayDesc = "Primary depleted, standby account currently relaying"
-    override fun accountsPoolRelayStandbyCount(count: Int) = if (count == 1) "1 candidate" else "$count candidates"
-    override val accountsPoolRelayNoStandbyDesc = "No standby accounts. Enable relay on accounts below."
     override fun accountsPoolRelayRuleTip(threshold: Int) = "Auto-relays when serving account drops below $threshold% or on rate limit (429)"
     override val accountsPoolRelayingBadge = "Relaying"
     override val accountsPoolRelayTagGemini = "Gemini Relay"

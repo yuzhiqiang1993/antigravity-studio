@@ -487,7 +487,7 @@ class GoogleAuthService(
         return Base64.getUrlEncoder().withoutPadding().encodeToString(hash)
     }
 
-    fun openBrowser(url: String) {
+    private fun openBrowser(url: String) {
         DesktopPlatformService.openBrowser(url)
     }
 

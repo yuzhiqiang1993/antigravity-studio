@@ -108,21 +108,7 @@ fun PageHeader(
 }
 
 
-/**
- * 兼容旧代码的 SectionLabel。
- */
-@Composable
-fun SectionLabel(
-    text: String,
-    modifier: Modifier = Modifier
-) {
-    Text(
-        text = text,
-        modifier = modifier.padding(bottom = AppTokens.Spacing.xs),
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurface
-    )
-}
+
 
 /**
  * 品牌 Icon 包装器 (纯透明底，支持根据当前主题 Primary 动态变色).

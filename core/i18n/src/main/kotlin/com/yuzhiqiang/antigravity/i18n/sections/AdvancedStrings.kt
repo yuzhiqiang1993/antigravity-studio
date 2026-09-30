@@ -91,12 +91,10 @@ interface AdvancedStrings {
     val accountsSearchPlaceholder: String
     val accountsSortByDefault: String
     val accountsDirectionSection: String
-    fun accountsGeminiWindowOrder(weekly: Boolean, order: String): String
     fun accountsGeminiWindowField(weekly: Boolean, isQuota: Boolean): String
     val accountsSortSection: String
     val accountsDirectionAsc: String
     val accountsDirectionDesc: String
-    val accountsPinActive: String
     val accountsDisplayOnlyHint: String
     fun accountsDefaultSortHint(descending: Boolean): String
     fun accountsGeminiFieldSortHint(descending: Boolean, isQuota: Boolean): String
@@ -192,11 +190,6 @@ interface AdvancedStrings {
     fun timeMinutesAgo(min: Long): String
     fun timeHoursAgo(hours: Long): String
     fun timeDaysAgo(days: Long): String
-
-    // Local Proxy Server Notices
-    fun proxyStarted(port: Int): String
-    fun proxyStartFailed(error: String): String
-    val proxyStopped: String
 }
 
 object AdvancedStringsZh : AdvancedStrings {
@@ -290,13 +283,11 @@ object AdvancedStringsZh : AdvancedStrings {
     override val accountsSearchPlaceholder = "搜索邮箱、备注或名称..."
     override val accountsSortByDefault = "Gemini 选号顺位"
     override val accountsDirectionSection = "排序方向"
-    override fun accountsGeminiWindowOrder(weekly: Boolean, order: String) = "Gemini ${if (weekly) "周" else "5小时"}$order"
     override fun accountsGeminiWindowField(weekly: Boolean, isQuota: Boolean) =
         "Gemini ${if (weekly) "周" else "5小时"}${if (isQuota) "余量" else "重置时间"}"
     override val accountsSortSection = "排序依据"
     override val accountsDirectionAsc = "升序"
     override val accountsDirectionDesc = "降序"
-    override val accountsPinActive = "使用中账号置顶"
     override val accountsDisplayOnlyHint = "只调整显示顺序，不影响实际选号。"
     override fun accountsDefaultSortHint(descending: Boolean) =
         if (descending) "排在前面的号更紧迫，系统会优先选中使用。\n综合 5 小时与周配额剩余量和重置倒计时计算紧迫分。"
@@ -423,10 +414,6 @@ object AdvancedStringsZh : AdvancedStrings {
     override fun timeMinutesAgo(min: Long) = "上次刷新 $min 分钟前"
     override fun timeHoursAgo(hours: Long) = "上次刷新 $hours 小时前"
     override fun timeDaysAgo(days: Long) = "上次刷新 $days 天前"
-
-    override fun proxyStarted(port: Int) = "本地代理已启动 ($port)"
-    override fun proxyStartFailed(error: String) = "本地代理启动失败：$error"
-    override val proxyStopped = "本地代理已停止"
 }
 
 object AdvancedStringsEn : AdvancedStrings {
@@ -523,13 +510,11 @@ object AdvancedStringsEn : AdvancedStrings {
     override val accountsSearchPlaceholder = "Search email, note, or name..."
     override val accountsSortByDefault = "Gemini Routing Order"
     override val accountsDirectionSection = "Order"
-    override fun accountsGeminiWindowOrder(weekly: Boolean, order: String) = "Gemini ${if (weekly) "weekly" else "5-hour"} · $order"
     override fun accountsGeminiWindowField(weekly: Boolean, isQuota: Boolean) =
         "Gemini ${if (weekly) "weekly" else "5-hour"} ${if (isQuota) "remaining" else "reset"}"
     override val accountsSortSection = "Sort by"
     override val accountsDirectionAsc = "Ascending"
     override val accountsDirectionDesc = "Descending"
-    override val accountsPinActive = "Pin active accounts"
     override val accountsDisplayOnlyHint = "Display only; does not affect routing."
     override fun accountsDefaultSortHint(descending: Boolean) =
         if (descending) "Accounts at the top are more urgent and will be picked first by the router.\nCombines 5-hour and weekly quota remaining with reset countdown."
@@ -658,8 +643,4 @@ object AdvancedStringsEn : AdvancedStrings {
     override fun timeMinutesAgo(min: Long) = "Synced $min min ago"
     override fun timeHoursAgo(hours: Long) = "Synced $hours hr ago"
     override fun timeDaysAgo(days: Long) = "Synced $days d ago"
-
-    override fun proxyStarted(port: Int) = "Local proxy started ($port)"
-    override fun proxyStartFailed(error: String) = "Failed to start local proxy: $error"
-    override val proxyStopped = "Local proxy stopped"
 }

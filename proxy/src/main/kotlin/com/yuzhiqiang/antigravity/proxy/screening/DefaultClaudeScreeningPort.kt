@@ -98,7 +98,6 @@ class DefaultClaudeScreeningPort(
         var roundSuccess = false
         var lastCandidateError: String? = null
         var rateLimitRetryCount = 0
-        var failedDueToRateLimit = false
 
         endpointLoop@ for (endpoint in getEndpoints()) {
             for (candidateModel in model.candidateIds) {
@@ -158,7 +157,6 @@ class DefaultClaudeScreeningPort(
                                     attemptCount--
                                     continue
                                 }
-                                failedDueToRateLimit = true
                                 lastCandidateError = "429: 触发限流（已重试 3 次仍受限）"
                                 break
                             }
@@ -190,11 +188,7 @@ class DefaultClaudeScreeningPort(
         if (!roundSuccess) {
             val detail = lastCandidateError ?: "发信未响应"
             val msg = "${model.displayName} 第 $round 轮测试失败 ($detail)"
-            if (failedDueToRateLimit) {
-                Result.failure(IllegalStateException(msg))
-            } else {
-                Result.failure(IllegalStateException(msg))
-            }
+            Result.failure(IllegalStateException(msg))
         } else {
             Result.success(Unit)
         }

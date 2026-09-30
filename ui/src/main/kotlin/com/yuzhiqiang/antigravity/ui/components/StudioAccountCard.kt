@@ -97,7 +97,6 @@ fun StudioAccountCard(
     val isIdeActive = state.isIdeActive
     val isAppCliActive = state.isAppCliActive
     val isAppActive = state.isAppActive
-    val isCliActive = state.isCliActive
     val isSwitching = state.isSwitching
     val isRelayServing = state.isRelayServing
     val isHostSuspended = state.isHostSuspended
@@ -115,7 +114,7 @@ fun StudioAccountCard(
     val onResetToHost = actions.onResetToHost
     val onConfigureProxy = actions.onConfigureProxy
     val onNavigateToSession = actions.onNavigateToSession
-    val effectiveAppCliActive = isAppCliActive || isAppActive || isCliActive
+    val effectiveAppCliActive = isAppCliActive || isAppActive
     val isDualActive = isIdeActive && effectiveAppCliActive
     val isAnyActive = isIdeActive || effectiveAppCliActive
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -698,7 +697,6 @@ fun StudioAccountCard(
     isIdeActive: Boolean = false,
     isAppCliActive: Boolean = false,
     isAppActive: Boolean = false,
-    isCliActive: Boolean = false,
     isSwitching: Boolean = false,
     isRelayServing: Boolean = false,
     isHostSuspended: Boolean = false,
@@ -727,7 +725,6 @@ fun StudioAccountCard(
             isIdeActive = isIdeActive,
             isAppCliActive = isAppCliActive,
             isAppActive = isAppActive,
-            isCliActive = isCliActive,
             isSwitching = isSwitching,
             isRelayServing = isRelayServing,
             isHostSuspended = isHostSuspended,

@@ -112,7 +112,6 @@ internal class AccountSwitchCredentialApplier(
 
         changes.jetskiTokenWriteAttempted = true
         credentialOperations.injectAppCliCredentials(targetAccount).getOrThrow()
-        changes.jetskiTokenWritten = true
         if (credentialOperations.hasAppStateDb()) {
             changes.appDbWritten = true
         }

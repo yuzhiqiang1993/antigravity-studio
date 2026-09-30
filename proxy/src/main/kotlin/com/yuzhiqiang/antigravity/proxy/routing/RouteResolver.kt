@@ -174,13 +174,6 @@ object RouteResolver {
         }
     }
 
-    fun effectiveRuntimeModelId(variant: ModelRouteVariant): String =
-        ModelIdentity.effectiveRuntimeModelId(variant)
-
-    fun catalogKey(variant: ModelRouteVariant): String = ModelIdentity.catalogKey(variant)
-
-    fun acceptedIds(variant: ModelRouteVariant): List<String> = ModelIdentity.acceptedIds(variant)
-
     private fun buildResolvedRoute(
         config: AppConfig,
         requestedModelId: String,

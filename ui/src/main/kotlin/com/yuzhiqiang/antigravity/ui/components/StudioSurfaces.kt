@@ -300,25 +300,6 @@ fun StudioDialogScaffold(
 }
 
 /**
- * 兼容旧代码的 SectionCard。
- */
-@Composable
-fun SectionCard(
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    StudioCard(
-        modifier = modifier.padding(0.dp),
-        content = {
-            Column(
-                modifier = Modifier.padding(AppTokens.Spacing.card),
-                content = content
-            )
-        }
-    )
-}
-
-/**
  * 优雅骨架屏加载卡片
  */
 @Composable

@@ -18,7 +18,6 @@ internal data class AppliedChanges(
     var ideDbWritten: Boolean = false,
     var appDbWritten: Boolean = false,
     var jetskiTokenWriteAttempted: Boolean = false,
-    var jetskiTokenWritten: Boolean = false,
     var sharedCredentialsWriteAttempted: Boolean = false,
     var sharedCredentialsWritten: Boolean = false,
     var systemCredentialWriteAttempted: Boolean = false,
@@ -29,6 +28,5 @@ internal data class AppliedChanges(
     var ideUnavailable: Boolean = false,
     var appUnavailable: Boolean = false,
     var extensionRestarted: Boolean = false,
-    var vsCodeTerminated: Boolean = false,
-    var vsCodeLaunchAttempted: Boolean = false
+    var vsCodeTerminated: Boolean = false
 )

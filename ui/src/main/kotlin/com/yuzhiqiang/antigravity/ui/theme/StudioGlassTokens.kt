@@ -26,9 +26,6 @@ object StudioGlassTokens {
     const val innerPanelAlphaLight = 0.65f
     const val innerPanelAlphaDark = 0.45f
 
-    const val activeCardAlphaLight = 0.92f
-    const val activeCardAlphaDark = 0.82f
-
     // 2. 卡片与浮岛规范
     val borderWidth: Dp = 1.dp
     val activeBorderWidth: Dp = 1.5.dp

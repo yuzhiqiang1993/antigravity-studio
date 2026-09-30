@@ -218,7 +218,6 @@ internal class AccountSwitchSession(
         if (changes.vsCodeTerminated) {
             request.progressCallback?.invoke("3/4 正在重启 VS Code...")
             log("启动VSCode", "正在拉起 VS Code (恢复会话并以新账号加载扩展)...")
-            changes.vsCodeLaunchAttempted = true
             val launched = hostOperations.launchVsCode()
             log("启动VSCode完成", "已触发 VS Code 启动 (success=$launched)")
         } else if (request.applyToAppCli && request.restartApp && hostOperations.isExtensionRunning()) {

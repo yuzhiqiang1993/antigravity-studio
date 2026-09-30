@@ -133,12 +133,3 @@ class PooledChunk(
         }
     }
 }
-
-inline fun <R> ByteArrayPool.useBuffer(minCapacity: Int = ByteArrayPool.BUCKET_8K, block: (ByteArray) -> R): R {
-    val buf = acquire(minCapacity)
-    try {
-        return block(buf)
-    } finally {
-        release(buf)
-    }
-}

@@ -5,8 +5,6 @@ import com.knuddels.jtokkit.api.Encoding
 import com.knuddels.jtokkit.api.EncodingType
 import com.yuzhiqiang.antigravity.logging.AppLog
 
-import java.lang.ref.SoftReference
-
 /**
  * 遵循 Artificial Analysis 规范的标准性能指标分词器。
  *

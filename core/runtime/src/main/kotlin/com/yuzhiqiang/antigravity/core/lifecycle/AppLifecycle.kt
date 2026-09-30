@@ -33,15 +33,6 @@ object AppLifecycle {
         }
     }
 
-    fun registerRuntime(closeable: AppCloseable) {
-        register(closeable)
-    }
-
-    @Synchronized
-    fun unregister(name: String) {
-        closeables.removeIf { it.name == name }
-    }
-
     @Synchronized
     fun unregister(closeable: AppCloseable) {
         closeables.remove(closeable)

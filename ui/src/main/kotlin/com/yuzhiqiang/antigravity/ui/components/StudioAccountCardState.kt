@@ -13,7 +13,6 @@ data class AccountCardState(
     val isIdeActive: Boolean = false,
     val isAppCliActive: Boolean = false,
     val isAppActive: Boolean = false,
-    val isCliActive: Boolean = false,
     val isSwitching: Boolean = false,
     val isRelayServing: Boolean = false,
     val isHostSuspended: Boolean = false,

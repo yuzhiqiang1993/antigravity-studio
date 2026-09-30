@@ -4,9 +4,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.random.Random
-
-typealias CircuitState = AccountCircuitBreaker.State
-
 /**
  * 账号三态自愈断路器 (Closed / Open / Half-Open)。
  *
@@ -167,12 +164,6 @@ class AccountCircuitBreaker(
             (k == accountId || k.startsWith("$accountId:")) &&
                     ref.get().let { it.state == State.OPEN && now < it.nextRetryTimeEpochMs }
         }
-    }
-
-    fun armHalfOpenProbePermit(accountId: String, family: String? = null) {
-        val key = resolveKey(accountId, family)
-        getRef(key).set(BreakerState(State.HALF_OPEN))
-        halfOpenPermits.computeIfAbsent(key) { AtomicBoolean(true) }.set(true)
     }
 
     fun reset(accountId: String, family: String? = null) {

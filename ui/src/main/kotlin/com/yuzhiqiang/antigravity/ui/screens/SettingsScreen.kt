@@ -47,7 +47,6 @@ fun SettingsScreen(
     val config by settingsViewModel.config.collectAsState()
     val loadError by settingsViewModel.configLoadError.collectAsState()
     val updateState by settingsViewModel.updateState.collectAsState()
-    val networkSettingsRequest by settingsViewModel.networkSettingsRequest.collectAsState()
     val isTestingOutboundProxy by settingsViewModel.isTestingOutboundProxy.collectAsState()
     val outboundProxyTestResult by settingsViewModel.outboundProxyTestResult.collectAsState()
     val databaseFileSizeFormatted by settingsViewModel.databaseFileSizeFormatted.collectAsState()
@@ -60,13 +59,6 @@ fun SettingsScreen(
 
     LaunchedEffect(Unit) {
         settingsViewModel.refreshDatabaseFileSize()
-    }
-
-    LaunchedEffect(networkSettingsRequest) {
-        if (networkSettingsRequest > 0L) {
-            selectedSection = SettingsSection.NETWORK
-            scrollState.scrollTo(0)
-        }
     }
 
     LaunchedEffect(tourManager.currentStep, tourManager.isActive) {

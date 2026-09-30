@@ -186,10 +186,7 @@ object CoreStringsZh : CoreStrings {
     // Relay dispatch details popover
     override val accountsPoolRelayDetails = "接力调度详情"
     override val accountsPoolRelayServingSection = "当前接力账号"
-    override val accountsPoolRelayStandbySection = "Gemini 备用推荐"
     override val accountsPoolRelayServingRelayDesc = "主账号额度告急，已自动切换为此账号接力服务"
-    override fun accountsPoolRelayStandbyCount(count: Int) = "$count 个候选账号"
-    override val accountsPoolRelayNoStandbyDesc = "池内暂无待命备用账号，可在下方为其他账号开启“允许接力”"
     override fun accountsPoolRelayRuleTip(threshold: Int) = "服务账号额度低于 $threshold% 或遇到限流（429）时，按序自动接力"
     override val accountsPoolRelayingBadge = "接力中"
     override val accountsPoolRelayTagGemini = "Gemini 接力"

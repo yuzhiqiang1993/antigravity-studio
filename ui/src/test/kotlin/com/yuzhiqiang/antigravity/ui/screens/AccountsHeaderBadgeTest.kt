@@ -69,8 +69,6 @@ class AccountsHeaderBadgeTest {
 
     @Test
     fun sortLabelsAndPinActiveAreAvailableInChineseAndEnglish() {
-        assertEquals("使用中账号置顶", StringsZh.accountsPinActive)
-        assertEquals("Pin active accounts", StringsEn.accountsPinActive)
         assertEquals("待验证", StringsZh.accountsBadgeRestricted)
         assertEquals("Pending Verification", StringsEn.accountsBadgeRestricted)
 

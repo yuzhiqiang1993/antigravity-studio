@@ -91,21 +91,15 @@ interface SessionStrings {
     fun sessionsCleanupStepMax(count: Int): String
     val sessionsCleanupAbnormalTitle: String
     val sessionsCleanupAbnormalSubtitle: String
-    val sessionsCleanupButton: String
     val sessionsQuickFilter: String
     val sessionsQuickFilterActiveBadge: String
-    val sessionsCleanupActiveBadge: String
     val sessionsCleanupFilterOnly: String
     fun sessionsCleanupBatchSelect(count: Int): String
 
     // 4. 会话主列表与筛选条
     fun sessionsSortTooltip(sort: String): String
-    val sessionsFilterCleanupActiveTooltip: String
-    val sessionsFilterCleanupInactiveTooltip: String
     val sessionsViewGroupedTooltip: String
     val sessionsViewFlatTooltip: String
-    val sessionsBatchModeExitTooltip: String
-    val sessionsBatchModeEnterTooltip: String
     val sessionsViewGrouped: String
     val sessionsViewFlat: String
     val sessionsCleanupActiveBanner: String
@@ -242,21 +236,15 @@ object SessionStringsZh : SessionStrings {
     override fun sessionsCleanupStepMax(count: Int) = "最多 $count 步"
     override val sessionsCleanupAbnormalTitle = "无法打开或损坏"
     override val sessionsCleanupAbnormalSubtitle = "历史记录丢失、数据库无法读取或文件损坏的会话"
-    override val sessionsCleanupButton = "清理规则"
     override val sessionsQuickFilter = "快速筛选"
     override val sessionsQuickFilterActiveBadge = "已启用快速筛选"
-    override val sessionsCleanupActiveBadge = "清理规则生效中"
     override val sessionsCleanupFilterOnly = "仅筛选查看"
     override fun sessionsCleanupBatchSelect(count: Int) = "一键批量清理 ($count)"
 
     // 4. 会话主列表与筛选条
     override fun sessionsSortTooltip(sort: String) = "排序：$sort"
-    override val sessionsFilterCleanupActiveTooltip = "已激活清理过滤规则，点击调整"
-    override val sessionsFilterCleanupInactiveTooltip = "自定义沉睡与低互动清理筛选"
     override val sessionsViewGroupedTooltip = "当前按工程目录分组，点击切换平铺列表"
     override val sessionsViewFlatTooltip = "当前平铺展示，点击按工程目录分组"
-    override val sessionsBatchModeExitTooltip = "退出批量选择模式"
-    override val sessionsBatchModeEnterTooltip = "进入批量管理模式"
     override val sessionsViewGrouped = "目录分组"
     override val sessionsViewFlat = "平铺列表"
     override val sessionsCleanupActiveBanner = "已筛选出符合清理条件的会话"
@@ -393,21 +381,15 @@ object SessionStringsEn : SessionStrings {
     override fun sessionsCleanupStepMax(count: Int) = "Up to $count steps"
     override val sessionsCleanupAbnormalTitle = "Unopenable or Corrupted"
     override val sessionsCleanupAbnormalSubtitle = "Lost transcripts, unreadable database, or corrupted files"
-    override val sessionsCleanupButton = "Cleanup Rules"
     override val sessionsQuickFilter = "Quick Filter"
     override val sessionsQuickFilterActiveBadge = "Quick Filter Active"
-    override val sessionsCleanupActiveBadge = "Cleanup Active"
     override val sessionsCleanupFilterOnly = "Filter Only"
     override fun sessionsCleanupBatchSelect(count: Int) = "Batch Clean ($count)"
 
     // 4. 会话主列表与筛选条
     override fun sessionsSortTooltip(sort: String) = "Sort: $sort"
-    override val sessionsFilterCleanupActiveTooltip = "Cleanup rule active. Click to adjust."
-    override val sessionsFilterCleanupInactiveTooltip = "Custom inactive & low-interaction cleanup filter"
     override val sessionsViewGroupedTooltip = "Currently grouped by project. Click to switch to flat list."
     override val sessionsViewFlatTooltip = "Currently flat list. Click to group by project."
-    override val sessionsBatchModeExitTooltip = "Exit batch selection mode"
-    override val sessionsBatchModeEnterTooltip = "Enter batch management mode"
     override val sessionsViewGrouped = "Grouped"
     override val sessionsViewFlat = "Flat List"
     override val sessionsCleanupActiveBanner = "Filtered sessions matching cleanup rules"

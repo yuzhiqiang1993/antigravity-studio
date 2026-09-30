@@ -57,23 +57,6 @@ class AccountSelectionStrategyEngine(
         return rankBackupCandidates(context, cooldownTracker, quotaEvaluator)
     }
 
-    fun selectCandidate(
-        candidates: List<AccountInfo>,
-        strategy: AccountPoolRelayStrategy
-    ): AccountInfo {
-        require(candidates.isNotEmpty()) { "候选账号列表不可为空" }
-        return when (strategy) {
-            AccountPoolRelayStrategy.ROUND_ROBIN,
-            AccountPoolRelayStrategy.STICKY_SESSION -> {
-                val index = Math.floorMod(roundRobinCounter.getAndIncrement(), candidates.size)
-                candidates[index]
-            }
-            AccountPoolRelayStrategy.FAILOVER_RELAY -> {
-                candidates.first()
-            }
-        }
-    }
-
     companion object {
         fun rankBackupCandidates(
             context: AccountSelectionContext,

@@ -692,18 +692,6 @@ class AccountPoolManager(
         return listOfNotNull(standby)
     }
 
-    private fun selectCandidate(
-        failedAccountId: String?,
-        hostAccountId: String? = null,
-        modelId: String? = null
-    ): AccountInfo? {
-        val candidates = getRankedBackupCandidates(hostAccountId, modelId).filter { it.id != failedAccountId }
-        if (candidates.isEmpty()) return null
-
-        val config = configRepository.currentConfig.accountPoolRelayConfig
-        return strategyEngine.selectCandidate(candidates, config.strategy)
-    }
-
     suspend fun refreshAccountToken(accountId: String): Result<AccountInfo> {
         val mutex = refreshLocks.computeIfAbsent(accountId) { Mutex() }
         return mutex.withLock {

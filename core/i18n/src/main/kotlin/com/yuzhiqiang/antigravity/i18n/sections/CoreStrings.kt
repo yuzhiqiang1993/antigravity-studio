@@ -184,10 +184,7 @@ interface CoreStrings {
     // Relay dispatch details popover
     val accountsPoolRelayDetails: String
     val accountsPoolRelayServingSection: String
-    val accountsPoolRelayStandbySection: String
     val accountsPoolRelayServingRelayDesc: String
-    fun accountsPoolRelayStandbyCount(count: Int): String
-    val accountsPoolRelayNoStandbyDesc: String
     fun accountsPoolRelayRuleTip(threshold: Int): String
     val accountsPoolRelayingBadge: String
     val accountsPoolRelayTagGemini: String

@@ -163,17 +163,7 @@ object StudioBadgeColors {
         )
     }
 
-    /**
-     * 待命候补徽章 (接力账号处于待命状态 - 灰色)
-     */
-    @Composable
-    fun relayStandbyBadge(isDark: Boolean = MaterialTheme.isDark): BadgeStyle {
-        return BadgeStyle(
-            bg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.40f else 0.60f),
-            text = MaterialTheme.colorScheme.onSurfaceVariant,
-            border = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.50f)
-        )
-    }
+
 
     /**
      * 账号异常/受限徽章 (403 受限、凭据失效、探测异常等 - 沉稳绯红)

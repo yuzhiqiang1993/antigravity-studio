@@ -220,8 +220,9 @@ object ActivityDatabaseManager {
     }
 
     /**
-     * 获取数据库中已存储的调用日志总记录数
+     * 获取数据库中已存储的调用日志总记录数（仅用于测试与校验断言）。
      */
+    @org.jetbrains.annotations.VisibleForTesting
     suspend fun getTotalLogCount(): Int = withContext(Dispatchers.IO) {
         database?.activityLogDao()?.getLogCount() ?: 0
     }

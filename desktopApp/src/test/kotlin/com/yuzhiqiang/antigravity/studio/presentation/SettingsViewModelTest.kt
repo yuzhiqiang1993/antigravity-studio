@@ -171,15 +171,6 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun testNetworkSettingsRequestFlow() {
-        assertEquals(0L, viewModel.networkSettingsRequest.value)
-        viewModel.triggerNetworkSettingsRequest()
-        assertEquals(1L, viewModel.networkSettingsRequest.value)
-        viewModel.triggerNetworkSettingsRequest()
-        assertEquals(2L, viewModel.networkSettingsRequest.value)
-    }
-
-    @Test
     fun testClearOutboundProxyTestResult() {
         viewModel.clearOutboundProxyTestResult()
         assertNull(viewModel.outboundProxyTestResult.value)

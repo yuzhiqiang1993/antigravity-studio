@@ -19,19 +19,6 @@ inline fun <R> runCatchingCancellable(block: () -> R): Result<R> {
 }
 
 /**
- * 带有接收者的协程安全 runCatching 执行封装。
- */
-inline fun <T, R> T.runCatchingCancellable(block: T.() -> R): Result<R> {
-    return try {
-        Result.success(block())
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Throwable) {
-        Result.failure(e)
-    }
-}
-
-/**
  * 计算带上限的指数退避延迟毫秒数。
  */
 fun calculateExponentialBackoff(attempt: Int, baseDelayMs: Long, maxDelayMs: Long = 5_000L): Long {

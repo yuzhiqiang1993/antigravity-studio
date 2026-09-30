@@ -53,7 +53,6 @@ fun ModelsScreen(
     val officialModels by modelViewModel.officialModels.collectAsState()
     val officialModelsError by modelViewModel.officialModelsError.collectAsState()
     val isFetchingOfficial by modelViewModel.isFetchingOfficialModels.collectAsState()
-    val openProviderEditorRequest by modelViewModel.openProviderEditorRequest.collectAsState()
     val modelTestStatuses by modelViewModel.modelTestStatuses.collectAsState()
     val providerTestingIds by modelViewModel.providerTestingIds.collectAsState()
     val scope = rememberCoroutineScope()
@@ -79,16 +78,6 @@ fun ModelsScreen(
 
     val groupedOfficial = remember(officialModels) { groupOfficialModels(officialModels) }
     val filteredOfficial = groupedOfficial
-
-    LaunchedEffect(openProviderEditorRequest) {
-        if (openProviderEditorRequest) {
-            selectedTabId = "official"
-            editingProvider = null
-            editingSingleModel = null
-            showAddProviderDialog = true
-            modelViewModel.consumeOpenProviderEditorRequest()
-        }
-    }
 
     val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     val scrollState = rememberScrollState()

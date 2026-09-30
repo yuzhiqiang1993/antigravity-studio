@@ -24,7 +24,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -42,15 +41,9 @@ enum class NoticeKind {
     SUCCESS, ERROR, INFO, WARNING
 }
 
-data class NoticeAction(
-    val label: String,
-    val onClick: () -> Unit
-)
-
 data class NoticeState(
     val message: String,
     val kind: NoticeKind = NoticeKind.SUCCESS,
-    val action: NoticeAction? = null,
     val id: Long = System.currentTimeMillis()
 )
 
@@ -130,16 +123,6 @@ fun AppSnackbarHost(
                             color = contentColor,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        current.action?.let { action ->
-                            TextButton(onClick = action.onClick) {
-                                Text(
-                                    text = action.label,
-                                    color = contentColor,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
                         IconButton(
                             onClick = onDismiss,
                             modifier = Modifier.size(24.dp)

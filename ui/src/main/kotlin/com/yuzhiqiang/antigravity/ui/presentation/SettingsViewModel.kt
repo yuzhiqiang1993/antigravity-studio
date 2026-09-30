@@ -56,9 +56,6 @@ class SettingsViewModel(
     val activeRelease: StateFlow<ReleaseInfo?> get() = updateDelegate.activeRelease
     val downloadState: StateFlow<AppUpdateDownloadState> get() = updateDelegate.downloadState
 
-    private val _networkSettingsRequest = MutableStateFlow(0L)
-    val networkSettingsRequest: StateFlow<Long> = _networkSettingsRequest.asStateFlow()
-
     private val _isTestingOutboundProxy = MutableStateFlow(false)
     val isTestingOutboundProxy: StateFlow<Boolean> = _isTestingOutboundProxy.asStateFlow()
 
@@ -207,7 +204,4 @@ class SettingsViewModel(
 
     fun checkForUpdates(isManual: Boolean = true) = updateDelegate.checkForUpdates(isManual = isManual)
     fun openUpdateDialog() = updateDelegate.openUpdateDialog()
-    fun triggerNetworkSettingsRequest() {
-        _networkSettingsRequest.value += 1L
-    }
 }

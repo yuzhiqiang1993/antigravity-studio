@@ -35,10 +35,6 @@ class ModelPresentationContractTest {
             assertEquals(models, page.officialModels.value)
             service.catalogUpdates.value = emptyList()
             assertEquals(models, page.officialModels.value)
-            page.requestOpenProviderEditor()
-            assertTrue(page.openProviderEditorRequest.value)
-            page.consumeOpenProviderEditorRequest()
-            assertFalse(page.openProviderEditorRequest.value)
         }
     }
 

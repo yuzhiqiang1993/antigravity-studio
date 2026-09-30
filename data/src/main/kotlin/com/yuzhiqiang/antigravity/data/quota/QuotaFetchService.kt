@@ -87,15 +87,12 @@ class QuotaFetchService(
             return@withContext Result.failure(IllegalStateException("无法获取有效的 Access Token"))
         }
 
-        var lastFetchResult: Result<AccountQuotaSnapshot> = Result.failure(IllegalStateException("未执行配额抓取"))
-
         while (true) {
             val result = executeQuotaFetch(account, currentToken)
             if (result.isSuccess) {
                 return@withContext result
             }
 
-            lastFetchResult = result
             val error = result.exceptionOrNull()
             val isUnauthorized = error?.message?.contains("401") == true ||
                     error?.message?.contains("UNAUTHENTICATED", ignoreCase = true) == true
@@ -112,8 +109,8 @@ class QuotaFetchService(
 
             return@withContext result
         }
-
-        lastFetchResult
+        @Suppress("UNREACHABLE_CODE")
+        Result.failure(IllegalStateException("Unreachable"))
     }
 
 
