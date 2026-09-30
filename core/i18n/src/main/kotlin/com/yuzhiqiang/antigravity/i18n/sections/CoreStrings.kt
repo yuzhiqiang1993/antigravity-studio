@@ -141,6 +141,7 @@ interface CoreStrings {
     val relayDialogCandidateEmptySearch: String
     val relayDialogCandidateEmptyList: String
     val relayDialogEmptyClaudeAvailable: String
+    val relayDialogEmptyTagCandidate: String
     val relayDialogEmptyCandidateWarning: String
     val relayDialogStandbyPrimary: String
     val relayDialogStandbySecondary: String

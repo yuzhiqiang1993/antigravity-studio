@@ -10,6 +10,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -125,6 +126,7 @@ internal fun AccountPoolRelayPanel(
     var excludedIds by remember { mutableStateOf(config.excludedAccountIds.toSet()) }
     var searchQuery by remember { mutableStateOf("") }
     var filterOnlyClaudeAvailable by remember { mutableStateOf(false) }
+    var selectedTag by remember { mutableStateOf<String?>(null) }
 
     // 宿主账号防御性回退，确保即使调用方未传 hostAccounts 也能从上下文解析 (G2)
     val effectiveHostAccounts = remember(hostAccounts, accounts, ideActiveEmail, appCliActiveEmail) {
@@ -155,6 +157,16 @@ internal fun AccountPoolRelayPanel(
         accounts.filter { !hostIds.contains(it.id) }
     }
 
+    val candidateTags = remember(candidateAccounts) {
+        candidateAccounts.flatMap { it.tags }.distinct()
+    }
+    val candidateTagCounts = remember(candidateAccounts) {
+        candidateAccounts.flatMap { it.tags }.groupingBy { it }.eachCount()
+    }
+    val candidateUntaggedCount = remember(candidateAccounts) {
+        candidateAccounts.count { it.tags.isEmpty() }
+    }
+
     val hasScreenedClaude = remember(candidateAccounts) {
         candidateAccounts.any { it.claudeStatus != ClaudeStatus.UNTESTED }
     }
@@ -170,12 +182,19 @@ internal fun AccountPoolRelayPanel(
     }
 
 
-    // 搜索过滤与 Claude 可用性快捷筛选
-    val filteredCandidates = remember(candidateAccounts, searchQuery, filterOnlyClaudeAvailable) {
-        val baseList = if (filterOnlyClaudeAvailable) {
+    // 搜索过滤、Tag 标签与 Claude 可用性快捷筛选
+    val filteredCandidates = remember(candidateAccounts, searchQuery, filterOnlyClaudeAvailable, selectedTag) {
+        var baseList = if (filterOnlyClaudeAvailable) {
             candidateAccounts.filter { it.claudeStatus == ClaudeStatus.AVAILABLE }
         } else {
             candidateAccounts
+        }
+        if (!selectedTag.isNullOrBlank()) {
+            baseList = if (selectedTag == "__UNTAGGED__") {
+                baseList.filter { it.tags.isEmpty() }
+            } else {
+                baseList.filter { it.tags.contains(selectedTag) }
+            }
         }
         if (searchQuery.isBlank()) {
             baseList
@@ -184,7 +203,8 @@ internal fun AccountPoolRelayPanel(
         }
     }
 
-    val targetCandidates = if (searchQuery.isNotBlank() || filterOnlyClaudeAvailable) filteredCandidates else candidateAccounts
+    val isFiltered = searchQuery.isNotBlank() || filterOnlyClaudeAvailable || selectedTag != null
+    val targetCandidates = if (isFiltered) filteredCandidates else candidateAccounts
     val selectedCandidateCount = remember(candidateAccounts, excludedIds) {
         candidateAccounts.count { !excludedIds.contains(it.id) }
     }
@@ -570,6 +590,54 @@ internal fun AccountPoolRelayPanel(
                         }
                     }
 
+                    // 5. 候选池 Tag 标签快速筛选栏
+                    if (candidateTags.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                text = s.accountsTagSection + ":",
+                                fontSize = 11.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Medium
+                            )
+
+                            RelayFilterChip(
+                                label = "${s.accountsTagAll} (${candidateAccounts.size})",
+                                selected = selectedTag == null,
+                                onClick = { selectedTag = null },
+                                isDark = isDark
+                            )
+
+                            candidateTags.forEach { tag ->
+                                val count = candidateTagCounts[tag] ?: 0
+                                RelayFilterChip(
+                                    label = "$tag ($count)",
+                                    selected = selectedTag == tag,
+                                    onClick = {
+                                        selectedTag = if (selectedTag == tag) null else tag
+                                    },
+                                    isDark = isDark
+                                )
+                            }
+
+                            if (candidateUntaggedCount > 0) {
+                                RelayFilterChip(
+                                    label = "${s.accountsTagUntagged} ($candidateUntaggedCount)",
+                                    selected = selectedTag == "__UNTAGGED__",
+                                    onClick = {
+                                        selectedTag = if (selectedTag == "__UNTAGGED__") null else "__UNTAGGED__"
+                                    },
+                                    isDark = isDark
+                                )
+                            }
+                        }
+                    }
+
                     // 空候选安全防御警示 (G7)
                     if (config.enabled && selectedCandidateCount == 0) {
                         val status = MaterialTheme.statusColors
@@ -630,10 +698,10 @@ internal fun AccountPoolRelayPanel(
                                     .padding(20.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                val emptyMsg = if (filterOnlyClaudeAvailable && searchQuery.isBlank()) {
-                                    s.relayDialogEmptyClaudeAvailable
-                                } else {
-                                    s.relayDialogCandidateEmptySearch
+                                val emptyMsg = when {
+                                    filterOnlyClaudeAvailable && searchQuery.isBlank() && selectedTag == null -> s.relayDialogEmptyClaudeAvailable
+                                    selectedTag != null && searchQuery.isBlank() -> s.relayDialogEmptyTagCandidate
+                                    else -> s.relayDialogCandidateEmptySearch
                                 }
                                 Text(
                                     text = emptyMsg,
@@ -683,7 +751,10 @@ internal fun AccountPoolRelayPanel(
                                             excludedIds = if (checked) excludedIds - acc.id else excludedIds + acc.id
                                         },
                                         isDark = isDark,
-                                        s = s
+                                        s = s,
+                                        onSelectTag = { tag ->
+                                            selectedTag = if (selectedTag == tag) null else tag
+                                        }
                                     )
                                     if (index < filteredCandidates.size - 1) {
                                         HorizontalDivider(

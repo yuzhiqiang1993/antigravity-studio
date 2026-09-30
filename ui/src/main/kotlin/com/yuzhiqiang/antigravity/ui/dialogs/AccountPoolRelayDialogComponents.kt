@@ -495,7 +495,8 @@ internal fun CandidateAccountRow(
     isTokenInvalid: Boolean,
     onToggleIncluded: (Boolean) -> Unit,
     isDark: Boolean,
-    s: com.yuzhiqiang.antigravity.i18n.sections.CoreStrings
+    s: com.yuzhiqiang.antigravity.i18n.sections.CoreStrings,
+    onSelectTag: ((String) -> Unit)? = null
 ) {
     val displayEmail = if (isPrivacyMode) AppLog.maskEmail(account.email) else account.email
     val initialLetter = (account.displayName.ifBlank { account.email }).firstOrNull()?.toString() ?: "A"
@@ -579,6 +580,35 @@ internal fun CandidateAccountRow(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                    }
+
+                    // 标签 (Tags) 胶囊
+                    account.tags.take(2).forEach { tag ->
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.5f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                            modifier = Modifier
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable { onSelectTag?.invoke(tag) }
+                        ) {
+                            Text(
+                                text = tag,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (account.tags.size > 2) {
+                        Text(
+                            text = "+${account.tags.size - 2}",
+                            fontSize = 9.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
 
                     // Tier badge
