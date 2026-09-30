@@ -86,9 +86,9 @@ class HostAdaptiveShowcaseTest {
     fun testFullInstalledHostsStableOrder() {
         val cards = listOf(
             createDummyCard("App", HostType.APP, isInstalled = true, isRunning = true, isProxyActive = true),
-            createDummyCard("IDE", HostType.IDE, isInstalled = true, isRunning = false, isProxyActive = false),
             createDummyCard("VS Code", HostType.EXTENSION, isInstalled = true, isRunning = true, isProxyActive = true, actionLabel = "Restart"),
-            createDummyCard("CLI", HostType.CLI, isInstalled = true, isRunning = false, isProxyActive = false)
+            createDummyCard("CLI", HostType.CLI, isInstalled = true, isRunning = false, isProxyActive = false),
+            createDummyCard("IDE", HostType.IDE, isInstalled = true, isRunning = false, isProxyActive = false)
         )
 
         val installedHosts = cards.filter { it.isInstalled }
@@ -97,9 +97,9 @@ class HostAdaptiveShowcaseTest {
         assertEquals(4, installedHosts.size)
         assertTrue(availableHosts.isEmpty())
         assertEquals("App", installedHosts[0].title)
-        assertEquals("IDE", installedHosts[1].title)
-        assertEquals("VS Code", installedHosts[2].title)
-        assertEquals("CLI", installedHosts[3].title)
+        assertEquals("VS Code", installedHosts[1].title)
+        assertEquals("CLI", installedHosts[2].title)
+        assertEquals("IDE", installedHosts[3].title)
     }
 
     @Test

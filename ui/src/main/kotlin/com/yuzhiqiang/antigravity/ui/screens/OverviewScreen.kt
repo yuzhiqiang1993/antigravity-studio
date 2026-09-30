@@ -219,62 +219,6 @@ fun OverviewScreen(
             )
         }
 
-        val ideCardData = remember(
-            isIdeActive, isIdeRunning, isIdeInstalled, ideDetailedStatus,
-            "ide" in operatingHostKeys, "ide" in refreshingHostKeys,
-            config.customHostPaths["ide"], actualPort, hostVersions["ide"], s
-        ) {
-            val ideVer = hostVersions["ide"]
-            HostCardData(
-                title = s.hostIdeTitle,
-                subtitle = s.hostIdeSubtitle,
-                hostType = com.yuzhiqiang.antigravity.domain.model.host.HostType.IDE,
-                statusLabel = when {
-                    ideDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
-                    isIdeRunning -> s.hostStatusRunning
-                    isIdeInstalled -> s.hostStatusInstalled
-                    else -> s.hostStatusNotInstalled
-                },
-                statusTone = when {
-                    ideDetailedStatus.needsUpdate -> BadgeTone.WARNING
-                    isIdeRunning -> BadgeTone.SUCCESS
-                    isIdeInstalled -> BadgeTone.INFO
-                    else -> BadgeTone.NEUTRAL
-                },
-                desc = when {
-                    isIdeRunning -> s.hostIdeRunning
-                    isIdeInstalled -> s.hostIdeReady
-                    else -> s.hostIdeNotDetected
-                },
-                isProxyActive = isIdeActive,
-                isInstalled = isIdeInstalled,
-                needsUpdate = ideDetailedStatus.needsUpdate,
-                version = ideDetailedStatus.version,
-                latestVersion = ideVer?.latestVersion,
-                hasVersionUpdate = ideVer?.hasUpdate == true,
-                versionUpdateUrl = ideVer?.releaseUrl,
-                officialUrl = com.yuzhiqiang.antigravity.domain.model.host.HostType.IDE.officialUrl,
-                configuredEndpoint = ideDetailedStatus.configuredEndpoint,
-                targetEndpoint = ideDetailedStatus.targetEndpoint,
-                integrationDetail = when {
-                    ideDetailedStatus.needsUpdate -> s.hostIdePendingUpdate(actualPort)
-                    isIdeRunning && isIdeActive -> s.hostIdeActiveRunningDesc
-                    isIdeActive -> s.hostIdeActiveDesc
-                    else -> s.hostOfficialDirectDesc
-                },
-                onToggle = { hostViewModel.toggleIdeHost() },
-                actionLabel = if (isIdeRunning) s.hostRestart else if (isIdeInstalled) s.hostLaunch else null,
-                onAction = if (isIdeInstalled) ({ hostViewModel.requestRestartOrLaunchIde(isIdeRunning) }) else null,
-                onKill = if (isIdeRunning) ({ hostViewModel.requestKillIde() }) else null,
-                killLabel = s.hostKill,
-                onRefresh = { hostViewModel.refreshHost("ide", forceVersionCheck = true) },
-                onConfigurePath = { hostViewModel.openHostPathDialog("ide", s.hostIdeTitle) },
-                customPath = config.customHostPaths["ide"],
-                isLoading = "ide" in operatingHostKeys,
-                isRefreshing = "ide" in refreshingHostKeys
-            )
-        }
-
         val extensionCardData = remember(
             isExtensionActive, isExtensionRunning, isExtensionInstalled, extensionDetailedStatus,
             "extension" in operatingHostKeys, "extension" in refreshingHostKeys,
@@ -381,9 +325,65 @@ fun OverviewScreen(
             )
         }
 
+        val ideCardData = remember(
+            isIdeActive, isIdeRunning, isIdeInstalled, ideDetailedStatus,
+            "ide" in operatingHostKeys, "ide" in refreshingHostKeys,
+            config.customHostPaths["ide"], actualPort, hostVersions["ide"], s
+        ) {
+            val ideVer = hostVersions["ide"]
+            HostCardData(
+                title = s.hostIdeTitle,
+                subtitle = s.hostIdeSubtitle,
+                hostType = com.yuzhiqiang.antigravity.domain.model.host.HostType.IDE,
+                statusLabel = when {
+                    ideDetailedStatus.needsUpdate -> s.hostStatusNeedsUpdate
+                    isIdeRunning -> s.hostStatusRunning
+                    isIdeInstalled -> s.hostStatusInstalled
+                    else -> s.hostStatusNotInstalled
+                },
+                statusTone = when {
+                    ideDetailedStatus.needsUpdate -> BadgeTone.WARNING
+                    isIdeRunning -> BadgeTone.SUCCESS
+                    isIdeInstalled -> BadgeTone.INFO
+                    else -> BadgeTone.NEUTRAL
+                },
+                desc = when {
+                    isIdeRunning -> s.hostIdeRunning
+                    isIdeInstalled -> s.hostIdeReady
+                    else -> s.hostIdeNotDetected
+                },
+                isProxyActive = isIdeActive,
+                isInstalled = isIdeInstalled,
+                needsUpdate = ideDetailedStatus.needsUpdate,
+                version = ideDetailedStatus.version,
+                latestVersion = ideVer?.latestVersion,
+                hasVersionUpdate = ideVer?.hasUpdate == true,
+                versionUpdateUrl = ideVer?.releaseUrl,
+                officialUrl = com.yuzhiqiang.antigravity.domain.model.host.HostType.IDE.officialUrl,
+                configuredEndpoint = ideDetailedStatus.configuredEndpoint,
+                targetEndpoint = ideDetailedStatus.targetEndpoint,
+                integrationDetail = when {
+                    ideDetailedStatus.needsUpdate -> s.hostIdePendingUpdate(actualPort)
+                    isIdeRunning && isIdeActive -> s.hostIdeActiveRunningDesc
+                    isIdeActive -> s.hostIdeActiveDesc
+                    else -> s.hostOfficialDirectDesc
+                },
+                onToggle = { hostViewModel.toggleIdeHost() },
+                actionLabel = if (isIdeRunning) s.hostRestart else if (isIdeInstalled) s.hostLaunch else null,
+                onAction = if (isIdeInstalled) ({ hostViewModel.requestRestartOrLaunchIde(isIdeRunning) }) else null,
+                onKill = if (isIdeRunning) ({ hostViewModel.requestKillIde() }) else null,
+                killLabel = s.hostKill,
+                onRefresh = { hostViewModel.refreshHost("ide", forceVersionCheck = true) },
+                onConfigurePath = { hostViewModel.openHostPathDialog("ide", s.hostIdeTitle) },
+                customPath = config.customHostPaths["ide"],
+                isLoading = "ide" in operatingHostKeys,
+                isRefreshing = "ide" in refreshingHostKeys
+            )
+        }
+
         // 区分已安装宿主（保持稳定固定顺序，避免操作或状态变化时卡片跳动）
-        val installedHosts = remember(appCardData, ideCardData, extensionCardData, cliCardData) {
-            listOf(appCardData, ideCardData, extensionCardData, cliCardData).filter { it.isInstalled }
+        val installedHosts = remember(appCardData, extensionCardData, cliCardData, ideCardData) {
+            listOf(appCardData, extensionCardData, cliCardData, ideCardData).filter { it.isInstalled }
         }
 
         // 已安装宿主标题序列（仅当安装集合变动时才触发串行入场动效，后台客户端心跳刷新不会误触发动效）
@@ -578,14 +578,6 @@ fun OverviewScreen(
                         onConfigurePath = { hostViewModel.openHostPathDialog("app", s.hostAppTitle) }
                     ),
                     HostDiscoveryItemState(
-                        key = "ide",
-                        title = s.hostIdeTitle,
-                        subtitle = s.hostIdeSubtitle,
-                        isInstalled = isIdeInstalled,
-                        downloadUrl = "https://antigravity.google/product/antigravity-ide",
-                        onConfigurePath = { hostViewModel.openHostPathDialog("ide", s.hostIdeTitle) }
-                    ),
-                    HostDiscoveryItemState(
                         key = "extension",
                         title = s.hostExtensionTitle,
                         subtitle = s.hostExtensionSubtitle,
@@ -601,6 +593,14 @@ fun OverviewScreen(
                         downloadUrl = "https://antigravity.google/product/antigravity-cli",
                         onCopyCommand = { hostViewModel.copyCliLaunchCommand() },
                         onConfigurePath = { hostViewModel.openHostPathDialog("cli", s.hostCliTitle) }
+                    ),
+                    HostDiscoveryItemState(
+                        key = "ide",
+                        title = s.hostIdeTitle,
+                        subtitle = s.hostIdeSubtitle,
+                        isInstalled = isIdeInstalled,
+                        downloadUrl = "https://antigravity.google/product/antigravity-ide",
+                        onConfigurePath = { hostViewModel.openHostPathDialog("ide", s.hostIdeTitle) }
                     )
                 ),
                 onDismiss = { showDiscoveryDialog = false }
