@@ -5,11 +5,11 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import com.yuzhiqiang.antigravity.domain.model.quota.isPendingVerification
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountUtilityComparator
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import com.yuzhiqiang.antigravity.ui.screens.AccountsSortMode
-import com.yuzhiqiang.antigravity.ui.screens.AccountsScope
 import com.yuzhiqiang.antigravity.ui.screens.AccountsSortDirection
 
 /** 仅控制卡片展示，不参与请求选举；默认排序对齐选号策略顺位，配额取值同时供卡片解释排序依据。 */
@@ -33,7 +33,6 @@ object AccountDisplaySorter {
         currentlyActiveAccountIds: Set<String> = emptySet(),
         accountLastActiveTime: Map<String, Long> = emptyMap(),
         activeAccountStartTimes: Map<String, Long> = emptyMap(),
-        scope: AccountsScope = AccountsScope.ALL,
         pinActive: Boolean = true,
         direction: AccountsSortDirection = sortMode.defaultDirection,
         nowEpochSeconds: Long = System.currentTimeMillis() / 1000L,
@@ -41,13 +40,7 @@ object AccountDisplaySorter {
     ): List<AccountInfo> {
         val query = searchQuery.trim()
         val list = accounts.filter { account ->
-            val restricted = quotas[account.id]?.isForbidden == true
-            val matchesScope = when (scope) {
-                AccountsScope.ALL -> true
-                AccountsScope.UNRESTRICTED -> !restricted
-                AccountsScope.RESTRICTED -> restricted
-            }
-            matchesScope && account.matchesSearchQuery(query)
+            account.matchesSearchQuery(query)
         }
         val hasExplicitHostLogin = !ideActiveEmail.isNullOrBlank() || !appCliActiveEmail.isNullOrBlank()
         val isRoundRobinActive = isRelayEnabled && strategy == AccountPoolRelayStrategy.ROUND_ROBIN
@@ -58,7 +51,7 @@ object AccountDisplaySorter {
         }
         fun boundCount(account: AccountInfo) = boundAccountCounts[account.id] ?: if (account.id in boundAccountIds) 1 else 0
         fun activityRank(account: AccountInfo): Int {
-            if (!pinActive || quotas[account.id]?.isForbidden == true) return 50
+            if (!pinActive || quotas[account.id].isPendingVerification) return 50
             val isIde = !ideActiveEmail.isNullOrBlank() && account.email.equals(ideActiveEmail, ignoreCase = true)
             val isAppCli = !appCliActiveEmail.isNullOrBlank() && account.email.equals(appCliActiveEmail, ignoreCase = true)
             if (isIde && isAppCli) return 0

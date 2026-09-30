@@ -87,5 +87,78 @@ class QuotaFetchServiceTest {
         assertEquals("HTTP 403 Forbidden", service.formatRawErrorResponse(""))
         assertEquals("HTTP 403 Forbidden", service.formatRawErrorResponse("   "))
     }
+
+    @Test
+    fun testIsGoogleValidationChallenge() {
+        val service = QuotaFetchService()
+
+        // 1. Google 官方风控 JSON：包含 VALIDATION_REQUIRED
+        val googleChallengeJson1 = """
+            {
+              "error": {
+                "code": 403,
+                "message": "Verify your account to continue.",
+                "status": "PERMISSION_DENIED",
+                "details": [
+                  {
+                    "reason": "VALIDATION_REQUIRED"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        assertTrue(service.isGoogleValidationChallenge(googleChallengeJson1))
+
+        // 2. Google 官方风控 JSON：包含 accounts.google.com
+        val googleChallengeJson2 = """
+            {
+              "error": {
+                "code": 403,
+                "message": "Challenge required",
+                "details": [
+                  {
+                    "url": "https://accounts.google.com/signin/continue?sarp=1"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        assertTrue(service.isGoogleValidationChallenge(googleChallengeJson2))
+
+        // 3. 常见 Cloudflare / 代理网关 HTML 403 页面：必须被排除
+        val cloudflareHtml = """
+            <!DOCTYPE html>
+            <html lang="en">
+            <head><title>403 Forbidden</title></head>
+            <body><p>Cloudflare error: Access denied</p></body>
+            </html>
+        """.trimIndent()
+        assertFalse(service.isGoogleValidationChallenge(cloudflareHtml))
+
+        val nginxHtml = "<html><head><title>403 Forbidden</title></head><body><center><h1>403 Forbidden</h1></center></body></html>"
+        assertFalse(service.isGoogleValidationChallenge(nginxHtml))
+
+        // 4. 普通非 Google 403 JSON 或纯文本：必须被排除
+        val genericJson = """{"error":{"code":403,"message":"IP restricted by proxy"}}"""
+        assertFalse(service.isGoogleValidationChallenge(genericJson))
+
+        val genericText = "403 Forbidden: proxy connection denied"
+        assertFalse(service.isGoogleValidationChallenge(genericText))
+
+        // 5. 巧合包含 accounts.google.com 的代理/网关拦截报错：绝不能误判为 Google 挑战！
+        val proxyPlainTextWithGoogleUrl = "403 Forbidden: Transparent proxy failed to reach accounts.google.com"
+        assertFalse(service.isGoogleValidationChallenge(proxyPlainTextWithGoogleUrl), "包含 accounts.google.com 的纯文本代理报错不得被判定为 Google 挑战")
+
+        val proxyJsonWithGoogleUrl = """{"error":"Connection to accounts.google.com timed out","status":403}"""
+        assertFalse(service.isGoogleValidationChallenge(proxyJsonWithGoogleUrl), "包含 accounts.google.com 但非 Google 风控结构的代理 JSON 不得被判定为挑战")
+
+        // 6. 包含 validation_url 键的 Google PA 挑战 JSON
+        val validationUrlJson = """{"error":{"code":403,"details":[{"metadata":{"validation_url":"https://accounts.google.com/signin/v2/challenge"}}]}}"""
+        assertTrue(service.isGoogleValidationChallenge(validationUrlJson))
+
+        // 7. 空串或空白：必须被排除
+        assertFalse(service.isGoogleValidationChallenge(""))
+        assertFalse(service.isGoogleValidationChallenge("   "))
+    }
 }
 

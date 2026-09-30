@@ -14,6 +14,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
 
 /** 429 限流导致的测试失败，不代表账号无 Claude 权限 */
@@ -233,16 +236,21 @@ class ClaudeScreeningService(
                             val err = result.exceptionOrNull()
                             val errMsg = err?.message ?: "检测未通过"
                             val isRateLimited = err is RateLimitedException || (err?.message?.contains("429") == true)
+                            val isNetworkOrServerTimeout = err is SocketTimeoutException ||
+                                    err is ConnectException ||
+                                    err is UnknownHostException ||
+                                    (err?.message?.contains("timed out", ignoreCase = true) == true) ||
+                                    (err?.message?.contains("timeout", ignoreCase = true) == true) ||
+                                    (err?.message?.contains("500") == true) ||
+                                    (err?.message?.contains("502") == true) ||
+                                    (err?.message?.contains("503") == true) ||
+                                    (err?.message?.contains("504") == true)
                             val lastStep = _progress.value.states[acc.id]?.currentAttempt ?: 0
 
-                            val assignedStatus = if (isRateLimited) {
-                                if (lastStep <= 1) {
-                                    ClaudeStatus.RESTRICTED
-                                } else {
-                                    ClaudeStatus.RATE_LIMITED
-                                }
-                            } else {
-                                ClaudeStatus.RESTRICTED
+                            val assignedStatus = when {
+                                isRateLimited -> if (lastStep <= 1) ClaudeStatus.RESTRICTED else ClaudeStatus.RATE_LIMITED
+                                isNetworkOrServerTimeout -> ClaudeStatus.UNTESTED // 网络抖动保持未测状态，不永久打上受限！
+                                else -> ClaudeStatus.RESTRICTED
                             }
 
                             accountStore.updateClaudeStatus(acc.id, assignedStatus)

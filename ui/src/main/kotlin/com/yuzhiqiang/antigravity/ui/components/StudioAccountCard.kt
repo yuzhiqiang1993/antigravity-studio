@@ -173,7 +173,7 @@ fun StudioAccountCard(
     val anomaly = remember(account, quotaSnapshot, s) {
         resolveAccountAnomaly(account = account, snapshot = quotaSnapshot, s = s)
     }
-    val isRestricted = quotaSnapshot?.isForbidden == true
+    val isRestricted = anomaly?.badgeLabel == s.accountsBadgeRestricted
     val isAnomaly = anomaly != null
 
     val isSelected = isAnyActive || isActivelyServing || isRealFailoverServing || isRoundRobinPoolMember || isStickyBound || isAnomaly
@@ -284,15 +284,11 @@ fun StudioAccountCard(
         modifier = modifier
             .fillMaxWidth()
             .offset { IntOffset(0, hoverLift.roundToPx()) }
-            .border(
-                width = animatedBorderWidth,
-                color = animatedBorderColor,
-                shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card)
-            )
             .then(if (isActivelyServing) servingBorder() else Modifier)
             .hoverable(cardInteractionSource),
         shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card),
         color = animatedCardBg,
+        border = BorderStroke(animatedBorderWidth, animatedBorderColor),
         shadowElevation = cardElevation,
         tonalElevation = 0.dp
     ) {
@@ -531,8 +527,8 @@ fun StudioAccountCard(
                 isDark = isDark,
                 isRefreshing = isRefreshing,
                 claudeStatus = account.claudeStatus,
-                isForbidden = quotaSnapshot?.isForbidden == true,
-                isError = quotaSnapshot?.isError == true,
+                isForbidden = isRestricted,
+                isError = (quotaSnapshot?.isError == true) || (isAnomaly && !isRestricted),
                 isDebugMode = state.isDebugMode,
                 geminiUrgencyDiagnosis = state.geminiUrgencyDiagnosis,
                 claudeUrgencyDiagnosis = state.claudeUrgencyDiagnosis

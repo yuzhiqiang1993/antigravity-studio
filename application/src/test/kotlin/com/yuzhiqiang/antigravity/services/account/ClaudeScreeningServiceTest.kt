@@ -455,6 +455,33 @@ class ClaudeScreeningServiceTest {
     }
 
     @Test
+    fun testStartScreeningNetworkTimeoutDoesNotMarkRestricted() = runBlocking {
+        // 网络超时异常不应被无差别误判为受限，应保持 UNTESTED
+        val testExecutor = ClaudeTestExecutor { _, _, _, _, _, _ ->
+            Result.failure(java.net.SocketTimeoutException("Connect to endpoint timed out"))
+        }
+        val customService = createService(accountStore, testExecutor = testExecutor)
+        customService.prepareScreening(listOf(account3), defaultRounds = 3)
+
+        val job = customService.startScreening(
+            accounts = listOf(account3),
+            rounds = 3,
+            concurrency = 1
+        )
+
+        job?.join()
+
+        val finalState = customService.progress.value.states[account3.id]
+        assertEquals(ClaudeScreeningStatus.FAILED, finalState?.status)
+        assertEquals(ClaudeStatus.UNTESTED, finalState?.assignedStatus)
+
+        // 验证持久化层：状态仍为 UNTESTED，绝不能被标记为 RESTRICTED！
+        val updatedAccounts = accountStore.currentAccounts()
+        val updated3 = updatedAccounts.first { it.id == account3.id }
+        assertEquals(ClaudeStatus.UNTESTED, updated3.claudeStatus, "网络超时必须保持 UNTESTED，不得误判为 RESTRICTED")
+    }
+
+    @Test
     fun testApplyScreeningResultsDirect() = runBlocking {
         val testExecutor = ClaudeTestExecutor { account, _, _, _, _, _ ->
             if (account.id == account1.id) Result.success(Unit)

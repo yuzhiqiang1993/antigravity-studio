@@ -11,8 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
@@ -21,7 +19,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -32,7 +29,6 @@ import com.yuzhiqiang.antigravity.ui.components.AccountCardActions
 import com.yuzhiqiang.antigravity.ui.components.AccountCardState
 import com.yuzhiqiang.antigravity.ui.components.ActiveRelayAccountUiModel
 import com.yuzhiqiang.antigravity.ui.presentation.AccountDisplaySorter
-import com.yuzhiqiang.antigravity.ui.theme.isDark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.hoverable
@@ -46,13 +42,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
@@ -62,11 +53,6 @@ import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.AccountPoolDashboard
 import com.yuzhiqiang.antigravity.ui.components.PageHeader
 import com.yuzhiqiang.antigravity.ui.components.StudioAccountCard
-import com.yuzhiqiang.antigravity.ui.components.StudioGlassSurface
-import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenu
-import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem
-import com.yuzhiqiang.antigravity.ui.components.StudioSearchField
-import com.yuzhiqiang.antigravity.ui.components.StudioTextField
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
@@ -84,13 +70,7 @@ import com.yuzhiqiang.antigravity.ui.presentation.NavTab
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
-import com.yuzhiqiang.antigravity.ui.theme.StudioBadgeColors
-import com.yuzhiqiang.antigravity.ui.theme.BadgeStyle
-import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
-import com.yuzhiqiang.antigravity.ui.theme.quotaColors
 import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
-
-import java.io.File
 
 private enum class AccountsViewMode {
     GRID,
@@ -123,29 +103,11 @@ enum class AccountsSortDirection {
         get() = if (this == ASC) DESC else ASC
 }
 
-enum class AccountsScope { ALL, UNRESTRICTED, RESTRICTED }
-
-internal data class AccountsHeaderCounts(
-    val badge: String,
-    val normalCount: Int,
-    val restrictedCount: Int
-)
-
-internal fun calculateAccountsHeaderCounts(
-    accounts: List<AccountInfo>,
-    quotas: Map<String, AccountQuotaSnapshot>,
-    searchQuery: String,
+internal fun calculateAccountsBadge(
+    totalCount: Int,
     displayCount: Int,
-    scope: AccountsScope = AccountsScope.ALL
-): AccountsHeaderCounts {
-    val restrictedCount = accounts.count { quotas[it.id]?.isForbidden == true }
-    return AccountsHeaderCounts(
-        badge = if (searchQuery.isNotBlank() || scope != AccountsScope.ALL) "$displayCount/${accounts.size}" else "${accounts.size}",
-        // 正常仅表示未标记整账号风控受限，不代表凭据、网络或模型额度可用。
-        normalCount = accounts.size - restrictedCount,
-        restrictedCount = restrictedCount
-    )
-}
+    searchQuery: String
+): String = if (searchQuery.isNotBlank()) "$displayCount/$totalCount" else "$totalCount"
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -197,7 +159,6 @@ fun AccountsScreen(
 
     val sortMode by accountViewModel.sortMode.collectAsState()
     val sortDirection by accountViewModel.sortDirection.collectAsState()
-    val scope by accountViewModel.scope.collectAsState()
     val pinActive by accountViewModel.pinActive.collectAsState()
 
     var showAddDialog by remember { mutableStateOf(false) }
@@ -205,8 +166,6 @@ fun AccountsScreen(
     var showAccountPoolRelayConfigDialog by remember { mutableStateOf(false) }
     var accountToSwitch by remember { mutableStateOf<AccountInfo?>(null) }
     var accountToConfigureProxy by remember { mutableStateOf<AccountInfo?>(null) }
-
-    val isDark = MaterialTheme.isDark
 
     // 自动换号运行态状态与候选排序
     val isRelayEnabled = config.accountPoolRelayConfig.enabled
@@ -339,7 +298,6 @@ fun AccountsScreen(
         searchQuery,
         sortMode,
         sortDirection,
-        scope,
         pinActive,
         quotas,
         effectiveHostAccount,
@@ -373,7 +331,6 @@ fun AccountsScreen(
             boundAccountCounts = boundCounts,
             currentlyActiveAccountIds = activeServingAccountIds,
             activeAccountStartTimes = activeAccountStartTimes,
-            scope = scope,
             pinActive = pinActive,
             nowEpochSeconds = now,
             candidateMinPercent = config.accountPoolRelayConfig.effectiveCandidateMinPercent
@@ -389,105 +346,16 @@ fun AccountsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. 顶部主标题
-            val counts = remember(accounts, quotas, searchQuery, displayAccounts.size, scope) {
-                calculateAccountsHeaderCounts(accounts, quotas, searchQuery, displayAccounts.size, scope)
+            val badge = remember(accounts.size, displayAccounts.size, searchQuery) {
+                calculateAccountsBadge(
+                    totalCount = accounts.size,
+                    displayCount = displayAccounts.size,
+                    searchQuery = searchQuery
+                )
             }
             PageHeader(
                 title = s.navAccounts,
-                badge = counts.badge,
-                badgeContent = if (counts.restrictedCount > 0) {
-                    {
-                        Surface(
-                            shape = RoundedCornerShape(AppTokens.Radius.pill),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = counts.badge,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(AppTokens.Radius.pill))
-                                        .then(
-                                            if (scope != AccountsScope.ALL) {
-                                                Modifier
-                                                    .pointerHoverIcon(PointerIcon.Hand)
-                                                    .clickable { accountViewModel.updateScope(AccountsScope.ALL) }
-                                            } else {
-                                                Modifier
-                                            }
-                                        )
-                                        .padding(horizontal = 3.dp),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = "·",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                                )
-                                val normalSelected = scope == AccountsScope.UNRESTRICTED
-                                val normalInteractive = counts.normalCount > 0 || normalSelected
-                                Text(
-                                    text = "${s.accountsCountNormal} ${counts.normalCount}",
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(AppTokens.Radius.pill))
-                                        .background(
-                                            if (normalSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                            else Color.Transparent
-                                        )
-                                        .then(
-                                            if (normalInteractive) {
-                                                Modifier
-                                                    .pointerHoverIcon(PointerIcon.Hand)
-                                                    .clickable {
-                                                        accountViewModel.updateScope(
-                                                            if (normalSelected) AccountsScope.ALL else AccountsScope.UNRESTRICTED
-                                                        )
-                                                    }
-                                            } else {
-                                                Modifier
-                                            }
-                                        )
-                                        .padding(horizontal = 4.dp),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
-                                    color = MaterialTheme.colorScheme.primary.copy(
-                                        alpha = if (scope == AccountsScope.RESTRICTED) 0.55f else 1f
-                                    )
-                                )
-                                Text(
-                                    text = "·",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                                )
-                                val restrictedSelected = scope == AccountsScope.RESTRICTED
-                                Text(
-                                    text = "${s.accountsBadgeRestricted} ${counts.restrictedCount}",
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(AppTokens.Radius.pill))
-                                        .background(
-                                            if (restrictedSelected) MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
-                                            else Color.Transparent
-                                        )
-                                        .pointerHoverIcon(PointerIcon.Hand)
-                                        .clickable {
-                                            accountViewModel.updateScope(
-                                                if (restrictedSelected) AccountsScope.ALL else AccountsScope.RESTRICTED
-                                            )
-                                        }
-                                        .padding(horizontal = 4.dp),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
-                                    color = MaterialTheme.colorScheme.error.copy(
-                                        alpha = if (scope == AccountsScope.UNRESTRICTED) 0.55f else 1f
-                                    )
-                                )
-                            }
-                        }
-                    }
-                } else null
+                badge = badge
             )
 
             accountLoadError?.let { error ->
@@ -514,10 +382,6 @@ fun AccountsScreen(
                 onSortModeChange = accountViewModel::updateSortMode,
                 direction = sortDirection,
                 onDirectionChange = accountViewModel::updateSortDirection,
-                scope = scope,
-                onScopeChange = accountViewModel::updateScope,
-                pinActive = pinActive,
-                onPinActiveChange = accountViewModel::updatePinActive,
                 onAddAccountClick = { showAddDialog = true },
                 isRefreshingQuotas = isRefreshingQuotas,
                 onRefreshAllQuotas = { accountViewModel.refreshAllQuotas() },
@@ -527,9 +391,6 @@ fun AccountsScreen(
                 onTogglePrivacyMode = { activityViewModel.togglePrivacyMode() },
                 viewModel = accountViewModel,
                 s = s,
-                totalCount = accounts.size,
-                normalCount = counts.normalCount,
-                restrictedCount = counts.restrictedCount,
                 onOpenClaudeScreeningDialog = { showClaudeScreeningDialog = true },
                 tourManager = tourManager,
                 poolRelayContent = if (shouldShowRelayDashboard) {
@@ -595,11 +456,11 @@ fun AccountsScreen(
                 }
 
                 val gridState = rememberLazyGridState()
-                var previousSortOrScope by remember { mutableStateOf(Triple(sortMode, sortDirection, scope)) }
-                LaunchedEffect(sortMode, sortDirection, scope) {
-                    val current = Triple(sortMode, sortDirection, scope)
-                    if (previousSortOrScope != current) {
-                        previousSortOrScope = current
+                var previousSort by remember { mutableStateOf(sortMode to sortDirection) }
+                LaunchedEffect(sortMode, sortDirection) {
+                    val current = sortMode to sortDirection
+                    if (previousSort != current) {
+                        previousSort = current
                         gridState.scrollToItem(0)
                     }
                 }
@@ -627,7 +488,7 @@ fun AccountsScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = if (scope != AccountsScope.ALL) s.accountsFilterNoMatch else s.accountsSearchNoMatch(searchQuery.trim()),
+                                    text = s.accountsSearchNoMatch(searchQuery.trim()),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

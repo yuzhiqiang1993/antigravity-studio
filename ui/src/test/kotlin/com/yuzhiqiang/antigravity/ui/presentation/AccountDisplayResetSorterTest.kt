@@ -9,7 +9,6 @@ import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
-import com.yuzhiqiang.antigravity.ui.screens.AccountsScope
 import com.yuzhiqiang.antigravity.ui.screens.AccountsSortMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -55,7 +54,6 @@ class AccountDisplayResetSorterTest {
         starts: Map<String, Long> = emptyMap(),
         query: String = "",
         host: AccountInfo? = null,
-        scope: AccountsScope = AccountsScope.ALL,
         pinActive: Boolean = true
     ) = AccountDisplaySorter.calculateDisplayAccounts(
         accounts = accounts,
@@ -75,7 +73,6 @@ class AccountDisplayResetSorterTest {
         currentlyActiveAccountIds = active,
         accountLastActiveTime = history,
         activeAccountStartTimes = starts,
-        scope = scope,
         pinActive = pinActive,
         nowEpochSeconds = now
     ).map { it.id }
@@ -444,23 +441,18 @@ class AccountDisplayResetSorterTest {
     }
 
     @Test
-    fun scopeAndCaseInsensitiveTrimmedSearchIntersectInEveryMode() {
-        val accounts = listOf(account("b").copy(profile = AccountProfile(email = "beta@test.com", name = "共同名字")),
-            account("a").copy(profile = AccountProfile(email = "ALPHA@test.com", name = "共同名字")), account("c"))
+    fun caseInsensitiveTrimmedSearchInEveryMode() {
+        val accounts = listOf(
+            account("b").copy(profile = AccountProfile(email = "beta@test.com", name = "共同名字")),
+            account("a").copy(profile = AccountProfile(email = "ALPHA@test.com", name = "共同名字")),
+            account("c")
+        )
         val quotas = mapOf("b" to snapshot("b", forbidden = true))
         for (mode in AccountsSortMode.entries) {
-            for (scope in AccountsScope.entries) {
-                val expected = when (scope) {
-                    AccountsScope.ALL -> listOf("a", "b")
-                    AccountsScope.UNRESTRICTED -> listOf("a")
-                    AccountsScope.RESTRICTED -> listOf("b")
-                }
-                assertEquals(expected, sort(accounts, quotas, mode, query = "  共同名字 ", scope = scope), "$mode / $scope")
-                assertEquals(if (scope == AccountsScope.RESTRICTED) emptyList() else listOf("a"),
-                    sort(accounts, quotas, mode, query = " alpha@TEST ", scope = scope))
-                assertEquals(emptyList(), sort(accounts, quotas, mode, query = "missing", scope = scope))
-                assertEquals(emptyList(), sort(emptyList(), mode = mode, scope = scope))
-            }
+            assertEquals(listOf("a", "b"), sort(accounts, quotas, mode, query = "  共同名字 "), mode.name)
+            assertEquals(listOf("a"), sort(accounts, quotas, mode, query = " alpha@TEST "), mode.name)
+            assertEquals(emptyList(), sort(accounts, quotas, mode, query = "missing"), mode.name)
+            assertEquals(emptyList(), sort(emptyList(), mode = mode), mode.name)
         }
     }
 }

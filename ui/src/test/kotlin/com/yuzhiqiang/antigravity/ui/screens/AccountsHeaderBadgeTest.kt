@@ -1,0 +1,97 @@
+package com.yuzhiqiang.antigravity.ui.screens
+
+import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
+import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
+import com.yuzhiqiang.antigravity.i18n.StringsEn
+import com.yuzhiqiang.antigravity.i18n.StringsZh
+import com.yuzhiqiang.antigravity.ui.presentation.AccountDisplaySorter
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class AccountsHeaderBadgeTest {
+
+    @Test
+    fun blankOrEmptySearchQueryShowsTotalCountOnly() {
+        assertEquals("0", calculateAccountsBadge(totalCount = 0, displayCount = 0, searchQuery = ""))
+        assertEquals("3", calculateAccountsBadge(totalCount = 3, displayCount = 3, searchQuery = ""))
+        assertEquals("3", calculateAccountsBadge(totalCount = 3, displayCount = 2, searchQuery = "   "))
+        assertEquals("5", calculateAccountsBadge(totalCount = 5, displayCount = 1, searchQuery = "\t\n"))
+        assertEquals("100", calculateAccountsBadge(totalCount = 100, displayCount = 100, searchQuery = "   \t  "))
+    }
+
+    @Test
+    fun nonBlankSearchQueryShowsDisplayOverTotalBadge() {
+        assertEquals("0/0", calculateAccountsBadge(totalCount = 0, displayCount = 0, searchQuery = "search"))
+        assertEquals("3/3", calculateAccountsBadge(totalCount = 3, displayCount = 3, searchQuery = "match"))
+        assertEquals("1/3", calculateAccountsBadge(totalCount = 3, displayCount = 1, searchQuery = "alice"))
+        assertEquals("0/3", calculateAccountsBadge(totalCount = 3, displayCount = 0, searchQuery = "missing"))
+        assertEquals("1/3", calculateAccountsBadge(totalCount = 3, displayCount = 1, searchQuery = "  alice  "))
+        assertEquals("42/100", calculateAccountsBadge(totalCount = 100, displayCount = 42, searchQuery = "developer"))
+    }
+
+    @Test
+    fun displaySorterIntegratedWithBadgeCalculation() {
+        val accounts = listOf(
+            account("1", "alice@example.com"),
+            account("2", "bob@example.com"),
+            account("3", "charlie@example.com")
+        )
+        val cases = listOf(
+            "" to "3",
+            "   " to "3",
+            "alice" to "1/3",
+            "  alice  " to "1/3",
+            "example.com" to "3/3",
+            "notfound" to "0/3"
+        )
+        for ((query, expectedBadge) in cases) {
+            val displayed = AccountDisplaySorter.calculateDisplayAccounts(
+                accounts = accounts,
+                searchQuery = query,
+                sortMode = AccountsSortMode.DEFAULT,
+                quotas = emptyMap(),
+                effectiveHostAccount = null,
+                ideActiveEmail = null,
+                appCliActiveEmail = null,
+                isRelayEnabled = false,
+                topRelayAccounts = emptyList()
+            )
+            val badge = calculateAccountsBadge(accounts.size, displayed.size, query)
+            assertEquals(expectedBadge, badge, "Query '$query' should format badge as '$expectedBadge'")
+        }
+
+        // Empty accounts list edge cases
+        assertEquals("0", calculateAccountsBadge(0, 0, ""))
+        assertEquals("0", calculateAccountsBadge(0, 0, "   "))
+        assertEquals("0/0", calculateAccountsBadge(0, 0, "missing"))
+    }
+
+    @Test
+    fun sortLabelsAndPinActiveAreAvailableInChineseAndEnglish() {
+        assertEquals("使用中账号置顶", StringsZh.accountsPinActive)
+        assertEquals("Pin active accounts", StringsEn.accountsPinActive)
+        assertEquals("待验证", StringsZh.accountsBadgeRestricted)
+        assertEquals("Pending Verification", StringsEn.accountsBadgeRestricted)
+
+        for (mode in AccountsSortMode.entries) {
+            val zhAsc = mode.label(StringsZh, AccountsSortDirection.ASC)
+            val zhDesc = mode.label(StringsZh, AccountsSortDirection.DESC)
+            val enAsc = mode.label(StringsEn, AccountsSortDirection.ASC)
+            val enDesc = mode.label(StringsEn, AccountsSortDirection.DESC)
+
+            assertEquals(true, zhAsc.isNotBlank())
+            assertEquals(true, zhDesc.isNotBlank())
+            assertEquals(true, enAsc.isNotBlank())
+            assertEquals(true, enDesc.isNotBlank())
+        }
+    }
+
+    private fun account(id: String, email: String) = AccountInfo(
+        id = id,
+        profile = AccountProfile(email = email),
+        tokens = OAuthTokens("access", "refresh", 0L),
+        addedAt = 0L,
+        lastRefreshedAt = 0L
+    )
+}

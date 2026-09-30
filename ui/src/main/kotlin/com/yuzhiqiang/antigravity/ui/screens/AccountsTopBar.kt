@@ -43,7 +43,6 @@ import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
@@ -86,10 +85,6 @@ internal fun AccountsTopBar(
     onSortModeChange: (AccountsSortMode) -> Unit,
     direction: AccountsSortDirection,
     onDirectionChange: (AccountsSortDirection) -> Unit,
-    scope: AccountsScope,
-    onScopeChange: (AccountsScope) -> Unit,
-    pinActive: Boolean,
-    onPinActiveChange: (Boolean) -> Unit,
     onAddAccountClick: () -> Unit,
     isRefreshingQuotas: Boolean,
     onRefreshAllQuotas: () -> Unit,
@@ -99,9 +94,6 @@ internal fun AccountsTopBar(
     onTogglePrivacyMode: () -> Unit,
     viewModel: AccountViewModel,
     s: Strings,
-    totalCount: Int? = null,
-    normalCount: Int? = null,
-    restrictedCount: Int? = null,
     onOpenClaudeScreeningDialog: () -> Unit = {},
     tourManager: SpotlightTourManager = LocalSpotlightTourManager.current,
     poolRelayContent: (@Composable () -> Unit)? = null,
@@ -289,14 +281,7 @@ internal fun AccountsTopBar(
                                     onSortModeChange = onSortModeChange,
                                     direction = direction,
                                     onDirectionChange = onDirectionChange,
-                                    scope = scope,
-                                    onScopeChange = onScopeChange,
-                                    pinActive = pinActive,
-                                    onPinActiveChange = onPinActiveChange,
-                                    s = s,
-                                    totalCount = totalCount,
-                                    normalCount = normalCount,
-                                    restrictedCount = restrictedCount
+                                    s = s
                                 )
                             }
                         }

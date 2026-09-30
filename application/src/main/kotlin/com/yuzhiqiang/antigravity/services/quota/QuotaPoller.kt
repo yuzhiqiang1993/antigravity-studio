@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.services.quota
 
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import com.yuzhiqiang.antigravity.domain.model.quota.isNetworkError
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -92,7 +93,14 @@ class QuotaPoller(
                 if (text.isNotBlank()) {
                     val data = json.decodeFromString(QuotaStoreData.serializer(), text)
                     if (data.snapshots.isNotEmpty()) {
-                        _quotaSnapshots.value = data.snapshots
+                        val sanitized = data.snapshots.mapValues { (_, snap) ->
+                            if (snap.isForbidden && snap.isNetworkError) {
+                                snap.copy(isForbidden = false, isError = true)
+                            } else {
+                                snap
+                            }
+                        }
+                        _quotaSnapshots.value = sanitized
                     }
                 }
             }
@@ -334,6 +342,7 @@ class QuotaPoller(
                             val existing = current[account.id]
                             val updated = existing?.copy(
                                 isError = true,
+                                isForbidden = false, // 显式重置为 false，消除历史受限/待验证脏状态残留
                                 errorMessage = error.message ?: "刷新配额失败"
                             ) ?: AccountQuotaSnapshot(
                                 accountId = account.id,
@@ -344,6 +353,7 @@ class QuotaPoller(
                                 isPro = account.profile.tier != com.yuzhiqiang.antigravity.domain.model.account.AccountTier.FREE,
                                 models = emptyList(),
                                 groups = emptyList(),
+                                isForbidden = false,
                                 isError = true,
                                 errorMessage = error.message ?: "刷新配额失败"
                             )

@@ -41,18 +41,11 @@ class AccountsSortMenuSnapshotTest {
                                             onSortModeChange = {},
                                             direction = AccountsSortDirection.DESC,
                                             onDirectionChange = {},
-                                            scope = AccountsScope.UNRESTRICTED,
-                                            onScopeChange = {},
-                                            pinActive = true,
-                                            onPinActiveChange = {},
-                                            s = strings,
-                                            totalCount = 3,
-                                            normalCount = 2,
-                                            restrictedCount = 1
+                                            s = strings
                                         )
                                     }
                                 }
-                                Text("1/3 · ${strings.accountsCountNormal} 2 · ${strings.accountsBadgeRestricted} 1")
+                                Text(calculateAccountsBadge(totalCount = 3, displayCount = 1, searchQuery = "query"))
                                 Text(strings.accountsGeminiStandbyHint, style = MaterialTheme.typography.bodySmall)
                             }
                         }

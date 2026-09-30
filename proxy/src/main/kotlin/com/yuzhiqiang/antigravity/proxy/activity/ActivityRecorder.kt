@@ -508,7 +508,7 @@ object ActivityRecorder : LiveActivityBuffer {
                     parentSessionQuery.resolveParentSessionId(it)
                 })
 
-                val hasToolCall = !params.toolCallName.isNullOrBlank()
+                val hasToolCall = !params.toolCallName.isNullOrBlank() || !finishedLog?.toolCallName.isNullOrBlank()
                 val probeStatus = effectiveSessionId?.let { sessionActivityProbe.probeSessionStatus(it) } ?: com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus.UNKNOWN
                 val isWorking = hasToolCall || probeStatus == com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus.WORKING
 

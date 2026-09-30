@@ -15,6 +15,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -151,23 +152,33 @@ class QuotaFetchService(
 
                 if (response.status == HttpStatusCode.Forbidden) {
                     val responseText = response.bodyAsText()
-                    val rawErrorResponse = formatRawErrorResponse(responseText)
-                    return Result.success(
-                        AccountQuotaSnapshot(
-                            accountId = account.id,
-                            email = account.email,
-                            fetchedAt = System.currentTimeMillis(),
-                            tierName = tierName,
-                            tier = detectedTier,
-                            isPro = isPro,
-                            aiCredits = aiCredits,
-                            models = emptyList(),
-                            groups = emptyList(),
-                            isForbidden = true,
-                            isError = false,
-                            errorMessage = rawErrorResponse
+                    if (isGoogleValidationChallenge(responseText)) {
+                        val rawErrorResponse = formatRawErrorResponse(responseText)
+                        return Result.success(
+                            AccountQuotaSnapshot(
+                                accountId = account.id,
+                                email = account.email,
+                                fetchedAt = System.currentTimeMillis(),
+                                tierName = tierName,
+                                tier = detectedTier,
+                                isPro = isPro,
+                                aiCredits = aiCredits,
+                                models = emptyList(),
+                                groups = emptyList(),
+                                isForbidden = true,
+                                isError = false,
+                                errorMessage = rawErrorResponse
+                            )
                         )
-                    )
+                    } else {
+                        lastError = IllegalStateException("HTTP 403 Forbidden: 非官方风控响应或代理网关拦截: ${responseText.take(200)}")
+                        continue
+                    }
+                }
+
+                if (!response.status.isSuccess()) {
+                    lastError = IllegalStateException("loadCodeAssist HTTP ${response.status.value}: ${response.status.description}")
+                    continue
                 }
 
                 val responseText = response.bodyAsText()
@@ -257,24 +268,35 @@ class QuotaFetchService(
 
                 if (response.status == HttpStatusCode.Forbidden) {
                     val responseText = response.bodyAsText()
-                    val rawErrorResponse = formatRawErrorResponse(responseText)
-                    // 403 Forbidden 权限不足/需安全验证，返回受限标记与详细原始错误响应体
-                    return Result.success(
-                        AccountQuotaSnapshot(
-                            accountId = account.id,
-                            email = account.email,
-                            fetchedAt = System.currentTimeMillis(),
-                            tierName = tierName,
-                            tier = detectedTier,
-                            isPro = isPro,
-                            aiCredits = aiCredits,
-                            models = emptyList(),
-                            groups = emptyList(),
-                            isForbidden = true,
-                            isError = false,
-                            errorMessage = rawErrorResponse
+                    if (isGoogleValidationChallenge(responseText)) {
+                        val rawErrorResponse = formatRawErrorResponse(responseText)
+                        // 403 Forbidden 权限不足/需安全验证，返回待验证标记与详细原始错误响应体
+                        return Result.success(
+                            AccountQuotaSnapshot(
+                                accountId = account.id,
+                                email = account.email,
+                                fetchedAt = System.currentTimeMillis(),
+                                tierName = tierName,
+                                tier = detectedTier,
+                                isPro = isPro,
+                                aiCredits = aiCredits,
+                                models = emptyList(),
+                                groups = emptyList(),
+                                isForbidden = true,
+                                isError = false,
+                                errorMessage = rawErrorResponse
+                            )
                         )
-                    )
+                    } else {
+                        // 代理/网关拦截或 daily host 403，记录异常并继续尝试下一个 host (如 cloudcode-pa)
+                        lastError = IllegalStateException("retrieveUserQuotaSummary HTTP 403 Forbidden: 非官方风控响应或代理网关拦截: ${responseText.take(200)}")
+                        continue
+                    }
+                }
+
+                if (!response.status.isSuccess()) {
+                    lastError = IllegalStateException("retrieveUserQuotaSummary HTTP ${response.status.value}: ${response.status.description}")
+                    continue
                 }
 
                 val responseText = response.bodyAsText()
@@ -285,7 +307,8 @@ class QuotaFetchService(
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                lastError = e
             }
         }
 
@@ -307,23 +330,36 @@ class QuotaFetchService(
 
                 if (response.status == HttpStatusCode.Forbidden) {
                     val responseText = response.bodyAsText()
-                    val rawErrorResponse = formatRawErrorResponse(responseText)
-                    return Result.success(
-                        AccountQuotaSnapshot(
-                            accountId = account.id,
-                            email = account.email,
-                            fetchedAt = System.currentTimeMillis(),
-                            tierName = tierName,
-                            tier = detectedTier,
-                            isPro = isPro,
-                            aiCredits = aiCredits,
-                            models = emptyList(),
-                            groups = quotaGroups,
-                            isForbidden = true,
-                            isError = false,
-                            errorMessage = rawErrorResponse
+                    // 局部非核心端点 403 隔离：若阶段 2 已成功拉取到配额组 (quotaGroups.isNotEmpty())，
+                    // 细分模型池拉取失败绝不把整个快照标记为 isForbidden = true！
+                    if (quotaGroups.isEmpty() && isGoogleValidationChallenge(responseText)) {
+                        val rawErrorResponse = formatRawErrorResponse(responseText)
+                        return Result.success(
+                            AccountQuotaSnapshot(
+                                accountId = account.id,
+                                email = account.email,
+                                fetchedAt = System.currentTimeMillis(),
+                                tierName = tierName,
+                                tier = detectedTier,
+                                isPro = isPro,
+                                aiCredits = aiCredits,
+                                models = emptyList(),
+                                groups = emptyList(),
+                                isForbidden = true,
+                                isError = false,
+                                errorMessage = rawErrorResponse
+                            )
                         )
-                    )
+                    } else {
+                        // 细分模型池拉取失败属于非核心衰减或代理拦截，记录警告并继续尝试下一个 host
+                        lastError = IllegalStateException("fetchAvailableModels HTTP 403 Forbidden: 非官方风控或局部模型限制: ${responseText.take(200)}")
+                        continue
+                    }
+                }
+
+                if (!response.status.isSuccess()) {
+                    lastError = IllegalStateException("fetchAvailableModels HTTP ${response.status.value}: ${response.status.description}")
+                    continue
                 }
 
                 val responseText = response.bodyAsText()
@@ -535,5 +571,31 @@ class QuotaFetchService(
         } catch (_: Exception) {
             trimmed
         }
+    }
+
+    /**
+     * 校验 403 响应是否属于真正的 Google 官方安全验证/风控拦截挑战 (Semantic Guard)
+     */
+    internal fun isGoogleValidationChallenge(responseText: String): Boolean {
+        val text = responseText.trim()
+        if (text.isEmpty()) return false
+        // Google RPC 异常必须是 JSON 对象格式，排除纯文本与反向代理网关报错
+        if (!text.startsWith("{") || !text.endsWith("}")) return false
+        // 排除代理/WAF返回的 HTML 页面
+        if (text.contains("<html", ignoreCase = true) || text.contains("<!doctype", ignoreCase = true)) {
+            return false
+        }
+        // 1. Google 官方风控原因码
+        if (text.contains("VALIDATION_REQUIRED", ignoreCase = true)) {
+            return true
+        }
+        // 2. Google 官方安全验证引导 URL
+        val hasValidationUrlKey = text.contains("validation_url", ignoreCase = true)
+        val hasGoogleAccountsUrl = text.contains("accounts.google.com", ignoreCase = true) &&
+                (text.contains("signin", ignoreCase = true) ||
+                 text.contains("challenge", ignoreCase = true) ||
+                 text.contains("continue", ignoreCase = true) ||
+                 text.contains("ServiceLogin", ignoreCase = true))
+        return hasValidationUrlKey || hasGoogleAccountsUrl
     }
 }

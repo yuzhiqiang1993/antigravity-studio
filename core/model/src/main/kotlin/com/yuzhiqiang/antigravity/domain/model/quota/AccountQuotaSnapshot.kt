@@ -378,3 +378,42 @@ data class AccountQuotaSnapshot(
     }
 }
 
+/**
+ * 快照错误消息是否具有明确的网络超时或连接异常特征
+ */
+val AccountQuotaSnapshot?.isNetworkError: Boolean
+    get() {
+        if (this == null) return false
+        val msg = errorMessage ?: return false
+        return msg.contains("timed out", ignoreCase = true) ||
+                msg.contains("timeout", ignoreCase = true) ||
+                msg.contains("ConnectException", ignoreCase = true) ||
+                msg.contains("UnknownHost", ignoreCase = true) ||
+                msg.contains("Connection refused", ignoreCase = true)
+    }
+
+/**
+ * 快照错误消息是否具有明确的 401 凭据失效特征
+ */
+val AccountQuotaSnapshot?.isCredentialExpired: Boolean
+    get() {
+        if (this == null) return false
+        val msg = errorMessage ?: return false
+        return msg.contains("401", ignoreCase = true) ||
+                msg.contains("Unauthorized", ignoreCase = true) ||
+                msg.contains("invalid_grant", ignoreCase = true) ||
+                msg.contains("token expired", ignoreCase = true) ||
+                msg.contains("Token 已失效", ignoreCase = true) ||
+                msg.contains("token revoked", ignoreCase = true)
+    }
+
+/**
+ * 快照是否属于真正的 Google 账号风控挑战/待验证状态（排除网络超时降级与凭据失效）
+ */
+val AccountQuotaSnapshot?.isPendingVerification: Boolean
+    get() {
+        if (this == null || !isForbidden) return false
+        return !isNetworkError && !isCredentialExpired
+    }
+
+

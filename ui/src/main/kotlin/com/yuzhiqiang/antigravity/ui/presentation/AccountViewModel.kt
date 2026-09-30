@@ -15,7 +15,6 @@ import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
 import com.yuzhiqiang.antigravity.contracts.app.account.QuotaService
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
-import com.yuzhiqiang.antigravity.ui.screens.AccountsScope
 import com.yuzhiqiang.antigravity.ui.screens.AccountsSortDirection
 import com.yuzhiqiang.antigravity.ui.screens.AccountsSortMode
 import kotlinx.coroutines.Dispatchers
@@ -88,9 +87,6 @@ class AccountViewModel(
     private val _sortDirection = MutableStateFlow(AccountsSortMode.DEFAULT.defaultDirection)
     val sortDirection: StateFlow<AccountsSortDirection> = _sortDirection.asStateFlow()
 
-    private val _scope = MutableStateFlow(AccountsScope.ALL)
-    val scope: StateFlow<AccountsScope> = _scope.asStateFlow()
-
     private val _pinActive = MutableStateFlow(true)
     val pinActive: StateFlow<Boolean> = _pinActive.asStateFlow()
 
@@ -107,10 +103,6 @@ class AccountViewModel(
 
     fun updateSortDirection(direction: AccountsSortDirection) {
         _sortDirection.value = direction
-    }
-
-    fun updateScope(scope: AccountsScope) {
-        _scope.value = scope
     }
 
     fun updatePinActive(pinActive: Boolean) {

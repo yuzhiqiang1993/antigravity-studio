@@ -16,7 +16,7 @@ class RelayReasonTest {
         assertEquals("模型配额达到接力阈值（≤10%）", RelayReason.BelowThreshold(10).toDisplayText(strings))
         assertEquals("凭据刷新失败", RelayReason.AuthFailed.toDisplayText(strings))
         assertEquals("权限受限（403）", RelayReason.Forbidden.toDisplayText(strings))
-        assertEquals("Claude 会话避障调度 (账号受限)", RelayReason.ClaudeRestricted.toDisplayText(strings))
+        assertEquals("Claude 会话避障调度 (账号待验证)", RelayReason.ClaudeRestricted.toDisplayText(strings))
         assertEquals("自定义原因", RelayReason.Custom("自定义原因").toDisplayText(strings))
     }
 
@@ -28,7 +28,7 @@ class RelayReasonTest {
         assertEquals("model quota reached relay threshold (≤10%)", RelayReason.BelowThreshold(10).toDisplayText(strings))
         assertEquals("credential refresh failed", RelayReason.AuthFailed.toDisplayText(strings))
         assertEquals("permission denied (403)", RelayReason.Forbidden.toDisplayText(strings))
-        assertEquals("Claude session evasion (restricted account)", RelayReason.ClaudeRestricted.toDisplayText(strings))
+        assertEquals("Claude session evasion (pending verification)", RelayReason.ClaudeRestricted.toDisplayText(strings))
         assertEquals("Custom reason", RelayReason.Custom("Custom reason").toDisplayText(strings))
     }
 }

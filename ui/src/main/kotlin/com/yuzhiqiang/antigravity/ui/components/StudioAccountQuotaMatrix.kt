@@ -408,7 +408,7 @@ fun ClaudeStatusBadge(
         ClaudeStatus.RATE_LIMITED -> Triple(
             statusColors.warning,
             statusColors.warning.copy(alpha = if (isDark) 0.28f else 0.20f),
-            "Claude 偶发限流（部分轮次受限）"
+            "Claude 偶发限流（部分轮次限流）"
         )
         ClaudeStatus.RESTRICTED -> Triple(
             statusColors.error,

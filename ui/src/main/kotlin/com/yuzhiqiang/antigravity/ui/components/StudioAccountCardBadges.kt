@@ -89,6 +89,8 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import com.yuzhiqiang.antigravity.domain.model.quota.isCredentialExpired
+import com.yuzhiqiang.antigravity.domain.model.quota.isNetworkError
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.animation.studioRotating
 import com.yuzhiqiang.antigravity.ui.theme.StudioBadgeColors
@@ -663,24 +665,8 @@ internal fun resolveAccountAnomaly(
     snapshot: AccountQuotaSnapshot?,
     s: Strings
 ): AccountAnomaly? {
-    // 1. 优先判定 Google 403 Forbidden（安全验证/风控拦截）
-    if (snapshot?.isForbidden == true) {
-        val specificError = snapshot.errorMessage?.takeIf { it.isNotBlank() }
-            ?: "HTTP 403 Forbidden"
-        val verificationUrl = extractVerificationUrl(specificError)
-        return AccountAnomaly(
-            badgeLabel = s.accountsBadgeRestricted,
-            title = s.accountsAnomalyRestrictedTitle,
-            rawError = specificError,
-            suggestion = s.accountsAnomalyRestrictedSuggestion,
-            verificationUrl = verificationUrl
-        )
-    }
-
-    // 2. 账号凭据失效 (401 / EXPIRED)
-    val isExpiredToken = account.status == AccountStatus.EXPIRED ||
-            snapshot?.errorMessage?.contains("401", ignoreCase = true) == true ||
-            snapshot?.errorMessage?.contains("Token", ignoreCase = true) == true
+    // 1. 优先判定账号凭据失效 (401 / EXPIRED)，避免被残留的历史待验证标记遮蔽导致用户无法重新登录
+    val isExpiredToken = account.status == AccountStatus.EXPIRED || snapshot.isCredentialExpired
     if (isExpiredToken) {
         val errorMsg = snapshot?.errorMessage ?: account.lastErrorMessage
             ?: "HTTP 401 Unauthorized"
@@ -689,6 +675,31 @@ internal fun resolveAccountAnomaly(
             title = s.accountsAnomalyExpiredTitle,
             rawError = errorMsg,
             suggestion = s.accountsAnomalyExpiredSuggestion
+        )
+    }
+
+    // 2. 判定 Google 403 Forbidden（安全验证/待验证）
+    if (snapshot?.isForbidden == true) {
+        val specificError = snapshot.errorMessage?.takeIf { it.isNotBlank() }
+            ?: "HTTP 403 Forbidden"
+
+        // 语义防穿透：若快照残留 isForbidden=true 但 errorMessage 明确为网络超时/连接失败，降级为网络异常
+        if (snapshot.isNetworkError) {
+            return AccountAnomaly(
+                badgeLabel = s.accountsBadgeError,
+                title = s.accountsAnomalyErrorTitle,
+                rawError = specificError,
+                suggestion = s.accountsAnomalyErrorSuggestion
+            )
+        }
+
+        val verificationUrl = extractVerificationUrl(specificError)
+        return AccountAnomaly(
+            badgeLabel = s.accountsBadgeRestricted,
+            title = s.accountsAnomalyRestrictedTitle,
+            rawError = specificError,
+            suggestion = s.accountsAnomalyRestrictedSuggestion,
+            verificationUrl = verificationUrl
         )
     }
 

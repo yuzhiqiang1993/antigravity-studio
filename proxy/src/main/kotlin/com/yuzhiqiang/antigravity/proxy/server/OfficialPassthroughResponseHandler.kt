@@ -358,6 +358,7 @@ internal class OfficialPassthroughResponseHandler(
                                 stallCount = streamTiming.stallCount, stallDurationMs = streamTiming.stallDurationMs,
                                 meaningfulChunkCount = streamTiming.meaningfulEventCount,
                                 speedUnmeasurableReason = reason, isStreaming = true,
+                                toolCallName = capturedToolCallName,
                                 usage = latestUsage, responseModelId = latestResponseModelId,
                                 retryCount = attempt - 1, sessionId = sessionId, hostAccountEmail = hostAccountEmail,
                                 routedAccountId = routedAccountId, routedAccountEmail = routedAccountEmail,

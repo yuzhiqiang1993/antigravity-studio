@@ -9,6 +9,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import com.yuzhiqiang.antigravity.domain.model.quota.isNetworkError
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.domain.model.proxy.RelayReason
 import kotlinx.coroutines.CoroutineDispatcher
@@ -589,7 +590,9 @@ class AccountPoolManager(
             }
         }
 
-        if (family == "claude" && isForbidden) {
+        val isKnownNetworkError = snapshot.isNetworkError
+
+        if (family == "claude" && isForbidden && !isKnownNetworkError) {
             submitBackgroundTask {
                 runCatchingCancellable { accountOperations.updateClaudeStatus(failedAccountId, ClaudeStatus.RESTRICTED) }
                     .onFailure { e -> AppLog.e(logTag, e) { "更新 Claude 受限状态失败: ${e.message}" } }

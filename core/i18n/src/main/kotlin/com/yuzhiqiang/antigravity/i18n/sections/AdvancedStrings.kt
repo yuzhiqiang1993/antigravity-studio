@@ -96,13 +96,9 @@ interface AdvancedStrings {
     val accountsSortSection: String
     val accountsDirectionAsc: String
     val accountsDirectionDesc: String
-    val accountsScopeAll: String
-    val accountsScopeUnrestricted: String
-    val accountsScopeRestricted: String
     val accountsPinActive: String
     val accountsDisplayOnlyHint: String
     fun accountsDefaultSortHint(descending: Boolean): String
-    val accountsFilterNoMatch: String
     fun accountsGeminiFieldSortHint(descending: Boolean, isQuota: Boolean): String
     val accountsGeminiStandbyHint: String
     val accountsSortByClaudePriority: String
@@ -160,6 +156,7 @@ interface AdvancedStrings {
     val noticeQuotasUpdatedAll: String
     fun noticeQuotasUpdateFailedAll(error: String): String
     val noticeQuotaRefreshedSingle: String
+    val noticeQuotaNeedsVerification: String
     fun noticeQuotaRefreshFailedSingle(error: String): String
     fun switchStatusNotAvailable(target: String): String
     fun switchStatusConfigured(target: String): String
@@ -299,15 +296,11 @@ object AdvancedStringsZh : AdvancedStrings {
     override val accountsSortSection = "排序依据"
     override val accountsDirectionAsc = "升序"
     override val accountsDirectionDesc = "降序"
-    override val accountsScopeAll = "全部账号"
-    override val accountsScopeUnrestricted = "只看未受限账号"
-    override val accountsScopeRestricted = "只看受限账号"
     override val accountsPinActive = "使用中账号置顶"
     override val accountsDisplayOnlyHint = "只调整显示顺序，不影响实际选号。"
     override fun accountsDefaultSortHint(descending: Boolean) =
         if (descending) "排在前面的号更紧迫，系统会优先选中使用。\n综合 5 小时与周配额剩余量和重置倒计时计算紧迫分。"
         else "排在前面的号最不紧迫，紧迫的排在后面。\n综合 5 小时与周配额剩余量和重置倒计时计算紧迫分。"
-    override val accountsFilterNoMatch = "没有符合当前搜索和筛选条件的账号"
     override fun accountsGeminiFieldSortHint(descending: Boolean, isQuota: Boolean) =
         if (isQuota) {
             if (descending) "余量最多的排前面。" else "余量最少的排前面。"
@@ -321,8 +314,8 @@ object AdvancedStringsZh : AdvancedStrings {
         else "排在前面的号最不紧迫，紧迫的排在后面。"
     override val accountsSortByClaudeAvailability = "Claude 可用性"
     override fun accountsSortByClaudeAvailabilityTooltip(descending: Boolean) =
-        if (descending) "受限的排前面（受限 → 未检测 → 偶发限流 → 可用）。"
-        else "可用的排前面（可用 → 偶发限流 → 未检测 → 受限）。"
+        if (descending) "待验证的排前面（待验证 → 未检测 → 偶发限流 → 可用）。"
+        else "可用的排前面（可用 → 偶发限流 → 未检测 → 待验证）。"
     override val accountsSortByEmailAsc = "按邮箱排序"
     override val accountsSortFieldEmail = "邮箱字母"
     override val accountsSortByEmailAscTooltip = "按邮箱字母顺序排列"
@@ -389,6 +382,7 @@ object AdvancedStringsZh : AdvancedStrings {
     override val noticeQuotasUpdatedAll = "已更新所有账号配额数据"
     override fun noticeQuotasUpdateFailedAll(error: String) = "配额刷新异常: $error"
     override val noticeQuotaRefreshedSingle = "已刷新账号配额"
+    override val noticeQuotaNeedsVerification = "账号需要安全验证，请在卡片中查看指引"
     override fun noticeQuotaRefreshFailedSingle(error: String) = "配额拉取失败: $error"
     override fun switchStatusNotAvailable(target: String) = "$target 当前不可用"
     override fun switchStatusConfigured(target: String) = "$target 已配置"
@@ -535,15 +529,11 @@ object AdvancedStringsEn : AdvancedStrings {
     override val accountsSortSection = "Sort by"
     override val accountsDirectionAsc = "Ascending"
     override val accountsDirectionDesc = "Descending"
-    override val accountsScopeAll = "All accounts"
-    override val accountsScopeUnrestricted = "Unrestricted only"
-    override val accountsScopeRestricted = "Restricted only"
     override val accountsPinActive = "Pin active accounts"
     override val accountsDisplayOnlyHint = "Display only; does not affect routing."
     override fun accountsDefaultSortHint(descending: Boolean) =
         if (descending) "Accounts at the top are more urgent and will be picked first by the router.\nCombines 5-hour and weekly quota remaining with reset countdown."
         else "Accounts at the top are least urgent; the most urgent ones are at the bottom.\nCombines 5-hour and weekly quota remaining with reset countdown."
-    override val accountsFilterNoMatch = "No accounts match the current search and scope"
     override fun accountsGeminiFieldSortHint(descending: Boolean, isQuota: Boolean) =
         if (isQuota) {
             if (descending) "Most remaining quota at the top." else "Least remaining quota at the top."
@@ -557,8 +547,8 @@ object AdvancedStringsEn : AdvancedStrings {
         else "Accounts at the top are least urgent; the most urgent ones are at the bottom."
     override val accountsSortByClaudeAvailability = "Claude Availability"
     override fun accountsSortByClaudeAvailabilityTooltip(descending: Boolean) =
-        if (descending) "Restricted at the top (restricted → untested → rate limited → available)."
-        else "Available at the top (available → rate limited → untested → restricted)."
+        if (descending) "Pending verification at the top (pending verification → untested → rate limited → available)."
+        else "Available at the top (available → rate limited → untested → pending verification)."
     override val accountsSortByEmailAsc = "Sort by Email"
     override val accountsSortFieldEmail = "Email"
     override val accountsSortByEmailAscTooltip = "Sort alphabetically by account email"
@@ -625,6 +615,7 @@ object AdvancedStringsEn : AdvancedStrings {
     override val noticeQuotasUpdatedAll = "All account quotas updated"
     override fun noticeQuotasUpdateFailedAll(error: String) = "Quota refresh error: $error"
     override val noticeQuotaRefreshedSingle = "Account quota refreshed"
+    override val noticeQuotaNeedsVerification = "Account requires security verification; please check instructions on the card"
     override fun noticeQuotaRefreshFailedSingle(error: String) = "Failed to fetch quota: $error"
     override fun switchStatusNotAvailable(target: String) = "$target currently unavailable"
     override fun switchStatusConfigured(target: String) = "$target configured"

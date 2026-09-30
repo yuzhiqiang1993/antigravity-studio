@@ -329,7 +329,13 @@ class AccountDelegate(
             val result = quotaPoller.refreshSingle(account, isActive)
             if (isManual) {
                 result.fold(
-                    onSuccess = { showNotice(s.noticeQuotaRefreshedSingle, NoticeKind.SUCCESS) },
+                    onSuccess = { snapshot ->
+                        if (snapshot.isForbidden) {
+                            showNotice(s.noticeQuotaNeedsVerification, NoticeKind.WARNING)
+                        } else {
+                            showNotice(s.noticeQuotaRefreshedSingle, NoticeKind.SUCCESS)
+                        }
+                    },
                     onFailure = {
                         showNotice(
                             s.noticeQuotaRefreshFailedSingle(it.message ?: s.commonError),

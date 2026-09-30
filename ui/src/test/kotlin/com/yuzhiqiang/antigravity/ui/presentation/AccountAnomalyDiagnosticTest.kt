@@ -6,6 +6,9 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import com.yuzhiqiang.antigravity.domain.model.quota.isCredentialExpired
+import com.yuzhiqiang.antigravity.domain.model.quota.isNetworkError
+import com.yuzhiqiang.antigravity.domain.model.quota.isPendingVerification
 import com.yuzhiqiang.antigravity.i18n.StringsZh
 import com.yuzhiqiang.antigravity.ui.components.resolveAccountAnomaly
 import kotlin.test.Test
@@ -62,7 +65,7 @@ class AccountAnomalyDiagnosticTest {
 
         val anomaly = resolveAccountAnomaly(account, snapshot, s)
         assertNotNull(anomaly)
-        assertEquals("受限", anomaly.badgeLabel)
+        assertEquals("待验证", anomaly.badgeLabel)
         assertTrue(anomaly.title.contains("403 Forbidden"))
         assertTrue(anomaly.rawError.contains("VALIDATION_REQUIRED"))
         assertTrue(anomaly.suggestion.contains("Antigravity"))
@@ -82,7 +85,7 @@ class AccountAnomalyDiagnosticTest {
 
         val anomaly = resolveAccountAnomaly(account, snapshot, s)
         assertNotNull(anomaly)
-        assertEquals("受限", anomaly.badgeLabel)
+        assertEquals("待验证", anomaly.badgeLabel)
         assertEquals("HTTP 403 Forbidden", anomaly.rawError)
         assertTrue(anomaly.suggestion.contains("Antigravity"))
     }
@@ -165,8 +168,8 @@ class AccountAnomalyDiagnosticTest {
 
         val anomaly = resolveAccountAnomaly(account, snapshot, enStrings)
         assertNotNull(anomaly)
-        assertEquals("Restricted", anomaly.badgeLabel)
-        assertEquals("Account Restricted (403 Forbidden)", anomaly.title)
+        assertEquals("Pending Verification", anomaly.badgeLabel)
+        assertEquals("Account Verification Required (403 Forbidden)", anomaly.title)
         assertTrue(anomaly.suggestion.contains("Antigravity"))
         assertTrue(anomaly.suggestion.contains("refresh") || anomaly.suggestion.contains("re-add"))
     }
@@ -286,5 +289,108 @@ class AccountAnomalyDiagnosticTest {
         val genericError = """{"error":{"code":403,"message":"Permission Denied"}}"""
         assertNull(com.yuzhiqiang.antigravity.ui.components.extractVerificationUrl(genericError))
         assertNull(com.yuzhiqiang.antigravity.ui.components.extractVerificationUrl(""))
+    }
+
+    @Test
+    fun testExpiredTakesPrecedenceOverForbidden() {
+        // 当账号凭据失效 (401) 时，即使历史快照包含 isForbidden = true，也必须优先展示“失效”
+        val account = createAccount(status = AccountStatus.EXPIRED)
+        val snapshot = AccountQuotaSnapshot(
+            accountId = account.id,
+            email = account.email,
+            isForbidden = true,
+            isError = false,
+            errorMessage = "HTTP 401 Unauthorized: token expired"
+        )
+
+        val anomaly = resolveAccountAnomaly(account, snapshot, s)
+        assertNotNull(anomaly)
+        assertEquals("失效", anomaly.badgeLabel, "401 失效必须优先于历史受限/待验证标记")
+        assertTrue(anomaly.title.contains("401"), "弹窗标题应为 401 失效")
+    }
+
+    @Test
+    fun testNetworkTimeoutInForbiddenSnapshotDegradesToError() {
+        // 当快照残留 isForbidden = true 但错误信息为网络超时时，语义守卫必须降级为“异常”
+        val account = createAccount(email = "test@example.com")
+        val snapshot = AccountQuotaSnapshot(
+            accountId = account.id,
+            email = account.email,
+            isForbidden = true,
+            isError = false,
+            errorMessage = "Connect to cloudcode-pa.googleapis.com failed: SocketTimeoutException: timed out"
+        )
+
+        val anomaly = resolveAccountAnomaly(account, snapshot, s)
+        assertNotNull(anomaly)
+        assertEquals("异常", anomaly.badgeLabel, "包含 timed out 的快照不得展示为待验证")
+        assertTrue(anomaly.title.contains("配额拉取异常"), "应展示配额拉取异常")
+        assertTrue(anomaly.suggestion.contains("网络") || anomaly.suggestion.contains("代理"), "应引导检查网络或代理")
+    }
+
+    @Test
+    fun testForbiddenChallengeWithTokenParameterIsNotMistakenForExpired() {
+        // 403 挑战 JSON 的验证 URL 中通常包含 token 参数，绝不能因此被误判为 401 失效！
+        val account = createAccount(email = "challenge@example.com")
+        val snapshot = AccountQuotaSnapshot(
+            accountId = account.id,
+            email = account.email,
+            isForbidden = true,
+            isError = false,
+            errorMessage = """
+                {
+                  "error": {
+                    "code": 403,
+                    "message": "Verify your account to continue.",
+                    "status": "PERMISSION_DENIED",
+                    "details": [
+                      {
+                        "reason": "VALIDATION_REQUIRED",
+                        "metadata": {
+                          "validation_url": "https://accounts.google.com/signin/v2/challenge?flowName=GlifWebSignIn&token=AIzbSyDemoToken123"
+                        }
+                      }
+                    ]
+                  }
+                }
+            """.trimIndent()
+        )
+
+        val anomaly = resolveAccountAnomaly(account, snapshot, s)
+        assertNotNull(anomaly)
+        assertEquals("待验证", anomaly.badgeLabel, "包含 token URL 参数的 403 挑战必须判定为待验证，不得误判为失效")
+        assertTrue(anomaly.title.contains("403 Forbidden"), "弹窗标题应为 403 Forbidden")
+        assertEquals(
+            "https://accounts.google.com/signin/v2/challenge?flowName=GlifWebSignIn&token=AIzbSyDemoToken123",
+            anomaly.verificationUrl
+        )
+    }
+
+    @Test
+    fun testIsPendingVerificationProperty() {
+        val normal = AccountQuotaSnapshot("1", "a@test.com", isForbidden = false)
+        assertFalse(normal.isPendingVerification)
+        assertFalse(normal.isNetworkError)
+
+        val realForbidden = AccountQuotaSnapshot(
+            "2", "b@test.com", isForbidden = true,
+            errorMessage = """{"error":{"code":403,"details":[{"reason":"VALIDATION_REQUIRED"}]}}"""
+        )
+        assertTrue(realForbidden.isPendingVerification)
+        assertFalse(realForbidden.isNetworkError)
+
+        val dirtyTimeout = AccountQuotaSnapshot(
+            "3", "c@test.com", isForbidden = true,
+            errorMessage = "SocketTimeoutException: timed out"
+        )
+        assertFalse(dirtyTimeout.isPendingVerification, "网络超时快照即使 isForbidden=true 也不得判定为 isPendingVerification")
+        assertTrue(dirtyTimeout.isNetworkError)
+
+        val expired = AccountQuotaSnapshot(
+            "4", "d@test.com", isForbidden = true,
+            errorMessage = "HTTP 401 Unauthorized: Access Token 已失效"
+        )
+        assertFalse(expired.isPendingVerification, "401 凭据失效即使残留 isForbidden 也不得判定为 isPendingVerification")
+        assertTrue(expired.isCredentialExpired)
     }
 }

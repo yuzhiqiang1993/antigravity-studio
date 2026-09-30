@@ -47,26 +47,13 @@ internal fun AccountsSortMode.label(s: Strings, direction: AccountsSortDirection
     return "${fieldLabel(s)} · $order"
 }
 
-internal fun AccountsScope.label(s: Strings): String = when (this) {
-    AccountsScope.ALL -> s.accountsScopeAll
-    AccountsScope.UNRESTRICTED -> s.accountsScopeUnrestricted
-    AccountsScope.RESTRICTED -> s.accountsScopeRestricted
-}
-
 @Composable
 internal fun ColumnScope.AccountsSortMenuContent(
     sortMode: AccountsSortMode,
     onSortModeChange: (AccountsSortMode) -> Unit,
     direction: AccountsSortDirection = sortMode.defaultDirection,
     onDirectionChange: (AccountsSortDirection) -> Unit = {},
-    scope: AccountsScope,
-    onScopeChange: (AccountsScope) -> Unit,
-    pinActive: Boolean,
-    onPinActiveChange: (Boolean) -> Unit,
-    s: Strings,
-    totalCount: Int? = null,
-    normalCount: Int? = null,
-    restrictedCount: Int? = null
+    s: Strings
 ) {
     MenuSectionLabel(s.accountsSortSection)
     AccountsSortMode.entries.forEach { mode ->
