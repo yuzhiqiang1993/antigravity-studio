@@ -82,17 +82,29 @@ internal object ProviderModelConfigMapper {
             } else {
                 disc?.outputTokenLimitSource ?: TokenLimitSource.UNKNOWN
             }
-            val isVision = existing?.capabilities?.supportsVision ?: disc?.supportsVision ?: false
-            val inputModalities = existing?.capabilities?.inputModalities?.toSet()?.takeIf { it.isNotEmpty() }
-                ?: disc?.inputModalities.orEmpty()
-            val outputModalities = existing?.capabilities?.outputModalities?.toSet()?.takeIf { it.isNotEmpty() }
-                ?: disc?.outputModalities.orEmpty()
-            val inputMimeTypes =
-                existing?.capabilities?.inputMimeTypes?.takeIf { it.isNotEmpty() } ?: disc?.inputMimeTypes.orEmpty()
-            val roles = existing?.capabilities?.roles?.toSet()?.takeIf { it.isNotEmpty() } ?: disc?.roles.orEmpty()
             val isImageGeneration = existing?.capabilities?.let {
                 ModelRole.IMAGE_GENERATION in it.roles && ModelRole.AGENT !in it.roles
             } ?: disc?.isImageGeneration ?: false
+            val isVision = existing?.capabilities?.supportsVision
+                ?: disc?.supportsVision
+                ?: (!isImageGeneration)
+            val baseInputModalities = existing?.capabilities?.inputModalities?.toSet()?.takeIf { it.isNotEmpty() }
+                ?: disc?.inputModalities.orEmpty()
+            val inputModalities = if (isVision && !isImageGeneration && ModelModality.IMAGE !in baseInputModalities) {
+                baseInputModalities + ModelModality.IMAGE
+            } else {
+                baseInputModalities
+            }
+            val baseInputMimeTypes =
+                existing?.capabilities?.inputMimeTypes?.takeIf { it.isNotEmpty() } ?: disc?.inputMimeTypes.orEmpty()
+            val inputMimeTypes = if (isVision && !isImageGeneration && baseInputMimeTypes.none { it.startsWith("image/", ignoreCase = true) }) {
+                baseInputMimeTypes + listOf("image/png", "image/jpeg", "image/webp")
+            } else {
+                baseInputMimeTypes
+            }
+            val outputModalities = existing?.capabilities?.outputModalities?.toSet()?.takeIf { it.isNotEmpty() }
+                ?: disc?.outputModalities.orEmpty()
+            val roles = existing?.capabilities?.roles?.toSet()?.takeIf { it.isNotEmpty() } ?: disc?.roles.orEmpty()
             val compressionPolicy = existing?.compressionPolicy ?: disc?.compressionPolicy?.takeIf { policy ->
                 (inputLimit == null || policy.maxTokenLimit <= inputLimit) &&
                         (outputLimit == null || policy.maxOutputTokens <= outputLimit)

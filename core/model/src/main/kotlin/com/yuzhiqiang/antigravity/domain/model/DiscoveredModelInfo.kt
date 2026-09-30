@@ -9,7 +9,7 @@ data class DiscoveredModelInfo(
     val inputTokenLimitSource: TokenLimitSource = TokenLimitSource.UNKNOWN,
     val outputTokenLimit: Long? = null,
     val outputTokenLimitSource: TokenLimitSource = TokenLimitSource.UNKNOWN,
-    val supportsVision: Boolean = false,
+    val supportsVision: Boolean = true,
     val supportsTools: Boolean = true,
     val supportsReasoning: Boolean = false,
     val defaultReasoningLevel: String? = null,

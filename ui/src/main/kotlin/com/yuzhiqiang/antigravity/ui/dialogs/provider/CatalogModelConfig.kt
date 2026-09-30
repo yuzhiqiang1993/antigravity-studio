@@ -10,7 +10,7 @@ data class CatalogModelConfig(
     val inputTokenLimitSource: TokenLimitSource = TokenLimitSource.UNKNOWN,
     val outputTokenLimit: Long? = null,
     val outputTokenLimitSource: TokenLimitSource = TokenLimitSource.UNKNOWN,
-    val isVision: Boolean = false,
+    val isVision: Boolean = true,
     val inputModalities: Set<ModelModality> = emptySet(),
     val outputModalities: Set<ModelModality> = emptySet(),
     val inputMimeTypes: List<String> = emptyList(),

@@ -295,4 +295,38 @@ class ProviderModelConfigMapperTest {
         val incompleteAfterBatch = batchFixed.count { it.id in selectedIds2 && (it.inputTokenLimit == null || it.inputTokenLimit <= 0L || it.outputTokenLimit == null || it.outputTokenLimit <= 0L) }
         assertEquals(0, incompleteAfterBatch)
     }
+
+    @Test
+    fun newlyDiscoveredModelDefaultsVisionToTrue() {
+        val discovered = DiscoveredModelInfo(
+            id = "gemini-3.8-flash",
+            displayName = "Gemini 3.8 Flash",
+            supportsVision = true
+        )
+
+        val merged = ProviderModelConfigMapper.mergeDiscoveredCatalogConfigs(
+            discoveredList = listOf(discovered),
+            initialModels = emptyList()
+        ).single()
+
+        assertTrue(merged.isVision, "新发现模型在供应商模型配置中默认应勾选多模态")
+        assertTrue(ModelModality.IMAGE in merged.inputModalities)
+        assertTrue(merged.inputMimeTypes.any { it.startsWith("image/") })
+
+        // 验证已有模型若此前保存为 false，合并时应尊重已有配置
+        val existing = ProviderModelBinding(
+            bindingId = "b1",
+            providerConfigId = "p1",
+            providerModelId = "gemini-3.8-flash",
+            displayName = "Gemini 3.8 Flash",
+            capabilities = ModelCapabilities(
+                inputModalities = listOf(ModelModality.TEXT)
+            )
+        )
+        val mergedWithExisting = ProviderModelConfigMapper.mergeDiscoveredCatalogConfigs(
+            discoveredList = listOf(discovered),
+            initialModels = listOf(existing)
+        ).single()
+        assertEquals(false, mergedWithExisting.isVision, "若已有配置明确关闭多模态，合并时应尊重已有配置")
+    }
 }

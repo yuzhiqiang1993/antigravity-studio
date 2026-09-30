@@ -214,7 +214,11 @@ object UniversalModelCatalogParser {
             ?: capabilities?.booleanField("vision")
             ?: capabilities?.booleanField("supportsVision")
             ?: capabilities?.booleanField("supports_vision")
-        val supportsVision = explicitVision ?: (isArchVision || inputModalities.contains(ModelModality.IMAGE))
+        val isLikelyImageGen = isLikelyImageGenerationModel(id, displayName)
+        val isLikelyEmbedding = id.contains("embedding", ignoreCase = true) ||
+                displayName?.contains("embedding", ignoreCase = true) == true
+        val defaultVision = !isLikelyImageGen && !isLikelyEmbedding
+        val supportsVision = explicitVision ?: (isArchVision || inputModalities.contains(ModelModality.IMAGE) || defaultVision)
         if (supportsVision) inputModalities.add(ModelModality.IMAGE)
         val supportsAudio = obj.booleanField("supportsAudio")
             ?: obj.booleanField("supports_audio")

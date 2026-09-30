@@ -290,4 +290,37 @@ class UniversalModelCatalogParserTest {
         assertEquals(1, models.size)
         assertEquals("test-model-1", models.first().id)
     }
+
+    @Test
+    fun generalModelsDefaultToVisionWhenUnspecified() {
+        val json = """
+            {
+              "data": [
+                {
+                  "id": "antigravity/gemini-3.8-flash",
+                  "object": "model"
+                },
+                {
+                  "id": "custom-text-only",
+                  "supports_vision": false
+                },
+                {
+                  "id": "flux-schnell",
+                  "display_name": "FLUX.1 Schnell"
+                }
+              ]
+            }
+        """.trimIndent()
+        val models = UniversalModelCatalogParser.parse(json)
+        val gemini = models.first { it.id == "antigravity/gemini-3.8-flash" }
+        assertTrue(gemini.supportsVision, "常规模型未指定 vision 时应默认开启多模态")
+        assertTrue(ModelModality.IMAGE in gemini.inputModalities, "常规模型未指定 vision 时应自动添加 IMAGE 输入模态")
+        assertTrue(gemini.inputMimeTypes.any { it.startsWith("image/") }, "常规模型应自动补全图片 mimeTypes")
+
+        val textOnly = models.first { it.id == "custom-text-only" }
+        assertEquals(false, textOnly.supportsVision, "显式声明 supports_vision: false 时应遵循")
+
+        val flux = models.first { it.id == "flux-schnell" }
+        assertEquals(false, flux.supportsVision, "生图模型未声明 vision 时不应默认开启多模态输入")
+    }
 }
