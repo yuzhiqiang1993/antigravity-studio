@@ -17,18 +17,33 @@ class DefaultSessionActivityProbe(
 
     private val activeWatchJobs = ConcurrentHashMap<String, Job>()
 
+    private val candidateRoots = listOf(
+        ".gemini/antigravity/brain",
+        ".gemini/antigravity-ide/brain",
+        ".gemini/antigravity-cli/brain",
+        ".antigravity/brain"
+    )
+
+    private val candidateSubPaths = listOf(
+        ".system_generated/logs/transcript.jsonl",
+        ".system_generated/logs/transcript_full.jsonl",
+        "transcript.jsonl",
+        "transcript_full.jsonl"
+    )
+
     private fun resolveTranscriptFile(sessionId: String): File? {
         if (sessionId.isBlank()) return null
         val home = userHomeDirProvider()
-        // 1. 标准路径: ~/.gemini/antigravity/brain/<sessionId>/.system_generated/logs/transcript.jsonl
-        val primary = File(home, ".gemini/antigravity/brain/$sessionId/.system_generated/logs/transcript.jsonl")
-        if (primary.exists()) return primary
-
-        // 2. 备选根路径: ~/.gemini/antigravity/brain/<sessionId>/transcript.jsonl
-        val secondary = File(home, ".gemini/antigravity/brain/$sessionId/transcript.jsonl")
-        if (secondary.exists()) return secondary
-
-        return primary // 即使文件尚未创建，也返回首选位置供探测
+        for (root in candidateRoots) {
+            for (sub in candidateSubPaths) {
+                val candidate = File(home, "$root/$sessionId/$sub")
+                if (candidate.exists() && candidate.length() > 0L) {
+                    return candidate
+                }
+            }
+        }
+        // 默认返回主路径作为首选位置
+        return File(home, ".gemini/antigravity/brain/$sessionId/.system_generated/logs/transcript.jsonl")
     }
 
     override fun probeSessionStatus(sessionId: String): SessionTurnStatus {
@@ -42,33 +57,55 @@ class DefaultSessionActivityProbe(
         // 取消该会话之前的监听任务
         activeWatchJobs.remove(sessionId)?.cancel()
 
-        val file = resolveTranscriptFile(sessionId)
         val job = scope.launch {
-            var lastStatus = SessionTurnStatus.WORKING
+            var lastFileLength = -1L
+            var lastFileModified = -1L
+            var lastActiveTimestamp = System.currentTimeMillis()
             val startTime = System.currentTimeMillis()
-            val maxWatchDurationMs = 10 * 60 * 1000L // 单次监听上限 10 分钟安全网
+            val maxWatchDurationMs = 10 * 60 * 1000L // 总体最大 10 分钟兜底安全网
+            val maxIdleWithoutFileMs = 4000L // 文件不存在时最多等 4 秒
+            val maxIdleWithoutChangeMs = 20000L // 文件无任何写入最多等 20 秒
 
             try {
                 while (isActive) {
                     delay(600L) // 600ms 轻量增量探测
-                    if (System.currentTimeMillis() - startTime > maxWatchDurationMs) {
+                    val now = System.currentTimeMillis()
+
+                    if (now - startTime > maxWatchDurationMs) {
                         AppLog.d("SessionActivityProbe") { "会话 [$sessionId] 监听达到 10 分钟上限安全网，自动退出" }
                         onTurnDone()
                         break
                     }
 
-                    val currentStatus = if (file != null && file.exists()) {
-                        TranscriptTailScanner.scanStatus(file)
-                    } else {
-                        SessionTurnStatus.UNKNOWN
+                    val file = resolveTranscriptFile(sessionId)
+                    if (file == null || !file.exists() || file.length() <= 0L) {
+                        if (now - startTime > maxIdleWithoutFileMs) {
+                            AppLog.d("SessionActivityProbe") { "会话 [$sessionId] 未检测到转录文件落盘，自动退出监听" }
+                            onTurnDone()
+                            break
+                        }
+                        continue
                     }
 
+                    // 检查文件是否有变动
+                    val currentLength = file.length()
+                    val currentModified = file.lastModified()
+                    if (currentLength != lastFileLength || currentModified != lastFileModified) {
+                        lastFileLength = currentLength
+                        lastFileModified = currentModified
+                        lastActiveTimestamp = now
+                    } else if (now - lastActiveTimestamp > maxIdleWithoutChangeMs) {
+                        AppLog.d("SessionActivityProbe") { "会话 [$sessionId] 转录文件超过 20 秒无更新，自动释放活跃监听" }
+                        onTurnDone()
+                        break
+                    }
+
+                    val currentStatus = TranscriptTailScanner.scanStatus(file)
                     if (currentStatus == SessionTurnStatus.COMPLETED || currentStatus == SessionTurnStatus.ERROR_OR_ABORT) {
                         AppLog.d("SessionActivityProbe") { "会话 [$sessionId] 转录日志进入终态: $currentStatus，触发 onTurnDone" }
                         onTurnDone()
                         break
                     }
-                    lastStatus = currentStatus
                 }
             } catch (e: CancellationException) {
                 throw e

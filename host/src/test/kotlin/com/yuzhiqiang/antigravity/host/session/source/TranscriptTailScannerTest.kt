@@ -92,4 +92,25 @@ class TranscriptTailScannerTest {
         val status = TranscriptTailScanner.scanStatus(file)
         assertEquals(SessionTurnStatus.COMPLETED, status)
     }
+
+    @Test
+    fun testOversizedSingleLineWithHeuristicFallback() {
+        val file = File(tempDir, "oversized_line_transcript.jsonl")
+        // 构造一个单行超过 200KB 的超长工具输出
+        val massiveOutput = "a".repeat(200 * 1024)
+        file.writeText("""{"step_index":1,"source":"MODEL","type":"RUN_COMMAND","status":"DONE","content":"$massiveOutput"}""" + "\n")
+
+        val status = TranscriptTailScanner.scanStatus(file)
+        assertEquals(SessionTurnStatus.WORKING, status)
+    }
+
+    @Test
+    fun testPlannerResponseWithToolCallsHeuristicFallback() {
+        val file = File(tempDir, "oversized_planner_transcript.jsonl")
+        val massiveThinking = "b".repeat(150 * 1024)
+        file.writeText("""{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","thinking":"$massiveThinking","tool_calls":[{"name":"replace_file_content","args":{}}]}""" + "\n")
+
+        val status = TranscriptTailScanner.scanStatus(file)
+        assertEquals(SessionTurnStatus.WORKING, status)
+    }
 }

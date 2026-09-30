@@ -52,9 +52,7 @@ val hostModule = module {
     single { HostActiveStateHolder() }
 
     single<ParentSessionQuery> {
-        val query = ParentSessionQuery {
-            ParentSessionResolver.resolveCached(it)
-        }
+        val query = ParentSessionResolver
         ActivityRecorder.parentSessionQuery = query
         ClientSourceDetector.vsCodeSessionChecker = {
             IdeSessionStorageHelper.isKnownVsCodeSession(it)
