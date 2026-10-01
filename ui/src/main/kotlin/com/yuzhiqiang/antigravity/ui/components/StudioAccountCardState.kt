@@ -22,6 +22,7 @@ data class AccountCardState(
     val boundSessions: List<Pair<String, String>> = emptyList(),
     val isInPool: Boolean = false,
     val isActivelyServing: Boolean = false,
+    val hasUncertainSession: Boolean = false,
     val isDebugMode: Boolean = false,
     val urgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,
     val geminiUrgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null,

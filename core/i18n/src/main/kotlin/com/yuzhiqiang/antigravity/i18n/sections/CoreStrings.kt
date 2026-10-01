@@ -34,6 +34,8 @@ interface CoreStrings {
     val accountsHostTooltipIde: String
     val accountsHostTooltipAll: String
     val accountsBadgeRelayServing: String
+    val accountsSessionStateUnknown: String
+    val accountsSessionStateUnknownTooltip: String
     val accountsBadgeRoundRobinPool: String
     val accountsBadgeRoundRobinPoolTooltip: String
     fun accountsBadgeSessionBound(count: Int): String

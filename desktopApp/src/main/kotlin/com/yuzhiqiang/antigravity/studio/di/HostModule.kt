@@ -8,6 +8,8 @@ import com.yuzhiqiang.antigravity.contracts.port.HostOperations
 import com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery
 import com.yuzhiqiang.antigravity.contracts.port.UpdateInstallerPort
 import com.yuzhiqiang.antigravity.contracts.port.UsageScannerPort
+import com.yuzhiqiang.antigravity.core.lifecycle.AppCloseable
+import com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle
 import com.yuzhiqiang.antigravity.data.session.title.SessionAiTitleService
 import com.yuzhiqiang.antigravity.host.HostProcessOperations
 import com.yuzhiqiang.antigravity.host.credentials.DefaultAccountSwitchCredentialOperations
@@ -51,7 +53,7 @@ val hostModule = module {
 
     single { HostActiveStateHolder() }
 
-    single<ParentSessionQuery> {
+    single<ParentSessionQuery>(createdAtStart = true) {
         val query = ParentSessionResolver
         ActivityRecorder.parentSessionQuery = query
         ClientSourceDetector.vsCodeSessionChecker = {
@@ -60,9 +62,13 @@ val hostModule = module {
         query
     }
 
-    single<com.yuzhiqiang.antigravity.contracts.port.SessionActivityProbe> {
+    single<com.yuzhiqiang.antigravity.contracts.port.SessionActivityProbe>(createdAtStart = true) {
         val probe = com.yuzhiqiang.antigravity.host.session.source.DefaultSessionActivityProbe()
         ActivityRecorder.sessionActivityProbe = probe
+        AppLifecycle.register(AppCloseable.of("SessionActivityProbe", priority = 74) {
+            ActivityRecorder.resetActiveTracking()
+            probe.close()
+        })
         probe
     }
 

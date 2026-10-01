@@ -144,6 +144,8 @@ fun AccountsScreen(
     val activeRelayAssignments by accountViewModel.activeRelayAssignments.collectAsState()
     val sessionServingAccounts by accountViewModel.sessionServingAccounts.collectAsState()
     val activeServingAccountIds by activityViewModel.activeServingAccountIds.collectAsState()
+    val uncertainSessionAccounts by activityViewModel.uncertainSessionAccounts.collectAsState()
+    val uncertainAccountIds = remember(uncertainSessionAccounts) { uncertainSessionAccounts.values.flatten().toSet() }
     val activeAccountStartTimes by activityViewModel.activeAccountStartTimes.collectAsState()
     val sessions by accountViewModel.sessions.collectAsState(initial = emptyList())
     val lastSwitchApplyToIde = config.lastSwitchApplyToIde
@@ -620,6 +622,7 @@ fun AccountsScreen(
                                         boundSessions = accountBoundSessions,
                                         isInPool = isInPool,
                                         isActivelyServing = acc.id in activeServingAccountIds,
+                                        hasUncertainSession = acc.id in uncertainAccountIds,
                                         isSwitching = isAccountSwitching,
                                         isDebugMode = isDebugMode,
                                         urgencyDiagnosis = if (isDebugMode) debugGeminiUrgencyComparator?.diagnose(acc) else null,

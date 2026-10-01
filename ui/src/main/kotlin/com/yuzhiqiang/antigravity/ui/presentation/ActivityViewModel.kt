@@ -32,6 +32,7 @@ class ActivityViewModel(
 
     val activeServingAccountIds get() = activityService.activeServingAccountIds
     val activeSessionIds get() = activityService.activeSessionIds
+    val uncertainSessionAccounts get() = activityService.uncertainSessionAccounts
     val accountLastActiveTime get() = activityService.accountLastActiveTime
     val activeAccountStartTimes get() = activityService.activeAccountStartTimes
 

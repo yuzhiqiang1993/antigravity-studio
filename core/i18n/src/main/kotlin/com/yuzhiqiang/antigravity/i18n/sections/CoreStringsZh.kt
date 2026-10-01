@@ -33,6 +33,8 @@ object CoreStringsZh : CoreStrings {
     override val accountsHostTooltipIde = "当前账号已登录至 Antigravity IDE"
     override val accountsHostTooltipAll = "当前账号已同时登录至 Antigravity IDE、Antigravity 与 CLI"
     override val accountsBadgeRelayServing = "接力中"
+    override val accountsSessionStateUnknown = "会话状态待确认"
+    override val accountsSessionStateUnknownTooltip = "暂时无法确认会话是否仍在执行，恢复有效观测后会自动更新。"
     override val accountsBadgeRoundRobinPool = "均衡池"
     override val accountsBadgeRoundRobinPoolTooltip = "负载均衡成员，参与请求轮流分发"
     override fun accountsBadgeSessionBound(count: Int) = "$count 个会话"

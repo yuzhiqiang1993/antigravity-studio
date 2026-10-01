@@ -117,6 +117,7 @@ class ActivityPresentationContractTest {
         override val isPrivacyMode = MutableStateFlow(false)
         override val activeServingAccountIds = MutableStateFlow<Set<String>>(emptySet())
         override val activeSessionIds = MutableStateFlow<Set<String>>(emptySet())
+        override val uncertainSessionAccounts = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
         override val accountLastActiveTime = MutableStateFlow<Map<String, Long>>(emptyMap())
         override val activeAccountStartTimes = MutableStateFlow<Map<String, Long>>(emptyMap())
         var history: List<ActivityLog> = emptyList()

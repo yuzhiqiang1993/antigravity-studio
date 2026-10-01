@@ -34,6 +34,8 @@ object CoreStringsEn : CoreStrings {
     override val accountsHostTooltipIde = "Current account logged into Antigravity IDE"
     override val accountsHostTooltipAll = "Current account logged into Antigravity IDE, Antigravity & CLI"
     override val accountsBadgeRelayServing = "Relaying"
+    override val accountsSessionStateUnknown = "Session status unknown"
+    override val accountsSessionStateUnknownTooltip = "Session execution cannot currently be confirmed. The status updates when reliable observation resumes."
     override val accountsBadgeRoundRobinPool = "In Pool"
     override val accountsBadgeRoundRobinPoolTooltip = "Load balancing pool member, sharing incoming requests"
     override fun accountsBadgeSessionBound(count: Int) = if (count <= 1) "1 Session" else "$count Sessions"

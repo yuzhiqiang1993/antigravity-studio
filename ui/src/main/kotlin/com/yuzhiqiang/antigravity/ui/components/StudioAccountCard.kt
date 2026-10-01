@@ -390,6 +390,21 @@ fun StudioAccountCard(
                     horizontalArrangement = Arrangement.spacedBy(3.5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (state.hasUncertainSession && !isActivelyServing) {
+                        StudioTooltip(text = s.accountsSessionStateUnknownTooltip, positioning = TooltipAnchorPosition.Below) {
+                            Surface(
+                                shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.xs),
+                                color = MaterialTheme.colorScheme.surfaceVariant
+                            ) {
+                                Text(
+                                    text = s.accountsSessionStateUnknown,
+                                    fontSize = 10.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                )
+                            }
+                        }
+                    }
                     // 1. 宿主激活徽章 (IDE / App & CLI)
                     if (activeHostLabel != null) {
                         val hostBadgeStyle = StudioBadgeColors.hostBadge(
@@ -788,5 +803,4 @@ fun StudioAccountCard(
         modifier = modifier
     )
 }
-
 
