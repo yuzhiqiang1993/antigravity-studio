@@ -181,35 +181,55 @@ val isRelease = BuildInfo.IS_RELEASE   // true / false
 
 ---
 
-## 七、GitHub Actions 云端矩阵自动化打包与发布
+## 七、发版打包流水线与额度优化方案（本地 + CI 协同）
 
-桌面端原生安装包受操作系统环境限制（macOS DMG 必须在 Mac 环境打包，Windows MSI/EXE 必须在 Windows 环境打包）。因此在生产发布时，**推荐直接利用 GitHub Actions 矩阵并发打包并自动创建 GitHub Releases**。
+桌面端原生安装包受操作系统环境限制（macOS DMG 必须在 Mac 环境打包，Windows EXE 必须在 Windows 环境打包）。
 
-### 1. 自动化流水线配置
+> 💡 **Actions 额度优化机制**：
+> GitHub Actions 对私有仓库中 macOS runner 的计费倍率高达 **10x**（跑 1 分钟计 10 分钟配额）。
+> 为了极大节省 CI 额度，**macOS Apple Silicon (M 系列芯片 arm64) 安装包由开发者在本地 M 芯片机器上打包并上传**；CI 云端仅负责 Windows (x64) 与 macOS Intel (x64) 的构建与最终聚合发布。
 
-项目已内置完整的 CI/CD 工作流：
-- **`.github/workflows/ci.yml`**：PR 和 Push 触发的快速多系统质量把关（测试 + 编译）。
-- **`.github/workflows/release.yml`**：推送版本 Tag 或手动触发的全平台矩阵并发打包流水线。
+### 1. 各平台构建分工对照表
 
-### 2. 矩阵构建机与产物对照表
+| 目标平台与芯片 | 构建环境与分工 | 输出核心发布安装包 | 额度优化策略 |
+| :--- | :--- | :--- | :--- |
+| **macOS (Apple Silicon M系列)** | **本地 M 芯片机器** (ARM64 JDK) | `Antigravity-Studio-x.x.x-macos-arm64.dmg` | **本地产出**（免除 Actions 10x 扣费） |
+| **macOS (Intel 芯片)** | **CI** `macos-14` (x64 模拟构建) | `Antigravity-Studio-x.x.x-macos-x64.dmg` | CI 云端矩阵构建并上传 |
+| **Windows (x64)** | **CI** `windows-latest` (x64 JDK) | `Antigravity-Studio-x.x.x-windows-x64.exe` | CI 云端矩阵构建并上传 |
 
-| 目标平台与芯片 | Runner 与 JDK 架构 | 输出核心推荐发布安装包 |
-| :--- | :--- | :--- |
-| **macOS (Apple Silicon M系列)** | `macos-14` (ARM64 JDK) | `Antigravity-Studio-x.x.x-macos-arm64.dmg` |
-| **macOS (Intel 芯片)** | `macos-14` (x64 JDK 原生交叉构建) | `Antigravity-Studio-x.x.x-macos-x64.dmg` |
-| **Windows (x64)** | `windows-latest` (x64 JDK) | `Antigravity-Studio-x.x.x-windows-x64.exe` |
+---
 
-### 3. 一键发布新版本步骤
+### 2. 标准发版执行步骤（SOP）
 
-1. **更新版本号并提交**（如调整为 `1.0.0`）。
-2. **为当前提交打上版本 Tag 并推送至 GitHub**：
-   ```bash
-   git tag v1.0.0
-   git push origin v1.0.0
-   ```
-3. **GitHub Actions 自动执行**：
-   - 自动并发拉起 3 台虚拟机构建各平台原生安装包并计算 SHA256 校验和。
-   - 自动在 GitHub Releases 中创建 `Antigravity Studio v1.0.0` 正式发布页面。
-   - 自动上传各平台安装包与校验文件，并根据 Git 提交记录自动生成更新日志（Release Notes）。
-4. **客户端无缝感知**：用户端启动应用或在“关于”页检查更新时，即可自动获取最新版本并根据其当前操作系统和芯片架构智能匹配下载！
+#### 步骤 1：本地产出 macOS Apple Silicon (M 系列) 发布包
+在本地 M 芯片 Mac 项目根目录下执行打包：
+```bash
+./app_build.sh build --build-type release --formats dmg
+```
+- 脚本执行完成后，会自动在 `desktopApp/build/compose/binaries/main-release/dmg/` 下生成：
+  - `Antigravity-Studio-<version>-macos-arm64.dmg`
+  - `Antigravity-Studio-<version>-macos-arm64.dmg.manifest.json`
+  - `Antigravity-Studio-<version>-macos-arm64.dmg.sha256`
+  - `Antigravity-Studio-<version>-macos-arm64.dmg.manifest.json.sig`（若环境变量配置了签名私钥）
+
+#### 步骤 2：打 Tag 并推送触发云端 CI 流水线
+```bash
+git tag v1.8.0
+git push origin v1.8.0
+```
+- CI 阶段 1（`init-release`）：验证版本号一致性，在公开仓库 `yuzhiqiang1993/antigravity-studio` 创建 Draft Release。
+- CI 阶段 2（`build-and-upload`）：CI 云端拉起 Windows 与 macOS-Intel 虚拟机并发打包并上传。
+
+#### 步骤 3：将本地 macOS M 系列包上传至 Draft Release
+在本地执行一条命令，将本地产出的安装包及其侧车文件上传至 Draft Release：
+```bash
+gh release upload "v1.8.0" desktopApp/build/compose/binaries/main-release/dmg/Antigravity-Studio-1.8.0-macos-arm64.dmg* --repo yuzhiqiang1993/antigravity-studio --clobber
+```
+
+#### 步骤 4：CI 自动校验聚合与正式发布
+- CI 阶段 3（`publish-release`）：内置 10 分钟轮询等待机制。一旦检测到本地上传的 arm64 包以及云端生成的 x64、exe 包全部齐备：
+  - 自动校验全部平台的二进制大小与 `.manifest.json` 侧车完整性。
+  - 自动生成客户端热更新所需的 `latest.json` 元数据文件。
+  - 将 Draft Release 正式发布为公开 Published 状态！
+- （若超时未上传，可在本地上传完毕后，在 GitHub Actions 页面直接点击 **"Re-run failed jobs"** 触发发布）。
 

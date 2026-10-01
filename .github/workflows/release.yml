@@ -136,12 +136,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
-            os_label: macOS-AppleSilicon-arm64
-            platform: macos
-            arch: arm64
-            jdk_arch: aarch64
-            formats: dmg
+          # ==========================================================================
+          # 【额度优化说明】
+          # GitHub Actions 对私有仓库中 macOS runner 的计费倍率高达 10x（跑 1 分钟计 10 分钟）。
+          # 为节省 Actions 额度，macOS Apple Silicon (arm64 / M 系列) 安装包改为由
+          # 开发者在本地 M 系列芯片机器上通过 ./app_build.sh build --build-type release --formats dmg
+          # 直接本地产出并上传至 Draft Release。
+          # CI 云端仅构建 macOS Intel (x64) 与 Windows (x64) 产物。
+          #
+          # 如后续需要恢复由 CI 云端打包 macOS-arm64，可取消以下矩阵项注释：
+          # - os: macos-14
+          #   os_label: macOS-AppleSilicon-arm64
+          #   platform: macos
+          #   arch: arm64
+          #   jdk_arch: aarch64
+          #   formats: dmg
+          # ==========================================================================
 
           - os: macos-14
             os_label: macOS-Intel-x64
@@ -324,7 +334,7 @@ jobs:
           IS_PRERELEASE: ${{ github.event.inputs.prerelease || 'false' }}
         run: |
           python3 - << 'EOF'
-          import json, os, sys, datetime, urllib.request, urllib.error
+          import json, os, sys, datetime, urllib.request, urllib.error, time
 
           version = os.environ.get("VERSION", "").strip()
           tag_name = os.environ.get("TAG_NAME", "").strip()
@@ -347,19 +357,17 @@ jobs:
           if token:
               headers["Authorization"] = f"Bearer {token}"
 
-          release = None
-          if release_id:
-              url = f"https://api.github.com/repos/{repo}/releases/{release_id}"
-              req = urllib.request.Request(url, headers=headers)
-              try:
-                  with urllib.request.urlopen(req) as resp:
-                      if resp.status == 200:
-                          release = json.loads(resp.read().decode("utf-8"))
-                          print(f"Found release by ID {release_id} (tag: {release.get('tag_name')})")
-              except Exception as e:
-                  print(f"Notice: Failed to fetch release by ID {release_id}: {e}")
+          def fetch_release():
+              if release_id:
+                  url = f"https://api.github.com/repos/{repo}/releases/{release_id}"
+                  req = urllib.request.Request(url, headers=headers)
+                  try:
+                      with urllib.request.urlopen(req) as resp:
+                          if resp.status == 200:
+                              return json.loads(resp.read().decode("utf-8"))
+                  except Exception as e:
+                      pass
 
-          if not release:
               url = f"https://api.github.com/repos/{repo}/releases?per_page=50"
               req = urllib.request.Request(url, headers=headers)
               try:
@@ -367,62 +375,109 @@ jobs:
                       releases = json.loads(resp.read().decode("utf-8"))
                       for r in releases:
                           if r.get("tag_name") == tag_name:
-                              release = r
-                              print(f"Found release by tag {tag_name} in release list")
-                              break
+                              return r
               except Exception as e:
                   print(f"Failed to list releases: {e}", file=sys.stderr)
+              return None
 
+          release = fetch_release()
           if not release:
               print(f"::error::Could not find draft release for tag {tag_name} in {repo}!", file=sys.stderr)
               sys.exit(1)
 
-          uploaded_assets = release.get("assets", [])
-          asset_map = {a.get("name"): a for a in uploaded_assets}
-
-          # 校验产物安装包及其所需签名侧车 (.manifest.json 与 .manifest.json.sig)
+          # ==================================================================
+          # 【产物完整性校验与本地 arm64 轮询等待机制】
+          # 说明：为节约 GitHub Actions 额度（macOS runner 扣费倍率高达 10x），
+          # macOS Apple Silicon (arm64 / M 系列) 安装包由开发者在本地 M 系列机器上产出并上传。
+          # CI 云端在构建完 macOS Intel (x64) 与 Windows (x64) 产物后，将在此轮询等待
+          # 开发者将本地产出的 arm64 dmg 及 manifest 上传至 Release（最多等待 10 分钟）。
+          # ==================================================================
           required_binaries = [
               f"Antigravity-Studio-{version}-macos-arm64.dmg",
               f"Antigravity-Studio-{version}-macos-x64.dmg",
               f"Antigravity-Studio-{version}-windows-x64.exe"
           ]
 
-          # 是否必须校验 Ed25519 签名侧车 (.sig)
-          has_signatures = bool(signing_key) or any(name.endswith(".manifest.json.sig") for name in asset_map)
+          local_built_binaries = [f"Antigravity-Studio-{version}-macos-arm64.dmg"]
 
-          missing_or_invalid = []
-          for req_name in required_binaries:
-              # 1. 检查主安装包二进制
-              if req_name not in asset_map:
-                  missing_or_invalid.append(f"Missing required installer binary: {req_name}")
-              else:
-                  size = asset_map[req_name].get("size") or 0
-                  if size <= 0:
-                      missing_or_invalid.append(f"Installer binary {req_name} exists but has invalid size: {size} bytes")
+          max_wait_seconds = 600
+          poll_interval = 15
+          start_time = time.time()
+          asset_map = {}
+          uploaded_assets = []
+          has_signatures = False
 
-              # 2. 检查 Manifest 侧车
-              manifest_name = f"{req_name}.manifest.json"
-              if manifest_name not in asset_map:
-                  missing_or_invalid.append(f"Missing required manifest sidecar: {manifest_name}")
-              else:
-                  size = asset_map[manifest_name].get("size") or 0
-                  if size <= 0:
-                      missing_or_invalid.append(f"Manifest sidecar {manifest_name} exists but has invalid size: {size} bytes")
+          while True:
+              uploaded_assets = release.get("assets", [])
+              asset_map = {a.get("name"): a for a in uploaded_assets}
+              has_signatures = bool(signing_key) or any(name.endswith(".manifest.json.sig") for name in asset_map)
 
-              # 3. 检查 Ed25519 签名侧车 (当配置密钥或已生成签名时严格检查)
-              if has_signatures:
-                  sig_name = f"{req_name}.manifest.json.sig"
-                  if sig_name not in asset_map:
-                      missing_or_invalid.append(f"Missing required signature sidecar: {sig_name}")
+              missing_or_invalid = []
+              missing_local_assets = []
+
+              for req_name in required_binaries:
+                  is_local = req_name in local_built_binaries
+                  # 1. 检查主安装包二进制
+                  if req_name not in asset_map:
+                      msg = f"Missing required installer binary: {req_name}"
+                      missing_or_invalid.append(msg)
+                      if is_local:
+                          missing_local_assets.append(req_name)
                   else:
-                      size = asset_map[sig_name].get("size") or 0
+                      size = asset_map[req_name].get("size") or 0
                       if size <= 0:
-                          missing_or_invalid.append(f"Signature sidecar {sig_name} exists but has invalid size: {size} bytes")
+                          missing_or_invalid.append(f"Installer binary {req_name} exists but has invalid size: {size} bytes")
 
-          if missing_or_invalid:
+                  # 2. 检查 Manifest 侧车
+                  manifest_name = f"{req_name}.manifest.json"
+                  if manifest_name not in asset_map:
+                      msg = f"Missing required manifest sidecar: {manifest_name}"
+                      missing_or_invalid.append(msg)
+                      if is_local:
+                          missing_local_assets.append(manifest_name)
+                  else:
+                      size = asset_map[manifest_name].get("size") or 0
+                      if size <= 0:
+                          missing_or_invalid.append(f"Manifest sidecar {manifest_name} exists but has invalid size: {size} bytes")
+
+                  # 3. 检查 Ed25519 签名侧车 (当配置密钥或已生成签名时严格检查)
+                  if has_signatures:
+                      sig_name = f"{req_name}.manifest.json.sig"
+                      if sig_name not in asset_map:
+                          missing_or_invalid.append(f"Missing required signature sidecar: {sig_name}")
+                          if is_local and bool(signing_key):
+                              missing_local_assets.append(sig_name)
+                      else:
+                          size = asset_map[sig_name].get("size") or 0
+                          if size <= 0:
+                              missing_or_invalid.append(f"Signature sidecar {sig_name} exists but has invalid size: {size} bytes")
+
+              # 如果没有任何缺失或无效项，校验成功！
+              if not missing_or_invalid:
+                  break
+
+              # 如果只缺少本地应产出的 arm64 资产，且未超时，进行友好轮询等待
+              elapsed = int(time.time() - start_time)
+              only_missing_local = len(missing_or_invalid) == len(missing_local_assets)
+
+              if only_missing_local and elapsed < max_wait_seconds:
+                  print(f"[INFO] 额度优化提示：正在等待开发者在本地产出的 macOS Apple Silicon (arm64) 产物上传... (已等待 {elapsed}s / 最多 {max_wait_seconds}s)")
+                  time.sleep(poll_interval)
+                  refreshed = fetch_release()
+                  if refreshed:
+                      release = refreshed
+                  continue
+
+              # 若超出等待时间或 CI 自身产物缺失，报错退出
               print("::error::Release asset verification failed! Missing or zero-byte assets/sidecars detected:", file=sys.stderr)
               for err in missing_or_invalid:
                   print(f"  - {err}", file=sys.stderr)
+              if missing_local_assets:
+                  print("\n💡 【提示】：检测到本地构建的 macOS arm64 产物尚未上传。", file=sys.stderr)
+                  print("请在本地 M 芯片机器上执行以下命令打包并上传：", file=sys.stderr)
+                  print(f"  ./app_build.sh build --build-type release --formats dmg", file=sys.stderr)
+                  print(f"  gh release upload {tag_name} desktopApp/build/compose/binaries/main-release/dmg/Antigravity-Studio-{version}-macos-arm64.dmg* --repo {repo} --clobber", file=sys.stderr)
+                  print("上传完毕后，可在 GitHub Actions 页面直接点击 \"Re-run failed jobs\" 完成最终发布。\n", file=sys.stderr)
               print("Uploaded assets found in release:", file=sys.stderr)
               for name, a in asset_map.items():
                   print(f"  * {name}: {a.get('size', 0)} bytes", file=sys.stderr)

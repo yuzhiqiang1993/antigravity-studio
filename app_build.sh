@@ -335,11 +335,35 @@ show_artifacts_summary() {
     fi
 
     # 针对 macOS 自动生成标准架构命名的发布副本 (如 Antigravity-Studio-1.0.0-macos-arm64.dmg)
+    # 【额度优化说明】：macOS Apple Silicon (M 系列 arm64) 包在本地机器产出，避免 Actions 10x 扣费
     if [[ "$os_type" == "darwin" ]]; then
         local dmg_dir="$binaries_dir/dmg"
         local pkg_dir="$binaries_dir/pkg"
+        local std_dmg="$dmg_dir/Antigravity-Studio-$version-macos-$arch.dmg"
+
         if [[ -f "$dmg_dir/Antigravity Studio-$version.dmg" ]]; then
-            cp -f "$dmg_dir/Antigravity Studio-$version.dmg" "$dmg_dir/Antigravity-Studio-$version-macos-$arch.dmg"
+            cp -f "$dmg_dir/Antigravity Studio-$version.dmg" "$std_dmg"
+
+            # 在 Release 模式下自动生成发版所需的 Manifest、SHA256 校验文件与 Ed25519 签名侧车
+            if [[ "$BUILD_TYPE" == "release" ]]; then
+                local file_size
+                file_size=$(wc -c < "$std_dmg" | tr -d ' ')
+                local file_sha
+                file_sha=$(shasum -a 256 "$std_dmg" | awk '{print $1}')
+                local manifest_file="${std_dmg}.manifest.json"
+                local sha256_file="${std_dmg}.sha256"
+                local sig_file="${std_dmg}.manifest.json.sig"
+
+                # 1. 生成 .manifest.json
+                echo "{\"version\":\"$version\",\"assetName\":\"Antigravity-Studio-$version-macos-$arch.dmg\",\"sha256\":\"$file_sha\",\"size\":$file_size}" > "$manifest_file"
+                # 2. 生成 .sha256
+                echo "$file_sha  Antigravity-Studio-$version-macos-$arch.dmg" > "$sha256_file"
+                # 3. 若配置了 UPDATE_SIGNING_PRIVATE_KEY，生成 Ed25519 签名侧车
+                if [[ -n "$UPDATE_SIGNING_PRIVATE_KEY" && -f "scripts/SignUpdateArtifact.java" ]]; then
+                    java scripts/SignUpdateArtifact.java "$manifest_file" "$sig_file"
+                    log_success "已生成 Ed25519 安全签名侧车: $sig_file"
+                fi
+            fi
         fi
         if [[ -f "$pkg_dir/Antigravity Studio-$version.pkg" ]]; then
             cp -f "$pkg_dir/Antigravity Studio-$version.pkg" "$pkg_dir/Antigravity-Studio-$version-macos-$arch.pkg"
@@ -368,6 +392,12 @@ show_artifacts_summary() {
     log_info "芯片架构提示: 当前构建机为 [${arch}] 架构。"
     if [[ "$os_type" == "darwin" && "$arch" == "arm64" ]]; then
         log_info "原生支持: Apple Silicon (M 系列芯片)。"
+        if [[ "$BUILD_TYPE" == "release" && -f "$binaries_dir/dmg/Antigravity-Studio-$version-macos-$arch.dmg" ]]; then
+            echo ""
+            log_success "【额度优化提示】macOS Apple Silicon (M系列) 安装包及 Manifest 已由本地成功产出！"
+            log_info "待 CI 创建 Draft Release 后，可执行以下命令一键上传至公开仓库，避免 CI 消耗 10x 额度："
+            echo -e "  ${CYAN}gh release upload \"v$version\" \"$binaries_dir/dmg/Antigravity-Studio-$version-macos-$arch.dmg\"* -R yuzhiqiang1993/antigravity-studio --clobber${NC}\n"
+        fi
     elif [[ "$arch" == "arm64" ]]; then
         log_info "原生支持: 64 位 ARM 处理器架构。"
     else
