@@ -82,13 +82,13 @@ class TranscriptTailScannerTest {
         // 构造一个超过 64KB 的转录文件
         val sb = StringBuilder()
         val dummyPayload = "x".repeat(1024)
-        for (i in 1..80) {
+        for (i in 1..320) {
             sb.append("""{"step_index":$i,"source":"MODEL","type":"GENERIC","status":"DONE","content":"$dummyPayload"}""").append("\n")
         }
-        sb.append("""{"step_index":81,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"任务全部完成！"}""").append("\n")
+        sb.append("""{"step_index":321,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"任务全部完成！"}""").append("\n")
         file.writeText(sb.toString())
 
-        assertTrue(file.length() > 64 * 1024L)
+        assertTrue(file.length() > 256 * 1024L)
         val status = TranscriptTailScanner.scanStatus(file)
         assertEquals(SessionTurnStatus.COMPLETED, status)
     }
@@ -97,7 +97,7 @@ class TranscriptTailScannerTest {
     fun testOversizedSingleLineWithHeuristicFallback() {
         val file = File(tempDir, "oversized_line_transcript.jsonl")
         // 构造一个单行超过 200KB 的超长工具输出
-        val massiveOutput = "a".repeat(200 * 1024)
+        val massiveOutput = "a".repeat(400 * 1024)
         file.writeText("""{"step_index":1,"source":"MODEL","type":"RUN_COMMAND","status":"DONE","content":"$massiveOutput"}""" + "\n")
 
         val status = TranscriptTailScanner.scanStatus(file)
@@ -107,10 +107,73 @@ class TranscriptTailScannerTest {
     @Test
     fun testPlannerResponseWithToolCallsHeuristicFallback() {
         val file = File(tempDir, "oversized_planner_transcript.jsonl")
-        val massiveThinking = "b".repeat(150 * 1024)
+        val massiveThinking = "b".repeat(400 * 1024)
         file.writeText("""{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","thinking":"$massiveThinking","tool_calls":[{"name":"replace_file_content","args":{}}]}""" + "\n")
 
         val status = TranscriptTailScanner.scanStatus(file)
         assertEquals(SessionTurnStatus.WORKING, status)
+    }
+
+    @Test
+    fun runningOrEmptyPlannerIsNotTerminal() {
+        val file = File(tempDir, "planner.jsonl")
+        for (line in listOf(
+            """{"type":"PLANNER_RESPONSE","status":"RUNNING","content":"thinking"}""",
+            """{"type":"PLANNER_RESPONSE","status":"DONE","content":""}"""
+        )) {
+            file.writeText(line)
+            assertEquals(SessionTurnStatus.WORKING, TranscriptTailScanner.scanStatus(file))
+        }
+    }
+
+    @Test
+    fun malformedOrTruncatedToolFieldsCannotDeclareCompletion() {
+        val file = File(tempDir, "truncated.jsonl")
+        for (tools in listOf(""""tool_calls":{}""", """"tool_calls":[],"truncated_fields":["tool_calls"]""")) {
+            file.writeText("""{"type":"PLANNER_RESPONSE","status":"DONE","content":"sample",$tools}""")
+            assertEquals(SessionTurnStatus.UNKNOWN, TranscriptTailScanner.scanStatus(file))
+        }
+    }
+
+    @Test
+    fun partialLastLineDoesNotReturnPreviousFinal() {
+        val file = File(tempDir, "partial.jsonl")
+        file.writeText("""{"type":"PLANNER_RESPONSE","status":"DONE","content":"old"}""" + "\n" + """{"step_index":2,"content":"""")
+        assertEquals(SessionTurnStatus.UNKNOWN, TranscriptTailScanner.scanStatus(file))
+    }
+
+    @Test
+    fun oversizedFinalAndRawErrorRemainUnknown() {
+        val file = File(tempDir, "large-final.jsonl")
+        val content = "a".repeat(400 * 1024)
+        file.writeText("""{"type":"PLANNER_RESPONSE","status":"DONE","content":"$content"}""" + "\n")
+        assertEquals(SessionTurnStatus.UNKNOWN, TranscriptTailScanner.scanStatus(file))
+        assertEquals(SessionTurnStatus.UNKNOWN,
+            TranscriptTailScanner.scanStatusFromRawTailHeuristic("""{"type":"ERROR_MESSAGE","status":"ERROR"""))
+    }
+
+    @Test
+    fun unavailableSourceIsDistinguishedFromIncompleteContent() {
+        val file = File(tempDir, "source.jsonl")
+        assertFalse(TranscriptTailScanner.scanObservation(file).sourceAvailable)
+        file.writeText("""{"step_index":1,"content":"""")
+        assertTrue(TranscriptTailScanner.scanObservation(file).sourceAvailable)
+        try {
+            org.junit.Assume.assumeTrue(file.setReadable(false, false))
+            org.junit.Assume.assumeFalse("文件系统未撤销读取权限", file.canRead())
+            assertFalse(TranscriptTailScanner.scanObservation(file).sourceAvailable)
+        } finally {
+            file.setReadable(true, true)
+        }
+    }
+
+    @Test
+    fun observationIncludesActualStepAndTimestamp() {
+        val file = File(tempDir, "metadata.jsonl")
+        file.writeText("""{"step_index":42,"created_at":"1970-01-01T00:00:02Z","type":"USER_INPUT","status":"DONE"}""")
+        val observation = TranscriptTailScanner.scanObservation(file)
+        assertEquals(42L, observation.stepIndex)
+        assertEquals(2000L, observation.createdAtMillis)
+        assertEquals(SessionTurnStatus.WORKING, observation.status)
     }
 }

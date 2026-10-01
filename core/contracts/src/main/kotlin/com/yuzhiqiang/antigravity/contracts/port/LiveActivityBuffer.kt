@@ -12,6 +12,7 @@ interface LiveActivityBuffer {
     val capacity: Int
     val activeServingAccountIds: StateFlow<Set<String>>
     val activeSessionIds: StateFlow<Set<String>>
+    val uncertainSessionAccounts: StateFlow<Map<String, Set<String>>>
     val accountLastActiveTime: StateFlow<Map<String, Long>>
     val activeAccountStartTimes: StateFlow<Map<String, Long>>
 

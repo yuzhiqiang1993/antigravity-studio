@@ -1,78 +1,51 @@
 package com.yuzhiqiang.antigravity.host.session.source
 
 import com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus
+import com.yuzhiqiang.antigravity.domain.model.session.SessionActivityObservation
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
 import java.io.File
 
 /**
- * 高性能转录日志尾部扫描器 (O(1) 尾部倒序探测)
- * 毫秒级精准解析出智能体当前生命周期状态，兼顾超大单行与截断容错。
+ * 有界读取转录尾部。完整记录提供状态与轮次依据，截断启发式不能宣布完成。
  */
 object TranscriptTailScanner {
 
-    fun scanStatus(transcriptFile: File): SessionTurnStatus {
-        if (!transcriptFile.exists() || !transcriptFile.isFile || transcriptFile.length() <= 0L) {
-            return SessionTurnStatus.UNKNOWN
-        }
+    fun scanStatus(transcriptFile: File): SessionTurnStatus = scanObservation(transcriptFile).status
 
-        val fileLength = transcriptFile.length()
-
-        // 1. 小于 256KB 文件直接整读解析，快速精准且零 I/O 复杂度
-        if (fileLength <= 256 * 1024L) {
-            val text = try {
+    fun scanObservation(transcriptFile: File): SessionActivityObservation {
+        if (!transcriptFile.isFile || transcriptFile.length() <= 0L) return SessionActivityObservation(sourceAvailable = false)
+        val text = if (transcriptFile.length() <= 256 * 1024L) {
+            try {
                 transcriptFile.readText(Charsets.UTF_8)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
-                ""
+            } catch (_: Exception) {
+                return SessionActivityObservation(sourceAvailable = false)
             }
-            val status = scanStatusFromTextLines(text)
-            if (status != SessionTurnStatus.UNKNOWN) {
-                return status
-            }
-            return scanStatusFromRawTailHeuristic(text)
-        }
-
-        // 2. 超大文件：先读取末尾 128KB 尝试倒序解析
-        val rawTail = readTailText(transcriptFile, 128 * 1024L)
-        if (rawTail.isNotBlank()) {
-            val status = scanStatusFromTextLines(rawTail)
-            if (status != SessionTurnStatus.UNKNOWN) {
-                return status
-            }
-            val heuristicStatus = scanStatusFromRawTailHeuristic(rawTail)
-            if (heuristicStatus != SessionTurnStatus.UNKNOWN) {
-                return heuristicStatus
-            }
-        }
-
-        // 3. 末尾 128KB 没找到有效记录（单行 content 极大）：向前 seek 寻找最后一行的头部 64KB
-        val lastLineHead = readLastLineHead(transcriptFile, maxScanBackBytes = 4 * 1024 * 1024L, readHeadBytes = 64 * 1024)
-        if (lastLineHead.isNotBlank()) {
-            val headStatus = scanStatusFromRawTailHeuristic(lastLineHead)
-            if (headStatus != SessionTurnStatus.UNKNOWN) {
-                return headStatus
-            }
-        }
-
-        return SessionTurnStatus.UNKNOWN
+        } else readTailText(transcriptFile) ?: return SessionActivityObservation(sourceAvailable = false)
+        scanObservationFromTextLines(text)?.let { return it }
+        val tailStatus = scanStatusFromRawTailHeuristic(text)
+        if (tailStatus == SessionTurnStatus.WORKING) return SessionActivityObservation(tailStatus)
+        val head = readLastLineHead(transcriptFile, 4 * 1024 * 1024L, 64 * 1024)
+            ?: return SessionActivityObservation(sourceAvailable = false)
+        val headStatus = scanStatusFromRawTailHeuristic(head + text)
+        return SessionActivityObservation(if (headStatus == SessionTurnStatus.WORKING) headStatus else SessionTurnStatus.UNKNOWN)
     }
 
-    internal fun scanStatusFromTextLines(text: String): SessionTurnStatus {
-        if (text.isBlank()) return SessionTurnStatus.UNKNOWN
-        val lines = text.lines()
-        for (i in lines.indices.reversed()) {
-            val line = lines[i].removePrefix("\uFEFF").trim()
-            if (line.isBlank() || !line.startsWith("{") || !line.endsWith("}")) continue
+    internal fun scanStatusFromTextLines(text: String): SessionTurnStatus =
+        scanObservationFromTextLines(text)?.status ?: SessionTurnStatus.UNKNOWN
 
-            val jsonObj = parseLineJsonObject(line) ?: continue
-            val status = parseTurnStatusFromJsonObject(jsonObj)
-            if (status != SessionTurnStatus.UNKNOWN) {
-                return status
-            }
+    private fun scanObservationFromTextLines(text: String): SessionActivityObservation? {
+        val clean = text.lineSequence().lastOrNull { it.isNotBlank() }?.removePrefix("\uFEFF")?.trim() ?: return null
+        if (!clean.startsWith("{") || !clean.endsWith("}")) return null
+        val json = parseLineJsonObject(clean) ?: return null
+        val timestamp = (json["created_at"] as? JsonPrimitive)?.contentOrNull?.let {
+            runCatching { Instant.parse(it).toEpochMilli() }.getOrNull()
         }
-        return SessionTurnStatus.UNKNOWN
+        return SessionActivityObservation(parseTurnStatusFromJsonObject(json),
+            (json["step_index"] as? JsonPrimitive)?.longOrNull, timestamp)
     }
 
     internal fun scanStatusFromRawTailHeuristic(rawText: String): SessionTurnStatus {
@@ -92,7 +65,7 @@ object TranscriptTailScanner {
             typeStr.equals("CORTEX_STEP_TYPE_ERROR_MESSAGE", ignoreCase = true) ||
             trailingContent.contains("\"status\"\\s*:\\s*\"ERROR\"".toRegex(RegexOption.IGNORE_CASE))
         ) {
-            return SessionTurnStatus.ERROR_OR_ABORT
+            return SessionTurnStatus.UNKNOWN
         }
 
         // 模型规划与响应
@@ -101,7 +74,7 @@ object TranscriptTailScanner {
         ) {
             val hasToolCalls = trailingContent.contains("\"tool_calls\"\\s*:\\s*\\[\\s*\\{".toRegex()) ||
                     (trailingContent.contains("\"tool_calls\"") && !trailingContent.contains("\"tool_calls\"\\s*:\\s*\\[\\s*\\]".toRegex()))
-            return if (hasToolCalls) SessionTurnStatus.WORKING else SessionTurnStatus.COMPLETED
+            return if (hasToolCalls) SessionTurnStatus.WORKING else SessionTurnStatus.UNKNOWN
         }
 
         // 用户输入
@@ -128,8 +101,8 @@ object TranscriptTailScanner {
     }
 
     internal fun parseTurnStatusFromJsonObject(json: JsonObject): SessionTurnStatus {
-        val typeStr = json["type"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val statusStr = json["status"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val typeStr = (json["type"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val statusStr = (json["status"] as? JsonPrimitive)?.contentOrNull.orEmpty()
 
         // 1. 显式错误或终止状态
         if (statusStr.equals("ERROR", ignoreCase = true) ||
@@ -143,15 +116,22 @@ object TranscriptTailScanner {
         if (typeStr.equals("PLANNER_RESPONSE", ignoreCase = true) ||
             typeStr.equals("CORTEX_STEP_TYPE_PLANNER_RESPONSE", ignoreCase = true)
         ) {
-            val toolCalls = json["tool_calls"]?.jsonArray
+            val toolCalls = json["tool_calls"] as? JsonArray
             val hasToolCalls = toolCalls != null && toolCalls.isNotEmpty()
+            val truncatedTools = (json["truncated_fields"] as? JsonArray)?.any {
+                (it as? JsonPrimitive)?.contentOrNull == "tool_calls"
+            } == true
+            if (truncatedTools || (json["tool_calls"] != null && toolCalls == null)) return SessionTurnStatus.UNKNOWN
 
             return if (hasToolCalls) {
                 // 模型发起了工具调用，当前进入本地执行与 Working 阶段
                 SessionTurnStatus.WORKING
-            } else {
-                // 模型输出了最终内容且没有工具调用，本轮交互完成
+            } else if (statusStr.equals("DONE", ignoreCase = true) &&
+                (json["content"] as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true
+            ) {
                 SessionTurnStatus.COMPLETED
+            } else {
+                SessionTurnStatus.WORKING
             }
         }
 
@@ -190,7 +170,7 @@ object TranscriptTailScanner {
         }
     }
 
-    private fun readTailText(file: File, maxBytesToRead: Long = 128 * 1024L): String {
+    private fun readTailText(file: File, maxBytesToRead: Long = 128 * 1024L): String? {
         val fileLength = file.length()
         if (fileLength == 0L) return ""
         val bytesToRead = minOf(fileLength, maxBytesToRead)
@@ -205,13 +185,13 @@ object TranscriptTailScanner {
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
-            return ""
+            return null
         }
 
         return String(buffer, Charsets.UTF_8)
     }
 
-    private fun readLastLineHead(file: File, maxScanBackBytes: Long = 4 * 1024 * 1024L, readHeadBytes: Int = 64 * 1024): String {
+    private fun readLastLineHead(file: File, maxScanBackBytes: Long = 4 * 1024 * 1024L, readHeadBytes: Int = 64 * 1024): String? {
         val fileLength = file.length()
         if (fileLength == 0L) return ""
         val scanBytes = minOf(fileLength, maxScanBackBytes)
@@ -245,7 +225,7 @@ object TranscriptTailScanner {
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
-            return ""
+            return null
         }
     }
 }

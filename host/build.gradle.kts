@@ -19,4 +19,5 @@ dependencies {
     runtimeOnly(libs.sqlite.jdbc)
 
     testImplementation(libs.bundles.jvm.test)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

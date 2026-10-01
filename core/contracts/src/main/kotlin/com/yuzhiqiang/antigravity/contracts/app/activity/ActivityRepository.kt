@@ -17,8 +17,10 @@ interface ActivityRepository {
     /** 当前处于服务中的账号 ID 集合流 */
     val activeServingAccountIds: StateFlow<Set<String>>
 
-    /** 当前处于活跃请求中的会话 ID 集合流 */
+    /** 请求、待解析响应及有效 Working 会话贡献的会话与已知父会话集合。 */
     val activeSessionIds: StateFlow<Set<String>>
+    /** 无法确认执行状态的会话及其已知账号；不计入确认活跃集合。 */
+    val uncertainSessionAccounts: StateFlow<Map<String, Set<String>>>
 
     /** 账号最后活跃时间戳映射流 */
     val accountLastActiveTime: StateFlow<Map<String, Long>>

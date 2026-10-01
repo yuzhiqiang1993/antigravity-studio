@@ -39,6 +39,7 @@ class DefaultActivityRepository(
     override val liveLogs: StateFlow<List<ActivityLog>> = liveActivityBuffer.logs
     override val activeServingAccountIds: StateFlow<Set<String>> = liveActivityBuffer.activeServingAccountIds
     override val activeSessionIds: StateFlow<Set<String>> = liveActivityBuffer.activeSessionIds
+    override val uncertainSessionAccounts = liveActivityBuffer.uncertainSessionAccounts
     override val accountLastActiveTime: StateFlow<Map<String, Long>> = liveActivityBuffer.accountLastActiveTime
     override val activeAccountStartTimes: StateFlow<Map<String, Long>> = liveActivityBuffer.activeAccountStartTimes
 

@@ -13,6 +13,7 @@ class FakeLiveActivityBuffer(
     override val logs: StateFlow<List<ActivityLog>> = _logs.asStateFlow()
     override val activeServingAccountIds: StateFlow<Set<String>> = MutableStateFlow(emptySet())
     override val activeSessionIds: StateFlow<Set<String>> = MutableStateFlow(emptySet())
+    override val uncertainSessionAccounts = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
     override val accountLastActiveTime: StateFlow<Map<String, Long>> = MutableStateFlow(emptyMap())
     override val activeAccountStartTimes: StateFlow<Map<String, Long>> = MutableStateFlow(emptyMap())
     private var persistenceSink: ((ActivityLog) -> Unit)? = null
