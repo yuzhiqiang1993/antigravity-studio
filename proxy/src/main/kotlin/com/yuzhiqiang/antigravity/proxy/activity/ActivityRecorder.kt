@@ -330,7 +330,8 @@ object ActivityRecorder : LiveActivityBuffer {
         if (finishedAccountId != null) {
             _accountLastActiveTime.update { it + (finishedAccountId to System.currentTimeMillis()) }
         }
-        if (params.speedUnmeasurableReason == SpeedUnmeasurableReason.STATISTICS_PENDING && finishedLog != null) {
+        // 解析期间由 inFlightLogs 持有；只有最终分词阶段需要统计占位。
+        if (params.observationComplete && params.speedUnmeasurableReason == SpeedUnmeasurableReason.STATISTICS_PENDING && finishedLog != null) {
             pendingPerformanceLogs[id] = finishedLog
         }
         if ((params.persistToDatabase || observationAlreadyEnded) && (finishedLog != previousLog || inFlight != null)) {

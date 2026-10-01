@@ -4,7 +4,10 @@ import com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery
 import com.yuzhiqiang.antigravity.contracts.port.SessionActivityProbe
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
+import com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason
 import com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus
+import com.yuzhiqiang.antigravity.proxy.tokenizer.PerformanceTextBuffer
+import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
 class ActivityRecorderSessionLifecycleTest {
@@ -43,6 +46,55 @@ class ActivityRecorderSessionLifecycleTest {
         isOfficialPassthrough = true, routedAccountId = "a", sessionId = sid,
         compressionState = if (auxiliary) ContextCompressionState.TITLE_GENERATION else ContextCompressionState.NONE
     )
+
+    private fun pendingPerformanceIds(): Set<*> {
+        val field = ActivityRecorder.javaClass.getDeclaredField("pendingPerformanceLogs").apply { isAccessible = true }
+        return (field.get(ActivityRecorder) as Map<*, *>).keys.toSet()
+    }
+
+    @Test
+    fun toolOnlyObservationDoesNotLeavePerformancePlaceholder() {
+        val id = start()
+        ActivityRecorder.finishActivity(id, 200, 100, persistToDatabase = false, observationComplete = false,
+            speedUnmeasurableReason = SpeedUnmeasurableReason.STATISTICS_PENDING)
+        ActivityRecorder.finishActivity(id, 200, 100, toolCallName = "run_command",
+            speedUnmeasurableReason = SpeedUnmeasurableReason.INSUFFICIENT_TOKENS)
+        ActivityRecorder.completeObservation(id, lost = false)
+        assertFalse(id in pendingPerformanceIds())
+        assertEquals(SpeedUnmeasurableReason.INSUFFICIENT_TOKENS, persisted.single().speedUnmeasurableReason)
+    }
+
+    @Test
+    fun cancelledObservationDoesNotLeavePerformancePlaceholderBeforeOrAfterHttpEnd() {
+        for (cancelFirst in listOf(false, true)) {
+            val id = start()
+            if (cancelFirst) ActivityRecorder.completeObservation(id, lost = true)
+            ActivityRecorder.finishActivity(id, 200, 100, persistToDatabase = false, observationComplete = false,
+                speedUnmeasurableReason = SpeedUnmeasurableReason.STATISTICS_PENDING)
+            if (!cancelFirst) ActivityRecorder.completeObservation(id, lost = true)
+            assertFalse(id in pendingPerformanceIds())
+            assertEquals(SpeedUnmeasurableReason.OBSERVATION_LOST, persisted.last().speedUnmeasurableReason)
+        }
+    }
+
+    @Test
+    fun realPerformanceTaskKeepsRecordAfterObserverEndAndHistoryClear() = runBlocking<Unit> {
+        val id = start()
+        ActivityRecorder.finishActivity(id, 200, 100, persistToDatabase = false, observationComplete = false,
+            speedUnmeasurableReason = SpeedUnmeasurableReason.STATISTICS_PENDING)
+        assertFalse(id in pendingPerformanceIds())
+        ActivityRecorder.finishActivity(id, 200, 100, persistToDatabase = false,
+            speedUnmeasurableReason = SpeedUnmeasurableReason.STATISTICS_PENDING)
+        ActivityRecorder.completeObservation(id, lost = false)
+        ActivityRecorder.clear()
+        assertTrue(id in pendingPerformanceIds())
+        val text = PerformanceTextBuffer().apply { append("A complete response for performance statistics.") }
+        ActivityRecorder.completePerformanceAsync(id, text, null)
+        ActivityStatisticsWorker.flush()
+        assertFalse(id in pendingPerformanceIds())
+        assertEquals(id, persisted.single().id)
+        assertNotNull(persisted.single().performanceOutputTokens)
+    }
 
     @Test
     fun duplicateFinalUpdatesDoNotPersistIdenticalLogsAgain() {
