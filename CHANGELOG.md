@@ -2,7 +2,7 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
-## [1.8.0] - 2026-09-29
+## [1.8.0] - 2026-10-01
 
 ### 🇨🇳 中文
 
