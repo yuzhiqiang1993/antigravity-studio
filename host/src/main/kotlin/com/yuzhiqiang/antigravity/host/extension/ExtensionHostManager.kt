@@ -396,7 +396,12 @@ object ExtensionHostManager {
             "Visual Studio Code - Insiders.app/",
             "VSCodium.app/"
         )
-        else -> listOf("/usr/share/code/code", "/usr/bin/code", "code")
+        else -> listOf(
+            "/usr/share/code/code",
+            "/usr/bin/code",
+            "/snap/bin/code",
+            "/bin/code"
+        )
     }
 
     private val vsCodeExcludePatterns = listOf(
