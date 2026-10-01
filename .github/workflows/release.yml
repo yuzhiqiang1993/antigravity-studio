@@ -188,9 +188,35 @@ jobs:
           chmod +x gradlew
           chmod +x app_build.sh
 
+      # 检查目标 Release 中是否已存在完整的构建产物与签名（支持中断恢复与重试，极大节省 Windows 14m / macOS 额度）
+      - name: Check Existing Release Artifacts (Skip if already built)
+        id: check_existing
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          REPO: yuzhiqiang1993/antigravity-studio
+          TAG_NAME: ${{ needs.init-release.outputs.tag_name }}
+          VERSION: ${{ needs.init-release.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+          PLATFORM: ${{ matrix.platform }}
+          FORMATS: ${{ matrix.formats }}
+        run: |
+          ASSET_NAME="Antigravity-Studio-${VERSION}-${PLATFORM}-${ARCH}.${FORMATS}"
+
+          echo "Checking release assets for $ASSET_NAME on $REPO ($TAG_NAME)..."
+          EXISTING_ASSETS=$(gh release view "$TAG_NAME" -R "$REPO" --json assets -q '.assets[].name' 2>/dev/null || true)
+          if echo "$EXISTING_ASSETS" | grep -qx "$ASSET_NAME" && \
+             echo "$EXISTING_ASSETS" | grep -qx "${ASSET_NAME}.manifest.json" && \
+             echo "$EXISTING_ASSETS" | grep -qx "${ASSET_NAME}.manifest.json.sig"; then
+            echo "[INFO] 额度优化提示：检测到 Release $TAG_NAME 中已存在完整的 $ASSET_NAME 及其签名侧车，跳过耗时构建与上传！"
+            echo "skip_build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip_build=false" >> "$GITHUB_OUTPUT"
+          fi
+
       # macOS 构建与打包 (DMG)
       - name: Build and Package Desktop App (Unix)
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && steps.check_existing.outputs.skip_build != 'true'
         env:
           TARGET_ARCH: ${{ matrix.arch }}
         run: |
@@ -202,7 +228,7 @@ jobs:
 
       # Windows 构建与打包 (EXE)
       - name: Build and Package Desktop App (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && steps.check_existing.outputs.skip_build != 'true'
         shell: pwsh
         run: |
           .\gradlew.bat :desktopApp:packageReleaseExe -PbuildType=release
@@ -212,7 +238,7 @@ jobs:
             throw "Release mapping 未找到：$mapping"
           }
           $renamed = Get-Content $mapping | Where-Object {
-            $_ -cmatch '^(com\.yuzhiqiang\.antigravity\.\S+) -> (\S+):$' -and $Matches[1] -cne $Matches[2]
+            $_ -cmatch '^(com\.yuzhiqiang\.\S+) -> (\S+):$' -and $Matches[1] -cne $Matches[2]
           } | Select-Object -First 1
           if (-not $renamed) {
             throw "Release mapping 中没有业务类重命名记录"
@@ -220,6 +246,7 @@ jobs:
 
       # 混淆报告仅留在私有 core 仓库的 Actions 工件，不进入公开 Release
       - name: Upload ProGuard Reports
+        if: steps.check_existing.outputs.skip_build != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: proguard-${{ needs.init-release.outputs.version }}-${{ matrix.platform }}-${{ matrix.arch }}
@@ -228,7 +255,7 @@ jobs:
 
       # 整理产物并生成 Manifest 与 Ed25519 签名 (Unix)
       - name: Generate Manifest & Sign Artifacts (Unix)
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && steps.check_existing.outputs.skip_build != 'true'
         env:
           UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
         run: |
@@ -263,7 +290,7 @@ jobs:
 
       # 整理产物并生成 Manifest 与 Ed25519 签名 (Windows)
       - name: Generate Manifest & Sign Artifacts (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && steps.check_existing.outputs.skip_build != 'true'
         shell: pwsh
         env:
           UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
@@ -296,6 +323,7 @@ jobs:
           }
 
       - name: Upload Assets & Signatures to GitHub Release
+        if: steps.check_existing.outputs.skip_build != 'true'
         uses: softprops/action-gh-release@v2
         with:
           repository: yuzhiqiang1993/antigravity-studio
@@ -313,8 +341,18 @@ jobs:
     needs: [init-release, build-and-upload]
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
       - name: Download Release Notes Artifact
         uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: release-notes
 
@@ -334,7 +372,7 @@ jobs:
           IS_PRERELEASE: ${{ github.event.inputs.prerelease || 'false' }}
         run: |
           python3 - << 'EOF'
-          import json, os, sys, datetime, urllib.request, urllib.error, time
+          import json, os, sys, datetime, urllib.request, urllib.error, time, subprocess
 
           version = os.environ.get("VERSION", "").strip()
           tag_name = os.environ.get("TAG_NAME", "").strip()
@@ -391,6 +429,7 @@ jobs:
           # macOS Apple Silicon (arm64 / M 系列) 安装包由开发者在本地 M 系列机器上产出并上传。
           # CI 云端在构建完 macOS Intel (x64) 与 Windows (x64) 产物后，将在此轮询等待
           # 开发者将本地产出的 arm64 dmg 及 manifest 上传至 Release（最多等待 10 分钟）。
+          # 开发者上传后，CI 将自动使用安全私钥补全 Ed25519 签名侧车并上传，无需本地保存私钥。
           # ==================================================================
           required_binaries = [
               f"Antigravity-Studio-{version}-macos-arm64.dmg",
@@ -411,6 +450,53 @@ jobs:
               uploaded_assets = release.get("assets", [])
               asset_map = {a.get("name"): a for a in uploaded_assets}
               has_signatures = bool(signing_key) or any(name.endswith(".manifest.json.sig") for name in asset_map)
+
+              # 【自动为缺少签名的 manifest 补全 Ed25519 签名侧车】
+              # 典型场景：开发者在本地打包上传了 arm64 dmg 与 manifest，但本地机器无须暴露私钥。
+              # CI 拥有 UPDATE_SIGNING_PRIVATE_KEY 机密，检测到 manifest 存在但缺少 .sig 时，自动签名并上传挂载。
+              if signing_key:
+                  signed_any = False
+                  for req_name in required_binaries:
+                      manifest_name = f"{req_name}.manifest.json"
+                      sig_name = f"{req_name}.manifest.json.sig"
+                      if manifest_name in asset_map and sig_name not in asset_map:
+                          print(f"[INFO] 正在为 {manifest_name} 自动生成 Ed25519 安全签名并补充上传至 Release...")
+                          try:
+                              manifest_asset = asset_map[manifest_name]
+                              manifest_url = manifest_asset.get("browser_download_url") or f"{base_url}/{manifest_name}"
+                              req_m = urllib.request.Request(manifest_url, headers=headers)
+                              with urllib.request.urlopen(req_m) as resp_m:
+                                  manifest_content = resp_m.read()
+
+                              with open(manifest_name, "wb") as f_out:
+                                  f_out.write(manifest_content)
+
+                              sign_proc = subprocess.run(
+                                  ["java", "scripts/SignUpdateArtifact.java", manifest_name, sig_name],
+                                  capture_output=True, text=True, env=os.environ
+                              )
+                              if sign_proc.returncode != 0:
+                                  print(f"::warning::自动签名失败: {sign_proc.stderr}", file=sys.stderr)
+                              else:
+                                  upload_proc = subprocess.run(
+                                      ["gh", "release", "upload", tag_name, sig_name, "-R", repo, "--clobber"],
+                                      capture_output=True, text=True, env=dict(os.environ, GH_TOKEN=token)
+                                  )
+                                  if upload_proc.returncode == 0:
+                                      print(f"[SUCCESS] 成功为 {manifest_name} 补充上传签名侧车 {sig_name}")
+                                      signed_any = True
+                                  else:
+                                      print(f"::warning::上传签名侧车失败: {upload_proc.stderr}", file=sys.stderr)
+                          except Exception as e:
+                              print(f"::warning::自动补签流程异常: {e}", file=sys.stderr)
+
+                  if signed_any:
+                      time.sleep(2)
+                      refreshed = fetch_release()
+                      if refreshed:
+                          release = refreshed
+                          uploaded_assets = release.get("assets", [])
+                          asset_map = {a.get("name"): a for a in uploaded_assets}
 
               missing_or_invalid = []
               missing_local_assets = []
@@ -494,6 +580,8 @@ jobs:
           if os.path.exists("RELEASE_NOTES.md"):
               with open("RELEASE_NOTES.md", "r", encoding="utf-8") as f:
                   body_content = f.read().strip()
+          elif release.get("body"):
+              body_content = release.get("body").strip()
 
           latest_assets = []
           for a in uploaded_assets:

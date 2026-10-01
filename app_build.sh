@@ -396,7 +396,8 @@ show_artifacts_summary() {
             echo ""
             log_success "【额度优化提示】macOS Apple Silicon (M系列) 安装包及 Manifest 已由本地成功产出！"
             log_info "待 CI 创建 Draft Release 后，可执行以下命令一键上传至公开仓库，避免 CI 消耗 10x 额度："
-            echo -e "  ${CYAN}gh release upload \"v$version\" \"$binaries_dir/dmg/Antigravity-Studio-$version-macos-$arch.dmg\"* -R yuzhiqiang1993/antigravity-studio --clobber${NC}\n"
+            echo -e "  ${CYAN}gh release upload \"v$version\" \"$binaries_dir/dmg/Antigravity-Studio-$version-macos-$arch.dmg\"* -R yuzhiqiang1993/antigravity-studio --clobber${NC}"
+            log_info "（注：本地打包机无需配置生产签名私钥，CI 将在发布阶段使用仓库 Secret 自动补全 Ed25519 签名侧车）\n"
         fi
     elif [[ "$arch" == "arm64" ]]; then
         log_info "原生支持: 64 位 ARM 处理器架构。"
