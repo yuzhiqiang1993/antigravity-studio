@@ -36,5 +36,7 @@ data class ActivityFinishParams(
     val toolCallName: String? = null,
     val responseHeaders: Map<String, String>? = null,
     val responseBody: String? = null,
-    val persistToDatabase: Boolean = true
+    val persistToDatabase: Boolean = true,
+    val observationComplete: Boolean = true,
+    val observationLost: Boolean = false
 )

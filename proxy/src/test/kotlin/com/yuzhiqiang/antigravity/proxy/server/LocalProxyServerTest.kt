@@ -16,6 +16,44 @@ import kotlin.test.assertTrue
 class LocalProxyServerTest {
 
     @Test
+    fun stoppingAndRestartingProxyReleasesWatchesAndRejectsOldCallbacks() = runBlocking {
+        val recorder = com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
+        val oldProbe = recorder.sessionActivityProbe
+        var callback: ((com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus) -> Unit)? = null
+        var closed = 0
+        recorder.resetActiveTracking()
+        recorder.sessionActivityProbe = object : com.yuzhiqiang.antigravity.contracts.port.SessionActivityProbe {
+            override fun probeSessionStatus(sessionId: String) = com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus.UNKNOWN
+            override fun watchSession(sessionId: String, startedAtMillis: Long, onStatus: (com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus) -> Unit): AutoCloseable {
+                callback = onStatus
+                return AutoCloseable { closed++ }
+            }
+        }
+        val server = LocalProxyServer(FakeConfigRepository(AppConfig()), modelRegistryPort = com.yuzhiqiang.antigravity.contracts.port.FakeModelRegistry())
+        try {
+            server.start(java.net.ServerSocket(0).use { it.localPort }).getOrThrow()
+            val old = recorder.startActivity("POST", "/generate", providerName = "sample", isOfficialPassthrough = true, sessionId = "s", routedAccountId = "a")
+            recorder.updateToolCallName(old, "run_command")
+            recorder.finishActivity(old, 200, 1)
+            val lateCallback = requireNotNull(callback)
+            server.stop()
+            assertTrue(recorder.activeServingAccountIds.value.isEmpty())
+            assertEquals(1, closed)
+            server.start(java.net.ServerSocket(0).use { it.localPort }).getOrThrow()
+            val fresh = recorder.startActivity("POST", "/generate", providerName = "sample", isOfficialPassthrough = true, sessionId = "s", routedAccountId = "b")
+            lateCallback(com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus.COMPLETED)
+            recorder.completeObservation(old, lost = true)
+            assertEquals(setOf("b"), recorder.activeServingAccountIds.value)
+            recorder.finishActivity(fresh, 200, 1)
+        } finally {
+            server.stop()
+            recorder.resetActiveTracking()
+            recorder.clear()
+            recorder.sessionActivityProbe = oldProbe
+        }
+    }
+
+    @Test
     fun localProxyExposesHealthAndCustomCatalog() {
         val store = FakeConfigRepository(
             AppConfig(

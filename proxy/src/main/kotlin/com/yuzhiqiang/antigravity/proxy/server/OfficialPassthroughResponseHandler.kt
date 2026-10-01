@@ -273,7 +273,8 @@ internal class OfficialPassthroughResponseHandler(
                     speedUnmeasurableReason = if (observationJob == null) SpeedUnmeasurableReason.OBSERVATION_LOST
                         else SpeedUnmeasurableReason.STATISTICS_PENDING,
                     toolCallName = capturedToolCallName,
-                    persistToDatabase = (observationJob == null)
+                    persistToDatabase = (observationJob == null),
+                    observationComplete = (observationJob == null)
                 )
             }
             responseCompleted.complete(Triple(finalStatus, failure, completedDurationMs))
@@ -364,7 +365,8 @@ internal class OfficialPassthroughResponseHandler(
                                 routedAccountId = routedAccountId, routedAccountEmail = routedAccountEmail,
                                 isRelayed = isRelayed, responseHeaders = responseHeaders,
                                 responseBody = debugStreamBody?.toString(),
-                                persistToDatabase = (reason != SpeedUnmeasurableReason.STATISTICS_PENDING)
+                                persistToDatabase = (reason != SpeedUnmeasurableReason.STATISTICS_PENDING),
+                                observationLost = observationLost.get()
                             )
                             if (reason == SpeedUnmeasurableReason.STATISTICS_PENDING) {
                                 ActivityRecorder.completePerformanceAsync(logId, totalContentText, firstChunkText, streamTiming.meaningfulEventCount)
@@ -372,6 +374,7 @@ internal class OfficialPassthroughResponseHandler(
                         }
                     }
                     observationJob?.invokeOnCompletion { cause ->
+                        if (logId != null) ActivityRecorder.completeObservation(logId, observationLost.get() || cause != null)
                         if (cause != null) {
                             observationLost.set(true)
                             observationChannel.cancel()
@@ -475,4 +478,3 @@ internal fun isClientCancellationException(error: Throwable?): Boolean {
             msg.contains("broken pipe", ignoreCase = true) ||
             msg.contains("client closed request", ignoreCase = true)
 }
-

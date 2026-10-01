@@ -133,6 +133,8 @@ class LocalProxyServer(
             _isRunning.value = false
         } catch (_: Exception) {
             _isRunning.value = false
+        } finally {
+            com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.resetActiveTracking()
         }
     }
 
