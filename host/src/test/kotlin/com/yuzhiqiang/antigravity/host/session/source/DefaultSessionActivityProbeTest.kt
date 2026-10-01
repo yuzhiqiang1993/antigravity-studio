@@ -103,6 +103,50 @@ class DefaultSessionActivityProbeTest {
     }
 
     @Test
+    fun stepAdvanceIsAcceptedEvenWhenCreatedBeforeProxyEntry() = runTest {
+        val probe = DefaultSessionActivityProbe({ tempDir }, backgroundScope)
+        val states = mutableListOf<SessionTurnStatus>()
+        val file = transcript()
+        write(file, 10, "DONE", 500)
+        probe.watchSession("s", 1000, states::add)
+        runCurrent()
+        assertTrue(states.isEmpty())
+        file.appendText("""{"step_index":11,"created_at":"${Instant.ofEpochMilli(900)}","type":"USER_INPUT","status":"DONE"}""" + "\n")
+        file.setLastModified(++fileVersion * 1000)
+        advanceTimeBy(601)
+        assertEquals(SessionTurnStatus.WORKING, states.lastOrNull())
+        file.appendText("""{"step_index":12,"created_at":"${Instant.ofEpochMilli(950)}","type":"PLANNER_RESPONSE","status":"DONE","content":"sample"}""" + "\n")
+        file.setLastModified(++fileVersion * 1000)
+        advanceTimeBy(601)
+        assertEquals(SessionTurnStatus.COMPLETED, states.last())
+        probe.close()
+    }
+
+    @Test
+    fun oversizedToolRecordRestoresWorkingAfterSourceLoss() = runTest {
+        val probe = DefaultSessionActivityProbe({ tempDir }, backgroundScope)
+        val states = mutableListOf<SessionTurnStatus>()
+        val file = transcript()
+        write(file, 1, type = "RUN_COMMAND")
+        probe.watchSession("s", 1000, states::add)
+        runCurrent()
+        assertEquals(SessionTurnStatus.WORKING, states.last())
+        file.delete()
+        advanceTimeBy(601)
+        assertEquals(SessionTurnStatus.UNKNOWN, states.last())
+        val output = "x".repeat(400 * 1024)
+        file.writeText("""{"step_index":2,"created_at":"1970-01-01T00:00:02Z","type":"RUN_COMMAND","status":"DONE","content":"$output"}""" + "\n")
+        file.setLastModified(++fileVersion * 1000)
+        assertEquals(SessionTurnStatus.WORKING, probe.probeSessionStatus("s"))
+        advanceTimeBy(601)
+        assertEquals(SessionTurnStatus.WORKING, states.last())
+        write(file, 3, "DONE", 2000)
+        advanceTimeBy(601)
+        assertEquals(SessionTurnStatus.COMPLETED, states.last())
+        probe.close()
+    }
+
+    @Test
     fun unchangedWorkingDoesNotExpireAtAnyFormerDeadline() = runTest {
         val probe = DefaultSessionActivityProbe({ tempDir }, backgroundScope)
         val states = mutableListOf<SessionTurnStatus>()

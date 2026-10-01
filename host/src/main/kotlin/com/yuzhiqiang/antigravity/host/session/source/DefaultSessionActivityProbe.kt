@@ -128,8 +128,9 @@ class DefaultSessionActivityProbe(
             return
         }
         if (baseline == null) watch.baselineStep = step
-        val current = observation.createdAtMillis?.let { it >= watch.startedAt }
-            ?: (baseline != null && step != null && step > baseline)
+        // 宿主可先创建步骤再发起请求；较早的创建时间不能否决基准后的进展。
+        val current = (observation.createdAtMillis?.let { it >= watch.startedAt } == true) ||
+            (baseline != null && step != null && step > baseline)
         if (!current) return
         publish(sessionId, watch, observation.status)
     }

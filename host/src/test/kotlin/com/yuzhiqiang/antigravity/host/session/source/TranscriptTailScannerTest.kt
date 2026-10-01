@@ -143,9 +143,9 @@ class TranscriptTailScannerTest {
     }
 
     @Test
-    fun oversizedFinalAndRawErrorRemainUnknown() {
+    fun finalBeyondReadLimitAndRawErrorRemainUnknown() {
         val file = File(tempDir, "large-final.jsonl")
-        val content = "a".repeat(400 * 1024)
+        val content = "a".repeat(5 * 1024 * 1024)
         file.writeText("""{"type":"PLANNER_RESPONSE","status":"DONE","content":"$content"}""" + "\n")
         assertEquals(SessionTurnStatus.UNKNOWN, TranscriptTailScanner.scanStatus(file))
         assertEquals(SessionTurnStatus.UNKNOWN,
@@ -164,6 +164,19 @@ class TranscriptTailScannerTest {
             assertFalse(TranscriptTailScanner.scanObservation(file).sourceAvailable)
         } finally {
             file.setReadable(true, true)
+        }
+    }
+
+    @Test
+    fun oversizedRecordRetainsStepAndTimestamp() {
+        val file = File(tempDir, "large-metadata.jsonl")
+        val output = "x".repeat(400 * 1024)
+        for ((type, expected) in listOf("RUN_COMMAND" to SessionTurnStatus.WORKING, "PLANNER_RESPONSE" to SessionTurnStatus.COMPLETED)) {
+            file.writeText("""{"step_index":42,"created_at":"1970-01-01T00:00:02Z","type":"$type","status":"DONE","content":"$output"}""" + "\n")
+            val observation = TranscriptTailScanner.scanObservation(file)
+            assertEquals(expected, observation.status)
+            assertEquals(42L, observation.stepIndex)
+            assertEquals(2000L, observation.createdAtMillis)
         }
     }
 

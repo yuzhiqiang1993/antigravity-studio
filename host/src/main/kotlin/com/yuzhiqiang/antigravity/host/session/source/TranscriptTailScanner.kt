@@ -11,6 +11,7 @@ import java.io.File
  * 有界读取转录尾部。完整记录提供状态与轮次依据，截断启发式不能宣布完成。
  */
 object TranscriptTailScanner {
+    private const val MAX_RECORD_BYTES = 4 * 1024 * 1024L
 
     fun scanStatus(transcriptFile: File): SessionTurnStatus = scanObservation(transcriptFile).status
 
@@ -26,12 +27,12 @@ object TranscriptTailScanner {
             }
         } else readTailText(transcriptFile) ?: return SessionActivityObservation(sourceAvailable = false)
         scanObservationFromTextLines(text)?.let { return it }
-        val tailStatus = scanStatusFromRawTailHeuristic(text)
-        if (tailStatus == SessionTurnStatus.WORKING) return SessionActivityObservation(tailStatus)
-        val head = readLastLineHead(transcriptFile, 4 * 1024 * 1024L, 64 * 1024)
+        val recordText = readTailText(transcriptFile, MAX_RECORD_BYTES)
             ?: return SessionActivityObservation(sourceAvailable = false)
-        val headStatus = scanStatusFromRawTailHeuristic(head + text)
-        return SessionActivityObservation(if (headStatus == SessionTurnStatus.WORKING) headStatus else SessionTurnStatus.UNKNOWN)
+        val lastLine = recordText.lineSequence().lastOrNull { it.isNotBlank() }.orEmpty()
+        scanObservationFromTextLines(lastLine)?.let { return it }
+        val status = scanStatusFromRawTailHeuristic(lastLine)
+        return SessionActivityObservation(if (status == SessionTurnStatus.WORKING) status else SessionTurnStatus.UNKNOWN)
     }
 
     internal fun scanStatusFromTextLines(text: String): SessionTurnStatus =
@@ -191,41 +192,4 @@ object TranscriptTailScanner {
         return String(buffer, Charsets.UTF_8)
     }
 
-    private fun readLastLineHead(file: File, maxScanBackBytes: Long = 4 * 1024 * 1024L, readHeadBytes: Int = 64 * 1024): String? {
-        val fileLength = file.length()
-        if (fileLength == 0L) return ""
-        val scanBytes = minOf(fileLength, maxScanBackBytes)
-        val startOffset = fileLength - scanBytes
-
-        try {
-            java.io.RandomAccessFile(file, "r").use { raf ->
-                val buffer = ByteArray(scanBytes.toInt())
-                raf.seek(startOffset)
-                raf.readFully(buffer)
-
-                // 寻找倒数第一个非换行字符
-                var end = buffer.size - 1
-                while (end >= 0 && (buffer[end] == '\n'.code.toByte() || buffer[end] == '\r'.code.toByte())) {
-                    end--
-                }
-                if (end < 0) return ""
-
-                // 向前寻找上一行的换行符
-                var lineStart = end
-                while (lineStart >= 0 && buffer[lineStart] != '\n'.code.toByte()) {
-                    lineStart--
-                }
-                val actualLineFileOffset = startOffset + (lineStart + 1)
-                raf.seek(actualLineFileOffset)
-                val headToRead = minOf(readHeadBytes.toLong(), fileLength - actualLineFileOffset).toInt()
-                val headBuffer = ByteArray(headToRead)
-                raf.readFully(headBuffer)
-                return String(headBuffer, Charsets.UTF_8)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            return null
-        }
-    }
 }
