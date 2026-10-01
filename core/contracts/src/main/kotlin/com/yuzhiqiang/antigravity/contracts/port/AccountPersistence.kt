@@ -14,6 +14,8 @@ interface AccountPersistence : AccountRepository {
     suspend fun updateTokens(email: String, tokens: OAuthTokens, name: String? = null, avatarUrl: String? = null): Result<Unit>
     suspend fun commitSwitchedAccount(account: AccountInfo): Result<AccountInfo>
     suspend fun markAccountError(email: String, errorMessage: String): Result<Unit>
+    suspend fun updateGeminiStatus(accountId: String, status: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus): Result<Unit>
+    suspend fun updateGeminiStatuses(statuses: Map<String, com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus>): Result<Unit>
     suspend fun updateClaudeStatus(accountId: String, status: ClaudeStatus): Result<Unit>
     suspend fun updateClaudeStatuses(statuses: Map<String, ClaudeStatus>): Result<Unit>
     suspend fun updateAccountTier(accountId: String, tier: AccountTier): Result<Unit>

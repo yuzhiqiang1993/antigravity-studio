@@ -526,6 +526,7 @@ fun StudioAccountCard(
                 groups = displayGroups,
                 isDark = isDark,
                 isRefreshing = isRefreshing,
+                geminiStatus = account.geminiStatus,
                 claudeStatus = account.claudeStatus,
                 isForbidden = isRestricted,
                 isError = (quotaSnapshot?.isError == true) || (isAnomaly && !isRestricted),

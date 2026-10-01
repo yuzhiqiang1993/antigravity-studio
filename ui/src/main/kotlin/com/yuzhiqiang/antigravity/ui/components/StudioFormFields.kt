@@ -351,6 +351,7 @@ fun StudioCheckbox(
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    size: androidx.compose.ui.unit.Dp = StudioDesignTokens.Sizes.checkboxSize,
     checkedColor: Color = MaterialTheme.colorScheme.primary
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -405,16 +406,19 @@ fun StudioCheckbox(
         Modifier
     }
 
+    val cornerRadius = (size.value * 0.22f).coerceAtLeast(3f).dp
+    val iconSize = (size.value * 0.72f).coerceAtLeast(10f).dp
+
     Box(
         modifier = modifier
-            .size(18.dp)
+            .size(size)
             .then(clickModifier)
-            .clip(RoundedCornerShape(4.5.dp))
+            .clip(RoundedCornerShape(cornerRadius))
             .background(animatedBg)
             .border(
-                width = if (checked) 0.dp else 1.2.dp,
+                width = if (checked) 0.dp else 1.dp,
                 color = animatedBorder,
-                shape = RoundedCornerShape(4.5.dp)
+                shape = RoundedCornerShape(cornerRadius)
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -424,7 +428,7 @@ fun StudioCheckbox(
                 contentDescription = null,
                 tint = if (enabled) MaterialTheme.colorScheme.onPrimary else if (isDark) StudioThemeColors.TextPlaceholder else StudioThemeColors.IconMuted,
                 modifier = Modifier
-                    .size(13.dp)
+                    .size(iconSize)
                     .graphicsLayer {
                         scaleX = checkmarkScale
                         scaleY = checkmarkScale
@@ -434,3 +438,4 @@ fun StudioCheckbox(
         }
     }
 }
+

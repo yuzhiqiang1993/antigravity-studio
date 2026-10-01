@@ -62,7 +62,6 @@ import com.yuzhiqiang.antigravity.ui.dialogs.AccountProxyConfigDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.AddAccountDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.QuotaRefreshConfigDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.AccountPoolRelayConfigDialog
-import com.yuzhiqiang.antigravity.ui.dialogs.ClaudeScreeningDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.AccountWakeDialog
 import com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.HostViewModel
@@ -153,8 +152,6 @@ fun AccountsScreen(
     LaunchedEffect(Unit) {
         accountViewModel.syncHostAccounts()
     }
-
-    var showClaudeScreeningDialog by remember { mutableStateOf(false) }
 
     val searchQuery by accountViewModel.searchQuery.collectAsState()
     var viewMode by remember { mutableStateOf(AccountsViewMode.GRID) }
@@ -401,7 +398,6 @@ fun AccountsScreen(
                 onTogglePrivacyMode = { activityViewModel.togglePrivacyMode() },
                 viewModel = accountViewModel,
                 s = s,
-                onOpenClaudeScreeningDialog = { showClaudeScreeningDialog = true },
                 onOpenWakeDialog = { accountToWake = null; showWakeDialog = true },
                 tourManager = tourManager,
                 poolRelayContent = if (shouldShowRelayDashboard) {
@@ -670,15 +666,6 @@ fun AccountsScreen(
                 accountViewModel.saveAccountPoolRelayConfig(newConfig)
             },
             onDismiss = { showAccountPoolRelayConfigDialog = false }
-        )
-    }
-
-    if (showClaudeScreeningDialog) {
-        ClaudeScreeningDialog(
-            accountViewModel = accountViewModel,
-            accounts = accounts,
-            isPrivacyMode = isPrivacyMode,
-            onDismiss = { showClaudeScreeningDialog = false }
         )
     }
 

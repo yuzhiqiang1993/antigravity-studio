@@ -37,7 +37,9 @@ data class AccountWakeItemState(
     val geminiModel: String? = null,
     val geminiResponse: String? = null,
     val claudeModel: String? = null,
-    val claudeResponse: String? = null
+    val claudeResponse: String? = null,
+    val geminiAssignedStatus: ModelAvailabilityStatus? = null,
+    val claudeAssignedStatus: ModelAvailabilityStatus? = null
 )
 
 /**

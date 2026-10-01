@@ -144,7 +144,6 @@ class DefaultAccountWakePort(
                     }
                     putJsonObject("generationConfig") {
                         put("candidateCount", 1)
-                        put("maxOutputTokens", 64)
                     }
                 }
             }
@@ -171,7 +170,16 @@ class DefaultAccountWakePort(
                         HttpStatusCode.OK -> {
                             val body = response.bodyAsText()
                             val extractedText = extractResponseText(body)
-                            val finalResponse = extractedText.ifBlank { body.take(300) }
+                            val finalResponse = if (extractedText.isNotBlank()) {
+                                extractedText
+                            } else {
+                                val finishReason = extractFinishReason(body)
+                                if (!finishReason.isNullOrBlank()) {
+                                    "已成功响应（状态: $finishReason）"
+                                } else {
+                                    "已成功响应"
+                                }
+                            }
                             AppLog.i(TAG) { "账号 [${account.email}] 成功唤醒模型 [$candidate]: ${finalResponse.take(50)}" }
                             return Result.success(
                                 AccountWakeCallResult(
@@ -216,9 +224,11 @@ class DefaultAccountWakePort(
     }
 
     private fun extractResponseText(raw: String): String {
+        val regularSb = StringBuilder()
+        val thoughtSb = StringBuilder()
+
         // 1. 处理 SSE 流格式 (data: { ... })
         if (raw.contains("data:")) {
-            val sb = StringBuilder()
             raw.lineSequence().forEach { line ->
                 val trimmed = line.trim()
                 if (trimmed.startsWith("data:")) {
@@ -227,72 +237,97 @@ class DefaultAccountWakePort(
                         try {
                             val obj = json.parseToJsonElement(jsonPart) as? JsonObject
                             if (obj != null) {
-                                val text = extractCandidatesText(obj)
-                                if (text.isNotBlank()) sb.append(text)
+                                appendCandidatesText(obj, regularSb, thoughtSb)
                             }
                         } catch (_: Exception) {}
                     }
                 }
             }
-            val sseResult = sb.toString().trim()
-            if (sseResult.isNotBlank()) return sseResult
+            val regular = regularSb.toString().trim()
+            if (regular.isNotBlank()) return regular
+            val thought = thoughtSb.toString().trim()
+            if (thought.isNotBlank()) return thought
         }
 
-        // 2. 处理常规 JSON
-        return try {
+        // 2. 处理常规 JSON / JSON 数组
+        try {
             val element = json.parseToJsonElement(raw)
             when (element) {
                 is JsonArray -> {
-                    val sb = StringBuilder()
                     for (item in element) {
                         val obj = item as? JsonObject ?: continue
-                        val text = extractCandidatesText(obj)
-                        if (text.isNotBlank()) sb.append(text)
+                        appendCandidatesText(obj, regularSb, thoughtSb)
                     }
-                    sb.toString().trim()
                 }
                 is JsonObject -> {
-                    extractCandidatesText(element)
+                    appendCandidatesText(element, regularSb, thoughtSb)
                 }
-                else -> raw.take(300)
+                else -> Unit
+            }
+            val regular = regularSb.toString().trim()
+            if (regular.isNotBlank()) return regular
+            val thought = thoughtSb.toString().trim()
+            if (thought.isNotBlank()) return thought
+        } catch (_: Exception) {}
+
+        // 3. 正则回退匹配 text 字段（兜底）
+        return try {
+            val regex = """"text"\s*:\s*"((?:[^"\\]|\\.)*)"""".toRegex()
+            val matches = regex.findAll(raw).map { it.groupValues[1] }.joinToString("")
+            if (matches.isNotBlank()) {
+                matches.replace("\\n", "\n").replace("\\\"", "\"").trim()
+            } else {
+                ""
             }
         } catch (_: Exception) {
-            try {
-                val regex = """"text"\s*:\s*"((?:[^"\\]|\\.)*)"""".toRegex()
-                val matches = regex.findAll(raw).map { it.groupValues[1] }.joinToString("")
-                if (matches.isNotBlank()) {
-                    matches.replace("\\n", "\n").replace("\\\"", "\"").trim()
-                } else {
-                    raw.take(300)
+            ""
+        }
+    }
+
+    private fun appendCandidatesText(
+        obj: JsonObject,
+        regularSb: StringBuilder,
+        thoughtSb: StringBuilder
+    ) {
+        val targetObj = (obj["response"] as? JsonObject) ?: obj
+        val candidates = targetObj["candidates"] as? JsonArray ?: return
+        for (candidate in candidates) {
+            val candObj = candidate as? JsonObject ?: continue
+            val content = candObj["content"] as? JsonObject
+            val parts = content?.get("parts") as? JsonArray ?: continue
+            for (part in parts) {
+                val partObj = part as? JsonObject ?: continue
+                val text = partObj["text"]?.jsonPrimitive?.contentOrNull
+                val isThoughtFlag = try {
+                    partObj["thought"]?.jsonPrimitive?.booleanOrNull == true
+                } catch (_: Exception) {
+                    false
                 }
-            } catch (_: Exception) {
-                raw.take(300)
+                val thoughtStr = try {
+                    partObj["thought"]?.jsonPrimitive?.contentOrNull?.takeIf { it != "true" && it != "false" }
+                } catch (_: Exception) {
+                    null
+                }
+
+                if (!text.isNullOrBlank()) {
+                    if (isThoughtFlag) {
+                        thoughtSb.append(text)
+                    } else {
+                        regularSb.append(text)
+                    }
+                } else if (!thoughtStr.isNullOrBlank()) {
+                    thoughtSb.append(thoughtStr)
+                }
             }
         }
     }
 
-    private fun extractCandidatesText(obj: JsonObject): String {
-        val targetObj = (obj["response"] as? JsonObject) ?: obj
-        val candidates = targetObj["candidates"] as? JsonArray ?: return ""
-        val sb = StringBuilder()
-        for (candidate in candidates) {
-            val content = (candidate as? JsonObject)?.get("content") as? JsonObject ?: continue
-            val parts = content["parts"] as? JsonArray ?: continue
-            for (part in parts) {
-                val text = (part as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull
-                val thought = (part as? JsonObject)?.get("thought")?.jsonPrimitive?.contentOrNull
-                val chunk = text ?: thought
-                if (!chunk.isNullOrBlank()) {
-                    sb.append(chunk)
-                }
-            }
-            if (sb.isBlank()) {
-                val finishReason = (candidate as? JsonObject)?.get("finishReason")?.jsonPrimitive?.contentOrNull
-                if (!finishReason.isNullOrBlank()) {
-                    sb.append("OK ($finishReason)")
-                }
-            }
+    private fun extractFinishReason(raw: String): String? {
+        return try {
+            val regex = """"finishReason"\s*:\s*"([^"]+)"""".toRegex()
+            regex.find(raw)?.groupValues?.getOrNull(1)
+        } catch (_: Exception) {
+            null
         }
-        return sb.toString().trim()
     }
 }

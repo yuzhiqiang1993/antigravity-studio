@@ -47,6 +47,7 @@ internal fun RingQuotaMatrixBlock(
     groups: List<QuotaGroup>,
     isDark: Boolean,
     isRefreshing: Boolean = false,
+    geminiStatus: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus = com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED,
     claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED,
     isForbidden: Boolean = false,
     isError: Boolean = false,
@@ -72,6 +73,7 @@ internal fun RingQuotaMatrixBlock(
                     ),
                     isDark = isDark,
                     isRefreshing = isRefreshing,
+                    geminiStatus = geminiStatus,
                     claudeStatus = claudeStatus,
                     isForbidden = isForbidden,
                     isError = isError
@@ -87,6 +89,7 @@ internal fun RingQuotaMatrixBlock(
                         RingFamilySection(
                             group = geminiGroup,
                             isDark = isDark,
+                            modelStatus = geminiStatus,
                             urgencyDiagnosis = if (isDebugMode) geminiUrgencyDiagnosis else null
                         )
                     } else {
@@ -94,6 +97,7 @@ internal fun RingQuotaMatrixBlock(
                             title = s.accountsModelFamily("Gemini"),
                             isDark = isDark,
                             isRefreshing = isRefreshing,
+                            modelStatus = geminiStatus,
                             isForbidden = isForbidden,
                             isError = isError
                         )
@@ -111,7 +115,7 @@ internal fun RingQuotaMatrixBlock(
                         RingFamilySection(
                             group = claudeGroup,
                             isDark = isDark,
-                            claudeStatus = claudeStatus,
+                            modelStatus = claudeStatus,
                             urgencyDiagnosis = if (isDebugMode) claudeUrgencyDiagnosis else null
                         )
                     } else {
@@ -119,7 +123,7 @@ internal fun RingQuotaMatrixBlock(
                             title = s.accountsModelFamily("Claude"),
                             isDark = isDark,
                             isRefreshing = isRefreshing,
-                            claudeStatus = claudeStatus,
+                            modelStatus = claudeStatus,
                             isForbidden = isForbidden,
                             isError = isError
                         )
@@ -139,6 +143,7 @@ private fun QuotaDashboardSkeleton(
     borderClr: Color,
     isDark: Boolean,
     isRefreshing: Boolean = false,
+    geminiStatus: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus = com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED,
     claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED,
     isForbidden: Boolean = false,
     isError: Boolean = false
@@ -153,6 +158,7 @@ private fun QuotaDashboardSkeleton(
             title = s.accountsModelFamily("Gemini"),
             isDark = isDark,
             isRefreshing = isRefreshing,
+            modelStatus = geminiStatus,
             isForbidden = isForbidden,
             isError = isError
         )
@@ -164,7 +170,7 @@ private fun QuotaDashboardSkeleton(
             title = s.accountsModelFamily("Claude"),
             isDark = isDark,
             isRefreshing = isRefreshing,
-            claudeStatus = claudeStatus,
+            modelStatus = claudeStatus,
             isForbidden = isForbidden,
             isError = isError
         )
@@ -176,7 +182,7 @@ private fun SkeletonFamilyBlock(
     title: String,
     isDark: Boolean,
     isRefreshing: Boolean = false,
-    claudeStatus: ClaudeStatus? = null,
+    modelStatus: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus? = null,
     isForbidden: Boolean = false,
     isError: Boolean = false
 ) {
@@ -192,10 +198,10 @@ private fun SkeletonFamilyBlock(
                     fontWeight = FontWeight.Bold,
                     fontSize = StudioDesignTokens.TextSize.body
                 ),
-                color = if (claudeStatus != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                color = if (modelStatus != null && modelStatus != com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             )
-            if (claudeStatus != null) {
-                ClaudeStatusBadge(status = claudeStatus, isDark = isDark)
+            if (modelStatus != null) {
+                ModelStatusBadge(status = modelStatus, modelFamily = title, isDark = isDark)
             }
             if (isRefreshing) {
                 Box(
@@ -328,7 +334,7 @@ private fun SkeletonQuotaRow(
 private fun RingFamilySection(
     group: QuotaGroup,
     isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f,
-    claudeStatus: ClaudeStatus? = null,
+    modelStatus: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus? = null,
     urgencyDiagnosis: com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis? = null
 ) {
     val s = strings()
@@ -336,8 +342,6 @@ private fun RingFamilySection(
         ?: group.buckets.firstOrNull()
     val weekly = group.buckets.firstOrNull { it.window == QuotaWindow.WEEKLY }
         ?: group.buckets.getOrNull(1)
-
-    val isClaude = group.family == "claude" || group.label.contains("claude", ignoreCase = true)
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // 模型族标题栏 (左侧：模型族名与状态点；右侧：紧迫度微指标，两端对齐拉齐网格)
@@ -359,8 +363,8 @@ private fun RingFamilySection(
                     color = MaterialTheme.colorScheme.onSurface
                 )
 
-                if (isClaude && claudeStatus != null) {
-                    ClaudeStatusBadge(status = claudeStatus, isDark = isDark)
+                if (modelStatus != null) {
+                    ModelStatusBadge(status = modelStatus, modelFamily = group.label, isDark = isDark)
                 }
             }
 
@@ -384,38 +388,39 @@ private fun RingFamilySection(
 }
 
 /**
- * Claude 模型状态标记：
- * - 每次都可用 (AVAILABLE): 绿色微圆点 (提示“此账号 Claude 模型可稳定使用”)
- * - 非首次限流 (RATE_LIMITED): 警告色微圆点 (提示“此账号 Claude 模型偶发限流（部分测试通过）”)
- * - 首次即限流 (RESTRICTED): 错误色微圆点 (提示“此账号 Claude 模型不可用（首次测试即遭遇限流）”)
+ * 模型状态标记徽章（Gemini / Claude 一视同仁）：
+ * - 可用 (AVAILABLE): 绿色微圆点 (提示“此账号 {模型族} 模型稳定可用”)
+ * - 偶发限流 (RATE_LIMITED): 黄色/警告色微圆点 (提示“此账号 {模型族} 模型遭遇限流 (429)”)
+ * - 不可用/受限 (RESTRICTED): 红色/错误色微圆点 (提示“此账号 {模型族} 模型暂时不可用 (403/受限)”)
  * - 未检测 (UNTESTED): 不显示圆点，保持干净纯粹
  */
 @Composable
-fun ClaudeStatusBadge(
-    status: ClaudeStatus,
+fun ModelStatusBadge(
+    status: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus,
+    modelFamily: String = "模型",
     isDark: Boolean = MaterialTheme.isDark,
     modifier: Modifier = Modifier
 ) {
-    if (status == ClaudeStatus.UNTESTED) return
+    if (status == com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED) return
 
     val statusColors = MaterialTheme.statusColors
     val (dotColor, haloColor, tooltipText) = when (status) {
-        ClaudeStatus.AVAILABLE -> Triple(
+        com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.AVAILABLE -> Triple(
             statusColors.success,
             statusColors.success.copy(alpha = if (isDark) 0.25f else 0.16f),
-            "Claude 稳定可用（检测通过）"
+            "$modelFamily 稳定可用（体检通过）"
         )
-        ClaudeStatus.RATE_LIMITED -> Triple(
+        com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.RATE_LIMITED -> Triple(
             statusColors.warning,
             statusColors.warning.copy(alpha = if (isDark) 0.28f else 0.20f),
-            "Claude 偶发限流（部分轮次限流）"
+            "$modelFamily 偶发限流（429 限流）"
         )
-        ClaudeStatus.RESTRICTED -> Triple(
+        com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.RESTRICTED -> Triple(
             statusColors.error,
             statusColors.error.copy(alpha = if (isDark) 0.25f else 0.16f),
-            "Claude 暂时不可用（首次检测即限流）"
+            "$modelFamily 暂时不可用（受限/403）"
         )
-        ClaudeStatus.UNTESTED -> return
+        com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.UNTESTED -> return
     }
 
     StudioTooltip(text = tooltipText) {
@@ -441,6 +446,18 @@ fun ClaudeStatusBadge(
             )
         }
     }
+}
+
+/**
+ * 兼容旧组件名称
+ */
+@Composable
+fun ClaudeStatusBadge(
+    status: ClaudeStatus,
+    isDark: Boolean = MaterialTheme.isDark,
+    modifier: Modifier = Modifier
+) {
+    ModelStatusBadge(status = status, modelFamily = "Claude", isDark = isDark, modifier = modifier)
 }
 
 /**

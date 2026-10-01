@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
@@ -18,6 +19,7 @@ class AccountWakeService(
     private val googleAuthService: AccountTokenRefresher,
     private val wakePort: AccountWakePort,
     private val quotaService: QuotaService? = null,
+    private val accountStore: AccountPersistence? = null,
     dispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : AccountWakeServiceContract {
 
@@ -202,6 +204,24 @@ class AccountWakeService(
                             else -> AccountWakeStatus.FAILED
                         }
 
+                        // 自动同步 Gemini 和 Claude 可用性状态至账号存储（无需用户同意，一视同仁直接同步）
+                        if (result.geminiAssignedStatus != null) {
+                            try {
+                                accountStore?.updateGeminiStatus(account.id, result.geminiAssignedStatus)
+                                AppLog.i(TAG) { "已同步账号 [${account.email}] 的 Gemini 可用性状态: ${result.geminiAssignedStatus}" }
+                            } catch (e: Exception) {
+                                AppLog.w(TAG) { "同步账号 [${account.email}] Gemini 状态异常: ${e.message}" }
+                            }
+                        }
+                        if (result.claudeAssignedStatus != null) {
+                            try {
+                                accountStore?.updateClaudeStatus(account.id, result.claudeAssignedStatus)
+                                AppLog.i(TAG) { "已同步账号 [${account.email}] 的 Claude 可用性状态: ${result.claudeAssignedStatus}" }
+                            } catch (e: Exception) {
+                                AppLog.w(TAG) { "同步账号 [${account.email}] Claude 状态异常: ${e.message}" }
+                            }
+                        }
+
                         _progress.update { cur ->
                             val updatedItem = cur.states[account.id]?.copy(
                                 status = finalStatus,
@@ -214,7 +234,9 @@ class AccountWakeService(
                                 geminiModel = result.geminiModel,
                                 geminiResponse = result.geminiResponse,
                                 claudeModel = result.claudeModel,
-                                claudeResponse = result.claudeResponse
+                                claudeResponse = result.claudeResponse,
+                                geminiAssignedStatus = result.geminiAssignedStatus,
+                                claudeAssignedStatus = result.claudeAssignedStatus
                             ) ?: return@update cur
 
                             cur.copy(
@@ -275,7 +297,9 @@ class AccountWakeService(
         val geminiModel: String?,
         val geminiResponse: String?,
         val claudeModel: String?,
-        val claudeResponse: String?
+        val claudeResponse: String?,
+        val geminiAssignedStatus: ModelAvailabilityStatus?,
+        val claudeAssignedStatus: ModelAvailabilityStatus?
     )
 
     private suspend fun performAccountWake(
@@ -310,7 +334,9 @@ class AccountWakeService(
                 geminiModel = targetGeminiModel,
                 geminiResponse = null,
                 claudeModel = targetClaudeModel,
-                claudeResponse = null
+                claudeResponse = null,
+                geminiAssignedStatus = null,
+                claudeAssignedStatus = null
             )
         }
 
@@ -384,6 +410,38 @@ class AccountWakeService(
         val allSuccess = successCount == targetCount
         val partialSuccess = successCount in 1 until targetCount
 
+        val geminiAssignedStatus = if (AccountWakeTarget.GEMINI in targets) {
+            when {
+                geminiSuccess == true -> ModelAvailabilityStatus.AVAILABLE
+                geminiSuccess == false -> {
+                    val is403 = errors.any { it.contains("GEMINI") && (it.contains("403") || it.contains("Forbidden", ignoreCase = true)) }
+                    val is429 = errors.any { it.contains("GEMINI") && (it.contains("429") || it.contains("TooManyRequests", ignoreCase = true)) }
+                    when {
+                        is403 -> ModelAvailabilityStatus.RESTRICTED
+                        is429 -> if (account.geminiStatus == ModelAvailabilityStatus.AVAILABLE) ModelAvailabilityStatus.AVAILABLE else ModelAvailabilityStatus.RATE_LIMITED
+                        else -> ModelAvailabilityStatus.RESTRICTED
+                    }
+                }
+                else -> null
+            }
+        } else null
+
+        val claudeAssignedStatus = if (AccountWakeTarget.CLAUDE in targets) {
+            when {
+                claudeSuccess == true -> ModelAvailabilityStatus.AVAILABLE
+                claudeSuccess == false -> {
+                    val is403 = errors.any { it.contains("CLAUDE") && (it.contains("403") || it.contains("Forbidden", ignoreCase = true)) }
+                    val is429 = errors.any { it.contains("CLAUDE") && (it.contains("429") || it.contains("TooManyRequests", ignoreCase = true)) }
+                    when {
+                        is403 -> ModelAvailabilityStatus.RESTRICTED
+                        is429 -> if (account.claudeStatus == ModelAvailabilityStatus.AVAILABLE) ModelAvailabilityStatus.AVAILABLE else ModelAvailabilityStatus.RATE_LIMITED
+                        else -> ModelAvailabilityStatus.RESTRICTED
+                    }
+                }
+                else -> null
+            }
+        } else null
+
         return AccountWakeResult(
             allSuccess = allSuccess,
             partialSuccess = partialSuccess,
@@ -397,7 +455,9 @@ class AccountWakeService(
             geminiModel = geminiModel,
             geminiResponse = geminiResponse,
             claudeModel = claudeModel,
-            claudeResponse = claudeResponse
+            claudeResponse = claudeResponse,
+            geminiAssignedStatus = geminiAssignedStatus,
+            claudeAssignedStatus = claudeAssignedStatus
         )
     }
 

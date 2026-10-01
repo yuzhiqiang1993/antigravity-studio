@@ -401,7 +401,7 @@ object StudioDesignTokens {
         val cardActionSize = 28.dp
         val cardActionIconSize = 16.dp   // 纯偶数 16dp
         val progressBarHeight = 4.dp     // 纯偶数 4dp
-        val checkboxSize = 18.dp         // 纯偶数 18dp
+        val checkboxSize = 16.dp         // 纯偶数 16dp
         val avatarDotSize = 8.dp         // 纯偶数 8dp
     }
 

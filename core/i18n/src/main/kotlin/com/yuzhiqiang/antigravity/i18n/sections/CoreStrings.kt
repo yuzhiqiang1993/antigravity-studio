@@ -104,6 +104,8 @@ interface CoreStrings {
     val accountsWakeTargetsLabel: String
     val accountsWakeTargetGemini: String
     val accountsWakeTargetClaude: String
+    val accountsWakeGeminiSyncHint: String
+    val accountsWakeClaudeSyncHint: String
     val accountsWakeSelectAtLeastOneTarget: String
     val accountsWakeConcurrencyLabel: String
     fun accountsWakeConcurrencyHint(recommended: Int, min: Int, max: Int): String
@@ -135,8 +137,14 @@ interface CoreStrings {
     val accountsWakeResetFilter: String
     val accountsWakeStep1Title: String
     val accountsWakeStep2Title: String
+    val accountsWakeStep3Title: String
     val accountsWakeNextStep: String
     val accountsWakePrevStep: String
+    val accountsWakeRunInBackground: String
+    val accountsWakeReconfigure: String
+    val accountsWakeCompleteBtn: String
+    val accountsWakeStep3RunningHint: String
+    fun accountsWakeStep3FinishedSummary(success: Int, failed: Int, total: Int): String
     fun accountsWakeStep2AccountSummary(count: Int): String
     val accountsWakeStep2ModelSectionTitle: String
     val accountsWakeStep2ParamSectionTitle: String

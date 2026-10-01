@@ -194,6 +194,7 @@ val applicationServiceModule = module {
             googleAuthService = get(),
             wakePort = get(),
             quotaService = get<QuotaPoller>(),
+            accountStore = get(),
             dispatcher = get<AppDispatchers>().io
         ).also { service ->
             AppLifecycle.register(

@@ -93,7 +93,6 @@ internal fun AccountsTopBar(
     onTogglePrivacyMode: () -> Unit,
     viewModel: AccountViewModel,
     s: Strings,
-    onOpenClaudeScreeningDialog: () -> Unit = {},
     onOpenWakeDialog: () -> Unit = {},
     tourManager: SpotlightTourManager = LocalSpotlightTourManager.current,
     poolRelayContent: (@Composable () -> Unit)? = null,
@@ -345,70 +344,7 @@ internal fun AccountsTopBar(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier.padding(horizontal = 4.dp)
                         ) {
-                            // Claude 可用性检测 (图标按钮，支持后台检测实时进度)
-                            val screeningProgress by viewModel.claudeScreeningService.progress.collectAsState()
-                            val isScreeningRunning = screeningProgress.isRunning
-                            val screeningTooltip = if (isScreeningRunning) {
-                                s.accountsClaudeScreeningRunningTooltip(
-                                    screeningProgress.finishedCount,
-                                    screeningProgress.totalCount
-                                )
-                            } else {
-                                s.accountsClaudeScreeningTitle
-                            }
-                            StudioTooltip(text = screeningTooltip) {
-                                IconButton(
-                                    onClick = onOpenClaudeScreeningDialog,
-                                    modifier = Modifier.size(StudioDesignTokens.Sizes.topIconButtonSize)
-                                ) {
-                                    if (isScreeningRunning) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
-                                            strokeWidth = 2.dp,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    } else {
-                                        Icon(
-                                            painter = painterResource(Res.drawable.ic_claude),
-                                            contentDescription = s.accountsClaudeScreeningTitle,
-                                            modifier = Modifier.size(StudioDesignTokens.Sizes.topIconInnerSize),
-                                            tint = Color.Unspecified
-                                        )
-                                    }
-                                }
-                            }
-
-                            // 账号一键唤醒 (图标按钮，支持后台唤醒实时进度)
-                            val wakeProgress by viewModel.wakeProgress.collectAsState()
-                            val isWakeRunning = wakeProgress.isRunning
-                            val wakeTooltip = if (isWakeRunning) {
-                                s.accountsWakeStatusRunning(wakeProgress.finishedCount, wakeProgress.totalCount)
-                            } else {
-                                s.accountsWakeTooltip
-                            }
-                            StudioTooltip(text = wakeTooltip) {
-                                IconButton(
-                                    onClick = onOpenWakeDialog,
-                                    modifier = Modifier.size(StudioDesignTokens.Sizes.topIconButtonSize)
-                                ) {
-                                    if (isWakeRunning) {
-                                        CircularProgressIndicator(
-                                             modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
-                                             strokeWidth = 2.dp,
-                                             color = MaterialTheme.colorScheme.primary
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Bolt,
-                                            contentDescription = s.accountsWakeTitle,
-                                            modifier = Modifier.size(StudioDesignTokens.Sizes.topIconInnerSize),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-
-                            // 刷新全量配额
+                            // 1. 刷新全量配额
                             StudioTooltip(text = s.accountsRefreshAllTooltip) {
                                 IconButton(
                                     onClick = { onRefreshAllQuotas() },
@@ -428,7 +364,7 @@ internal fun AccountsTopBar(
                                 }
                             }
 
-                            // 配额自动刷新设置
+                            // 2. 配额自动刷新设置
                             val isAutoRefreshActive = config.quotaAutoRefreshEnabled &&
                                     (config.quotaActiveIntervalSeconds > 0 || config.quotaBackgroundIntervalSeconds > 0)
                             StudioTooltip(
@@ -454,7 +390,7 @@ internal fun AccountsTopBar(
                                 }
                             }
 
-                            // 隐私脱敏开关
+                            // 3. 隐私脱敏开关
                             StudioTooltip(text = if (isPrivacyMode) s.accountsPrivacyShowTooltip else s.accountsPrivacyHideTooltip) {
                                 IconButton(
                                     onClick = { onTogglePrivacyMode() },
@@ -469,28 +405,77 @@ internal fun AccountsTopBar(
                                 }
                             }
 
-                            // 导出账号
-                            var showExportMenu by remember { mutableStateOf(false) }
+                            // 4. 更多操作下拉菜单: [一键唤醒与体检] [导出与备份]
+                            val wakeProgress by viewModel.wakeProgress.collectAsState()
+                            val isWakeRunning = wakeProgress.isRunning
+
+                            var showMoreMenu by remember { mutableStateOf(false) }
 
                             Box {
-                                StudioTooltip(text = s.accountsExportTooltip) {
+                                val moreTooltipText = if (isWakeRunning) {
+                                    s.accountsWakeStatusRunning(wakeProgress.finishedCount, wakeProgress.totalCount)
+                                } else {
+                                    s.accountsMoreActionsTooltip
+                                }
+
+                                StudioTooltip(text = moreTooltipText) {
                                     IconButton(
-                                        onClick = { showExportMenu = true },
+                                        onClick = { showMoreMenu = true },
                                         modifier = Modifier.size(StudioDesignTokens.Sizes.topIconButtonSize)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.FileDownload,
-                                            contentDescription = s.accountsExportTooltip,
-                                            modifier = Modifier.size(StudioDesignTokens.Sizes.topIconInnerSize),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                        if (isWakeRunning) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
+                                                strokeWidth = 2.dp,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Outlined.MoreVert,
+                                                contentDescription = s.accountsMoreActionsTooltip,
+                                                modifier = Modifier.size(StudioDesignTokens.Sizes.topIconInnerSize),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                 }
 
                                 StudioDropdownMenu(
-                                    expanded = showExportMenu,
-                                    onDismissRequest = { showExportMenu = false }
+                                    expanded = showMoreMenu,
+                                    onDismissRequest = { showMoreMenu = false }
                                 ) {
+                                    // 一键唤醒与体检
+                                    StudioDropdownMenuItem(
+                                        text = s.accountsWakeTitle,
+                                        leadingIcon = {
+                                            if (isWakeRunning) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
+                                                    strokeWidth = 2.dp,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Bolt,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        },
+                                        trailingText = if (isWakeRunning) "${wakeProgress.finishedCount}/${wakeProgress.totalCount}" else null,
+                                        onClick = {
+                                            showMoreMenu = false
+                                            onOpenWakeDialog()
+                                        }
+                                    )
+
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                    )
+
+                                    // 复制账号数据
                                     StudioDropdownMenuItem(
                                         text = s.accountsExportCopyToClipboard,
                                         leadingIcon = {
@@ -501,9 +486,8 @@ internal fun AccountsTopBar(
                                             )
                                         },
                                         onClick = {
-                                            showExportMenu = false
-                                            val count =
-                                                viewModel.accounts.value.count { it.tokens.refreshToken.isNotBlank() }
+                                            showMoreMenu = false
+                                            val count = viewModel.accounts.value.count { it.tokens.refreshToken.isNotBlank() }
                                             val exportedJson = viewModel.exportAccountsJson()
                                             if (copyToClipboard(exportedJson)) {
                                                 UiEventBus.showNotice(
@@ -513,6 +497,8 @@ internal fun AccountsTopBar(
                                             }
                                         }
                                     )
+
+                                    // 导出为 JSON 文件
                                     StudioDropdownMenuItem(
                                         text = s.accountsExportSaveJson,
                                         leadingIcon = {
@@ -523,7 +509,7 @@ internal fun AccountsTopBar(
                                             )
                                         },
                                         onClick = {
-                                            showExportMenu = false
+                                            showMoreMenu = false
                                             exportAccountsToFile(viewModel, s)
                                         }
                                     )

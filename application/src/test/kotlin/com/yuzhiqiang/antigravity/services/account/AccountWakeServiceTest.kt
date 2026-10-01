@@ -475,4 +475,121 @@ class AccountWakeServiceTest {
         assertEquals(true, state.geminiSuccess)
         assertEquals("Recovered with fresh token", state.geminiResponse)
     }
+
+    @Test
+    fun testWakeClaudeSyncsAccountStatus() = runBlocking {
+        val account = createAccount("acc-1", "user@example.com")
+        val restrictedAccount = createAccount("acc-2", "user2@example.com")
+        val fakeStore = com.yuzhiqiang.antigravity.contracts.port.FakeAccountPersistence(listOf(account, restrictedAccount))
+
+        val port = object : AccountWakePort {
+            override suspend fun wakeAccount(
+                account: AccountInfo,
+                target: AccountWakeTarget,
+                model: String,
+                token: String,
+                projectId: String,
+                prompt: String
+            ): Result<com.yuzhiqiang.antigravity.contracts.port.AccountWakeCallResult> {
+                return if (account.id == "acc-1") {
+                    Result.success(com.yuzhiqiang.antigravity.contracts.port.AccountWakeCallResult("claude-3-5-sonnet", "hi back"))
+                } else {
+                    Result.failure(IllegalStateException("403 Forbidden: No access to Claude"))
+                }
+            }
+
+            override suspend fun resolveProjectId(account: AccountInfo, token: String): String = "test-project"
+        }
+
+        val auth = object : AccountTokenRefresher {
+            override suspend fun refreshAccessToken(refreshToken: String, account: AccountInfo?): Result<OAuthTokens> =
+                Result.success(OAuthTokens("valid-access", refreshToken, System.currentTimeMillis() / 1000L + 3600L))
+        }
+
+        val service = AccountWakeService(
+            googleAuthService = auth,
+            wakePort = port,
+            quotaService = null,
+            accountStore = fakeStore,
+            dispatcher = Dispatchers.IO
+        ).also { services += it }
+
+        service.prepareWakeup(listOf(account, restrictedAccount))
+        val job = service.startWakeup(
+            accounts = listOf(account, restrictedAccount),
+            targets = setOf(AccountWakeTarget.CLAUDE),
+            concurrency = 2
+        )
+        job?.join()
+
+        // 验证成功唤醒同步为 AVAILABLE
+        val state1 = service.progress.value.states["acc-1"]
+        assertNotNull(state1)
+        assertEquals(true, state1.claudeSuccess)
+        assertEquals(ModelAvailabilityStatus.AVAILABLE, state1.claudeAssignedStatus)
+        assertEquals(ModelAvailabilityStatus.AVAILABLE, fakeStore.currentAccounts().first { it.id == "acc-1" }.claudeStatus)
+
+        // 验证 403 唤醒同步为 RESTRICTED
+        val state2 = service.progress.value.states["acc-2"]
+        assertNotNull(state2)
+        assertEquals(false, state2.claudeSuccess)
+        assertEquals(ModelAvailabilityStatus.RESTRICTED, state2.claudeAssignedStatus)
+        assertEquals(ModelAvailabilityStatus.RESTRICTED, fakeStore.currentAccounts().first { it.id == "acc-2" }.claudeStatus)
+    }
+
+    @Test
+    fun testWakeGeminiAndClaudeSyncsAccountStatus() = runBlocking {
+        val account = createAccount("acc-g1", "user-g@example.com")
+        val fakeStore = com.yuzhiqiang.antigravity.contracts.port.FakeAccountPersistence(listOf(account))
+
+        val port = object : AccountWakePort {
+            override suspend fun wakeAccount(
+                account: AccountInfo,
+                target: AccountWakeTarget,
+                model: String,
+                token: String,
+                projectId: String,
+                prompt: String
+            ): Result<com.yuzhiqiang.antigravity.contracts.port.AccountWakeCallResult> {
+                return when (target) {
+                    AccountWakeTarget.GEMINI -> Result.success(com.yuzhiqiang.antigravity.contracts.port.AccountWakeCallResult("gemini-2.5-flash", "gemini ready"))
+                    AccountWakeTarget.CLAUDE -> Result.failure(IllegalStateException("429 TooManyRequests: rate limited"))
+                }
+            }
+
+            override suspend fun resolveProjectId(account: AccountInfo, token: String): String = "test-project"
+        }
+
+        val auth = object : AccountTokenRefresher {
+            override suspend fun refreshAccessToken(refreshToken: String, account: AccountInfo?): Result<OAuthTokens> =
+                Result.success(OAuthTokens("valid-access", refreshToken, System.currentTimeMillis() / 1000L + 3600L))
+        }
+
+        val service = AccountWakeService(
+            googleAuthService = auth,
+            wakePort = port,
+            quotaService = null,
+            accountStore = fakeStore,
+            dispatcher = Dispatchers.IO
+        ).also { services += it }
+
+        service.prepareWakeup(listOf(account))
+        val job = service.startWakeup(
+            accounts = listOf(account),
+            targets = setOf(AccountWakeTarget.GEMINI, AccountWakeTarget.CLAUDE),
+            concurrency = 1
+        )
+        job?.join()
+
+        val state = service.progress.value.states["acc-g1"]
+        assertNotNull(state)
+        assertEquals(true, state.geminiSuccess)
+        assertEquals(ModelAvailabilityStatus.AVAILABLE, state.geminiAssignedStatus)
+        assertEquals(false, state.claudeSuccess)
+        assertEquals(ModelAvailabilityStatus.RATE_LIMITED, state.claudeAssignedStatus)
+
+        val updatedAcc = fakeStore.currentAccounts().first { it.id == "acc-g1" }
+        assertEquals(ModelAvailabilityStatus.AVAILABLE, updatedAcc.geminiStatus)
+        assertEquals(ModelAvailabilityStatus.RATE_LIMITED, updatedAcc.claudeStatus)
+    }
 }

@@ -8,6 +8,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 open class FakeAccountPersistence(
     initialAccounts: List<AccountInfo> = emptyList()
@@ -31,14 +32,16 @@ open class FakeAccountPersistence(
     override fun currentCustomTags(): List<String> = _customTagsState.value
 
     override suspend fun upsertAccount(account: AccountInfo): Result<Unit> {
-        val list = _accountsState.value.toMutableList()
-        val idx = list.indexOfFirst { it.id == account.id || it.email.equals(account.email, ignoreCase = true) }
-        if (idx >= 0) {
-            list[idx] = account
-        } else {
-            list.add(account)
+        _accountsState.update { list ->
+            val mutable = list.toMutableList()
+            val idx = mutable.indexOfFirst { it.id == account.id || it.email.equals(account.email, ignoreCase = true) }
+            if (idx >= 0) {
+                mutable[idx] = account
+            } else {
+                mutable.add(account)
+            }
+            mutable
         }
-        _accountsState.value = list
         if (account.isActive) {
             _activeAccountState.value = account
         }
@@ -48,64 +51,98 @@ open class FakeAccountPersistence(
     override suspend fun importAuthenticatedAccount(account: AccountInfo): Result<Unit> = upsertAccount(account)
 
     override suspend fun updateTokens(email: String, tokens: OAuthTokens, name: String?, avatarUrl: String?): Result<Unit> {
-        val list = _accountsState.value.toMutableList()
-        val idx = list.indexOfFirst { it.email.equals(email, ignoreCase = true) }
-        if (idx >= 0) {
-            val curr = list[idx]
-            val updated = curr.copy(
-                tokens = tokens,
-                lastErrorMessage = null,
-                profile = curr.profile.copy(
-                    name = name ?: curr.profile.name,
-                    avatarUrl = avatarUrl ?: curr.profile.avatarUrl
+        _accountsState.update { list ->
+            val mutable = list.toMutableList()
+            val idx = mutable.indexOfFirst { it.email.equals(email, ignoreCase = true) }
+            if (idx >= 0) {
+                val curr = mutable[idx]
+                val updated = curr.copy(
+                    tokens = tokens,
+                    lastErrorMessage = null,
+                    profile = curr.profile.copy(
+                        name = name ?: curr.profile.name,
+                        avatarUrl = avatarUrl ?: curr.profile.avatarUrl
+                    )
                 )
-            )
-            list[idx] = updated
-            _accountsState.value = list
-            if (updated.isActive) {
-                _activeAccountState.value = updated
+                mutable[idx] = updated
+                if (updated.isActive) {
+                    _activeAccountState.value = updated
+                }
             }
+            mutable
         }
         return Result.success(Unit)
     }
 
     override suspend fun commitSwitchedAccount(account: AccountInfo): Result<AccountInfo> {
-        val list = _accountsState.value.map {
-            it.copy(isActive = it.id == account.id || it.email.equals(account.email, ignoreCase = true))
-        }
         val target = account.copy(isActive = true)
-        val idx = list.indexOfFirst { it.id == target.id || it.email.equals(target.email, ignoreCase = true) }
-        val updatedList = if (idx >= 0) {
-            list.toMutableList().apply { set(idx, target) }
-        } else {
-            list + target
+        _accountsState.update { list ->
+            val updated = list.map {
+                it.copy(isActive = it.id == account.id || it.email.equals(account.email, ignoreCase = true))
+            }
+            val idx = updated.indexOfFirst { it.id == target.id || it.email.equals(target.email, ignoreCase = true) }
+            if (idx >= 0) {
+                updated.toMutableList().apply { set(idx, target) }
+            } else {
+                updated + target
+            }
         }
-        _accountsState.value = updatedList
         _activeAccountState.value = target
         return Result.success(target)
     }
 
     override suspend fun markAccountError(email: String, errorMessage: String): Result<Unit> {
-        val list = _accountsState.value.toMutableList()
-        val idx = list.indexOfFirst { it.email.equals(email, ignoreCase = true) }
-        if (idx >= 0) {
-            val curr = list[idx]
-            val updated = curr.copy(lastErrorMessage = errorMessage)
-            list[idx] = updated
-            _accountsState.value = list
-            if (updated.isActive) {
-                _activeAccountState.value = updated
+        _accountsState.update { list ->
+            val mutable = list.toMutableList()
+            val idx = mutable.indexOfFirst { it.email.equals(email, ignoreCase = true) }
+            if (idx >= 0) {
+                val curr = mutable[idx]
+                val updated = curr.copy(lastErrorMessage = errorMessage)
+                mutable[idx] = updated
+                if (updated.isActive) {
+                    _activeAccountState.value = updated
+                }
             }
+            mutable
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun updateGeminiStatus(accountId: String, status: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus): Result<Unit> {
+        _accountsState.update { list ->
+            val mutable = list.toMutableList()
+            val idx = mutable.indexOfFirst { it.id == accountId || it.email.equals(accountId, ignoreCase = true) }
+            if (idx >= 0) {
+                val updated = mutable[idx].copy(geminiStatus = status)
+                mutable[idx] = updated
+                if (updated.isActive) {
+                    _activeAccountState.value = updated
+                }
+            }
+            mutable
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun updateGeminiStatuses(statuses: Map<String, com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus>): Result<Unit> {
+        for ((id, status) in statuses) {
+            updateGeminiStatus(id, status)
         }
         return Result.success(Unit)
     }
 
     override suspend fun updateClaudeStatus(accountId: String, status: ClaudeStatus): Result<Unit> {
-        val list = _accountsState.value.toMutableList()
-        val idx = list.indexOfFirst { it.id == accountId }
-        if (idx >= 0) {
-            list[idx] = list[idx].copy(claudeStatus = status)
-            _accountsState.value = list
+        _accountsState.update { list ->
+            val mutable = list.toMutableList()
+            val idx = mutable.indexOfFirst { it.id == accountId || it.email.equals(accountId, ignoreCase = true) }
+            if (idx >= 0) {
+                val updated = mutable[idx].copy(claudeStatus = status)
+                mutable[idx] = updated
+                if (updated.isActive) {
+                    _activeAccountState.value = updated
+                }
+            }
+            mutable
         }
         return Result.success(Unit)
     }

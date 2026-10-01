@@ -20,7 +20,7 @@ data class AccountProxyConfig(
 }
 
 @Serializable
-enum class ClaudeStatus {
+enum class ModelAvailabilityStatus {
     @SerialName("UNTESTED")
     UNTESTED,
     @SerialName("AVAILABLE")
@@ -34,6 +34,11 @@ enum class ClaudeStatus {
     val isRateLimited: Boolean get() = this == RATE_LIMITED
     val isRestricted: Boolean get() = this == RESTRICTED
 }
+
+/**
+ * 兼容旧命名别名
+ */
+typealias ClaudeStatus = ModelAvailabilityStatus
 
 /**
  * 完整账号聚合模型
@@ -63,8 +68,10 @@ data class AccountInfo(
     val tags: List<String> = emptyList(),
     @SerialName("proxy_config")
     val proxyConfig: AccountProxyConfig? = null,
+    @SerialName("gemini_status")
+    val geminiStatus: ModelAvailabilityStatus = ModelAvailabilityStatus.UNTESTED,
     @SerialName("claude_status")
-    val claudeStatus: ClaudeStatus = ClaudeStatus.UNTESTED
+    val claudeStatus: ModelAvailabilityStatus = ModelAvailabilityStatus.UNTESTED
 ) {
     val email: String
         get() = profile.email

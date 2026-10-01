@@ -620,6 +620,46 @@ class AccountStore(
 
 
     /**
+     * 更新指定账号的 Gemini 状态
+     */
+    override suspend fun updateGeminiStatus(accountId: String, status: com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus): Result<Unit> = withStoreLock {
+        try {
+            val current = _accountsState.value.toMutableList()
+            val index = current.indexOfFirst { it.id == accountId }
+            if (index < 0) return@withStoreLock Result.failure(IllegalArgumentException("未找到账号: $accountId"))
+
+            current[index] = current[index].copy(geminiStatus = status)
+            saveAccountsInternal(current, _activeAccountState.value?.id)
+            _accountsState.value = current
+            if (current[index].isActive) {
+                _activeAccountState.value = current[index]
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 批量更新账号的 Gemini 状态
+     */
+    override suspend fun updateGeminiStatuses(statuses: Map<String, com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus>): Result<Unit> = withStoreLock {
+        try {
+            if (statuses.isEmpty()) return@withStoreLock Result.success(Unit)
+            val current = _accountsState.value.map { acc ->
+                val newStatus = statuses[acc.id]
+                if (newStatus != null) acc.copy(geminiStatus = newStatus) else acc
+            }
+            saveAccountsInternal(current, _activeAccountState.value?.id)
+            _accountsState.value = current
+            _activeAccountState.value = current.firstOrNull { it.isActive }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
      * 更新指定账号的 Claude 状态
      */
     override suspend fun updateClaudeStatus(accountId: String, status: ClaudeStatus): Result<Unit> = withStoreLock {

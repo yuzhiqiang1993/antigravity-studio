@@ -535,7 +535,7 @@ subprojects {
         val modelCheck = tasks.register<CheckModuleArchitecture>("checkModelPresentationArchitecture") {
             group = "verification"
             sources.from(fileTree("src/main/kotlin") {
-                include("**/ModelViewModel.kt", "**/ProviderModelDelegate.kt", "**/ModelsScreen.kt", "**/ClaudeScreeningDialog.kt",
+                include("**/ModelViewModel.kt", "**/ProviderModelDelegate.kt", "**/ModelsScreen.kt",
                     "**/ui/screens/models/**/*.kt", "**/ProviderEditorDialog.kt", "**/ui/dialogs/provider/**/*.kt")
             })
             allowedPackages.set(listOf("$applicationPackage.ui"))

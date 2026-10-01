@@ -239,6 +239,91 @@ class DefaultAccountWakePortTest {
     }
 
     @Test
+    fun testThinkingModelWithThoughtSignatureAndRegularText() {
+        withTestServer(
+            routes = {
+                post("/v1internal:streamGenerateContent") {
+                    val responseJson = """
+                    [
+                      {
+                        "response": {
+                          "candidates": [
+                            {
+                              "content": {
+                                "role": "model",
+                                "parts": [
+                                  { "thoughtSignature": "Ev4CCvsCAWkUfRPstqhg" }
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "response": {
+                          "candidates": [
+                            {
+                              "content": {
+                                "role": "model",
+                                "parts": [
+                                  { "text": "Thinking deeply...", "thought": true }
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "response": {
+                          "candidates": [
+                            {
+                              "content": {
+                                "role": "model",
+                                "parts": [
+                                  { "text": "Hi! I am Gemini." }
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                    """.trimIndent()
+                    call.respondText(
+                        responseJson,
+                        contentType = ContentType.Application.Json,
+                        status = HttpStatusCode.OK
+                    )
+                }
+            }
+        ) { port, client ->
+            val origEnv = System.getProperty("ANTIGRAVITY_CLOUD_CODE_URL")
+            try {
+                System.setProperty("ANTIGRAVITY_CLOUD_CODE_URL", "http://127.0.0.1:$port")
+                val wakePort = DefaultAccountWakePort(clientProvider = { client })
+                val account = createTestAccount()
+
+                val result = wakePort.wakeAccount(
+                    account = account,
+                    target = AccountWakeTarget.GEMINI,
+                    model = "gemini-3.8-flash-high",
+                    token = "token",
+                    projectId = "cloudaicompanion-enterprise",
+                    prompt = "hi"
+                )
+
+                assertTrue(result.isSuccess)
+                val callResult = result.getOrNull()
+                assertNotNull(callResult)
+                assertEquals("Hi! I am Gemini.", callResult.responseText)
+            } finally {
+                if (origEnv != null) System.setProperty("ANTIGRAVITY_CLOUD_CODE_URL", origEnv)
+                else System.clearProperty("ANTIGRAVITY_CLOUD_CODE_URL")
+            }
+        }
+    }
+
+    @Test
     fun testResolveProjectIdUsesLoadCodeAssist() {
         withTestServer(
             routes = {
