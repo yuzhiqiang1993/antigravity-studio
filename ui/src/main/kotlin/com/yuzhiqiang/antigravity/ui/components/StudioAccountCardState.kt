@@ -42,5 +42,6 @@ data class AccountCardActions(
     val onConfigureProxy: (() -> Unit)? = null,
     val onNavigateToSession: ((String) -> Unit)? = null,
     val onManageTags: (() -> Unit)? = null,
-    val onSelectTag: ((String) -> Unit)? = null
+    val onSelectTag: ((String) -> Unit)? = null,
+    val onWake: (() -> Unit)? = null
 )

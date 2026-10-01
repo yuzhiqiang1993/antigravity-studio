@@ -42,9 +42,59 @@ class AccountViewModel(
     val accountDelegate: AccountDelegate,
     val sessionRepository: SessionRepository,
     val claudeScreeningService: ClaudeScreening,
+    val accountWakeService: com.yuzhiqiang.antigravity.contracts.app.account.AccountWakeServiceContract? = null,
     private val testProxy: suspend (com.yuzhiqiang.antigravity.domain.model.OutboundProxyConfig) -> com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult,
     private val saveRelayConfig: ((AccountPoolRelayConfig) -> AccountPoolRelayConfig) -> Job
 ) : ViewModel() {
+
+    val wakeProgress: StateFlow<com.yuzhiqiang.antigravity.domain.model.account.AccountWakeProgress> =
+        accountWakeService?.progress ?: MutableStateFlow(com.yuzhiqiang.antigravity.domain.model.account.AccountWakeProgress())
+
+    fun prepareWakeup(accounts: List<AccountInfo>) {
+        accountWakeService?.prepareWakeup(accounts)
+    }
+
+    fun toggleWakeAccountSelection(accountId: String, isSelected: Boolean) {
+        accountWakeService?.toggleAccountSelection(accountId, isSelected)
+    }
+
+    fun setAllWakeSelected(selected: Boolean) {
+        accountWakeService?.setAllSelected(selected)
+    }
+
+    fun setAccountsWakeSelected(accountIds: Collection<String>, selected: Boolean) {
+        accountWakeService?.setAccountsSelected(accountIds, selected)
+    }
+
+    fun selectOnlyInactiveWake(
+        accounts: List<AccountInfo>,
+        inactiveAccountIds: Set<String>,
+        scopeAccountIds: Collection<String>? = null
+    ) {
+        accountWakeService?.selectOnlyInactive(accounts, inactiveAccountIds, scopeAccountIds)
+    }
+
+    fun startWakeup(
+        accounts: List<AccountInfo>,
+        targets: Set<com.yuzhiqiang.antigravity.domain.model.account.AccountWakeTarget>,
+        concurrency: Int,
+        prompt: String = "hi，你是什么模型",
+        geminiModel: String? = null,
+        claudeModel: String? = null,
+        onComplete: ((successCount: Int, failedCount: Int) -> Unit)? = null
+    ): Job? = accountWakeService?.startWakeup(
+        accounts = accounts,
+        targets = targets,
+        concurrency = concurrency,
+        prompt = prompt,
+        geminiModel = geminiModel,
+        claudeModel = claudeModel,
+        onComplete = onComplete
+    )
+
+    fun stopWakeup() {
+        accountWakeService?.stopWakeup()
+    }
 
     val accountPoolManager: AccountPoolService get() = accountPoolService
 

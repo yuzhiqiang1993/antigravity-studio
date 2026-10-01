@@ -94,6 +94,7 @@ internal fun AccountsTopBar(
     viewModel: AccountViewModel,
     s: Strings,
     onOpenClaudeScreeningDialog: () -> Unit = {},
+    onOpenWakeDialog: () -> Unit = {},
     tourManager: SpotlightTourManager = LocalSpotlightTourManager.current,
     poolRelayContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -376,6 +377,37 @@ internal fun AccountsTopBar(
                                     }
                                 }
                             }
+
+                            // 账号一键唤醒 (图标按钮，支持后台唤醒实时进度)
+                            val wakeProgress by viewModel.wakeProgress.collectAsState()
+                            val isWakeRunning = wakeProgress.isRunning
+                            val wakeTooltip = if (isWakeRunning) {
+                                s.accountsWakeStatusRunning(wakeProgress.finishedCount, wakeProgress.totalCount)
+                            } else {
+                                s.accountsWakeTooltip
+                            }
+                            StudioTooltip(text = wakeTooltip) {
+                                IconButton(
+                                    onClick = onOpenWakeDialog,
+                                    modifier = Modifier.size(StudioDesignTokens.Sizes.topIconButtonSize)
+                                ) {
+                                    if (isWakeRunning) {
+                                        CircularProgressIndicator(
+                                             modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize),
+                                             strokeWidth = 2.dp,
+                                             color = MaterialTheme.colorScheme.primary
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Bolt,
+                                            contentDescription = s.accountsWakeTitle,
+                                            modifier = Modifier.size(StudioDesignTokens.Sizes.topIconInnerSize),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+
                             // 刷新全量配额
                             StudioTooltip(text = s.accountsRefreshAllTooltip) {
                                 IconButton(

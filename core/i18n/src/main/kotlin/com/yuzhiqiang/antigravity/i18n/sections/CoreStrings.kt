@@ -97,6 +97,52 @@ interface CoreStrings {
     fun claudeScreeningCompleteSuccess(count: Int): String
     val claudeScreeningCompleteNone: String
     val claudeScreeningStopped: String
+    val accountsWakeTitle: String
+    val accountsWakeDesc: String
+    val accountsWakeTooltip: String
+    val accountsWakeMenuLabel: String
+    val accountsWakeTargetsLabel: String
+    val accountsWakeTargetGemini: String
+    val accountsWakeTargetClaude: String
+    val accountsWakeSelectAtLeastOneTarget: String
+    val accountsWakeConcurrencyLabel: String
+    fun accountsWakeConcurrencyHint(recommended: Int, min: Int, max: Int): String
+    val accountsWakeSelectAll: String
+    val accountsWakeDeselectAll: String
+    val accountsWakeSelectOnlyInactive: String
+    val accountsWakeStartBtn: String
+    val accountsWakeStopBtn: String
+    fun accountsWakeSelectedSummary(selectedCount: Int, concurrency: Int): String
+    fun accountsWakeSelectedGroupSummary(groupSelected: Int, groupTotal: Int): String
+    fun accountsWakeStatusRunning(current: Int, total: Int): String
+    val accountsWakeStatusSuccess: String
+    val accountsWakeStatusPartial: String
+    val accountsWakeStatusRateLimited: String
+    val accountsWakeStatusFailed: String
+    val accountsWakeStatusPending: String
+    val accountsWakePromptLabel: String
+    val accountsWakePromptReset: String
+    val accountsWakeDefaultPrompt: String
+    val accountsWakePromptPlaceholder: String
+    val accountsWakeViewDetails: String
+    val accountsWakeDetailsRequest: String
+    val accountsWakeDetailsModel: String
+    val accountsWakeDetailsResponse: String
+    val accountsWakeDetailsNoResponse: String
+    val accountsWakeDetailsPendingCall: String
+    val accountsWakeDetailsCalling: String
+    val accountsWakeFilterEmpty: String
+    val accountsWakeResetFilter: String
+    val accountsWakeStep1Title: String
+    val accountsWakeStep2Title: String
+    val accountsWakeNextStep: String
+    val accountsWakePrevStep: String
+    fun accountsWakeStep2AccountSummary(count: Int): String
+    val accountsWakeStep2ModelSectionTitle: String
+    val accountsWakeStep2ParamSectionTitle: String
+    val accountsWakeWindowInactive: String
+    fun accountsWakeSuccessNotice(count: Int): String
+    val accountsWakeStoppedNotice: String
     val accountsProxyConfigTitle: String
     val accountsProxyConfigDesc: String
     val accountsProxyInheritGlobal: String

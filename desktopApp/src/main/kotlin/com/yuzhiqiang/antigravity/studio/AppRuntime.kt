@@ -64,6 +64,7 @@ class AppRuntime(
     val hostAccountService: HostAccountService,
     val hostObservationService: HostObservationService,
     val claudeScreeningService: ClaudeScreening,
+    val accountWakeService: com.yuzhiqiang.antigravity.contracts.app.account.AccountWakeServiceContract? = null,
     val usageService: UsageService,
     val usageRuntime: UsageRuntime,
     val sessionService: SessionService,
@@ -174,6 +175,7 @@ class AppRuntime(
         accountDelegate = accountDelegate,
         sessionRepository = sessionService,
         claudeScreeningService = claudeScreeningService,
+        accountWakeService = accountWakeService,
         testProxy = testProxy,
         saveRelayConfig = ::saveRelayConfig
     )

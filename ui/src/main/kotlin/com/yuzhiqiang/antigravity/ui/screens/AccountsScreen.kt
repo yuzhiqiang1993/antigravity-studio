@@ -63,6 +63,7 @@ import com.yuzhiqiang.antigravity.ui.dialogs.AddAccountDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.QuotaRefreshConfigDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.AccountPoolRelayConfigDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.ClaudeScreeningDialog
+import com.yuzhiqiang.antigravity.ui.dialogs.AccountWakeDialog
 import com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.HostViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
@@ -170,6 +171,8 @@ fun AccountsScreen(
     var accountToSwitch by remember { mutableStateOf<AccountInfo?>(null) }
     var accountToConfigureProxy by remember { mutableStateOf<AccountInfo?>(null) }
     var accountToManageTags by remember { mutableStateOf<AccountInfo?>(null) }
+    var showWakeDialog by remember { mutableStateOf(false) }
+    var accountToWake by remember { mutableStateOf<AccountInfo?>(null) }
 
     // 自动换号运行态状态与候选排序
     val isRelayEnabled = config.accountPoolRelayConfig.enabled
@@ -399,6 +402,7 @@ fun AccountsScreen(
                 viewModel = accountViewModel,
                 s = s,
                 onOpenClaudeScreeningDialog = { showClaudeScreeningDialog = true },
+                onOpenWakeDialog = { accountToWake = null; showWakeDialog = true },
                 tourManager = tourManager,
                 poolRelayContent = if (shouldShowRelayDashboard) {
                     {
@@ -595,6 +599,10 @@ fun AccountsScreen(
                                         },
                                         onSelectTag = { tag ->
                                             accountViewModel.selectTag(tag)
+                                        },
+                                        onWake = {
+                                            accountToWake = acc
+                                            showWakeDialog = true
                                         }
                                     )
                                 }
@@ -671,6 +679,20 @@ fun AccountsScreen(
             accounts = accounts,
             isPrivacyMode = isPrivacyMode,
             onDismiss = { showClaudeScreeningDialog = false }
+        )
+    }
+
+    if (showWakeDialog) {
+        AccountWakeDialog(
+            accountViewModel = accountViewModel,
+            accounts = accounts,
+            quotas = quotas,
+            isPrivacyMode = isPrivacyMode,
+            initialSelectedAccountId = accountToWake?.id,
+            onDismiss = {
+                showWakeDialog = false
+                accountToWake = null
+            }
         )
     }
 

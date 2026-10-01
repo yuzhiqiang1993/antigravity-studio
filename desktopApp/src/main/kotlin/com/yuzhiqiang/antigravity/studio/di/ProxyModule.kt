@@ -17,6 +17,8 @@ import com.yuzhiqiang.antigravity.proxy.doctor.DefaultDoctorProxyPort
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.proxy.screening.DefaultClaudeScreeningPort
 import com.yuzhiqiang.antigravity.proxy.server.LocalProxyServer
+import com.yuzhiqiang.antigravity.contracts.port.AccountWakePort
+import com.yuzhiqiang.antigravity.proxy.wake.DefaultAccountWakePort
 import com.yuzhiqiang.antigravity.services.proxy.I18nProxyMessageFormatter
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import org.koin.dsl.module
@@ -24,6 +26,12 @@ import org.koin.dsl.module
 val proxyModule = module {
     single<ClaudeScreeningPort> {
         DefaultClaudeScreeningPort(
+            clientProvider = AccountHttpClientRegistry::getApiClient
+        )
+    }
+
+    single<AccountWakePort> {
+        DefaultAccountWakePort(
             clientProvider = AccountHttpClientRegistry::getApiClient
         )
     }

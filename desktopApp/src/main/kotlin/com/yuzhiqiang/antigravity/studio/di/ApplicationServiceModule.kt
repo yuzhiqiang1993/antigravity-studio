@@ -189,6 +189,21 @@ val applicationServiceModule = module {
         }
     }
 
+    single<com.yuzhiqiang.antigravity.contracts.app.account.AccountWakeServiceContract> {
+        com.yuzhiqiang.antigravity.services.account.AccountWakeService(
+            googleAuthService = get(),
+            wakePort = get(),
+            quotaService = get<QuotaPoller>(),
+            dispatcher = get<AppDispatchers>().io
+        ).also { service ->
+            AppLifecycle.register(
+                AppCloseable.of("AccountWakeService", priority = 83) {
+                    service.closeAndJoin()
+                }
+            )
+        }
+    }
+
     single<HostObservationService> {
         val accounts = get<HostAccountService>()
         val poller = get<QuotaPoller>()

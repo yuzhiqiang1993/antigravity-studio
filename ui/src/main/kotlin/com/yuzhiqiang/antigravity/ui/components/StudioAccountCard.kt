@@ -114,6 +114,7 @@ fun StudioAccountCard(
     val onResetToHost = actions.onResetToHost
     val onConfigureProxy = actions.onConfigureProxy
     val onNavigateToSession = actions.onNavigateToSession
+    val onWake = actions.onWake
     val effectiveAppCliActive = isAppCliActive || isAppActive
     val isDualActive = isIdeActive && effectiveAppCliActive
     val isAnyActive = isIdeActive || effectiveAppCliActive
@@ -631,6 +632,24 @@ fun StudioAccountCard(
                                 }
                             )
 
+                            // 唤醒额度 (微型探测激活 5 小时滚动窗口)
+                            if (onWake != null) {
+                                StudioDropdownMenuItem(
+                                    text = s.accountsWakeMenuLabel,
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Bolt,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(StudioDesignTokens.Sizes.cardActionIconSize)
+                                        )
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onWake()
+                                    }
+                                )
+                            }
+
                             // 配置专属代理
                             if (onConfigureProxy != null) {
                                 StudioDropdownMenuItem(
@@ -732,6 +751,7 @@ fun StudioAccountCard(
     onCopyEmail: (() -> Unit)? = null,
     onResetToHost: (() -> Unit)? = null,
     onConfigureProxy: (() -> Unit)? = null,
+    onWake: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     StudioAccountCard(
@@ -761,7 +781,8 @@ fun StudioAccountCard(
             onCopyEmail = onCopyEmail,
             onResetToHost = onResetToHost,
             onConfigureProxy = onConfigureProxy,
-            onNavigateToSession = onNavigateToSession
+            onNavigateToSession = onNavigateToSession,
+            onWake = onWake
         ),
         modifier = modifier
     )
