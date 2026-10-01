@@ -27,6 +27,7 @@ internal class SessionActivityTracker(
     private class Watch(val token: Long, val since: Long) {
         var handle: AutoCloseable? = null
         var status: SessionTurnStatus? = null
+        var hasWorkingEvidence = false
     }
     private val lock = Any()
     private val requests = linkedMapOf<String, Request>()
@@ -124,8 +125,11 @@ internal class SessionActivityTracker(
         if (request.generation != generation) return
         val sid = request.sessionId ?: return
         if (request.auxiliary) return
-        val observed = watches[sid]?.status
+        val watch = watches[sid]
+        val observed = watch?.status
         if (observed == SessionTurnStatus.COMPLETED || observed == SessionTurnStatus.ERROR_OR_ABORT) return
+        // 没有后续工作证据的完整响应只释放请求，不留下一个未知任务。
+        if (!request.hasTool && !request.observationLost && watch?.hasWorkingEvidence != true) return
         val status = if (observed != SessionTurnStatus.UNKNOWN && probe().isAvailable &&
             (observed == SessionTurnStatus.WORKING || (!request.observationLost && request.hasTool))) {
             SessionTurnStatus.WORKING
@@ -138,6 +142,7 @@ internal class SessionActivityTracker(
             val watch = watches[sessionId] ?: return@synchronized
             if (watch.token != token) return@synchronized
             watch.status = status
+            if (status == SessionTurnStatus.WORKING) watch.hasWorkingEvidence = true
             when (status) {
                 SessionTurnStatus.COMPLETED, SessionTurnStatus.ERROR_OR_ABORT ->
                     holds.entries.removeIf { it.value.request.sessionId == sessionId }

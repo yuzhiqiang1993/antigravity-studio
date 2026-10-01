@@ -150,8 +150,32 @@ class SessionActivityTrackerTest {
     }
 
     @Test
-    fun missingOrLostObservationIsUnknownAndCanRecover() {
+    fun completeUntooledResponseDoesNotLeaveUncertainSessionOrWatch() {
         start("r")
+        end("r", tool = false)
+        assertTrue(tracker.activeAccounts.value.isEmpty())
+        assertTrue(tracker.uncertainSessions.value.isEmpty())
+        assertEquals(probe.openCount, probe.closeCount)
+    }
+
+    @Test
+    fun initialUnknownDoesNotTurnCompleteUntooledResponseIntoUncertainTask() {
+        start("r")
+        probe.emit("s", SessionTurnStatus.UNKNOWN)
+        end("r", tool = false)
+        assertTrue(tracker.uncertainSessions.value.isEmpty())
+        assertEquals(probe.openCount, probe.closeCount)
+        val unavailable = SessionActivityTracker(probe = { SessionActivityProbe.NO_OP })
+        unavailable.start("r", "a", "s", null, null, false, 100)
+        unavailable.finish("r", false, true, false)
+        assertTrue(unavailable.uncertainSessions.value.isEmpty())
+    }
+
+    @Test
+    fun lostWorkingObservationIsUnknownAndCanRecover() {
+        start("r")
+        probe.emit("s", SessionTurnStatus.WORKING)
+        probe.emit("s", SessionTurnStatus.UNKNOWN)
         end("r", tool = false)
         assertTrue(tracker.activeAccounts.value.isEmpty())
         assertEquals(setOf("a"), tracker.uncertainSessions.value["s"])
@@ -181,7 +205,7 @@ class SessionActivityTrackerTest {
         bounded.finish("working", true, true, false)
         for (i in 1..3) {
             bounded.start("r$i", "a", "s$i", null, null, false, 100)
-            bounded.finish("r$i", false, true, false)
+            bounded.finish("r$i", true, true, true)
         }
         assertEquals(setOf("s2", "s3"), bounded.uncertainSessions.value.keys)
         assertEquals(setOf("working"), bounded.activeSessions.value)
