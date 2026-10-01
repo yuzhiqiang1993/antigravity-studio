@@ -12,13 +12,13 @@ class DefaultHostService(
     private val operations: HostOperations,
     override val isProxyRunning: StateFlow<Boolean>,
     override val actualProxyPort: StateFlow<Int>,
-    private val start: suspend (Int) -> Unit,
+    private val start: suspend (Int) -> Result<Int>,
     private val stop: suspend () -> Unit
 ) : HostService {
     override val config = store.configState
     override val versionUpdates = operations.versionUpdates
 
-    override suspend fun startProxy() = withContext(Dispatchers.IO) { start(config.value.proxyPort) }
+    override suspend fun startProxy(): Result<Int> = withContext(Dispatchers.IO) { start(config.value.proxyPort) }
     override suspend fun stopProxy() = withContext(Dispatchers.IO) { stop() }
     override suspend fun inspectHost(hostKey: String, port: Int) = withContext(Dispatchers.IO) {
         operations.inspect(hostKey, port, isProxyRunning.value, config.value.customHostPaths)

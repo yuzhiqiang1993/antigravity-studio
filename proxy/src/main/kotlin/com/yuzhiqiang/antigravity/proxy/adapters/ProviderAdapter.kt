@@ -95,7 +95,7 @@ interface ProviderAdapter {
             builder.timeout {
                 connectTimeoutMillis = connectTimeoutMs.takeIf { it > 0L }
                 requestTimeoutMillis = if (streaming) {
-                    null
+                    io.ktor.client.plugins.HttpTimeoutConfig.INFINITE_TIMEOUT_MS
                 } else {
                     requestTimeoutMs.takeIf { it > 0L }
                 }

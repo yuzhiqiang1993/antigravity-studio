@@ -190,4 +190,35 @@ class TokenRenewalManagerTest {
         f.service.start()
         assertEquals(1, f.intervals.size)
     }
+
+    @Test
+    fun refreshFailsWhenAccountStoreUpdateTokensFails() = runBlocking {
+        val failingStore = object : FakeAccountPersistence() {
+            override suspend fun updateTokens(email: String, tokens: OAuthTokens, name: String?, avatarUrl: String?): Result<Unit> {
+                return Result.failure(IllegalStateException("Disk write failed"))
+            }
+        }
+        val account = AccountInfo("acc_1", AccountProfile("acc_1@example.com"), OAuthTokens("old", "refresh", 1000L))
+        failingStore.upsertAccount(account).getOrThrow()
+
+        val service = TokenRenewalManager(
+            accountStore = failingStore,
+            refreshTokens = { Result.success(OAuthTokens("new", it, 9999999999L)) },
+            readExternalAccount = { null },
+            dispatcher = Dispatchers.Unconfined,
+            waitForNext = { }
+        )
+        try {
+            val result = service.refreshAccount(account.email)
+            assertTrue(result.isFailure)
+            assertEquals("Disk write failed", result.exceptionOrNull()?.message)
+            assertEquals("Disk write failed", failingStore.currentAccounts().single().lastErrorMessage)
+
+            val batchResult = service.refreshAllNow()
+            assertTrue(batchResult.isSuccess)
+            assertEquals(0, batchResult.getOrThrow())
+        } finally {
+            service.closeAndJoin()
+        }
+    }
 }

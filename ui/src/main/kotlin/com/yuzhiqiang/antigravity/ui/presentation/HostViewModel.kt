@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.domain.model.ProxySummaryMetrics
 import com.yuzhiqiang.antigravity.contracts.app.host.HostService
 import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityRepository
 import com.yuzhiqiang.antigravity.domain.model.host.HostDetailedStatus
+import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -26,7 +27,15 @@ class HostViewModel(
     val isProxyRunning: StateFlow<Boolean> = service.isProxyRunning
     val actualProxyPort: StateFlow<Int> = service.actualProxyPort
 
-    fun startProxy() = viewModelScope.launch(Dispatchers.IO) { service.startProxy() }
+    fun startProxy() = viewModelScope.launch(Dispatchers.IO) {
+        val result = service.startProxy()
+        result.onFailure { error ->
+            UiEventBus.showNotice(
+                error.message ?: s.commonError,
+                NoticeKind.ERROR
+            )
+        }
+    }
     fun stopProxy() = viewModelScope.launch(Dispatchers.IO) { service.stopProxy() }
 
     val proxySummaryMetrics: StateFlow<ProxySummaryMetrics> = activityRepository.proxySummaryMetrics

@@ -84,7 +84,7 @@ val applicationServiceModule = module {
             get(),
             proxy.isRunning,
             proxy.actualPort,
-            start = { proxy.start(it); Unit },
+            start = { proxy.start(it) },
             stop = { proxy.stop() }
         )
     }
@@ -241,11 +241,9 @@ val applicationServiceModule = module {
             coroutineScope = pollerScope,
             customRootDir = configStore.configFile.parentFile,
             onAccountSnapshotUpdated = { snapshot ->
-                val acc = accountStore.currentAccounts().firstOrNull { it.id == snapshot.accountId }
-                if (acc != null && acc.profile.tier != snapshot.tier && snapshot.tier != AccountTier.FREE) {
-                    val updated = acc.copy(profile = acc.profile.copy(tier = snapshot.tier))
+                if (snapshot.tier != AccountTier.FREE) {
                     pollerScope.launch(Dispatchers.IO) {
-                        accountStore.upsertAccount(updated)
+                        accountStore.updateAccountTier(snapshot.accountId, snapshot.tier)
                     }
                 }
             }

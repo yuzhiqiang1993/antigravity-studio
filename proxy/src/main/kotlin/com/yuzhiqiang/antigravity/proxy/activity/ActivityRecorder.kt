@@ -50,6 +50,10 @@ object ActivityRecorder : LiveActivityBuffer {
     private val _logs = MutableStateFlow<List<ActivityLog>>(emptyList())
     override val logs: StateFlow<List<ActivityLog>> = _logs.asStateFlow()
 
+    // ── 在途请求解耦存储（无论是否被 50 条展示缓冲淘汰，全量保留在途记录） ──
+    private val inFlightLogs = ConcurrentHashMap<String, ActivityLog>()
+    private val pendingPerformanceLogs = ConcurrentHashMap<String, ActivityLog>()
+
     // ── 活跃服务账号追踪（per-request 级别，精确追踪请求生命周期） ──
     // logId -> (accountId?, sessionId?, parentSessionId?), 仅在请求 in-flight 期间存在条目
     private data class ActiveRequest(
@@ -267,6 +271,7 @@ object ActivityRecorder : LiveActivityBuffer {
             requestHeaders = requestHeaders,
             requestBody = sanitizePayload(requestBody)
         )
+        inFlightLogs[id] = newLog
         _logs.update { current ->
             val next = ArrayList<ActivityLog>(minOf(current.size + 1, MAX_LOGS))
             next.add(newLog)
@@ -309,6 +314,7 @@ object ActivityRecorder : LiveActivityBuffer {
      * 流式产生首字时，原位更新首字耗时
      */
     fun updateFirstToken(id: String, firstTokenMs: Long) {
+        inFlightLogs.computeIfPresent(id) { _, log -> log.copy(firstTokenMs = firstTokenMs) }
         updateLogById(id) { it.copy(firstTokenMs = firstTokenMs) }
     }
 
@@ -316,6 +322,9 @@ object ActivityRecorder : LiveActivityBuffer {
      * 流式传输中途检测到工具调用时，原位更新工具名称
      */
     fun updateToolCallName(id: String, toolCallName: String) {
+        inFlightLogs.computeIfPresent(id) { _, current ->
+            if (current.toolCallName == null) current.copy(toolCallName = toolCallName) else current
+        }
         updateLogById(id) { current ->
             if (current.toolCallName == null) current.copy(toolCallName = toolCallName) else current
         }
@@ -325,6 +334,7 @@ object ActivityRecorder : LiveActivityBuffer {
      * 触发重试时，原位更新该条请求的已重试次数
      */
     fun updateRetryCount(id: String, retryCount: Int) {
+        inFlightLogs.computeIfPresent(id) { _, log -> log.copy(retryCount = retryCount) }
         updateLogById(id) { it.copy(retryCount = retryCount) }
     }
 
@@ -338,6 +348,14 @@ object ActivityRecorder : LiveActivityBuffer {
         isRelayed: Boolean,
         routingStrategy: com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy? = null
     ) {
+        inFlightLogs.computeIfPresent(id) { _, current ->
+            current.copy(
+                routedAccountId = accountId,
+                routedAccountEmail = accountEmail,
+                isRelayed = isRelayed,
+                routingStrategy = routingStrategy ?: current.routingStrategy
+            )
+        }
         updateLogById(id) {
             it.copy(
                 routedAccountId = accountId,
@@ -353,7 +371,7 @@ object ActivityRecorder : LiveActivityBuffer {
         synchronized(trackingLock) {
             val oldReq = requestServingMap[id]
             val oldAccountId = oldReq?.accountId
-            val sessionId = oldReq?.sessionId ?: _logs.value.firstOrNull { it.id == id }?.sessionId?.takeIf { it.isNotBlank() }
+            val sessionId = oldReq?.sessionId ?: inFlightLogs[id]?.sessionId?.takeIf { it.isNotBlank() } ?: _logs.value.firstOrNull { it.id == id }?.sessionId?.takeIf { it.isNotBlank() }
             val parentSessionId = oldReq?.parentSessionId ?: (if (sessionId != null) parentSessionQuery.resolveParentSessionId(sessionId) else null)
 
             if (!accountId.isNullOrBlank()) {
@@ -412,14 +430,81 @@ object ActivityRecorder : LiveActivityBuffer {
      * 若日志已完成流式并落库，同步更新 SQLite 数据库。
      */
     fun updateClientSource(id: String, clientSource: String) {
+        val inFlight = inFlightLogs.computeIfPresent(id) { _, log ->
+            log.copy(clientSource = clientSource)
+        }
+        val pendingPerf = pendingPerformanceLogs.computeIfPresent(id) { _, log ->
+            log.copy(clientSource = clientSource)
+        }
         val updated = updateLogById(id) { log ->
             log.copy(clientSource = clientSource)
         }
-        updated?.let {
+        val effective = updated ?: pendingPerf ?: inFlight
+        effective?.let {
             if (!it.isPending) {
                 persist(it)
             }
         }
+    }
+
+    private fun buildFinishedLog(log: ActivityLog, params: ActivityFinishParams): ActivityLog {
+        val resolvedFirstTokenMs = params.firstTokenMs ?: log.firstTokenMs
+        val resolvedLastTokenMs = params.lastTokenMs ?: log.lastTokenMs
+        val resolvedOutputTokens = params.usage?.outputTokens ?: log.outputTokens
+        val resolvedPerfOutputTokens = params.performanceOutputTokens ?: log.performanceOutputTokens
+        val resolvedFirstChunkPerfTokens = params.firstChunkPerformanceTokens ?: log.firstChunkPerformanceTokens
+
+        val effectiveOutputTokens = resolvedPerfOutputTokens
+        val effectiveFirstChunkTokens = resolvedFirstChunkPerfTokens
+
+        val speedMetrics = calculateSpeedMetrics(
+            outputTokens = effectiveOutputTokens,
+            firstChunkTokens = effectiveFirstChunkTokens,
+            firstTokenMs = resolvedFirstTokenMs,
+            lastTokenMs = resolvedLastTokenMs,
+            durationMs = params.durationMs,
+            isStreaming = params.isStreaming,
+            meaningfulChunkCount = params.meaningfulChunkCount
+        )
+        val finalUnmeasurableReason = params.speedUnmeasurableReason ?: speedMetrics.unmeasurableReason
+        return log.copy(
+            statusCode = params.statusCode,
+            durationMs = params.durationMs,
+            modelIdentity = (params.modelIdentity ?: log.modelIdentity)
+                ?.withResponseModelId(params.responseModelId, modelRegistryProvider()),
+            providerName = params.providerName ?: log.providerName,
+            errorMessage = params.errorMessage,
+            errorSource = params.errorSource,
+            inputTokens = params.usage?.inputTokens ?: log.inputTokens,
+            outputTokens = resolvedOutputTokens,
+            cacheReadTokens = params.usage?.cacheReadTokens ?: log.cacheReadTokens,
+            cacheWriteTokens = params.usage?.cacheWriteTokens ?: log.cacheWriteTokens,
+            reasoningTokens = params.usage?.reasoningTokens ?: log.reasoningTokens,
+            unattributedTokens = params.usage?.unattributedTokens ?: log.unattributedTokens,
+            totalTokens = params.usage?.totalTokens ?: log.totalTokens,
+            firstTokenMs = resolvedFirstTokenMs,
+            lastTokenMs = resolvedLastTokenMs,
+            generationDurationMs = speedMetrics.generationDurationMs.takeIf { finalUnmeasurableReason == null },
+            tokensPerSecond = speedMetrics.tokensPerSecond.takeIf { finalUnmeasurableReason == null },
+            timePerOutputTokenMs = speedMetrics.timePerOutputTokenMs.takeIf { finalUnmeasurableReason == null },
+            performanceOutputTokens = resolvedPerfOutputTokens,
+            firstChunkPerformanceTokens = resolvedFirstChunkPerfTokens,
+            speedMetricsVersion = speedMetrics.speedMetricsVersion,
+            speedUnmeasurableReason = finalUnmeasurableReason,
+            maxChunkGapMs = params.maxChunkGapMs ?: log.maxChunkGapMs,
+            stallCount = (params.stallCount ?: log.stallCount).coerceAtLeast(0),
+            stallDurationMs = (params.stallDurationMs ?: log.stallDurationMs)?.coerceAtLeast(0L),
+            retryCount = if (params.retryCount > 0) params.retryCount else log.retryCount,
+            sessionId = params.sessionId ?: log.sessionId,
+            hostAccountEmail = params.hostAccountEmail ?: log.hostAccountEmail,
+            routedAccountId = params.routedAccountId ?: log.routedAccountId,
+            routedAccountEmail = params.routedAccountEmail ?: log.routedAccountEmail,
+            isRelayed = params.isRelayed || log.isRelayed,
+            toolCallName = params.toolCallName ?: log.toolCallName,
+            responseHeaders = params.responseHeaders ?: log.responseHeaders,
+            responseBody = sanitizePayload(params.responseBody) ?: log.responseBody,
+            isPending = false
+        )
     }
 
     /**
@@ -427,66 +512,9 @@ object ActivityRecorder : LiveActivityBuffer {
      */
     fun finishActivity(params: ActivityFinishParams) {
         val id = params.id
-        val finishedLog = updateLogById(id) { log ->
-            val resolvedFirstTokenMs = params.firstTokenMs ?: log.firstTokenMs
-            val resolvedLastTokenMs = params.lastTokenMs ?: log.lastTokenMs
-            val resolvedOutputTokens = params.usage?.outputTokens ?: log.outputTokens
-            val resolvedPerfOutputTokens = params.performanceOutputTokens ?: log.performanceOutputTokens
-            val resolvedFirstChunkPerfTokens = params.firstChunkPerformanceTokens ?: log.firstChunkPerformanceTokens
-
-            // 首批和总计必须采用同一种标准分词计数，不能混用供应商原生用量。
-            val effectiveOutputTokens = resolvedPerfOutputTokens
-            val effectiveFirstChunkTokens = resolvedFirstChunkPerfTokens
-
-            val speedMetrics = calculateSpeedMetrics(
-                outputTokens = effectiveOutputTokens,
-                firstChunkTokens = effectiveFirstChunkTokens,
-                firstTokenMs = resolvedFirstTokenMs,
-                lastTokenMs = resolvedLastTokenMs,
-                durationMs = params.durationMs,
-                isStreaming = params.isStreaming,
-                meaningfulChunkCount = params.meaningfulChunkCount
-            )
-            val finalUnmeasurableReason = params.speedUnmeasurableReason ?: speedMetrics.unmeasurableReason
-            log.copy(
-                statusCode = params.statusCode,
-                durationMs = params.durationMs,
-                modelIdentity = (params.modelIdentity ?: log.modelIdentity)
-                    ?.withResponseModelId(params.responseModelId, modelRegistryProvider()),
-                providerName = params.providerName ?: log.providerName,
-                errorMessage = params.errorMessage,
-                errorSource = params.errorSource,
-                inputTokens = params.usage?.inputTokens ?: log.inputTokens,
-                outputTokens = resolvedOutputTokens,
-                cacheReadTokens = params.usage?.cacheReadTokens ?: log.cacheReadTokens,
-                cacheWriteTokens = params.usage?.cacheWriteTokens ?: log.cacheWriteTokens,
-                reasoningTokens = params.usage?.reasoningTokens ?: log.reasoningTokens,
-                unattributedTokens = params.usage?.unattributedTokens ?: log.unattributedTokens,
-                totalTokens = params.usage?.totalTokens ?: log.totalTokens,
-                firstTokenMs = resolvedFirstTokenMs,
-                lastTokenMs = resolvedLastTokenMs,
-                generationDurationMs = speedMetrics.generationDurationMs.takeIf { finalUnmeasurableReason == null },
-                tokensPerSecond = speedMetrics.tokensPerSecond.takeIf { finalUnmeasurableReason == null },
-                timePerOutputTokenMs = speedMetrics.timePerOutputTokenMs.takeIf { finalUnmeasurableReason == null },
-                performanceOutputTokens = resolvedPerfOutputTokens,
-                firstChunkPerformanceTokens = resolvedFirstChunkPerfTokens,
-                speedMetricsVersion = speedMetrics.speedMetricsVersion,
-                speedUnmeasurableReason = finalUnmeasurableReason,
-                maxChunkGapMs = params.maxChunkGapMs ?: log.maxChunkGapMs,
-                stallCount = (params.stallCount ?: log.stallCount).coerceAtLeast(0),
-                stallDurationMs = (params.stallDurationMs ?: log.stallDurationMs)?.coerceAtLeast(0L),
-                retryCount = if (params.retryCount > 0) params.retryCount else log.retryCount,
-                sessionId = params.sessionId ?: log.sessionId,
-                hostAccountEmail = params.hostAccountEmail ?: log.hostAccountEmail,
-                routedAccountId = params.routedAccountId ?: log.routedAccountId,
-                routedAccountEmail = params.routedAccountEmail ?: log.routedAccountEmail,
-                isRelayed = params.isRelayed || log.isRelayed,
-                toolCallName = params.toolCallName ?: log.toolCallName,
-                responseHeaders = params.responseHeaders ?: log.responseHeaders,
-                responseBody = sanitizePayload(params.responseBody) ?: log.responseBody,
-                isPending = false
-            )
-        }
+        val inFlight = inFlightLogs.remove(id)
+        val inLogsFinished = updateLogById(id) { buildFinishedLog(it, params) }
+        val finishedLog = inLogsFinished ?: inFlight?.let { buildFinishedLog(it, params) }
         // 请求结束，移除物理在途追踪，并启动会话保活缓冲（Grace Period Hysteresis）
         val finishNow = System.currentTimeMillis()
         var trackedAccountId: String? = null
@@ -588,6 +616,9 @@ object ActivityRecorder : LiveActivityBuffer {
                 _accountLastActiveTime.update { it + (finishedAccountId to finishNow) }
             }
         }
+        if (params.speedUnmeasurableReason == SpeedUnmeasurableReason.STATISTICS_PENDING && finishedLog != null) {
+            pendingPerformanceLogs[id] = finishedLog
+        }
         if (params.persistToDatabase) {
             finishedLog?.let(::persist)
         }
@@ -685,22 +716,38 @@ object ActivityRecorder : LiveActivityBuffer {
         }
     }
 
+    private fun applyPerformance(
+        log: ActivityLog,
+        total: Long?,
+        first: Long?,
+        reason: String?,
+        meaningfulChunkCount: Int? = null
+    ): ActivityLog {
+        val speed = calculateSpeedMetrics(
+            total, log.durationMs, log.firstTokenMs, log.lastTokenMs,
+            firstChunkTokens = first,
+            meaningfulChunkCount = meaningfulChunkCount
+        )
+        return log.copy(
+            performanceOutputTokens = total,
+            firstChunkPerformanceTokens = first,
+            tokensPerSecond = speed.tokensPerSecond.takeIf { reason == null },
+            timePerOutputTokenMs = speed.timePerOutputTokenMs.takeIf { reason == null },
+            generationDurationMs = speed.generationDurationMs.takeIf { reason == null },
+            speedMetricsVersion = speed.speedMetricsVersion,
+            speedUnmeasurableReason = reason ?: speed.unmeasurableReason
+        )
+    }
+
     private fun updatePerformance(id: String, total: Long?, first: Long?, reason: String?, meaningfulChunkCount: Int? = null) {
         val updated = updateLogById(id) { log ->
-            val speed = calculateSpeedMetrics(total, log.durationMs, log.firstTokenMs, log.lastTokenMs,
-                firstChunkTokens = first,
-                meaningfulChunkCount = meaningfulChunkCount)
-            log.copy(
-                performanceOutputTokens = total,
-                firstChunkPerformanceTokens = first,
-                tokensPerSecond = speed.tokensPerSecond.takeIf { reason == null },
-                timePerOutputTokenMs = speed.timePerOutputTokenMs.takeIf { reason == null },
-                generationDurationMs = speed.generationDurationMs.takeIf { reason == null },
-                speedMetricsVersion = speed.speedMetricsVersion,
-                speedUnmeasurableReason = reason ?: speed.unmeasurableReason
-            )
+            applyPerformance(log, total, first, reason, meaningfulChunkCount)
         }
-        updated?.let(::persist)
+        val pending = pendingPerformanceLogs.remove(id)
+        val finalLog = updated ?: pending?.let { log ->
+            applyPerformance(log, total, first, reason, meaningfulChunkCount)
+        }
+        finalLog?.let(::persist)
     }
 
     fun record(
@@ -846,6 +893,8 @@ object ActivityRecorder : LiveActivityBuffer {
 
     override fun clear() {
         _logs.value = emptyList()
+        inFlightLogs.clear()
+        pendingPerformanceLogs.clear()
         synchronized(trackingLock) {
             sessionWatchHandles.values.forEach { runCatching { it.close() } }
             sessionWatchHandles.clear()

@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
 import com.yuzhiqiang.antigravity.host.session.cache.SafeLruDetailCache
 import com.yuzhiqiang.antigravity.host.session.source.SessionDataSource
+import com.yuzhiqiang.antigravity.host.session.source.isValidSessionId
 import com.yuzhiqiang.antigravity.domain.model.session.*
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -219,6 +220,7 @@ class SessionRepositoryImpl(
     }
 
     override suspend fun renameSession(sessionId: String, newTitle: String): Result<Unit> = withSessionLock {
+        if (!isValidSessionId(sessionId)) return@withSessionLock Result.failure(IllegalArgumentException("非法会话 ID: $sessionId"))
         try {
             val summary = _sessionsFlow.value.find { it.id == sessionId }
                 ?: return@withSessionLock Result.failure(NoSuchElementException("未找到会话 $sessionId"))
@@ -243,6 +245,7 @@ class SessionRepositoryImpl(
     }
 
     override suspend fun moveSessionWorkspace(sessionId: String, newWorkspacePath: String): Result<Unit> = withSessionLock {
+        if (!isValidSessionId(sessionId)) return@withSessionLock Result.failure(IllegalArgumentException("非法会话 ID: $sessionId"))
         try {
             val summary = _sessionsFlow.value.find { it.id == sessionId }
                 ?: return@withSessionLock Result.failure(NoSuchElementException("未找到会话 $sessionId"))
@@ -318,6 +321,7 @@ class SessionRepositoryImpl(
     }
 
     override suspend fun togglePin(sessionId: String): Result<Unit> = withSessionLock {
+        if (!isValidSessionId(sessionId)) return@withSessionLock Result.failure(IllegalArgumentException("非法会话 ID: $sessionId"))
         try {
             val summary = _sessionsFlow.value.find { it.id == sessionId }
                 ?: return@withSessionLock Result.failure(NoSuchElementException("未找到会话 $sessionId"))
@@ -345,8 +349,9 @@ class SessionRepositoryImpl(
     }
 
     override suspend fun deleteSessions(sessionIds: List<String>): Result<List<String>> = withSessionLock {
+        val validIds = sessionIds.filter { isValidSessionId(it) }
         val deleted = mutableListOf<String>()
-        for (id in sessionIds) {
+        for (id in validIds) {
             val summary = _sessionsFlow.value.find { it.id == id }
             val preferredSource = if (summary != null) getDataSourceFor(summary.sourceType) else null
             val sourcesToTry = if (preferredSource != null) {

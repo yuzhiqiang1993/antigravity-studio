@@ -52,7 +52,7 @@ class HostServiceBoundaryTest {
         val running = MutableStateFlow(false)
         val port = MutableStateFlow(8321)
         val service = DefaultHostService(store, operations, running, port,
-            start = { operations.calls += "start:$it" }, stop = { operations.calls += "stop" })
+            start = { operations.calls += "start:$it"; Result.success(it) }, stop = { operations.calls += "stop" })
     }
 
     private fun withFixture(test: suspend (Fixture) -> Unit) = runBlocking {
@@ -217,5 +217,21 @@ class HostServiceBoundaryTest {
         assertTrue(f.service.pathExists("/test"))
         assertFalse(f.service.isCockpitPluginInstalled())
         assertEquals(listOf("discover:app", "exists:/test", "plugin"), f.operations.calls)
+    }
+
+    @Test
+    fun startProxyPropagatesFailureResult() = runBlocking {
+        val store = FakeConfigRepository()
+        val operations = Operations()
+        val running = MutableStateFlow(false)
+        val port = MutableStateFlow(8321)
+        val failingService = DefaultHostService(
+            store, operations, running, port,
+            start = { Result.failure(IllegalStateException("Port 8321 in use")) },
+            stop = {}
+        )
+        val result = failingService.startProxy()
+        assertTrue(result.isFailure)
+        assertEquals("Port 8321 in use", result.exceptionOrNull()?.message)
     }
 }

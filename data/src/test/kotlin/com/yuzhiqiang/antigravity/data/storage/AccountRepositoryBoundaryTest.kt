@@ -73,4 +73,31 @@ class AccountRepositoryBoundaryTest {
         assertEquals(original, repo.currentAccounts().single())
         assertEquals(original, repo.activeAccountState.value)
     }
+
+    @Test
+    fun updateAccountTierPreservesConcurrentTokensAndNotes() = withStore { root, store, repo ->
+        store.upsertAccount(account()).getOrThrow()
+        repo.updateAccountNote("test", "special-note").getOrThrow()
+        store.updateTokens("test@example.com", OAuthTokens("refreshed-tok", "ref-tok", 88888L)).getOrThrow()
+
+        val updateResult = store.updateAccountTier("test", AccountTier.PRO)
+        assertTrue(updateResult.isSuccess)
+
+        val updated = repo.currentAccounts().single()
+        assertEquals(AccountTier.PRO, updated.profile.tier)
+        assertEquals("special-note", updated.customNote)
+        assertEquals("refreshed-tok", updated.tokens.accessToken)
+        assertEquals("ref-tok", updated.tokens.refreshToken)
+
+        // 验证重新从磁盘加载依然一致
+        val reloaded = AccountStore(root).currentAccounts().single()
+        assertEquals(AccountTier.PRO, reloaded.profile.tier)
+        assertEquals("special-note", reloaded.customNote)
+        assertEquals("refreshed-tok", reloaded.tokens.accessToken)
+
+        // 验证通过 email 更新订阅等级也能成功
+        val updateByEmailResult = store.updateAccountTier("test@example.com", AccountTier.ULTRA)
+        assertTrue(updateByEmailResult.isSuccess)
+        assertEquals(AccountTier.ULTRA, repo.currentAccounts().single().profile.tier)
+    }
 }

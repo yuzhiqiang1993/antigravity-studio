@@ -20,10 +20,10 @@ class FakeHostService : HostService {
     var savePath: suspend (String, String?) -> Unit = { _, _ -> }
     var command: suspend (Int) -> Result<String> = { Result.success("launch-test") }
     var markCopied: suspend (Int) -> Boolean = { true }
-    var start: suspend () -> Unit = {}
+    var start: suspend () -> Result<Int> = { Result.success(actualProxyPort.value) }
     var stop: suspend () -> Unit = {}
 
-    override suspend fun startProxy() = start()
+    override suspend fun startProxy(): Result<Int> = start()
     override suspend fun stopProxy() = stop()
     override suspend fun inspectHost(hostKey: String, port: Int) = inspect(hostKey, port)
     override suspend fun inspectAll(port: Int) = inspectAllHosts(port)

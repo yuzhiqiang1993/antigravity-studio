@@ -70,7 +70,7 @@ class DefaultAccountSwitchCredentialOperations(
                 if (applyToAppCli) {
                     sharedCredentialsSnapshot = officialCredentialsStore.captureSnapshot().getOrThrow()
                     jetskiTokenSnapshot = captureFileSnapshot(resolveJetskiStandaloneTokenFile())
-                    systemCredentialSnapshot = systemCredentialStore.capture().getOrNull()
+                    systemCredentialSnapshot = systemCredentialStore.capture().getOrThrow()
                 }
                 InternalOriginalState(
                     ideSnapshot = ideSnapshot,

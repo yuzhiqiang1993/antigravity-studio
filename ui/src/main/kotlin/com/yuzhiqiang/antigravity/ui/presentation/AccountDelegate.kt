@@ -234,8 +234,11 @@ class AccountDelegate(
 
     fun removeAccount(idOrEmail: String) {
         scope.launch(Dispatchers.IO) {
-            accountStore.removeAccount(idOrEmail)
-            showNotice(s.noticeAccountRemoved, NoticeKind.INFO)
+            val result = accountStore.removeAccount(idOrEmail)
+            result.fold(
+                onSuccess = { showNotice(s.noticeAccountRemoved, NoticeKind.INFO) },
+                onFailure = { showNotice(it.message ?: s.commonUnknown, NoticeKind.ERROR) }
+            )
         }
     }
 
@@ -251,8 +254,11 @@ class AccountDelegate(
 
     fun updateAccountNote(id: String, note: String?) {
         scope.launch(Dispatchers.IO) {
-            accountStore.updateAccountNote(id, note)
-            showNotice(s.noticeRemarkUpdated, NoticeKind.SUCCESS)
+            val result = accountStore.updateAccountNote(id, note)
+            result.fold(
+                onSuccess = { showNotice(s.noticeRemarkUpdated, NoticeKind.SUCCESS) },
+                onFailure = { showNotice(it.message ?: s.commonUnknown, NoticeKind.ERROR) }
+            )
         }
     }
 

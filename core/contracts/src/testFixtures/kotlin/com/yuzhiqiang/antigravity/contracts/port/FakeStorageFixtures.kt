@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.contracts.port
 
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProxyConfig
+import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -112,6 +113,21 @@ open class FakeAccountPersistence(
     override suspend fun updateClaudeStatuses(statuses: Map<String, ClaudeStatus>): Result<Unit> {
         for ((id, status) in statuses) {
             updateClaudeStatus(id, status)
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun updateAccountTier(accountId: String, tier: AccountTier): Result<Unit> {
+        val list = _accountsState.value.toMutableList()
+        val idx = list.indexOfFirst { it.id == accountId || it.email.equals(accountId, ignoreCase = true) }
+        if (idx >= 0) {
+            val curr = list[idx]
+            val updated = curr.copy(profile = curr.profile.copy(tier = tier))
+            list[idx] = updated
+            _accountsState.value = list
+            if (updated.isActive) {
+                _activeAccountState.value = updated
+            }
         }
         return Result.success(Unit)
     }

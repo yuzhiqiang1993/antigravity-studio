@@ -219,7 +219,11 @@ class ProxyRouteRegistry(
         val initialModelId = sniffedModelId ?: pathModelId
 
         // Fast-path 1: 双向快速嗅探命中官方模型，直接秒级透传，彻底跳过全量字符串解码与 JSON 解析
-        if (!isOfficialCatalogFetchPath(path) && !initialModelId.isNullOrBlank() && !RouteResolver.isPotentialCustomModelId(config, initialModelId)) {
+        val canFastPathOfficial = !isOfficialCatalogFetchPath(path) &&
+            !initialModelId.isNullOrBlank() &&
+            (rawBytes.isEmpty() || sniffedModelId != null) &&
+            !RouteResolver.isPotentialCustomModelId(config, initialModelId)
+        if (canFastPathOfficial) {
             officialForwarder.forwardOfficial(
                 call = call,
                 path = path,
@@ -588,7 +592,6 @@ class ProxyRouteRegistry(
         const val MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024L // 32 MiB
         const val MAX_PREALLOCATE_BYTES = MAX_REQUEST_BODY_BYTES // 32 MiB 精确预分配上限，消除 1MB~32MB 倍增扩容
         const val FAST_SNIFF_WINDOW_BYTES = 64 * 1024 // 64 KiB 首尾快速嗅探窗口
-        private val FAST_MODEL_REGEX = Regex("""["'](?:model|requestedModel|requested_model|planModel|plan_model|modelId|model_id)["']\s*:\s*["']([^"']+)["']""")
 
         internal suspend fun readChannelToBytes(
             channel: ByteReadChannel,
@@ -670,44 +673,19 @@ class ProxyRouteRegistry(
 
         fun fastSniffModelId(rawBytes: ByteArray): String? {
             if (rawBytes.isEmpty()) return null
-            if (rawBytes.size <= FAST_SNIFF_WINDOW_BYTES) {
-                return scanModelIdFromBytes(rawBytes, 0, rawBytes.size)
-            }
-            // 1. 优先扫描前 64 KiB 窗口（覆盖绝大多数标准请求与中长 System Prompt）
-            scanModelIdFromBytes(rawBytes, 0, FAST_SNIFF_WINDOW_BYTES)?.let { return it }
-
-            // 2. 快速嗅探尾部 64 KiB 窗口（覆盖超长 contents 在前、model 在最末的大报文）
-            val tailStart = rawBytes.size - FAST_SNIFF_WINDOW_BYTES
-            val tailScope = rawBytes.decodeToString(tailStart, rawBytes.size)
-            for (match in FAST_MODEL_REGEX.findAll(tailScope)) {
-                if (isTailRootLevel(tailScope, match.range.last + 1)) {
-                    val candidate = match.groupValues[1].trim().removePrefix("models/")
-                    if (candidate.isNotEmpty()) return candidate
-                }
-            }
-
-            // 3. 兜底：零分配全报文单遍字节状态机扫描（覆盖 model 落入 64KB 之后、大报文中间深水区的场景）
-            return scanModelIdFromBytes(rawBytes, 0, rawBytes.size)
+            val candidates = mutableSetOf<String>()
+            scanModelIdFromBytes(rawBytes, 0, rawBytes.size, candidates)
+            return if (candidates.size == 1) candidates.first() else null
         }
 
         fun fastSniffModelId(rawBody: String): String? {
             if (rawBody.isEmpty()) return null
-            if (rawBody.length <= FAST_SNIFF_WINDOW_BYTES) {
-                return scanModelIdFromChars(rawBody, 0, rawBody.length)
-            }
-            scanModelIdFromChars(rawBody, 0, FAST_SNIFF_WINDOW_BYTES)?.let { return it }
-
-            val tailScope = rawBody.subSequence(rawBody.length - FAST_SNIFF_WINDOW_BYTES, rawBody.length)
-            for (match in FAST_MODEL_REGEX.findAll(tailScope)) {
-                if (isTailRootLevel(tailScope, match.range.last + 1)) {
-                    val candidate = match.groupValues[1].trim().removePrefix("models/")
-                    if (candidate.isNotEmpty()) return candidate
-                }
-            }
-            return scanModelIdFromChars(rawBody, 0, rawBody.length)
+            val candidates = mutableSetOf<String>()
+            scanModelIdFromChars(rawBody, 0, rawBody.length, candidates)
+            return if (candidates.size == 1) candidates.first() else null
         }
 
-        private fun scanModelIdFromBytes(bytes: ByteArray, startIndex: Int, limitIndex: Int): String? {
+        private fun scanModelIdFromBytes(bytes: ByteArray, startIndex: Int, limitIndex: Int, outCandidates: MutableSet<String>) {
             var braceDepth = 0
             var bracketDepth = 0
             var requestEnvelopeDepth = -1
@@ -729,7 +707,7 @@ class ProxyRouteRegistry(
                         if (ch == quote) break
                         i++
                     }
-                    if (i >= end) return null
+                    if (i >= end) return
                     val strEnd = i
                     i++ // skip closing quote
 
@@ -774,7 +752,10 @@ class ProxyRouteRegistry(
                                         if (i < end) {
                                             val rawModel = bytes.decodeToString(valStart, i).trim().removePrefix("models/")
                                             if (rawModel.isNotEmpty()) {
-                                                return rawModel
+                                                outCandidates.add(rawModel)
+                                                if (outCandidates.size > 1) {
+                                                    return
+                                                }
                                             }
                                             i++
                                         }
@@ -799,10 +780,9 @@ class ProxyRouteRegistry(
                 }
                 i++
             }
-            return null
         }
 
-        private fun scanModelIdFromChars(chars: CharSequence, startIndex: Int, limitIndex: Int): String? {
+        private fun scanModelIdFromChars(chars: CharSequence, startIndex: Int, limitIndex: Int, outCandidates: MutableSet<String>) {
             var braceDepth = 0
             var bracketDepth = 0
             var requestEnvelopeDepth = -1
@@ -824,7 +804,7 @@ class ProxyRouteRegistry(
                         if (ch == quote) break
                         i++
                     }
-                    if (i >= end) return null
+                    if (i >= end) return
                     val strEnd = i
                     i++
 
@@ -869,7 +849,10 @@ class ProxyRouteRegistry(
                                         if (i < end) {
                                             val rawModel = chars.subSequence(valStart, i).toString().trim().removePrefix("models/")
                                             if (rawModel.isNotEmpty()) {
-                                                return rawModel
+                                                outCandidates.add(rawModel)
+                                                if (outCandidates.size > 1) {
+                                                    return
+                                                }
                                             }
                                             i++
                                         }
@@ -894,7 +877,6 @@ class ProxyRouteRegistry(
                 }
                 i++
             }
-            return null
         }
 
         private fun isJsonWhitespace(b: Int): Boolean =
@@ -944,55 +926,6 @@ class ProxyRouteRegistry(
                 if (chars[offset + idx] != target[idx]) return false
             }
             return true
-        }
-
-        private fun isTailRootLevel(scope: CharSequence, afterIndex: Int): Boolean {
-            var braceDepth = 0
-            var bracketDepth = 0
-            var inString = false
-            var escape = false
-            var quoteChar = '"'
-            var rootClosed = false
-            for (i in afterIndex until scope.length) {
-                val c = scope[i]
-                if (rootClosed) {
-                    if (!isJsonWhitespace(c.code)) return false
-                    continue
-                }
-                if (escape) {
-                    escape = false
-                    continue
-                }
-                if (c == '\\') {
-                    escape = true
-                    continue
-                }
-                if (inString) {
-                    if (c == quoteChar) inString = false
-                    continue
-                }
-                if (c == '"' || c == '\'') {
-                    inString = true
-                    quoteChar = c
-                    continue
-                }
-                when (c) {
-                    '{' -> braceDepth++
-                    '}' -> {
-                        braceDepth--
-                        if (braceDepth == -1) {
-                            if (bracketDepth != 0) return false
-                            rootClosed = true
-                        }
-                    }
-                    '[' -> bracketDepth++
-                    ']' -> {
-                        bracketDepth--
-                        if (bracketDepth < 0) return false
-                    }
-                }
-            }
-            return rootClosed && braceDepth == -1 && bracketDepth == 0
         }
     }
 }

@@ -29,12 +29,25 @@ class SessionDataSource(
         private val customMetaLock = Any()
         private val tombstoneLock = Any()
         private val XML_TAG_STRIP_REGEX = Regex("""<[^>]+>""")
+
+        fun isValidSessionId(id: String): Boolean {
+            return id.length in 1..64 && id.all { (it in 'a'..'z') || (it in 'A'..'Z') || (it in '0'..'9') || it == '-' || it == '_' }
+        }
     }
 
     val conversationsDir: File get() = File(rootDir, "conversations")
     val brainDir: File get() = File(rootDir, "brain")
 
     fun isAvailable(): Boolean = rootDir.exists() && rootDir.isDirectory
+
+    private fun ensureWithinRoot(target: File, root: File = rootDir): File {
+        val targetPath = target.toPath().toAbsolutePath().normalize()
+        val rootPath = root.toPath().toAbsolutePath().normalize()
+        check(targetPath.startsWith(rootPath)) {
+            "目标路径越界脱离数据源根目录: target=$target, root=$root"
+        }
+        return target
+    }
 
     /**
      * 原子互斥更新 custom-meta.json，杜绝多协程并发 Read-Modify-Write 覆盖丢失数据
@@ -43,9 +56,10 @@ class SessionDataSource(
         sessionId: String,
         crossinline transform: (MutableMap<String, JsonElement>) -> Unit
     ): Boolean = synchronized(customMetaLock) {
-        val sessionBrainDir = File(brainDir, sessionId)
+        if (!isValidSessionId(sessionId)) return false
+        val sessionBrainDir = ensureWithinRoot(File(brainDir, sessionId))
         if (!sessionBrainDir.exists()) sessionBrainDir.mkdirs()
-        val customMetaFile = File(sessionBrainDir, "custom-meta.json")
+        val customMetaFile = ensureWithinRoot(File(sessionBrainDir, "custom-meta.json"))
         try {
             val existing = if (customMetaFile.exists()) {
                 val cleaned = customMetaFile.readText().removePrefix("\uFEFF").trim()
@@ -89,9 +103,9 @@ class SessionDataSource(
         val sessionIds = linkedSetOf<String>()
 
         // 来自索引的所有 ID
-        sessionIds.addAll(ideSummaries.keys)
-        sessionIds.addAll(appSummaries.keys)
-        sessionIds.addAll(cliHistories.keys)
+        sessionIds.addAll(ideSummaries.keys.filter { isValidSessionId(it) })
+        sessionIds.addAll(appSummaries.keys.filter { isValidSessionId(it) })
+        sessionIds.addAll(cliHistories.keys.filter { isValidSessionId(it) })
 
         // 扫描 conversations 目录中的 .db / .pb 文件
         if (conversationsDir.exists() && conversationsDir.isDirectory) {
@@ -620,6 +634,7 @@ class SessionDataSource(
     }
 
     fun renameSession(sessionId: String, newTitle: String, targetSourceType: SessionSourceType = sourceType): Boolean {
+        require(isValidSessionId(sessionId)) { "非法会话 ID: $sessionId" }
         val metaOk = updateCustomMeta(sessionId) { existing ->
             existing["customTitle"] = JsonPrimitive(newTitle)
             existing["title"] = JsonPrimitive(newTitle)
@@ -641,13 +656,14 @@ class SessionDataSource(
     }
 
     fun moveSessionWorkspace(sessionId: String, newWorkspacePath: String): Boolean {
+        require(isValidSessionId(sessionId)) { "非法会话 ID: $sessionId" }
         val cleanPath = WorkspacePathUtils.sanitizeWorkspacePath(newWorkspacePath)
         val metaSuccess = updateCustomMeta(sessionId) { existing ->
             existing["workspacePath"] = JsonPrimitive(cleanPath)
         }
 
         // 同步原位更新物理 SQLite 库中的 trajectory_metadata_blob (Field 1 与 Field 7)
-        val dbFile = File(conversationsDir, "$sessionId.db")
+        val dbFile = ensureWithinRoot(File(conversationsDir, "$sessionId.db"))
         if (dbFile.exists()) {
             IdeSessionStorageHelper.updateWorkspaceInDb(dbFile, cleanPath)
         }
@@ -670,6 +686,7 @@ class SessionDataSource(
 
 
     fun togglePin(sessionId: String): Boolean {
+        require(isValidSessionId(sessionId)) { "非法会话 ID: $sessionId" }
         return updateCustomMeta(sessionId) { existing ->
             val currentPin = existing["isPinned"]?.jsonPrimitive?.booleanOrNull ?: false
             existing["isPinned"] = JsonPrimitive(!currentPin)
@@ -677,34 +694,35 @@ class SessionDataSource(
     }
 
     fun deleteSession(sessionId: String): Boolean {
-        val dbFile = File(conversationsDir, "$sessionId.db")
-        val walFile = File(conversationsDir, "$sessionId.db-wal")
-        val shmFile = File(conversationsDir, "$sessionId.db-shm")
-        val pbFile = File(conversationsDir, "$sessionId.pb")
-        val metaFile = File(conversationsDir, "$sessionId.meta")
-        val sessionBrainDir = File(brainDir, sessionId)
-        val annotationsFile = File(rootDir, "annotations/$sessionId.pbtxt")
+        require(isValidSessionId(sessionId)) { "非法会话 ID: $sessionId" }
+        val dbFile = ensureWithinRoot(File(conversationsDir, "$sessionId.db"))
+        val walFile = ensureWithinRoot(File(conversationsDir, "$sessionId.db-wal"))
+        val shmFile = ensureWithinRoot(File(conversationsDir, "$sessionId.db-shm"))
+        val pbFile = ensureWithinRoot(File(conversationsDir, "$sessionId.pb"))
+        val metaFile = ensureWithinRoot(File(conversationsDir, "$sessionId.meta"))
+        val sessionBrainDir = ensureWithinRoot(File(brainDir, sessionId))
+        val annotationsFile = ensureWithinRoot(File(rootDir, "annotations/$sessionId.pbtxt"))
 
-        val trashDir = File(rootDir, ".trash/$sessionId")
+        val trashDir = ensureWithinRoot(File(rootDir, ".trash/$sessionId"))
         try {
             trashDir.mkdirs()
-            if (dbFile.exists()) dbFile.renameTo(File(trashDir, dbFile.name))
-            if (walFile.exists()) walFile.renameTo(File(trashDir, walFile.name))
-            if (shmFile.exists()) shmFile.renameTo(File(trashDir, shmFile.name))
-            if (pbFile.exists()) pbFile.renameTo(File(trashDir, pbFile.name))
-            if (metaFile.exists()) metaFile.renameTo(File(trashDir, metaFile.name))
-            if (sessionBrainDir.exists()) sessionBrainDir.renameTo(File(trashDir, "brain"))
-            trashDir.deleteRecursively()
+            if (dbFile.exists()) dbFile.renameTo(ensureWithinRoot(File(trashDir, dbFile.name)))
+            if (walFile.exists()) walFile.renameTo(ensureWithinRoot(File(trashDir, walFile.name)))
+            if (shmFile.exists()) shmFile.renameTo(ensureWithinRoot(File(trashDir, shmFile.name)))
+            if (pbFile.exists()) pbFile.renameTo(ensureWithinRoot(File(trashDir, pbFile.name)))
+            if (metaFile.exists()) metaFile.renameTo(ensureWithinRoot(File(trashDir, metaFile.name)))
+            if (sessionBrainDir.exists()) sessionBrainDir.renameTo(ensureWithinRoot(File(trashDir, "brain")))
+            ensureWithinRoot(trashDir).deleteRecursively()
 
             // 物理兜底清理当前目录
             var physicalCleaned = true
-            if (dbFile.exists() && !dbFile.delete()) physicalCleaned = false
-            if (walFile.exists() && !walFile.delete()) physicalCleaned = false
-            if (shmFile.exists() && !shmFile.delete()) physicalCleaned = false
-            if (pbFile.exists() && !pbFile.delete()) physicalCleaned = false
-            if (metaFile.exists() && !metaFile.delete()) physicalCleaned = false
-            if (sessionBrainDir.exists() && !sessionBrainDir.deleteRecursively()) physicalCleaned = false
-            if (annotationsFile.exists() && !annotationsFile.delete()) physicalCleaned = false
+            if (dbFile.exists() && !ensureWithinRoot(dbFile).delete()) physicalCleaned = false
+            if (walFile.exists() && !ensureWithinRoot(walFile).delete()) physicalCleaned = false
+            if (shmFile.exists() && !ensureWithinRoot(shmFile).delete()) physicalCleaned = false
+            if (pbFile.exists() && !ensureWithinRoot(pbFile).delete()) physicalCleaned = false
+            if (metaFile.exists() && !ensureWithinRoot(metaFile).delete()) physicalCleaned = false
+            if (sessionBrainDir.exists() && !ensureWithinRoot(sessionBrainDir).deleteRecursively()) physicalCleaned = false
+            if (annotationsFile.exists() && !ensureWithinRoot(annotationsFile).delete()) physicalCleaned = false
 
             // 防御检测：如果核心文件仍存在（例如被外部进程独占锁定），坚决放弃写墓碑
             if (!physicalCleaned || dbFile.exists() || pbFile.exists() || sessionBrainDir.exists()) {
@@ -726,13 +744,13 @@ class SessionDataSource(
             )
             for (gRoot in allGeminiRoots) {
                 if (gRoot.exists() && gRoot != rootDir) {
-                    File(gRoot, "conversations/$sessionId.db").takeIf { it.exists() }?.delete()
-                    File(gRoot, "conversations/$sessionId.db-wal").takeIf { it.exists() }?.delete()
-                    File(gRoot, "conversations/$sessionId.db-shm").takeIf { it.exists() }?.delete()
-                    File(gRoot, "conversations/$sessionId.pb").takeIf { it.exists() }?.delete()
-                    File(gRoot, "conversations/$sessionId.meta").takeIf { it.exists() }?.delete()
-                    File(gRoot, "brain/$sessionId").takeIf { it.exists() }?.deleteRecursively()
-                    File(gRoot, "annotations/$sessionId.pbtxt").takeIf { it.exists() }?.delete()
+                    ensureWithinRoot(File(gRoot, "conversations/$sessionId.db"), gRoot).takeIf { it.exists() }?.delete()
+                    ensureWithinRoot(File(gRoot, "conversations/$sessionId.db-wal"), gRoot).takeIf { it.exists() }?.delete()
+                    ensureWithinRoot(File(gRoot, "conversations/$sessionId.db-shm"), gRoot).takeIf { it.exists() }?.delete()
+                    ensureWithinRoot(File(gRoot, "conversations/$sessionId.pb"), gRoot).takeIf { it.exists() }?.delete()
+                    ensureWithinRoot(File(gRoot, "conversations/$sessionId.meta"), gRoot).takeIf { it.exists() }?.delete()
+                    ensureWithinRoot(File(gRoot, "brain/$sessionId"), gRoot).takeIf { it.exists() }?.deleteRecursively()
+                    ensureWithinRoot(File(gRoot, "annotations/$sessionId.pbtxt"), gRoot).takeIf { it.exists() }?.delete()
                 }
             }
 
@@ -755,7 +773,8 @@ class SessionDataSource(
     }
 
     fun markSessionsAsDeleted(sessionIds: Collection<String>, roots: List<File>? = null) = synchronized(tombstoneLock) {
-        if (sessionIds.isEmpty()) return@synchronized
+        val validIds = sessionIds.filter { isValidSessionId(it) }
+        if (validIds.isEmpty()) return@synchronized
         val targetRoots = roots ?: listOf(rootDir)
         for (root in targetRoots) {
             try {
@@ -767,7 +786,7 @@ class SessionDataSource(
                         lines.map { it.trim() }.filter { it.isNotBlank() }.toMutableSet()
                     }
                 } else mutableSetOf()
-                current.addAll(sessionIds)
+                current.addAll(validIds)
                 AtomicFileWriter.writeText(marker, current.joinToString("\n", postfix = "\n"))
             } catch (e: CancellationException) {
                 throw e
@@ -790,7 +809,6 @@ class SessionDataSource(
     }
 
 
-    private fun isValidSessionId(id: String): Boolean {
-        return id.length in 8..64 && id.all { it.isLetterOrDigit() || it == '-' || it == '_' }
-    }
 }
+
+fun isValidSessionId(id: String): Boolean = SessionDataSource.isValidSessionId(id)

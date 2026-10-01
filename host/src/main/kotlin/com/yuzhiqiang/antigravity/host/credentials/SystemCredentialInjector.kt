@@ -102,8 +102,9 @@ object SystemCredentialInjector : SystemCredentialOperations {
     private const val WIN32_NOT_FOUND_CODE = 1168
 
     private val osName = System.getProperty("os.name", "").lowercase()
-    private val isMac = osName.contains("mac") || osName.contains("darwin")
-    private val isWindows = !isMac && osName.contains("win")
+    internal var isMacForTesting: Boolean? = null
+    private val isMac get() = isMacForTesting ?: (osName.contains("mac") || osName.contains("darwin"))
+    private val isWindows get() = !isMac && osName.contains("win")
 
     override fun capture(): Result<AutoCloseable> {
         return runCatching {
@@ -196,19 +197,14 @@ object SystemCredentialInjector : SystemCredentialOperations {
     }
 
     private fun captureMacKeychain(accountName: String = CREDENTIAL_ACCOUNT): SystemCredentialSnapshot {
-        val result = runCatching {
-            runProcess(
-                listOf(
-                    "/usr/bin/security",
-                    "find-generic-password",
-                    "-s", CREDENTIAL_SERVICE,
-                    "-a", accountName,
-                    "-w"
-                )
+        val result = runProcess(
+            listOf(
+                "/usr/bin/security",
+                "find-generic-password",
+                "-s", CREDENTIAL_SERVICE,
+                "-a", accountName,
+                "-w"
             )
-        }.getOrNull() ?: return SystemCredentialSnapshot.Absent(
-            backend = SystemCredentialBackend.MACOS_KEYCHAIN,
-            userName = accountName
         )
         return when (result.exitCode) {
             0 -> {
@@ -226,10 +222,7 @@ object SystemCredentialInjector : SystemCredentialOperations {
                 userName = accountName
             )
 
-            else -> SystemCredentialSnapshot.Absent(
-                backend = SystemCredentialBackend.MACOS_KEYCHAIN,
-                userName = accountName
-            )
+            else -> error("macOS Keychain 凭据读取失败 ($accountName): exitCode=${result.exitCode}")
         }
     }
 
@@ -448,17 +441,19 @@ object SystemCredentialInjector : SystemCredentialOperations {
         return "go-keyring-base64:$base64Payload"
     }
 
-    private fun runProcess(
-        command: List<String>,
-        standardInput: ByteArray? = null
-    ): ProcessExecutionResult {
+    internal var commandRunner: (List<String>, ByteArray?) -> ProcessExecutionResult = { command, standardInput ->
         val result = com.yuzhiqiang.antigravity.core.platform.ProcessCommand.runWithInput(
             command = command,
             standardInput = standardInput,
             timeoutMillis = COMMAND_TIMEOUT_MILLIS
         )
-        return ProcessExecutionResult(result.exitCode, result.output)
+        ProcessExecutionResult(result.exitCode, result.output)
     }
+
+    private fun runProcess(
+        command: List<String>,
+        standardInput: ByteArray? = null
+    ): ProcessExecutionResult = commandRunner(command, standardInput)
 
     private fun ByteArray.removeSingleLineEnding(): ByteArray {
         var end = size
@@ -467,7 +462,7 @@ object SystemCredentialInjector : SystemCredentialOperations {
         return copyOf(end)
     }
 
-    private data class ProcessExecutionResult(
+    internal data class ProcessExecutionResult(
         val exitCode: Int,
         val output: ByteArray
     )

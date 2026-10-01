@@ -6,6 +6,7 @@ import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.core.platform.AppDataPaths
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
+import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.domain.model.account.isValidAccountEmail
@@ -496,6 +497,31 @@ class AccountStore(
             _accountsState.value = current
             if (current[index].isActive) {
                 _activeAccountState.value = current[index]
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 原子局部更新账号订阅等级 (F3)
+     */
+    override suspend fun updateAccountTier(accountId: String, tier: AccountTier): Result<Unit> = withStoreLock {
+        try {
+            val current = _accountsState.value.toMutableList()
+            val index = current.indexOfFirst { it.id == accountId || it.email.equals(accountId, ignoreCase = true) }
+            if (index < 0) return@withStoreLock Result.failure(IllegalArgumentException("未找到账号: $accountId"))
+
+            val old = current[index]
+            if (old.profile.tier == tier) return@withStoreLock Result.success(Unit)
+
+            val updated = old.copy(profile = old.profile.copy(tier = tier))
+            current[index] = updated
+            saveAccountsInternal(current, _activeAccountState.value?.id)
+            _accountsState.value = current
+            if (updated.isActive) {
+                _activeAccountState.value = updated
             }
             Result.success(Unit)
         } catch (e: Exception) {

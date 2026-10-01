@@ -984,5 +984,64 @@ class ActivityRecorderTest {
             ActivityRecorder.sessionActivityProbe = oldProbe
         }
     }
+
+    @Test
+    fun testInFlightActivityPersistsEvenWhenEvictedFromDisplayLogs() {
+        val persistedLogs = mutableListOf<com.yuzhiqiang.antigravity.domain.model.ActivityLog>()
+        ActivityRecorder.setPersistenceSink { persistedLogs.add(it) }
+        try {
+            // 1. 启动一个耗时很长的长请求
+            val slowLogId = ActivityRecorder.startActivity(
+                method = "POST",
+                path = "/v1internal:streamLongThinking",
+                providerName = "BYOK",
+                isOfficialPassthrough = false
+            )
+            ActivityRecorder.updateFirstToken(slowLogId, 500L)
+            ActivityRecorder.updateToolCallName(slowLogId, "query_db")
+
+            // 2. 连续到来并完成 55 个新请求（超过 MAX_LOGS = 50 缓冲上限）
+            for (i in 1..55) {
+                val id = ActivityRecorder.startActivity(
+                    method = "POST",
+                    path = "/v1internal:stream$i",
+                    providerName = "Quick",
+                    isOfficialPassthrough = true
+                )
+                ActivityRecorder.finishActivity(
+                    id = id,
+                    statusCode = 200,
+                    durationMs = 50L,
+                    persistToDatabase = true
+                )
+            }
+
+            // 3. 验证 slowLogId 已经被挤出了展示缓冲 _logs
+            assertEquals(50, ActivityRecorder.logs.value.size)
+            assertTrue(ActivityRecorder.logs.value.none { it.id == slowLogId }, "长请求必须已被挤出 50 条展示缓冲")
+
+            // 4. 长请求终于完成，触发 finishActivity
+            ActivityRecorder.finishActivity(
+                id = slowLogId,
+                statusCode = 200,
+                durationMs = 90_000L,
+                usage = NeutralUsage(inputTokens = 100, outputTokens = 2000),
+                persistToDatabase = true
+            )
+
+            // 5. 核心验证：即使已被挤出展示层，其最终完成记录必须 100% 被持久化到 Sink！
+            val slowPersisted = persistedLogs.firstOrNull { it.id == slowLogId }
+            assertNotNull(slowPersisted, "长请求记录必须成功持久化到数据库/Sink")
+            assertEquals(200, slowPersisted.statusCode)
+            assertEquals(90_000L, slowPersisted.durationMs)
+            assertEquals(2000L, slowPersisted.outputTokens)
+            assertEquals(100L, slowPersisted.inputTokens)
+            assertEquals("query_db", slowPersisted.toolCallName)
+            assertEquals(500L, slowPersisted.firstTokenMs)
+            assertFalse(slowPersisted.isPending)
+        } finally {
+            ActivityRecorder.clear()
+        }
+    }
 }
 

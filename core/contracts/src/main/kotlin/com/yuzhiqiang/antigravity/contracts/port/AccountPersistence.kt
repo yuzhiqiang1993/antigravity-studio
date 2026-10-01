@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.contracts.port
 
 import com.yuzhiqiang.antigravity.contracts.app.account.AccountRepository
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 
@@ -15,4 +16,5 @@ interface AccountPersistence : AccountRepository {
     suspend fun markAccountError(email: String, errorMessage: String): Result<Unit>
     suspend fun updateClaudeStatus(accountId: String, status: ClaudeStatus): Result<Unit>
     suspend fun updateClaudeStatuses(statuses: Map<String, ClaudeStatus>): Result<Unit>
+    suspend fun updateAccountTier(accountId: String, tier: AccountTier): Result<Unit>
 }

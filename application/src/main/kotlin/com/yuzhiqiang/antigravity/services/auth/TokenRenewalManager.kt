@@ -103,8 +103,14 @@ class TokenRenewalManager(
                     val newTokensResult = requestTokens(account.tokens.refreshToken)
                     if (newTokensResult.isSuccess) {
                         val newTokens = newTokensResult.getOrThrow()
-                        accountStore.updateTokens(account.email, newTokens)
-                        1
+                        val saveResult = accountStore.updateTokens(account.email, newTokens)
+                        if (saveResult.isSuccess) {
+                            1
+                        } else {
+                            val errorMsg = saveResult.exceptionOrNull()?.message ?: "Token 保存写盘失败"
+                            accountStore.markAccountError(account.email, errorMsg)
+                            0
+                        }
                     } else {
                         if (tryRecoverFromExternalCredentials(account.email, account.tokens.refreshToken)) {
                             1
@@ -144,8 +150,14 @@ class TokenRenewalManager(
             val newTokensResult = requestTokens(account.tokens.refreshToken)
             if (newTokensResult.isSuccess) {
                 val newTokens = newTokensResult.getOrThrow()
-                accountStore.updateTokens(account.email, newTokens)
-                Result.success(Unit)
+                val saveResult = accountStore.updateTokens(account.email, newTokens)
+                if (saveResult.isSuccess) {
+                    Result.success(Unit)
+                } else {
+                    val error = saveResult.exceptionOrNull() ?: IllegalStateException("Token 保存写盘失败")
+                    accountStore.markAccountError(account.email, error.message ?: "Token 保存写盘失败")
+                    Result.failure(error)
+                }
             } else {
                 if (tryRecoverFromExternalCredentials(account.email, account.tokens.refreshToken)) {
                     Result.success(Unit)
@@ -175,7 +187,10 @@ class TokenRenewalManager(
                     try {
                         val newTokensResult = requestTokens(account.tokens.refreshToken)
                         if (newTokensResult.isSuccess) {
-                            accountStore.updateTokens(account.email, newTokensResult.getOrThrow())
+                            val saveResult = accountStore.updateTokens(account.email, newTokensResult.getOrThrow())
+                            if (saveResult.isFailure) {
+                                accountStore.markAccountError(account.email, saveResult.exceptionOrNull()?.message ?: "自动续期写盘失败")
+                            }
                         } else if (!tryRecoverFromExternalCredentials(account.email, account.tokens.refreshToken)) {
                             accountStore.markAccountError(account.email, newTokensResult.exceptionOrNull()?.message ?: "自动续期失败")
                         }

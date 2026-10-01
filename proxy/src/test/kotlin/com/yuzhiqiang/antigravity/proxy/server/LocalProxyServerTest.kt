@@ -117,6 +117,15 @@ class LocalProxyServerTest {
         val envelopeJson = """{"project": "proj-1", "request": {"systemInstruction": {"parts": [{"text": "$largePadding"}]}, "model": "models/gemini-2.5-pro", "contents": []}}"""
         assertEquals("gemini-2.5-pro", LocalProxyServer.fastSniffModelId(envelopeJson.encodeToByteArray()))
         assertEquals("gemini-2.5-pro", LocalProxyServer.fastSniffModelId(envelopeJson))
+
+        // 8. 复合/多模型字段冲突时安全返回 null，交由完整解析器按优先级判定
+        val compoundJson = """{"model": "models/gemini-2.5-pro", "requestedModel": "custom-byok-model"}"""
+        assertEquals(null, LocalProxyServer.fastSniffModelId(compoundJson))
+        assertEquals(null, LocalProxyServer.fastSniffModelId(compoundJson.encodeToByteArray()))
+
+        val envelopeConflictJson = """{"model": "custom-byok-model", "request": {"model": "models/gemini-2.5-pro"}}"""
+        assertEquals(null, LocalProxyServer.fastSniffModelId(envelopeConflictJson))
+        assertEquals(null, LocalProxyServer.fastSniffModelId(envelopeConflictJson.encodeToByteArray()))
     }
 
     @Test

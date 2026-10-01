@@ -31,7 +31,7 @@ object CliHistoryReader {
                     try {
                         val json = (Json.parseToJsonElement(cleanedLine) as? JsonObject) ?: continue
                         val cid = json["conversationId"]?.jsonPrimitive?.contentOrNull
-                        if (cid.isNullOrBlank()) continue
+                        if (cid.isNullOrBlank() || !isValidSessionId(cid)) continue
 
                         val display = json["display"]?.jsonPrimitive?.contentOrNull.orEmpty()
                         val workspace = json["workspace"]?.jsonPrimitive?.contentOrNull.orEmpty()

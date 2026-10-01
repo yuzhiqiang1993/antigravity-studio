@@ -76,4 +76,21 @@ class DefaultAccountSwitchCredentialOperationsTest {
         assertTrue(operations.verifyCredentialTokenMatches(matchingAccount))
         assertFalse(operations.verifyCredentialTokenMatches(nonMatchingAccount))
     }
+
+    @Test
+    fun testCaptureOriginalStateFailsWhenSystemCredentialStoreFails() {
+        val failingStore = object : SystemCredentialOperations {
+            override fun capture(): Result<AutoCloseable> = Result.failure(IllegalStateException("Keychain unavailable"))
+            override fun inject(account: AccountInfo): Result<Unit> = Result.success(Unit)
+            override fun restore(snapshot: AutoCloseable): Result<Unit> = Result.success(Unit)
+        }
+        val ops = DefaultAccountSwitchCredentialOperations(
+            officialCredentialsStore = credentialsStore,
+            systemCredentialStore = failingStore
+        )
+
+        val result = ops.captureOriginalState(applyToIde = false, applyToAppCli = true)
+        assertTrue(result.isFailure)
+        assertEquals("Keychain unavailable", result.exceptionOrNull()?.message)
+    }
 }
