@@ -236,7 +236,7 @@ internal fun ActivityLogRow(
                         showDot = requestPending,
                         pulse = requestPending
                     )
-                    if (!requestPending && execution != null) {
+                    if (!requestPending && execution != null && log.statusCode < 400) {
                         StatusBadge(
                             text = if (execution.status == SessionTurnStatus.WORKING) s.activityExecutionWorking else s.accountsSessionStateUnknown,
                             tone = if (execution.status == SessionTurnStatus.WORKING) BadgeTone.INFO else BadgeTone.NEUTRAL,

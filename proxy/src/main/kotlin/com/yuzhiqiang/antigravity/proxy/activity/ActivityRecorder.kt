@@ -409,9 +409,10 @@ object ActivityRecorder : LiveActivityBuffer {
         val finishedLog = inLogsFinished ?: inFlight?.let { buildFinishedLog(it, params) }
         if (!params.observationComplete && finishedLog != null) inFlightLogs[id] = finishedLog
         params.routedAccountId?.takeIf { it.isNotBlank() }?.let { sessionTracker.route(id, it) }
+        val hasTool = !params.toolCallName.isNullOrBlank() || !finishedLog?.toolCallName.isNullOrBlank()
         val result = sessionTracker.finish(
-            id, !params.toolCallName.isNullOrBlank() || !finishedLog?.toolCallName.isNullOrBlank(),
-            params.observationComplete, params.statusCode >= 400 || params.observationLost
+            id, hasTool,
+            params.observationComplete, (hasTool && params.statusCode >= 400) || params.observationLost
         )
         val observationAlreadyEnded = !params.observationComplete && result?.observationPending == false
         if (observationAlreadyEnded) inFlightLogs.remove(id)

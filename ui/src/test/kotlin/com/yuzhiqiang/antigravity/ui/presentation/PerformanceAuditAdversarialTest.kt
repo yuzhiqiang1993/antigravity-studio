@@ -63,7 +63,7 @@ class PerformanceAuditAdversarialTest {
     // =========================================================================
 
     @Test
-    fun sample100L_causesInitialValueDelay_activityLogsEmptyAtT0() = runBlocking {
+    fun sample100L_withInitialValue_providesImmediateSnapshotAtT0() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             val service = TestActivityService()
@@ -76,9 +76,7 @@ class PerformanceAuditAdversarialTest {
 
             // Empirically check value immediately at t=0
             val immediateValue = delegate.activityLogs.value
-            // BEHAVIORAL FINDING: Because of sample(100L), combine has NOT received any emission from sample(100L) yet!
-            // Therefore, delegate.activityLogs.value is emptyList() despite service having 5 logs!
-            assertTrue(immediateValue.isEmpty(), "Initial value at t=0 is empty because sample(100L) has not emitted yet")
+            assertEquals(5, immediateValue.size, "Initial value at t=0 immediately provides existing logs snapshot")
 
             // Wait 150ms for sample window to tick
             val sampledValue = withTimeout(2.seconds) {

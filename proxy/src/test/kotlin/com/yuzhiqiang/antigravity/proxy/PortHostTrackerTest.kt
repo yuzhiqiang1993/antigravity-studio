@@ -25,8 +25,12 @@ class PortHostTrackerTest {
     }
 
 
+    private var previousProxyPort: Int = 8321
+
     @BeforeTest
     fun setUp() {
+        previousProxyPort = PortHostTracker.currentProxyPort
+        PortHostTracker.currentProxyPort = 8321
         previousProbe = PortHostTracker.processProbe
         probe = FakePortProcessProbe()
         PortHostTracker.processProbe = probe
@@ -37,6 +41,7 @@ class PortHostTrackerTest {
     fun tearDown() {
         PortHostTracker.clearCache()
         PortHostTracker.processProbe = previousProbe
+        PortHostTracker.currentProxyPort = previousProxyPort
     }
 
     @Test

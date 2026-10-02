@@ -13,6 +13,7 @@ import com.yuzhiqiang.antigravity.domain.model.quota.isNetworkError
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.domain.model.proxy.RelayReason
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -87,6 +88,10 @@ class AccountPoolManager(
             job = scope.launch {
                 try {
                     action()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    AppLog.w(logTag, t) { "后台任务执行异常" }
                 } finally {
                     // completion recorded below
                 }

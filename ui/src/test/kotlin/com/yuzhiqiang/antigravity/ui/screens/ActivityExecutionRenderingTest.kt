@@ -147,4 +147,33 @@ class ActivityExecutionRenderingTest {
             }
         }
     }
+
+    @Test
+    fun failedOrCancelledRequestDoesNotShowSessionUnknownOrWorkingBadge() {
+        for ((_, strings) in listOf("zh" to StringsZh, "en" to StringsEn)) {
+            val execution = ActivityExecutionState("a", SessionTurnStatus.UNKNOWN)
+            val log = ActivityLog(
+                "request_499",
+                method = "POST",
+                path = "/v1internal:streamGenerateContent",
+                routedAccountId = "a",
+                isPending = false,
+                statusCode = 499,
+                errorMessage = "下游连接已关闭，响应交付中断"
+            )
+            ImageComposeScene(850, 240) {
+                CompositionLocalProvider(LocalStrings provides strings) {
+                    AntigravityTheme(themeMode = "light") {
+                        ActivityLogRow(log, strings, "", {}, execution = execution)
+                    }
+                }
+            }.use { scene ->
+                scene.render().close()
+                val visible = scene.semanticsOwners.flatMap { texts(it.rootSemanticsNode) }
+                assertTrue("499" in visible)
+                assertFalse(strings.accountsSessionStateUnknown in visible, "499 失败请求绝不应渲染会话状态待确认徽章")
+                assertFalse(strings.activityExecutionWorking in visible, "499 失败请求绝不应渲染执行中徽章")
+            }
+        }
+    }
 }

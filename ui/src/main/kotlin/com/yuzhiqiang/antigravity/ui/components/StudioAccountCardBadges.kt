@@ -10,6 +10,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -160,7 +161,13 @@ internal fun servingBorder(
     primaryColor: Color = MaterialTheme.colorScheme.primary,
     accentColor: Color = MaterialTheme.colorScheme.tertiary
 ): Modifier {
-    if (!com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current.repeat) return Modifier
+    if (!com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current.repeat) {
+        return Modifier.border(
+            width = 2.dp,
+            color = primaryColor.copy(alpha = 0.85f),
+            shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card)
+        )
+    }
     val infiniteTransition = rememberInfiniteTransition(label = "servingBorder")
     val phase = infiniteTransition.animateFloat(
         initialValue = 0f,

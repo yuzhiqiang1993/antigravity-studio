@@ -40,11 +40,13 @@ class ActivityDelegate(
 
     val totalCount: StateFlow<Int> = service.totalCount
         .catch { emit(0) }
-        .stateIn(scope, SharingStarted.WhileSubscribed(5000), 0)
+        .stateIn(scope, SharingStarted.WhileSubscribed(30000), 0)
 
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     val activityLogs: StateFlow<List<ActivityLog>> = combine(
-        service.liveLogs.sample(100.milliseconds),
+        service.liveLogs
+            .onStart { emit(service.liveLogs.value) }
+            .sample(100.milliseconds),
         _currentPage,
         _pageSize,
         _historicalLogs
@@ -77,13 +79,13 @@ class ActivityDelegate(
         }
     }.stateIn(
         scope = scope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
+        started = SharingStarted.WhileSubscribed(30000),
+        initialValue = service.liveLogs.value.take(_pageSize.value)
     )
 
     val activityCosts = combine(activityLogs, service.pricingRevisions, service.config, service.officialModels) { logs, _, _, _ ->
         service.estimateCosts(logs)
-    }.stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyMap())
+    }.stateIn(scope, SharingStarted.WhileSubscribed(30000), emptyMap())
 
     init {
         if (_pageSize.value > service.liveLogCapacity) {
