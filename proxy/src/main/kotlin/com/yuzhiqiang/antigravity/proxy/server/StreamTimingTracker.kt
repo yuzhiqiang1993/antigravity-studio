@@ -8,7 +8,8 @@ internal data class StreamTimingSnapshot(
     val maxChunkGapMs: Long?,
     val stallCount: Int,
     val stallDurationMs: Long?,
-    val meaningfulEventCount: Int = 0
+    val meaningfulEventCount: Int = 0,
+    val firstTextMs: Long? = null
 )
 
 /** 统一采集 BYOK 与官方透传流的有效内容间隔和卡顿指标。 */
@@ -55,13 +56,14 @@ internal class StreamTimingTracker(
     )
 
     /** 仅在对应内容成功写出后公开候选指标，失败写入不能制造已交付首字。 */
-    fun recordDelivery(atMs: Long, deliversBufferedContent: Boolean = false) {
+    fun recordDelivery(atMs: Long, deliversBufferedContent: Boolean = false, deliversText: Boolean = false) {
         val observed = snapshot()
         if (observed.meaningfulEventCount == 0 ||
             !deliversBufferedContent && observed.meaningfulEventCount == (delivered?.meaningfulEventCount ?: 0)) return
         delivered = observed.copy(
             firstTokenMs = delivered?.firstTokenMs ?: elapsed(atMs),
-            lastTokenMs = elapsed(atMs)
+            lastTokenMs = elapsed(atMs),
+            firstTextMs = delivered?.firstTextMs ?: elapsed(atMs).takeIf { deliversText }
         )
     }
 

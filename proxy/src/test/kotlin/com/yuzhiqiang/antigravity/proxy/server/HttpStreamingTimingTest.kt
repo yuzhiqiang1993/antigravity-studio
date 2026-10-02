@@ -58,6 +58,7 @@ class HttpStreamingTimingTest {
         val log = ActivityRecorder.logs.value.first { it.id == id }
         assertEquals(SpeedUnmeasurableReason.OBSERVATION_LOST, log.speedUnmeasurableReason)
         assertTrue(requireNotNull(log.firstTokenMs) in 0..log.durationMs)
+        assertEquals(log.firstTokenMs, log.firstTextMs)
         assertNull(log.tokensPerSecond)
         assertNull(log.totalTokens)
     }
@@ -85,6 +86,7 @@ class HttpStreamingTimingTest {
             val log = ActivityRecorder.logs.value.first { it.id == id }
             assertEquals(SpeedUnmeasurableReason.OBSERVATION_LOST, log.speedUnmeasurableReason)
             assertNull(log.firstTokenMs)
+            assertNull(log.firstTextMs)
             assertNull(log.tokensPerSecond)
             assertNull(log.generationDurationMs)
             assertNull(log.totalTokens)
@@ -121,6 +123,7 @@ class HttpStreamingTimingTest {
             withTimeout(10_000L) { ActivityStatisticsWorker.flush() }
             val log = ActivityRecorder.logs.value.first { it.id == logId }
             assertEquals(10L, log.totalTokens)
+            assertEquals(log.firstTokenMs, log.firstTextMs)
             assertTrue(requireNotNull(log.performanceOutputTokens) > 0)
         } finally {
             release.complete(Unit)
@@ -245,6 +248,7 @@ class HttpStreamingTimingTest {
                 assertEquals(7L, log.inputTokens)
                 assertEquals(3L, log.outputTokens)
                 assertNull(log.firstTokenMs)
+                assertNull(log.firstTextMs)
                 assertNull(log.tokensPerSecond)
                 assertEquals(SpeedUnmeasurableReason.NON_STREAMING, log.speedUnmeasurableReason)
             } finally {

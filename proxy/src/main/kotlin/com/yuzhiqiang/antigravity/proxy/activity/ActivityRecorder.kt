@@ -217,6 +217,11 @@ object ActivityRecorder : LiveActivityBuffer {
     /**
      * 流式产生首字时，原位更新首字耗时
      */
+    fun updateFirstText(id: String, firstTextMs: Long) {
+        inFlightLogs.computeIfPresent(id) { _, log -> log.copy(firstTextMs = firstTextMs) }
+        updateLogById(id) { it.copy(firstTextMs = firstTextMs) }
+    }
+
     fun updateFirstToken(id: String, firstTokenMs: Long) {
         inFlightLogs.computeIfPresent(id) { _, log -> log.copy(firstTokenMs = firstTokenMs) }
         updateLogById(id) { it.copy(firstTokenMs = firstTokenMs) }
@@ -368,6 +373,7 @@ object ActivityRecorder : LiveActivityBuffer {
             unattributedTokens = params.usage?.unattributedTokens ?: log.unattributedTokens,
             totalTokens = params.usage?.totalTokens ?: log.totalTokens,
             firstTokenMs = resolvedFirstTokenMs,
+            firstTextMs = params.firstTextMs ?: log.firstTextMs,
             lastTokenMs = resolvedLastTokenMs,
             generationDurationMs = speedMetrics.generationDurationMs.takeIf { finalUnmeasurableReason == null },
             tokensPerSecond = speedMetrics.tokensPerSecond.takeIf { finalUnmeasurableReason == null },
@@ -445,6 +451,7 @@ object ActivityRecorder : LiveActivityBuffer {
         errorMessage: String? = null,
         errorSource: String? = null,
         usage: NeutralUsage? = null,
+        firstTextMs: Long? = null,
         firstTokenMs: Long? = null,
         lastTokenMs: Long? = null,
         maxChunkGapMs: Long? = null,
@@ -480,6 +487,7 @@ object ActivityRecorder : LiveActivityBuffer {
                 errorSource = errorSource,
                 usage = usage,
                 firstTokenMs = firstTokenMs,
+                firstTextMs = firstTextMs,
                 lastTokenMs = lastTokenMs,
                 maxChunkGapMs = maxChunkGapMs,
                 stallCount = stallCount,

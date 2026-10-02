@@ -5,10 +5,13 @@ import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityService
 import com.yuzhiqiang.antigravity.contracts.port.LiveActivityBuffer
 import com.yuzhiqiang.antigravity.contracts.port.SessionActivityProbe
 import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
+import com.yuzhiqiang.antigravity.domain.model.ActivityCostEstimate
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.HostToolExecution
 import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 
@@ -18,8 +21,16 @@ class DefaultActivityService(
     private val configStore: ConfigRepository,
     override val officialModels: StateFlow<List<OfficialCatalogModel>>,
     private val liveActivityBuffer: LiveActivityBuffer,
-    private val sessionActivityProbe: SessionActivityProbe = SessionActivityProbe.NO_OP
+    private val sessionActivityProbe: SessionActivityProbe = SessionActivityProbe.NO_OP,
+    override val pricingRevisions: Flow<Long> = flowOf(0L),
+    private val estimateCost: (ActivityLog) -> ActivityCostEstimate? = { null }
 ) : ActivityService, ActivityRepository by repository {
+    override suspend fun estimateCosts(logs: List<ActivityLog>) = withContext(Dispatchers.Default) {
+        buildMap {
+            for (log in logs) estimateCost(log)?.let { put(log.id, it) }
+        }
+    }
+
     override val config get() = configStore.configState
     override val liveLogCapacity get() = liveActivityBuffer.capacity
 

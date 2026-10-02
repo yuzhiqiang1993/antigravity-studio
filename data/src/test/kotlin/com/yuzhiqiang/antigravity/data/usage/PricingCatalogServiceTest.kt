@@ -349,7 +349,7 @@ class PricingCatalogServiceTest {
     }
 
     @Test
-    fun testRequiresCanonicalProviderIdentityWithoutTierOrVendorGuessing() {
+    fun testKnownFamilyVariantsUseCatalogPriceWithoutCrossProviderGuessing() {
         val root = tempRoot()
         try {
             val cacheFile = File(root, "pricing_catalog.json")
@@ -376,10 +376,14 @@ class PricingCatalogServiceTest {
             assertEquals(0.15, unqualifiedResult.rate.input)
 
             val displayNameResult = service.resolvePricing(canonicalModelId = "Gemini 3.7 Flash (High)")
-            assertFalse(displayNameResult.matched)
+            assertTrue(displayNameResult.matched)
+            assertEquals(PricingConfidence.LOW, displayNameResult.confidence)
+            assertEquals(geminiRes.rate, displayNameResult.rate)
 
             val tierResult = service.resolvePricing(canonicalModelId = "google/gemini-3.7-flash-high")
-            assertFalse(tierResult.matched)
+            assertTrue(tierResult.matched)
+            assertEquals(PricingConfidence.LOW, tierResult.confidence)
+            assertEquals(geminiRes.rate, tierResult.rate)
         } finally {
             root.deleteRecursively()
         }

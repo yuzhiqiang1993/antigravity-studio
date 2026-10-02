@@ -18,6 +18,7 @@ data class ActivityFinishParams(
     val errorSource: String? = null,
     val usage: NeutralUsage? = null,
     val firstTokenMs: Long? = null,
+    val firstTextMs: Long? = null,
     val lastTokenMs: Long? = null,
     val maxChunkGapMs: Long? = null,
     val stallCount: Int? = null,

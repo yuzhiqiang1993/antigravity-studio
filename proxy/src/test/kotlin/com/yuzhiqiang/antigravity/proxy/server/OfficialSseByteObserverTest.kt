@@ -7,6 +7,28 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class OfficialSseByteObserverTest {
+    @Test
+    fun thoughtToolAndSplitAnswerAreTimedByCompletedDelivery() {
+        val observer = OfficialSseByteObserver()
+        val tracker = StreamTimingTracker(1000L)
+        val observe: (OfficialSseObservation, Long, Long) -> Unit = { observation, at, _ ->
+            if (observation.hasMeaningfulContent) {
+                tracker.recordMeaningfulContent(at)
+                tracker.recordDelivery(at, deliversText = observation.hasTextContent)
+            }
+        }
+        observer.accept(("""data: {"candidates":[{"content":{"parts":[{"text":"thinking","thought":true},{"functionCall":{"name":"run","args":{}}}]}}]}""" + "\n\n").toByteArray(), 1100L, 0L, observe)
+        assertEquals(100L, tracker.deliveredSnapshot().firstTokenMs)
+        assertEquals(null, tracker.deliveredSnapshot().firstTextMs)
+        val answer = event("你好").toByteArray()
+        observer.accept(answer.copyOfRange(0, answer.size - 1), 1200L, 1L, observe)
+        assertEquals(null, tracker.deliveredSnapshot().firstTextMs)
+        observer.accept(answer.copyOfRange(answer.size - 1, answer.size), 1500L, 2L, observe)
+        assertEquals(500L, tracker.deliveredSnapshot().firstTextMs)
+        observer.accept(event("later").toByteArray(), 1900L, 3L, observe)
+        assertEquals(500L, tracker.deliveredSnapshot().firstTextMs)
+    }
+
     private fun event(text: String, delimiter: String = "\n\n") =
         """data: {"candidates":[{"content":{"parts":[{"text":"$text"}]}}]}""" + delimiter
 

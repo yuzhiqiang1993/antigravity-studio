@@ -18,6 +18,58 @@ import kotlin.test.assertTrue
 class ByokStreamAttemptTest {
 
     @Test
+    fun firstTextWaitsForAnswerDeliveryAfterReasoningAndTools() = runBlocking {
+        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
+        channel.send(ObservedChunk(NeutralStreamChunk.ReasoningDelta("thinking"), 1100L))
+        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "tool", "search", "{}", isComplete = true), 1200L))
+        channel.send(ObservedChunk(NeutralStreamChunk.TextDelta("answer"), 1300L))
+        channel.send(ObservedChunk(NeutralStreamChunk.TextDelta(" continued"), 1400L))
+        channel.send(ObservedChunk(NeutralStreamChunk.Completed()))
+        channel.close()
+        var now = 2000L
+        val firstText = mutableListOf<Long>()
+        val result = streamProviderAttempt(
+            channel, ResponseEncoder.newStreamEncoder(), 1000L, 60000L,
+            clockMs = { now }, onFrames = { now += 100L }, onFirstText = { firstText += it }
+        )
+        assertTrue(result.isSuccessful)
+        assertEquals(1100L, result.firstTokenMs)
+        assertEquals(1300L, result.firstTextMs)
+        assertEquals(listOf(1300L), firstText)
+    }
+
+    @Test
+    fun noAnswerAndFailedAnswerWriteKeepFirstTextUnavailable() = runBlocking {
+        for (failAnswer in listOf(false, true)) {
+            val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
+            channel.send(ObservedChunk(NeutralStreamChunk.TextDelta(""), 1050L))
+            channel.send(ObservedChunk(NeutralStreamChunk.ReasoningDelta("", "signature"), 1070L))
+            channel.send(ObservedChunk(NeutralStreamChunk.ReasoningDelta("thinking"), 1100L))
+            if (failAnswer) channel.send(ObservedChunk(NeutralStreamChunk.TextDelta("answer"), 1200L))
+            channel.send(ObservedChunk(NeutralStreamChunk.Completed()))
+            channel.close()
+            val tracker = StreamTimingTracker(1000L)
+            val published = mutableListOf<Long>()
+            try {
+                val result = streamProviderAttempt(
+                    channel, ResponseEncoder.newStreamEncoder(), 1000L, 60000L,
+                    clockMs = { 2000L }, timingTracker = tracker,
+                    onFrames = { if (failAnswer && it.any { frame -> frame.contains("answer") }) error("write failed") },
+                    onFirstText = { published += it }
+                )
+                assertFalse(failAnswer)
+                assertEquals(null, result.firstTextMs)
+            } catch (error: IllegalStateException) {
+                assertTrue(failAnswer)
+                assertEquals("write failed", error.message)
+            }
+            assertEquals(1000L, tracker.deliveredSnapshot().firstTokenMs)
+            assertEquals(null, tracker.deliveredSnapshot().firstTextMs)
+            assertTrue(published.isEmpty())
+        }
+    }
+
+    @Test
     fun toolProgressSeparatesPreparationFromSuccessfulDeliveryForParallelCalls() = runBlocking {
         val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
         channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "first", "run_command", "{")))
@@ -405,6 +457,7 @@ class ByokStreamAttemptTest {
         assertTrue(result.isSuccessful)
         assertTrue(frames.any { it.contains("functionCall") })
         assertEquals(4000L, result.firstTokenMs)
+        assertEquals(null, result.firstTextMs)
         assertEquals(4000L, result.lastTokenMs)
         assertEquals(listOf(4000L), firstTokens)
     }
@@ -583,6 +636,7 @@ class ByokStreamAttemptTest {
         )
         assertTrue(result.isSuccessful)
         assertEquals(4000L, result.firstTokenMs)
+        assertEquals(4000L, result.firstTextMs)
         assertEquals(listOf(4000L), published)
     }
 

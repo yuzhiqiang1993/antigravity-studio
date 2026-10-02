@@ -302,6 +302,7 @@ class ByokForwardHandler(
                                 onFirstToken = { elapsedMs ->
                                     ActivityRecorder.updateFirstToken(logId, elapsedMs)
                                 },
+                                onFirstText = { elapsedMs -> ActivityRecorder.updateFirstText(logId, elapsedMs) },
                                 onToolCall = { toolName ->
                                     ActivityRecorder.updateToolCallName(logId, toolName)
                                 },
@@ -417,6 +418,7 @@ class ByokForwardHandler(
                 usage = latestUsage,
                 responseModelId = latestResponseModelId,
                 firstTokenMs = snapshot.firstTokenMs,
+                firstTextMs = snapshot.firstTextMs,
                 lastTokenMs = snapshot.lastTokenMs,
                 maxChunkGapMs = snapshot.maxChunkGapMs,
                 stallCount = snapshot.stallCount,

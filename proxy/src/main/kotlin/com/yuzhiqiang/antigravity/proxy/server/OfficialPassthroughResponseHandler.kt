@@ -260,7 +260,7 @@ internal class OfficialPassthroughResponseHandler(
             }
             if (observation.hasMeaningfulContent) {
                 timingTracker.recordMeaningfulContent(atMs)
-                timingTracker.recordDelivery(atMs)
+                timingTracker.recordDelivery(atMs, deliversText = observation.hasTextContent)
                 if (firstContentDeliveryId == null) firstContentDeliveryId = deliveryId
                 if (observation.textParts.isNotEmpty()) {
                     for (part in observation.textParts) {
@@ -274,8 +274,16 @@ internal class OfficialPassthroughResponseHandler(
         }
 
         var publishedFirstToken = false
+        var publishedFirstText = false
         fun publishFirstToken() {
-            if (publishedFirstToken || logId == null) return
+            if (logId == null) return
+            if (!publishedFirstText) {
+                timingTracker.deliveredSnapshot().firstTextMs?.let {
+                    ActivityRecorder.updateFirstText(logId, it)
+                    publishedFirstText = true
+                }
+            }
+            if (publishedFirstToken) return
             val firstTokenMs = timingTracker.deliveredSnapshot().firstTokenMs ?: return
             ActivityRecorder.updateFirstToken(logId, firstTokenMs)
             publishedFirstToken = true
@@ -400,6 +408,7 @@ internal class OfficialPassthroughResponseHandler(
                                 id = logId, statusCode = finalStatus, durationMs = completedDurationMs,
                                 errorMessage = failure?.message,
                                 errorSource = failure?.source?.name,
+                                firstTextMs = streamTiming.firstTextMs,
                                 firstTokenMs = streamTiming.firstTokenMs, lastTokenMs = streamTiming.lastTokenMs,
                                 maxChunkGapMs = streamTiming.maxChunkGapMs,
                                 stallCount = streamTiming.stallCount, stallDurationMs = streamTiming.stallDurationMs,

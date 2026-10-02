@@ -1,7 +1,6 @@
 package com.yuzhiqiang.antigravity.data.usage
 
 import com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistry
-import com.yuzhiqiang.antigravity.domain.model.ModelIdentityStatus
 import com.yuzhiqiang.antigravity.domain.service.ModelObservation
 import com.yuzhiqiang.antigravity.domain.service.ResolvedModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.usage.*
@@ -39,6 +38,7 @@ object UsageAggregator {
         val toExclusiveMillis = timeBounds.toExclusive?.toEpochMilli()
 
         val identityCache = HashMap<ModelObservation, ResolvedModelIdentity>()
+        val pricingCache = HashMap<ModelObservation, PricingResolution>()
         val normalizedSelectedSources = selectedSources.mapTo(mutableSetOf(), ::normalizeSource)
         val allowAllSources = normalizedSelectedSources.isEmpty() || normalizedSelectedSources.contains("all")
         val isModelFilterActive = !selectedModel.isNullOrBlank() && selectedModel != "all"
@@ -115,7 +115,10 @@ object UsageAggregator {
                 val cacheWrite = entry.cacheWrite.coerceAtLeast(0L)
                 val reasoning = entry.reasoning.coerceAtLeast(0L)
                 val unattributed = entry.unattributed.coerceAtLeast(0L)
-                val costResult = if (identity.status == ModelIdentityStatus.RESOLVED) {
+                val pricing = pricingCache.getOrPut(entry.modelObservation) {
+                    pricingService.resolveModelPricing(entry.modelObservation, identityRegistry)
+                }
+                val costResult = if (pricing.matched) {
                     pricingService.calculateCostAndSavings(
                         input = input,
                         output = output,
@@ -125,7 +128,8 @@ object UsageAggregator {
                         canonicalModelId = identity.canonicalModelId,
                         registeredPricingIds = identity.pricingModelIds,
                         missingUsageFields = entry.missingUsageFields,
-                        unattributed = unattributed
+                        unattributed = unattributed,
+                        pricing = pricing
                     )
                 } else {
                     unpricedCostResult(entry.missingUsageFields, unattributed)

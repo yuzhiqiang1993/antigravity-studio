@@ -12,10 +12,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+
+@Serializable
+private data class ActivityExtraMetadata(
+    @SerialName("tool_calls") val toolCalls: List<ActivityToolCall> = emptyList(),
+    @SerialName("first_text_ms") val firstTextMs: Long? = null
+)
 
 /**
  * 活动调用日志 Room 数据库管理器：
@@ -434,9 +442,9 @@ object ActivityDatabaseManager {
             checkpointIndex = checkpointIndex,
             toolCallName = toolCallName,
             modelIdentityJson = modelIdentityJson,
-            extraMetadataJson = toolCalls.takeIf { it.isNotEmpty() }?.let {
-                json.encodeToString(mapOf("tool_calls" to it))
-            }
+            extraMetadataJson = if (toolCalls.isNotEmpty() || firstTextMs != null) {
+                json.encodeToString(ActivityExtraMetadata(toolCalls, firstTextMs))
+            } else null
         )
 
         val payload = if (hasPayload) {
@@ -467,6 +475,9 @@ object ActivityDatabaseManager {
             modelId?.let { ActivityModelIdentity(requestedModelId = it, runtimeModelId = it) }
         }
 
+        val metadata = extraMetadataJson?.let {
+            runCatching { json.decodeFromString<ActivityExtraMetadata>(it) }.getOrNull()
+        }
         return ActivityLog(
             id = id,
             timestamp = timestamp,
@@ -510,10 +521,8 @@ object ActivityDatabaseManager {
             compressionState = ContextCompressionState.fromString(compressionState),
             checkpointIndex = checkpointIndex,
             toolCallName = toolCallName,
-            toolCalls = extraMetadataJson?.let { metadata ->
-                runCatching { json.decodeFromString<Map<String, List<ActivityToolCall>>>(metadata)["tool_calls"] }
-                    .getOrNull()
-            }.orEmpty()
+            toolCalls = metadata?.toolCalls.orEmpty(),
+            firstTextMs = metadata?.firstTextMs
         )
     }
 }

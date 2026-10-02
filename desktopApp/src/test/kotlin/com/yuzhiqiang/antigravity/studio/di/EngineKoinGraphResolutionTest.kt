@@ -86,6 +86,34 @@ class EngineKoinGraphResolutionTest {
     }
 
     @Test
+    fun activityPricingResolvesRegisteredInterfaceAndSharedCatalog() = runBlocking {
+        val pricing = com.yuzhiqiang.antigravity.data.usage.PricingCatalogService(customRootDir = root)
+        val scanner = object : com.yuzhiqiang.antigravity.contracts.port.UsageScannerPort {
+            override fun discoverSnapshot() = com.yuzhiqiang.antigravity.contracts.port.UsageScanSnapshot(emptyList(), true)
+            override suspend fun parseConversationResults(
+                changedTargets: List<com.yuzhiqiang.antigravity.contracts.port.ScannedUsageTarget>,
+                cachedByKey: Map<String, com.yuzhiqiang.antigravity.domain.model.usage.ConversationUsageData>
+            ) = com.yuzhiqiang.antigravity.contracts.port.UsageParseBatchResult(emptyList(), emptySet(), emptySet())
+        }
+        val usage = com.yuzhiqiang.antigravity.data.usage.UsageRepository(
+            pricingService = pricing, scanner = scanner, customRootDir = root, coroutineScope = this
+        )
+        app.koin.loadModules(listOf(module { single { usage } }))
+        val activity = app.koin.get<com.yuzhiqiang.antigravity.contracts.app.activity.ActivityService>()
+        assertSame(pricing.revisions, activity.pricingRevisions)
+        val file = File(root, "activity-prices.json")
+        file.writeText("""{"vendor/model":{"input":2,"output":4}}""")
+        pricing.setCustomPricingSource(file.path)
+        val log = com.yuzhiqiang.antigravity.domain.model.ActivityLog("priced", method = "POST", path = "/generate",
+            modelIdentity = com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity(
+                canonicalModelId = "vendor/model",
+                identityResolution = com.yuzhiqiang.antigravity.domain.model.ModelIdentityResolution(
+                    status = com.yuzhiqiang.antigravity.domain.model.ModelIdentityStatus.RESOLVED)),
+            inputTokens = 1000, outputTokens = 2000)
+        assertEquals(0.01, activity.estimateCosts(listOf(log)).getValue("priced").costUsd)
+    }
+
+    @Test
     fun engineShutdownClosesAccountPoolWithoutUiRuntime() {
         val manager = app.koin.get<AccountPoolManager>()
         app.koin.get<AccountQuotaRuntime>().start()

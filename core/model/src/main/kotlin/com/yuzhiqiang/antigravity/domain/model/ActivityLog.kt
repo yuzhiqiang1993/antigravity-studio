@@ -26,6 +26,7 @@ data class ActivityLog(
     @SerialName("unattributed_tokens") val unattributedTokens: Long? = null,
     @SerialName("total_tokens") val totalTokens: Long? = null,
     @SerialName("first_token_ms") val firstTokenMs: Long? = null,
+    @SerialName("first_text_ms") val firstTextMs: Long? = null,
     @SerialName("last_token_ms") val lastTokenMs: Long? = null,
     @SerialName("generation_duration_ms") val generationDurationMs: Long? = null,
     @SerialName("tokens_per_second") val tokensPerSecond: Double? = null,

@@ -55,11 +55,13 @@ class ActivityDatabaseManagerTest {
         val calls = listOf(ActivityToolCall(0, 0, "first", "run_command"),
             ActivityToolCall(0, 1, "second", "run_command", System.currentTimeMillis()))
         ActivityDatabaseManager.enqueue(ActivityLog("tools", method = "POST", path = "/generate",
-            toolCalls = calls, requestPhase = ActivityRequestPhase.TOOL_DELIVERED))
+            toolCalls = calls, firstTokenMs = 100L, firstTextMs = 250L, requestPhase = ActivityRequestPhase.TOOL_DELIVERED))
         ActivityDatabaseManager.enqueue(ActivityLog("legacy", method = "POST", path = "/generate"))
         ActivityDatabaseManager.flush()
         val logs = ActivityDatabaseManager.observeRecentLogs(limit = 10).first().associateBy { it.id }
         assertEquals(calls, logs.getValue("tools").toolCalls)
+        assertEquals(250L, logs.getValue("tools").firstTextMs)
+        assertNull(logs.getValue("legacy").firstTextMs)
         assertNull(logs.getValue("tools").requestPhase)
         assertTrue(logs.getValue("legacy").toolCalls.isEmpty())
     }

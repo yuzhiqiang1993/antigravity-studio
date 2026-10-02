@@ -22,6 +22,7 @@ internal data class OfficialSseObservation(
     val usage: NeutralUsage? = null,
     val responseModelId: String? = null,
     val hasMeaningfulContent: Boolean = false,
+    val hasTextContent: Boolean = false,
     val textParts: List<String> = emptyList(),
     val hasUnsupportedContent: Boolean = false,
     val toolCallName: String? = null
@@ -82,6 +83,7 @@ internal object OfficialPassthroughUsage {
         var foundUsage: NeutralUsage? = null
         var responseModelId: String? = null
         var hasMeaningfulContent = false
+        var hasTextContent = false
         var hasUnsupportedContent = false
         var capturedToolCallName: String? = null
         while (true) {
@@ -96,6 +98,7 @@ internal object OfficialPassthroughUsage {
                 observation.responseModelId?.let { responseModelId = it }
                 observation.toolCallName?.let { if (capturedToolCallName == null) capturedToolCallName = it }
                 hasMeaningfulContent = hasMeaningfulContent || observation.hasMeaningfulContent
+                hasTextContent = hasTextContent || observation.hasTextContent
                 hasUnsupportedContent = hasUnsupportedContent || observation.hasUnsupportedContent
             } else if (isFinal && buffer.isNotEmpty()) {
                 val rawEvent = buffer.toString()
@@ -106,6 +109,7 @@ internal object OfficialPassthroughUsage {
                 observation.responseModelId?.let { responseModelId = it }
                 observation.toolCallName?.let { if (capturedToolCallName == null) capturedToolCallName = it }
                 hasMeaningfulContent = hasMeaningfulContent || observation.hasMeaningfulContent
+                hasTextContent = hasTextContent || observation.hasTextContent
                 hasUnsupportedContent = hasUnsupportedContent || observation.hasUnsupportedContent
                 break
             } else {
@@ -116,6 +120,7 @@ internal object OfficialPassthroughUsage {
             usage = foundUsage,
             responseModelId = responseModelId,
             hasMeaningfulContent = hasMeaningfulContent,
+            hasTextContent = hasTextContent,
             hasUnsupportedContent = hasUnsupportedContent,
             toolCallName = capturedToolCallName
         )
@@ -169,6 +174,7 @@ internal object OfficialPassthroughUsage {
             usage = if (data.contains("usageMetadata", ignoreCase = true)) parseGeminiUsage(jsonElement) else null,
             responseModelId = if (data.contains("modelVersion", ignoreCase = true)) parseResponseModelId(jsonElement) else null,
             hasMeaningfulContent = inspection.hasMeaningfulContent,
+            hasTextContent = inspection.hasTextContent,
             textParts = inspection.textParts,
             hasUnsupportedContent = inspection.hasUnsupportedContent,
             toolCallName = inspection.toolCallName
@@ -179,6 +185,7 @@ internal object OfficialPassthroughUsage {
         val textParts: List<String>,
         val toolCallName: String?,
         val hasMeaningfulContent: Boolean,
+        val hasTextContent: Boolean,
         val hasUnsupportedContent: Boolean
     )
 
@@ -186,6 +193,7 @@ internal object OfficialPassthroughUsage {
         var textParts: MutableList<String>? = null
         var capturedToolCallName: String? = null
         var hasMeaningful = false
+        var hasText = false
         var hasUnsupported = false
 
         fun inspectRoot(root: JsonObject) {
@@ -204,6 +212,7 @@ internal object OfficialPassthroughUsage {
                         if (!text.isNullOrEmpty()) {
                             (textParts ?: mutableListOf<String>().also { textParts = it }).add(text)
                             hasMeaningful = true
+                            if ((part["thought"] as? JsonPrimitive)?.contentOrNull != "true") hasText = true
                         }
 
                         val fnCall = (part["functionCall"] as? JsonObject) ?: (part["function_call"] as? JsonObject)
@@ -259,6 +268,7 @@ internal object OfficialPassthroughUsage {
                         if (!text.isNullOrEmpty()) {
                             (textParts ?: mutableListOf<String>().also { textParts = it }).add(text)
                             hasMeaningful = true
+                            hasText = true
                         }
                     } else if (blockType == "tool_use") {
                         val name = (block["name"] as? JsonPrimitive)?.contentOrNull?.trim()
@@ -318,6 +328,7 @@ internal object OfficialPassthroughUsage {
             textParts = textParts ?: emptyList(),
             toolCallName = capturedToolCallName,
             hasMeaningfulContent = hasMeaningful,
+            hasTextContent = hasText,
             hasUnsupportedContent = hasUnsupported
         )
     }

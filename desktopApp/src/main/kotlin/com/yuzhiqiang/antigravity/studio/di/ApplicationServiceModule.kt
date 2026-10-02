@@ -6,6 +6,7 @@ import com.yuzhiqiang.antigravity.contracts.app.account.ClaudeScreening
 import com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService
 import com.yuzhiqiang.antigravity.contracts.app.account.QuotaService
 import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
+import com.yuzhiqiang.antigravity.data.usage.estimateActivityCost
 import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityService
 import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
 import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
@@ -118,12 +119,16 @@ val applicationServiceModule = module {
     }
 
     single<ActivityService> {
+        val pricing = get<UsageRepository>().pricingService
+        val registry = get<ModelRegistryPort>()
         DefaultActivityService(
             get(),
             get(),
             OfficialCatalogProbe.officialModelsFlow,
             liveActivityBuffer = ActivityRecorder,
-            sessionActivityProbe = get()
+            sessionActivityProbe = get(),
+            pricingRevisions = pricing.revisions,
+            estimateCost = { pricing.estimateActivityCost(it, registry.snapshot()) }
         )
     }
 

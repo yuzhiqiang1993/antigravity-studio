@@ -21,6 +21,7 @@ internal data class StreamAttemptResult(
     val usage: NeutralUsage?,
     val responseModelId: String? = null,
     val firstTokenMs: Long? = null,
+    val firstTextMs: Long? = null,
     val lastTokenMs: Long? = null,
     val maxChunkGapMs: Long? = null,
     val stallCount: Int = 0,
@@ -56,6 +57,7 @@ internal suspend fun streamProviderAttempt(
     mapError: (NeutralStreamChunk.Error) -> NeutralStreamChunk.Error = { it },
     onFrames: suspend (List<String>) -> Unit,
     onFirstToken: suspend (Long) -> Unit = {},
+    onFirstText: suspend (Long) -> Unit = {},
     onToolCall: suspend (String) -> Unit = {},
     onToolPrepared: (NeutralStreamChunk.ToolCallDelta) -> Unit = {},
     onToolsDelivered: (List<ResponseEncoder.EncodedToolContent>) -> Unit = {},
@@ -75,6 +77,7 @@ internal suspend fun streamProviderAttempt(
     var lastHeartbeatMs = clockMs()
 
     var publishedFirstToken = false
+    var publishedFirstText = false
     val firstChunkText = PerformanceTextBuffer()
     val totalContentText = PerformanceTextBuffer()
     var firstContentDelivered = false
@@ -84,6 +87,7 @@ internal suspend fun streamProviderAttempt(
     val eventTextParts = mutableListOf<String>()
     val eventTools = mutableListOf<ResponseEncoder.EncodedToolContent>()
     var eventHasOtherContent = false
+    var eventHasText = false
     var eventObservedAtMs: Long? = null
 
     suspend fun emitFrames(
@@ -91,7 +95,8 @@ internal suspend fun streamProviderAttempt(
         textParts: List<String> = emptyList(),
         tools: List<ResponseEncoder.EncodedToolContent> = emptyList(),
         hasOtherContent: Boolean = false,
-        observedAtMs: Long? = null
+        observedAtMs: Long? = null,
+        hasText: Boolean = false
     ) {
         if (frames.isEmpty()) return
         val deliversContent = textParts.isNotEmpty() || tools.isNotEmpty() || hasOtherContent
@@ -101,7 +106,11 @@ internal suspend fun streamProviderAttempt(
         if (deliversContent) onContentDelivered()
         if (tools.isNotEmpty()) onToolsDelivered(tools)
         if (deliversContent) {
-            timingTracker.recordDelivery(clockMs(), deliversBufferedContent = tools.isNotEmpty())
+            timingTracker.recordDelivery(
+                clockMs(),
+                deliversBufferedContent = tools.isNotEmpty(),
+                deliversText = hasText
+            )
             for (part in textParts) {
                 totalContentText.append(part)
                 if (!firstContentDelivered) firstChunkText.append(part)
@@ -122,6 +131,12 @@ internal suspend fun streamProviderAttempt(
             }
             firstContentDelivered = true
         }
+        if (!publishedFirstText) {
+            timingTracker.deliveredSnapshot().firstTextMs?.let {
+                onFirstText(it)
+                publishedFirstText = true
+            }
+        }
         // 实时日志只发布已交付内容，未提交重试不能污染活动记录。
         if (!publishedFirstToken) {
             timingTracker.deliveredSnapshot().firstTokenMs?.let {
@@ -137,12 +152,14 @@ internal suspend fun streamProviderAttempt(
             eventTextParts.toList(),
             eventTools.toList(),
             eventHasOtherContent,
-            eventObservedAtMs
+            eventObservedAtMs,
+            eventHasText
         )
         eventFrames.clear()
         eventTextParts.clear()
         eventTools.clear()
         eventHasOtherContent = false
+        eventHasText = false
         eventObservedAtMs = null
     }
 
@@ -156,8 +173,8 @@ internal suspend fun streamProviderAttempt(
         if (error != null) {
             AppLog.w("Proxy/Stream") {
                 "流响应失败 source=${error.source} status=${error.statusCode} " +
-                        "events=$eventCounts completed=$sawCompleted committed=$committed " +
-                        "modelContent=$receivedModelContent tools=${encoder.emittedToolCallCount}"
+                    "events=$eventCounts completed=$sawCompleted committed=$committed " +
+                    "modelContent=$receivedModelContent tools=${encoder.emittedToolCallCount}"
             }
         }
         return StreamAttemptResult(
@@ -165,6 +182,7 @@ internal suspend fun streamProviderAttempt(
             usage = latestUsage,
             responseModelId = responseModelId,
             firstTokenMs = timing.firstTokenMs,
+            firstTextMs = timing.firstTextMs,
             lastTokenMs = timing.lastTokenMs,
             maxChunkGapMs = timing.maxChunkGapMs,
             stallCount = timing.stallCount,
@@ -270,7 +288,11 @@ internal suspend fun streamProviderAttempt(
         if (meaningfulContent) {
             if (chunk is NeutralStreamChunk.InlineDataDelta) hasUnsupportedContent = true
             when (chunk) {
-                is NeutralStreamChunk.TextDelta -> eventTextParts += chunk.text
+                is NeutralStreamChunk.TextDelta -> {
+                    eventTextParts += chunk.text
+                    eventHasText = true
+                }
+
                 is NeutralStreamChunk.ReasoningDelta -> eventTextParts += chunk.thinkingText
                 is NeutralStreamChunk.InlineDataDelta -> eventHasOtherContent = true
                 is NeutralStreamChunk.ToolCallDelta -> {
@@ -282,6 +304,7 @@ internal suspend fun streamProviderAttempt(
                         onToolCall(name)
                     }
                 }
+
                 else -> Unit
             }
             if (chunk !is NeutralStreamChunk.ToolCallDelta) {
