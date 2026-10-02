@@ -398,7 +398,14 @@ object ResponseEncoder {
                     failureError = chunk
                     streamFinished = true
                     val frames = mutableListOf<String>()
-                    val errorText = "\n\n[Studio 代理异常 (${chunk.statusCode})]: ${chunk.message}"
+                    val sourceLabel = when (chunk.source) {
+                        StreamErrorSource.UPSTREAM_RESPONSE -> "上游返回错误"
+                        StreamErrorSource.UPSTREAM_TRANSPORT -> "上游连接异常"
+                        StreamErrorSource.UPSTREAM_PROTOCOL -> "上游响应格式异常"
+                        StreamErrorSource.STUDIO_ADAPTER -> "Studio 协议适配异常"
+                        StreamErrorSource.STUDIO_PROXY -> "Studio 代理内部异常"
+                    }
+                    val errorText = "\n\n[$sourceLabel (${chunk.statusCode})]: ${chunk.message}"
                     val errorPayload = buildJsonObject {
                         put("candidates", buildJsonArray {
                             add(buildJsonObject {
@@ -413,6 +420,7 @@ object ResponseEncoder {
                         })
                         put("error", buildJsonObject {
                             put("code", chunk.statusCode)
+                            put("source", chunk.source.name)
                             put("category", errorCategory(chunk.statusCode, chunk.message))
                             put("message", chunk.message)
                         })
@@ -468,8 +476,16 @@ object ResponseEncoder {
             }
         }
 
+        companion object {
+            const val MAX_SINGLE_TOOL_ARGUMENT_CHARS = 16 * 1024 * 1024
+            const val MAX_PENDING_TOOL_CALLS = 1000
+        }
+
         private fun encodeToolCallDelta(chunk: NeutralStreamChunk.ToolCallDelta): List<String> {
             val key = chunk.choiceIndex to chunk.index
+            if (!pendingToolCalls.containsKey(key) && pendingToolCalls.size >= MAX_PENDING_TOOL_CALLS) {
+                return encode(adapterError("单请求工具调用总数超出系统限制 ($MAX_PENDING_TOOL_CALLS)"))
+            }
             val pending = pendingToolCalls.getOrPut(key) { PendingToolCall() }
             if (key in emittedToolCalls) {
                 if (toolDeltaConflicts(pending, chunk)) {
@@ -479,6 +495,9 @@ object ResponseEncoder {
             }
             if (!chunk.id.isNullOrBlank()) pending.id = chunk.id
             if (!chunk.name.isNullOrBlank()) pending.name = chunk.name
+            if (pending.arguments.length + chunk.argsText.length > MAX_SINGLE_TOOL_ARGUMENT_CHARS) {
+                return encode(adapterError("单工具参数累计字符数超出系统限制 ($MAX_SINGLE_TOOL_ARGUMENT_CHARS)"))
+            }
             pending.arguments.append(chunk.argsText)
             return if (chunk.isComplete) flushToolCalls(chunk.choiceIndex, chunk.index) else emptyList()
         }

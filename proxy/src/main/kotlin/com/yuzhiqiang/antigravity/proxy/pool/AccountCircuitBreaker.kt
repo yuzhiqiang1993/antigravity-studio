@@ -49,7 +49,7 @@ class AccountCircuitBreaker(
     private fun getRef(key: String): AtomicReference<BreakerState> =
         breakers.computeIfAbsent(key) { AtomicReference(BreakerState(State.CLOSED)) }
 
-    fun canAcquireLease(accountId: String, family: String? = null): Boolean {
+    fun canAcquireLease(accountId: String, family: String? = null, dryRun: Boolean = false): Boolean {
         val key = resolveKey(accountId, family)
         val ref = getRef(key)
         val now = timeProvider()
@@ -60,6 +60,7 @@ class AccountCircuitBreaker(
                 State.CLOSED -> return true
                 State.OPEN -> {
                     if (now >= current.nextRetryTimeEpochMs) {
+                        if (dryRun) return true
                         val next = current.copy(state = State.HALF_OPEN, nextRetryTimeEpochMs = now)
                         if (ref.compareAndSet(current, next)) {
                             val permit = halfOpenPermits.computeIfAbsent(key) { AtomicBoolean(false) }
@@ -73,12 +74,17 @@ class AccountCircuitBreaker(
                 State.HALF_OPEN -> {
                     // 若半开探针超时（例如 30 秒内既未 success 也未 failure，可能因客户端取消中断），允许下一轮探针尝试
                     if (now >= current.nextRetryTimeEpochMs + halfOpenProbeTimeoutMs) {
+                        if (dryRun) return true
                         val next = current.copy(nextRetryTimeEpochMs = now)
                         if (ref.compareAndSet(current, next)) {
                             halfOpenPermits[key]?.set(false)
                             return true
                         }
                         continue
+                    }
+                    if (dryRun) {
+                        val permit = halfOpenPermits[key]
+                        return permit?.get() == true
                     }
                     val permit = halfOpenPermits.computeIfAbsent(key) { AtomicBoolean(false) }
                     return permit.compareAndSet(true, false)

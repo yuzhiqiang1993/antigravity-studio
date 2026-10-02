@@ -643,7 +643,7 @@ internal class OfficialPassthroughForwarder(
                 if (isStreaming) {
                     val cloudCode = path.contains("/v1internal")
                     val encoder = ResponseEncoder.newStreamEncoder(cloudCode, resolvedModelId)
-                    val errFrames = encoder.encode(NeutralStreamChunk.Error(finalMessage, finalStatus))
+                    val errFrames = encoder.encode(finalError)
                     call.response.headers.append("Cache-Control", "no-cache")
                     call.response.headers.append("X-Accel-Buffering", "no")
                     call.respondTextWriter(ContentType.Text.EventStream) {

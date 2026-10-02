@@ -5,6 +5,10 @@ import com.yuzhiqiang.antigravity.proxy.adapters.AnthropicAdapter
 import com.yuzhiqiang.antigravity.proxy.adapters.GeminiAdapter
 import com.yuzhiqiang.antigravity.proxy.adapters.OpenAiChatCompletionsCodec
 import com.yuzhiqiang.antigravity.proxy.adapters.OpenAiResponsesCodec
+import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
+import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
+import io.ktor.utils.io.ByteReadChannel
+import kotlinx.coroutines.runBlocking
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
 import com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource
 import kotlin.test.Test
@@ -13,6 +17,53 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ByokErrorHandlingTest {
+
+    @Test
+    fun upstreamEofIsShownAsUpstreamErrorWithoutChangingItsReason() {
+        val chunks = OpenAiResponsesCodec.parseStreamEvent(
+            """{"type":"response.failed","response":{"error":{"code":"server_error","message":"Codex: unexpected EOF"}}}""",
+            OpenAiResponsesCodec.StreamState()
+        ).getOrThrow()
+        val error = ByokForwardHandler.classifyErrorSource(chunks.single() as NeutralStreamChunk.Error)
+        val frames = ResponseEncoder.newStreamEncoder().encode(error).joinToString("")
+        assertTrue(frames.contains("[上游返回错误 (502)]: Codex: unexpected EOF"))
+        assertFalse(frames.contains("Studio 代理"))
+        assertTrue(ByokForwardHandler.canRetryAttempt(error, false, 1, 2, 0))
+        assertFalse(ByokForwardHandler.canRetryAttempt(error, true, 1, 2, 0))
+    }
+
+    @Test
+    fun failureEventAppendedToPartialJsonIsUpstreamProtocolFailureWithoutPayloadLeak() = runBlocking {
+        val wire = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"PRIVATE_CONTENT\"" +
+            "event: response.failed\ndata: {\"response\":{\"error\":{\"message\":\"Codex: unexpected EOF\"}}}\n\n"
+        val data = ProviderAdapter.readSseDataEvent(ByteReadChannel(wire)).getOrThrow()!!
+        val failure = OpenAiResponsesCodec.parseStreamEvent(data, OpenAiResponsesCodec.StreamState()).exceptionOrNull()!!
+        val error = ByokForwardHandler.classifyErrorSource(OpenAiResponsesCodec.parsingError(failure, responseStarted = true))
+        assertEquals(StreamErrorSource.UPSTREAM_PROTOCOL, error.source)
+        val frames = ResponseEncoder.newStreamEncoder().encode(error).joinToString("")
+        assertTrue(frames.contains("[上游响应格式异常 (502)]"))
+        assertTrue(frames.contains("Studio 已停止处理本次响应"))
+        assertFalse(frames.contains("PRIVATE_CONTENT"))
+        assertFalse(frames.contains("Unexpected JSON token"))
+        assertFalse(frames.contains("event: response.failed"))
+        // 更正错误归属不能顺带新增自动重试，也不能把半截结果当作成功。
+        assertFalse(ByokForwardHandler.canRetryAttempt(error, false, 1, 2, 0))
+        assertFalse(ByokForwardHandler.canRetryAttempt(error, true, 1, 2, 0))
+        assertTrue(frames.contains("\"finishReason\":\"OTHER\""))
+        assertTrue(frames.contains("[DONE]"))
+    }
+
+    @Test
+    fun formatClassificationIsLimitedToInvalidUpstreamJson() {
+        for (data in listOf("{", "[1]", "null", "\"text\"")) {
+            val failure = OpenAiResponsesCodec.parseNonStreamingResponse(data).exceptionOrNull()!!
+            val error = ByokForwardHandler.classifyErrorSource(OpenAiResponsesCodec.parsingError(failure))
+            assertEquals(StreamErrorSource.UPSTREAM_PROTOCOL, error.source)
+        }
+        val internal = OpenAiResponsesCodec.parsingError(IllegalStateException("adapter state conflict"))
+        assertEquals(StreamErrorSource.STUDIO_ADAPTER, ByokForwardHandler.classifyErrorSource(internal).source)
+        assertTrue(ResponseEncoder.newStreamEncoder().encode(internal).joinToString("").contains("Studio 协议适配异常"))
+    }
 
     @Test
     fun openAiResponsesExplicitErrorKeepsUpstreamResponseSource() {

@@ -294,6 +294,7 @@ internal class OfficialPassthroughResponseHandler(
                         firstBufferReleased = true
 
                         source.copyTo(this)
+                        source.closedCause?.let { throw it }
                     } catch (streamError: Throwable) {
                         if (streamError is kotlinx.coroutines.CancellationException) throw streamError
                         streamErrorCaught = streamError
@@ -420,6 +421,7 @@ internal class OfficialPassthroughResponseHandler(
                                     }
                                 }
                             }
+                            source.closedCause?.let { throw it }
                         } finally {
                             ByteArrayPool.release(buffer)
                         }
@@ -461,9 +463,15 @@ internal class OfficialPassthroughResponseHandler(
             }
         }
 
+        val effectiveError = streamErrorCaught
+        val isCancelled = isClientCancellationException(effectiveError)
         return OfficialResponseHandlingResult(
-            status = status,
-            responseStarted = true
+            status = if (effectiveError != null) (if (isCancelled) 499 else 502) else status,
+            responseStarted = true,
+            errorMessage = effectiveError?.message,
+            errorSource = effectiveError?.let {
+                if (isCancelled) StreamErrorSource.STUDIO_PROXY else StreamErrorSource.UPSTREAM_TRANSPORT
+            }
         )
     }
 }

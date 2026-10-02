@@ -62,8 +62,8 @@ class AccountCooldownTracker(
         return configuredCooldownMs
     }
 
-    fun isAccountRateLimited(accountId: String, family: String?, effectiveCooldownMs: Long): Boolean {
-        if (!circuitBreaker.canAcquireLease(accountId, family)) {
+    fun isAccountRateLimited(accountId: String, family: String?, effectiveCooldownMs: Long, dryRun: Boolean = true): Boolean {
+        if (!circuitBreaker.canAcquireLease(accountId, family, dryRun = dryRun)) {
             return true
         }
         if (family == null && circuitBreaker.isAnyOpen(accountId)) {
@@ -88,6 +88,10 @@ class AccountCooldownTracker(
         } else {
             exhaustedQuotaVersions.keys.any { it.startsWith("$accountId:") || it == accountId }
         }
+    }
+
+    fun tryAcquireCircuitLease(accountId: String, family: String? = null): Boolean {
+        return circuitBreaker.canAcquireLease(accountId, family, dryRun = false)
     }
 
     fun record429(

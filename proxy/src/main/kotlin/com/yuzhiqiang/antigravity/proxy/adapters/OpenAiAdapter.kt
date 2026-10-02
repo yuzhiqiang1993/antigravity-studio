@@ -8,6 +8,7 @@ import com.yuzhiqiang.antigravity.domain.model.proxy.ObservedChunk
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
 import io.ktor.client.call.body
 import io.ktor.client.request.get
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
@@ -196,31 +197,32 @@ class OpenAiAdapter : ProviderAdapter {
             ?: OpenAiAdapterUtils.normalizeUrl(provider.effectiveBaseUrl, "/models")
         val url = ProviderAdapter.appendCpaCatalogVersion(rawEndpoint, provider)
         return try {
-            val response = ProviderAdapter.sharedHttpClient.get(url) {
+            ProviderAdapter.sharedHttpClient.prepareGet(url) {
                 ProviderAdapter.applyHeaders(this, provider, OpenAiAdapterUtils.authHeaders(provider))
                 ProviderAdapter.applyTimeouts(this, provider, streaming = false)
-            }
-            val bodyResult = ProviderAdapter.readLimitedResponseText(response)
-            val body = bodyResult.getOrNull()
-            if (!response.status.isSuccess()) {
-                return ProviderAdapter.ModelCatalogResult(
-                    rawBody = body,
-                    errorMessage = "HTTP " + response.status.value
+            }.execute { response ->
+                val bodyResult = ProviderAdapter.readLimitedResponseText(response)
+                val body = bodyResult.getOrNull()
+                if (!response.status.isSuccess()) {
+                    return@execute ProviderAdapter.ModelCatalogResult(
+                        rawBody = body,
+                        errorMessage = "HTTP " + response.status.value
+                    )
+                }
+                if (body == null) {
+                    return@execute ProviderAdapter.ModelCatalogResult(
+                        errorMessage = bodyResult.exceptionOrNull()?.message ?: "读取响应失败"
+                    )
+                }
+                ProviderAdapter.ModelCatalogResult(
+                    models = com.yuzhiqiang.antigravity.proxy.catalog.UniversalModelCatalogParser.parse(
+                        body,
+                        protocol = provider.protocol,
+                        isCpaCatalog = ProviderAdapter.isCpaCatalogUrl(url, provider)
+                    ),
+                    rawBody = body
                 )
             }
-            if (body == null) {
-                return ProviderAdapter.ModelCatalogResult(
-                    errorMessage = bodyResult.exceptionOrNull()?.message ?: "读取响应失败"
-                )
-            }
-            ProviderAdapter.ModelCatalogResult(
-                models = com.yuzhiqiang.antigravity.proxy.catalog.UniversalModelCatalogParser.parse(
-                    body,
-                    protocol = provider.protocol,
-                    isCpaCatalog = ProviderAdapter.isCpaCatalogUrl(url, provider)
-                ),
-                rawBody = body
-            )
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -273,12 +275,7 @@ class OpenAiAdapter : ProviderAdapter {
                         val observedAtMs = clockMs()
                         val parsed = OpenAiResponsesCodec.parseNonStreamingResponse(responseBody.getOrThrow())
                         if (parsed.isFailure) {
-                            emit(ObservedChunk(
-                                NeutralStreamChunk.Error(
-                                    parsed.exceptionOrNull()?.message ?: "Invalid OpenAI Responses response",
-                                    502
-                                )
-                            ))
+                            emit(ObservedChunk(OpenAiResponsesCodec.parsingError(parsed.exceptionOrNull()!!)))
                             return@execute
                         }
                         val chunks = parsed.getOrThrow()
@@ -307,13 +304,7 @@ class OpenAiAdapter : ProviderAdapter {
                         }
                         val parsed = OpenAiResponsesCodec.parseStreamEvent(data, state)
                         if (parsed.isFailure) {
-                            emit(ObservedChunk(
-                                NeutralStreamChunk.Error(
-                                    parsed.exceptionOrNull()?.message ?: "Invalid OpenAI Responses stream event",
-                                    502,
-                                    responseStarted = true
-                                )
-                            ))
+                            emit(ObservedChunk(OpenAiResponsesCodec.parsingError(parsed.exceptionOrNull()!!, responseStarted = true)))
                             return@execute
                         }
                         val chunks = parsed.getOrThrow()

@@ -474,6 +474,7 @@ class ByokForwardHandler(
 
         internal fun classifyErrorSource(error: NeutralStreamChunk.Error): NeutralStreamChunk.Error {
             if (error.source == StreamErrorSource.UPSTREAM_RESPONSE ||
+                error.source == StreamErrorSource.UPSTREAM_PROTOCOL ||
                 error.source == StreamErrorSource.UPSTREAM_TRANSPORT
             ) {
                 return error
@@ -531,7 +532,7 @@ class ByokForwardHandler(
         }
 
         fun isRetryableError(error: NeutralStreamChunk.Error): Boolean {
-            if (error.source == StreamErrorSource.STUDIO_ADAPTER) return false
+            if (error.source == StreamErrorSource.STUDIO_ADAPTER || error.source == StreamErrorSource.UPSTREAM_PROTOCOL) return false
             if (isRetryableError(error.statusCode)) return true
             if (error.statusCode in 400..499) return false
             if (!error.responseStarted) return true

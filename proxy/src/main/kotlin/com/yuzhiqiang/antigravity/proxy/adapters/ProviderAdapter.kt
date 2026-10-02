@@ -193,6 +193,10 @@ interface ProviderAdapter {
                 if (trimmed.startsWith(":")) continue
                 if (trimmed.startsWith("data:")) {
                     val content = trimmed.removePrefix("data:").removePrefix(" ")
+                    val currentLength = (multiLines?.length ?: 0) + (singleLineData?.length ?: 0)
+                    if (currentLength + content.length > MAX_SSE_EVENT_CHARS) {
+                        return Result.failure(IllegalStateException("SSE 数据帧超出单事件最大字符限制 ($MAX_SSE_EVENT_CHARS)"))
+                    }
                     if (singleLineData == null && multiLines == null) {
                         singleLineData = content
                     } else {
@@ -217,6 +221,7 @@ interface ProviderAdapter {
             return Result.success(data?.takeIf { it.isNotBlank() }?.let { ObservedSseEvent(it, clockMs(), eventSequence.incrementAndGet()) })
         }
 
+        const val MAX_SSE_EVENT_CHARS = 16 * 1024 * 1024 // 16 MiB
         const val MAX_RESPONSE_BODY_BYTES = 64 * 1024 * 1024L // 64 MiB
 
         /** 读取上游响应文本内容。 */

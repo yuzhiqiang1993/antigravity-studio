@@ -11,6 +11,7 @@ import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralUsage
 import com.yuzhiqiang.antigravity.domain.model.proxy.normalizedNeutralUsage
 import com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -177,8 +178,7 @@ object OpenAiResponsesCodec {
 
     fun parseNonStreamingResponse(data: String): Result<List<NeutralStreamChunk>> {
         return try {
-            val root = json.parseToJsonElement(data) as? JsonObject
-                ?: return Result.failure(IllegalArgumentException("解析 OpenAI Responses 响应失败：响应不是有效 JSON 对象"))
+            val root = responseObject(data)
             val error = responseError(root)
             if (error != null) return Result.success(listOf(error))
             val status = root.stringValue("status")?.lowercase() ?: "completed"
@@ -204,14 +204,14 @@ object OpenAiResponsesCodec {
             }
             Result.success(chunks)
         } catch (error: Exception) {
-            Result.failure(IllegalArgumentException("解析 OpenAI Responses 响应失败：${error.message}", error))
+            Result.failure(if (error is UpstreamFormatException) error
+                else IllegalArgumentException("解析 OpenAI Responses 响应失败：${error.message}", error))
         }
     }
 
     fun parseStreamEvent(data: String, state: StreamState): Result<List<NeutralStreamChunk>> {
         return try {
-            val root = json.parseToJsonElement(data) as? JsonObject
-                ?: return Result.failure(IllegalArgumentException("解析 OpenAI Responses 响应失败：响应不是有效 JSON 对象"))
+            val root = responseObject(data)
             val type = root.stringValue("type")?.lowercase().orEmpty()
             val category = when (type.removePrefix("response.").substringBeforeLast('.')) {
                 "output_text", "refusal", "reasoning_summary_text", "reasoning_text", "function_call_arguments", "output_item" -> type
@@ -271,9 +271,29 @@ object OpenAiResponsesCodec {
                 else listOf(NeutralStreamChunk.ResponseMetadata(responseModelId)) + chunks)
         } catch (error: Exception) {
             AppLog.w("Proxy/Responses") { "流解析失败 events=${state.eventCounts} snapshot=${state.hasSnapshot}" }
-            Result.failure(IllegalArgumentException("解析 OpenAI Responses 流事件失败：${error.message}", error))
+            Result.failure(if (error is UpstreamFormatException) error
+                else IllegalArgumentException("解析 OpenAI Responses 流事件失败：${error.message}", error))
         }
     }
+
+    private class UpstreamFormatException : IllegalArgumentException(
+        "上游返回的 OpenAI Responses 数据不完整或不符合 JSON 协议，Studio 已停止处理本次响应。请检查当前配置的上游服务或网关。"
+    )
+
+    /** 仅在原始数据边界确认格式错误，不能把适配器内部异常都归给上游。 */
+    private fun responseObject(data: String): JsonObject {
+        val value = try { json.parseToJsonElement(data) } catch (_: SerializationException) {
+            throw UpstreamFormatException()
+        }
+        return value as? JsonObject ?: throw UpstreamFormatException()
+    }
+
+    internal fun parsingError(error: Throwable, responseStarted: Boolean = false) = NeutralStreamChunk.Error(
+        error.message ?: "Studio 无法处理 OpenAI Responses 响应",
+        502,
+        responseStarted = responseStarted,
+        source = if (error is UpstreamFormatException) StreamErrorSource.UPSTREAM_PROTOCOL else StreamErrorSource.STUDIO_ADAPTER
+    )
 
     private fun messageItems(message: NeutralMessage): List<JsonElement> {
         val reasonings = mutableListOf<JsonElement>()

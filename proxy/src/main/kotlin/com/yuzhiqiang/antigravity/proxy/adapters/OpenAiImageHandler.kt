@@ -66,7 +66,7 @@ internal object OpenAiImageHandler {
         }.let { base -> ProviderAdapter.mergeSafeExtraBody(base, request) }
 
         try {
-            val response = ProviderAdapter.executeStreamingWithTimeout(
+            ProviderAdapter.executeStreamingWithTimeout(
                 provider,
                 minimumRequestTimeoutMs = 120_000L
             ) {
@@ -80,47 +80,48 @@ internal object OpenAiImageHandler {
                         minimumRequestTimeoutMs = 120_000L
                     )
                     setBody(body.toString())
-                }.execute()
-            }
-            if (!response.status.isSuccess()) {
-                OpenAiAdapterUtils.emitApiError(this, response, "OpenAI image", json)
-                return@flow
-            }
-            val responseBody = ProviderAdapter.readResponseBodyText(response)
-            if (responseBody.isFailure) {
-                emit(ObservedChunk(NeutralStreamChunk.Error(responseBody.exceptionOrNull()?.message ?: "Failed to read OpenAI image response body", 502)))
-                return@flow
-            }
-            val observedAtMs = clockMs()
-            val parsedElement = runCatching { json.parseToJsonElement(responseBody.getOrThrow()) }.getOrNull()
-            val root = parsedElement as? JsonObject
-            if (root == null) {
-                emit(ObservedChunk(NeutralStreamChunk.Error("OpenAI image response is not a valid JSON object", 502)))
-                return@flow
-            }
-            val data = (root["data"] as? JsonArray).orEmpty()
-            if (data.isEmpty()) {
-                emit(ObservedChunk(NeutralStreamChunk.Error("OpenAI image response did not contain data", 502)))
-                return@flow
-            }
-            data.forEach { element ->
-                val image = element as? JsonObject ?: return@forEach
-                val base64 = image["b64_json"]?.jsonPrimitive?.contentOrNull
-                if (!base64.isNullOrBlank()) {
-                    emit(ObservedChunk(NeutralStreamChunk.InlineDataDelta("image/png", base64.replace(Regex("\\s+"), "")), observedAtMs))
-                } else {
-                    val imageUrl = image["url"]?.jsonPrimitive?.contentOrNull?.trim()
-                    if (imageUrl.isNullOrBlank()) {
-                        emit(ObservedChunk(NeutralStreamChunk.Error("OpenAI image response did not contain b64_json or url", 502)))
-                    } else if (imageUrl.startsWith("https://", ignoreCase = true) ||
-                        imageUrl.startsWith("http://", ignoreCase = true) ||
-                        imageUrl.startsWith("data:image/", ignoreCase = true)
-                    ) {
-                        // 与 byok 一致：URL 结果转为宿主可展示的 Markdown，避免
-                        // 把外部 URL 当作代理响应地址而破坏后续请求路由。
-                        emit(ObservedChunk(NeutralStreamChunk.TextDelta("![generated_image](" + imageUrl + ")"), observedAtMs))
-                    } else {
-                        emit(ObservedChunk(NeutralStreamChunk.Error("OpenAI image response returned an unsafe URL", 502)))
+                }.execute { response ->
+                    if (!response.status.isSuccess()) {
+                        OpenAiAdapterUtils.emitApiError(this@flow, response, "OpenAI image", json)
+                        return@execute
+                    }
+                    val responseBody = ProviderAdapter.readResponseBodyText(response)
+                    if (responseBody.isFailure) {
+                        emit(ObservedChunk(NeutralStreamChunk.Error(responseBody.exceptionOrNull()?.message ?: "Failed to read OpenAI image response body", 502)))
+                        return@execute
+                    }
+                    val observedAtMs = clockMs()
+                    val parsedElement = runCatching { json.parseToJsonElement(responseBody.getOrThrow()) }.getOrNull()
+                    val root = parsedElement as? JsonObject
+                    if (root == null) {
+                        emit(ObservedChunk(NeutralStreamChunk.Error("OpenAI image response is not a valid JSON object", 502)))
+                        return@execute
+                    }
+                    val data = (root["data"] as? JsonArray).orEmpty()
+                    if (data.isEmpty()) {
+                        emit(ObservedChunk(NeutralStreamChunk.Error("OpenAI image response did not contain data", 502)))
+                        return@execute
+                    }
+                    data.forEach { element ->
+                        val image = element as? JsonObject ?: return@forEach
+                        val base64 = image["b64_json"]?.jsonPrimitive?.contentOrNull
+                        if (!base64.isNullOrBlank()) {
+                            emit(ObservedChunk(NeutralStreamChunk.InlineDataDelta("image/png", base64.replace(Regex("\\s+"), "")), observedAtMs))
+                        } else {
+                            val imageUrl = image["url"]?.jsonPrimitive?.contentOrNull?.trim()
+                            if (imageUrl.isNullOrBlank()) {
+                                emit(ObservedChunk(NeutralStreamChunk.Error("OpenAI image response did not contain b64_json or url", 502)))
+                            } else if (imageUrl.startsWith("https://", ignoreCase = true) ||
+                                imageUrl.startsWith("http://", ignoreCase = true) ||
+                                imageUrl.startsWith("data:image/", ignoreCase = true)
+                            ) {
+                                // 与 byok 一致：URL 结果转为宿主可展示的 Markdown，避免
+                                // 把外部 URL 当作代理响应地址而破坏后续请求路由。
+                                emit(ObservedChunk(NeutralStreamChunk.TextDelta("![generated_image](" + imageUrl + ")"), observedAtMs))
+                            } else {
+                                emit(ObservedChunk(NeutralStreamChunk.Error("OpenAI image response returned an unsafe URL", 502)))
+                            }
+                        }
                     }
                 }
             }

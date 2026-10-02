@@ -397,6 +397,7 @@ fun ActivityDetailDialog(
                                 val sourceLabel = when (source) {
                                     "UPSTREAM_RESPONSE" -> s.activityErrorSourceUpstreamResponse
                                     "UPSTREAM_TRANSPORT" -> s.activityErrorSourceUpstreamTransport
+                                    "UPSTREAM_PROTOCOL" -> s.activityErrorSourceUpstreamProtocol
                                     "STUDIO_ADAPTER" -> s.activityErrorSourceStudioAdapter
                                     "STUDIO_PROXY" -> s.activityErrorSourceStudioProxy
                                     else -> source

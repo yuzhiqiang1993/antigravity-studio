@@ -164,6 +164,7 @@ interface ActivityStrings {
     val activityDetailErrorSource: String
     val activityErrorSourceUpstreamResponse: String
     val activityErrorSourceUpstreamTransport: String
+    val activityErrorSourceUpstreamProtocol: String
     val activityErrorSourceStudioAdapter: String
     val activityErrorSourceStudioProxy: String
     val activityDetailCopyJson: String
@@ -408,6 +409,7 @@ object ActivityStringsZh : ActivityStrings {
     override val activityDetailErrorSource = "错误来源"
     override val activityErrorSourceUpstreamResponse = "上游服务响应"
     override val activityErrorSourceUpstreamTransport = "上游网络传输"
+    override val activityErrorSourceUpstreamProtocol = "上游响应格式异常"
     override val activityErrorSourceStudioAdapter = "Studio 协议适配"
     override val activityErrorSourceStudioProxy = "Studio 代理内部"
     override val activityDetailCopyJson = "复制完整 JSON"
@@ -656,6 +658,7 @@ object ActivityStringsEn : ActivityStrings {
     override val activityDetailErrorSource = "Error Source"
     override val activityErrorSourceUpstreamResponse = "Upstream provider response"
     override val activityErrorSourceUpstreamTransport = "Upstream network transport"
+    override val activityErrorSourceUpstreamProtocol = "Invalid upstream response format"
     override val activityErrorSourceStudioAdapter = "Studio protocol adapter"
     override val activityErrorSourceStudioProxy = "Studio proxy internals"
     override val activityDetailCopyJson = "Copy Full JSON"

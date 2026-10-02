@@ -65,20 +65,63 @@ internal class OfficialPassthroughCatalogHandler(
         var responseStarted = false
         try {
             val officialUrl = officialUrlResult.getOrThrow()
-            val response = ProviderAdapter.officialClientFor(officialUrl).preparePost(officialUrl) {
+            ProviderAdapter.officialClientFor(officialUrl).preparePost(officialUrl) {
                 OfficialPassthroughRequestSupport.applyCatalogRequest(this, call, rawBody)
-            }.execute()
-
-            val responseHeaders = if (isDebug) extractResponseHeaders(response.headers) else null
-            val body = ProviderAdapter.readResponseBodyText(response).getOrElse { error ->
-                throw IllegalStateException(error.message ?: "Failed to read official catalog response", error)
-            }
-            if (response.status.value !in 200..299) {
+            }.execute { response ->
+                val responseHeaders = if (isDebug) extractResponseHeaders(response.headers) else null
+                val body = ProviderAdapter.readResponseBodyText(response).getOrElse { error ->
+                    throw IllegalStateException(error.message ?: "Failed to read official catalog response", error)
+                }
+                if (response.status.value !in 200..299) {
+                    responseStarted = true
+                    var deliveryError: Throwable? = null
+                    try {
+                        call.respondText(
+                            OfficialPassthroughRouting.rewriteOfficialUrls(body, call, actualPortProvider),
+                            response.contentType() ?: ContentType.Application.Json,
+                            response.status
+                        )
+                    } catch (error: Throwable) {
+                        deliveryError = error
+                        throw error
+                    } finally {
+                        recordFailure(
+                            path,
+                            null,
+                            timing,
+                            if (deliveryError == null) response.status.value else 502,
+                            deliveryError?.message ?: body,
+                            errorSource = if (deliveryError == null) StreamErrorSource.UPSTREAM_RESPONSE else StreamErrorSource.STUDIO_PROXY,
+                            requestHeaders = requestHeaders,
+                            requestBody = if (isDebug) rawBody else null,
+                            responseHeaders = responseHeaders,
+                            responseBody = if (isDebug) body else null
+                        )
+                    }
+                    return@execute
+                }
+                val parsedRoot = OfficialPassthroughJson.catalog.parseToJsonElement(body) as? JsonObject
+                    ?: throw IllegalStateException("官方目录响应不是 JSON 对象")
+                val root = JsonObject(parsedRoot - "error")
+                val excludedCustomIds = configRepository.currentConfig.providerModelBindings
+                    .map { it.bindingId }
+                    .toSet()
+                OfficialCatalogProbe.setRawOfficialCatalog(body, excludedCustomIds)
+                val filtered = CatalogInjector.removeDisabledOfficialModels(
+                    root,
+                    configRepository.currentConfig.disabledOfficialCatalogModelIds
+                )
+                val overridden = CatalogInjector.applyOfficialCompressionPolicies(
+                    filtered,
+                    configRepository.currentConfig.compressionPolicyAssignments
+                )
+                val responseJson = CatalogInjector.injectCustomModels(overridden, configRepository.currentConfig)
+                val clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call)
                 responseStarted = true
                 var deliveryError: Throwable? = null
                 try {
                     call.respondText(
-                        OfficialPassthroughRouting.rewriteOfficialUrls(body, call, actualPortProvider),
+                        OfficialPassthroughRouting.rewriteOfficialUrls(responseJson.toString(), call, actualPortProvider),
                         response.contentType() ?: ContentType.Application.Json,
                         response.status
                     )
@@ -86,63 +129,20 @@ internal class OfficialPassthroughCatalogHandler(
                     deliveryError = error
                     throw error
                 } finally {
-                    recordFailure(
-                        path,
-                        null,
-                        timing,
-                        if (deliveryError == null) response.status.value else 502,
-                        deliveryError?.message ?: body,
-                        errorSource = if (deliveryError == null) StreamErrorSource.UPSTREAM_RESPONSE else StreamErrorSource.STUDIO_PROXY,
+                    recordActivity(
+                        path = path,
+                        modelId = null,
+                        timing = timing,
+                        status = if (deliveryError == null) response.status.value else 502,
+                        message = deliveryError?.message,
+                        errorSource = deliveryError?.let { StreamErrorSource.STUDIO_PROXY },
+                        clientSource = clientSource,
                         requestHeaders = requestHeaders,
                         requestBody = if (isDebug) rawBody else null,
                         responseHeaders = responseHeaders,
-                        responseBody = if (isDebug) body else null
+                        responseBody = if (isDebug) responseJson.toString() else null
                     )
                 }
-                return
-            }
-            val parsedRoot = OfficialPassthroughJson.catalog.parseToJsonElement(body) as? JsonObject
-                ?: throw IllegalStateException("官方目录响应不是 JSON 对象")
-            val root = JsonObject(parsedRoot - "error")
-            val excludedCustomIds = configRepository.currentConfig.providerModelBindings
-                .map { it.bindingId }
-                .toSet()
-            OfficialCatalogProbe.setRawOfficialCatalog(body, excludedCustomIds)
-            val filtered = CatalogInjector.removeDisabledOfficialModels(
-                root,
-                configRepository.currentConfig.disabledOfficialCatalogModelIds
-            )
-            val overridden = CatalogInjector.applyOfficialCompressionPolicies(
-                filtered,
-                configRepository.currentConfig.compressionPolicyAssignments
-            )
-            val responseJson = CatalogInjector.injectCustomModels(overridden, configRepository.currentConfig)
-            val clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call)
-            responseStarted = true
-            var deliveryError: Throwable? = null
-            try {
-                call.respondText(
-                    OfficialPassthroughRouting.rewriteOfficialUrls(responseJson.toString(), call, actualPortProvider),
-                    response.contentType() ?: ContentType.Application.Json,
-                    response.status
-                )
-            } catch (error: Throwable) {
-                deliveryError = error
-                throw error
-            } finally {
-                recordActivity(
-                    path = path,
-                    modelId = null,
-                    timing = timing,
-                    status = if (deliveryError == null) response.status.value else 502,
-                    message = deliveryError?.message,
-                    errorSource = deliveryError?.let { StreamErrorSource.STUDIO_PROXY },
-                    clientSource = clientSource,
-                    requestHeaders = requestHeaders,
-                    requestBody = if (isDebug) rawBody else null,
-                    responseHeaders = responseHeaders,
-                    responseBody = if (isDebug) responseJson.toString() else null
-                )
             }
         } catch (error: Exception) {
             if (error is kotlinx.coroutines.CancellationException || responseStarted) throw error

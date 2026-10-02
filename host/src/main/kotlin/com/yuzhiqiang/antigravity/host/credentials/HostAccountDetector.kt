@@ -70,7 +70,32 @@ object HostAccountDetector {
      * 不覆盖共享文件中的账号，也不把 App 的 jetski/运行态状态当成另一套账号凭据。
      * 此方法不代表 macOS App 的运行态；macOS App 的运行态确认必须走 [detectAppActiveProfile]。
      */
+    @Volatile
+    private var cachedSharedExternalProfile: CliAppAccountProfile? = null
+    @Volatile
+    private var lastSharedExternalScanTimestamp: Long = 0L
+    private const val SHARED_EXTERNAL_SCAN_THROTTLE_MS = 5000L
+
+    fun clearExternalProfileCache() {
+        cachedSharedExternalProfile = null
+        lastSharedExternalScanTimestamp = 0L
+    }
+
     fun detectSharedExternalProfile(customCredentialsFile: File? = null): CliAppAccountProfile? {
+        if (customCredentialsFile != null) {
+            return detectSharedExternalProfileInternal(customCredentialsFile)
+        }
+        val now = System.currentTimeMillis()
+        if (now - lastSharedExternalScanTimestamp < SHARED_EXTERNAL_SCAN_THROTTLE_MS && lastSharedExternalScanTimestamp != 0L) {
+            return cachedSharedExternalProfile
+        }
+        val detected = detectSharedExternalProfileInternal(null)
+        cachedSharedExternalProfile = detected
+        lastSharedExternalScanTimestamp = now
+        return detected
+    }
+
+    private fun detectSharedExternalProfileInternal(customCredentialsFile: File?): CliAppAccountProfile? {
         val staticProfile = detectStaticCliAppProfile(customCredentialsFile)?.first
         if (staticProfile != null || customCredentialsFile != null) {
             return staticProfile

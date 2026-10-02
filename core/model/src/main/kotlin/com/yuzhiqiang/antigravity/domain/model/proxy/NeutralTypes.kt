@@ -76,6 +76,7 @@ data class NeutralChatRequest(
 enum class StreamErrorSource {
     UPSTREAM_RESPONSE,
     UPSTREAM_TRANSPORT,
+    UPSTREAM_PROTOCOL,
     STUDIO_ADAPTER,
     STUDIO_PROXY
 }

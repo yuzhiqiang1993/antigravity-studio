@@ -328,9 +328,9 @@ object IdeSessionStorageHelper {
         val cleanId = sessionId.trim().lowercase()
         if (cleanId.isBlank()) return false
         val now = System.currentTimeMillis()
-        if (now - lastVsCodeScanTimestamp > VSCODE_SCAN_THROTTLE_MS || cachedAllVsCodeSessionIds.isEmpty()) {
+        if (now - lastVsCodeScanTimestamp > VSCODE_SCAN_THROTTLE_MS || lastVsCodeScanTimestamp == 0L) {
             synchronized(this) {
-                if (now - lastVsCodeScanTimestamp > VSCODE_SCAN_THROTTLE_MS || cachedAllVsCodeSessionIds.isEmpty()) {
+                if (now - lastVsCodeScanTimestamp > VSCODE_SCAN_THROTTLE_MS || lastVsCodeScanTimestamp == 0L) {
                     val map = loadVsCodeSessionMap()
                     val extIds = loadVsCodeExtensionSessionIds()
                     cachedAllVsCodeSessionIds = map.keys + extIds

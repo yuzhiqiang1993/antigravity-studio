@@ -12,6 +12,7 @@ import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralUsage
 import com.yuzhiqiang.antigravity.domain.model.proxy.normalizedNeutralUsage
 import io.ktor.client.call.body
 import io.ktor.client.request.get
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
@@ -112,6 +113,7 @@ class GeminiAdapter : ProviderAdapter {
                             }
                             val observedEvent = event.getOrNull() ?: break
                             val data = observedEvent.data
+                            val isDone = data.trim() == "[DONE]"
                             val parsed = parseResponse(data, toolIndices)
                             if (parsed.isFailure) {
                                 emit(ObservedChunk(
@@ -131,7 +133,7 @@ class GeminiAdapter : ProviderAdapter {
                                     chunk
                                 }
                                 if (effectiveChunk is NeutralStreamChunk.Completed) sawCompletion = true
-                                if (effectiveChunk is NeutralStreamChunk.Error) streamEnded = true
+                                if (effectiveChunk is NeutralStreamChunk.Error || isDone) streamEnded = true
                                 emit(ObservedChunk(
                                     effectiveChunk,
                                     observedEvent.observedAtMs,
@@ -208,31 +210,32 @@ class GeminiAdapter : ProviderAdapter {
             ?: appendPathBeforeQuery(provider.effectiveBaseUrl.trimEnd('/'), "/models")
         val url = ProviderAdapter.appendCpaCatalogVersion(rawEndpoint, provider)
         return try {
-            val response = ProviderAdapter.sharedHttpClient.get(url) {
+            ProviderAdapter.sharedHttpClient.prepareGet(url) {
                 ProviderAdapter.applyHeaders(this, provider, authHeaders(provider))
                 ProviderAdapter.applyTimeouts(this, provider, streaming = false)
-            }
-            val bodyResult = ProviderAdapter.readLimitedResponseText(response)
-            val body = bodyResult.getOrNull()
-            if (!response.status.isSuccess()) {
-                return ProviderAdapter.ModelCatalogResult(
-                    rawBody = body,
-                    errorMessage = "HTTP ${response.status.value}"
+            }.execute { response ->
+                val bodyResult = ProviderAdapter.readLimitedResponseText(response)
+                val body = bodyResult.getOrNull()
+                if (!response.status.isSuccess()) {
+                    return@execute ProviderAdapter.ModelCatalogResult(
+                        rawBody = body,
+                        errorMessage = "HTTP ${response.status.value}"
+                    )
+                }
+                if (body == null) {
+                    return@execute ProviderAdapter.ModelCatalogResult(
+                        errorMessage = bodyResult.exceptionOrNull()?.message ?: "读取响应失败"
+                    )
+                }
+                ProviderAdapter.ModelCatalogResult(
+                    models = com.yuzhiqiang.antigravity.proxy.catalog.UniversalModelCatalogParser.parse(
+                        body,
+                        protocol = provider.protocol,
+                        isCpaCatalog = ProviderAdapter.isCpaCatalogUrl(url, provider)
+                    ),
+                    rawBody = body
                 )
             }
-            if (body == null) {
-                return ProviderAdapter.ModelCatalogResult(
-                    errorMessage = bodyResult.exceptionOrNull()?.message ?: "读取响应失败"
-                )
-            }
-            ProviderAdapter.ModelCatalogResult(
-                models = com.yuzhiqiang.antigravity.proxy.catalog.UniversalModelCatalogParser.parse(
-                    body,
-                    protocol = provider.protocol,
-                    isCpaCatalog = ProviderAdapter.isCpaCatalogUrl(url, provider)
-                ),
-                rawBody = body
-            )
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
         } catch (error: Exception) {

@@ -70,6 +70,7 @@ class StickySessionAccountSelector(
 
     fun clear() = synchronized(lock) {
         sessionServingAccountsMap.clear()
+        lastCleanTimestamp = 0L
         syncState()
     }
 
@@ -77,17 +78,35 @@ class StickySessionAccountSelector(
         sessionServingAccountsMap.toMap()
     }
 
-    fun cleanInvalidSessionKeys() = synchronized(lock) {
-        if (sessionServingAccountsMap.isNotEmpty()) {
-            val removedKeys = sessionServingAccountsMap.keys.filter { key ->
-                val rawId = key.substringBeforeLast(':').trim()
-                isInvalidSessionKey(rawId) ||
-                    parentSessionQuery.resolveParentSessionId(rawId) != null
-            }
-            if (removedKeys.isNotEmpty()) {
-                removedKeys.forEach { sessionServingAccountsMap.remove(it) }
-                syncState()
-                AppLog.d(LOG_TAG) { "已清洗无效或子代理历史残留会话绑定: $removedKeys" }
+    @Volatile
+    private var lastCleanTimestamp = 0L
+    private val cleanThrottleMs = 5000L
+
+    fun cleanInvalidSessionKeys() {
+        val now = System.currentTimeMillis()
+        if (now - lastCleanTimestamp < cleanThrottleMs) return
+        lastCleanTimestamp = now
+
+        val keysSnapshot = synchronized(lock) {
+            if (sessionServingAccountsMap.isEmpty()) return
+            sessionServingAccountsMap.keys.toList()
+        }
+
+        val removedKeys = keysSnapshot.filter { key ->
+            val rawId = key.substringBeforeLast(':').trim()
+            isInvalidSessionKey(rawId) || parentSessionQuery.resolveParentSessionId(rawId) != null
+        }
+
+        if (removedKeys.isNotEmpty()) {
+            synchronized(lock) {
+                var anyRemoved = false
+                removedKeys.forEach {
+                    if (sessionServingAccountsMap.remove(it) != null) anyRemoved = true
+                }
+                if (anyRemoved) {
+                    syncState()
+                    AppLog.d(LOG_TAG) { "已清洗无效或子代理历史残留会话绑定: $removedKeys" }
+                }
             }
         }
     }

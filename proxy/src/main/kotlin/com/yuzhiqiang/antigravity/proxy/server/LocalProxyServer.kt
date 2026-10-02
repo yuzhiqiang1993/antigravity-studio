@@ -67,7 +67,7 @@ class LocalProxyServer(
         for (candidatePort in desiredPort..maxPort) {
             try {
                 val server = buildServer(candidatePort)
-                server.start(wait = false)
+                server.startSuspend(wait = false)
                 persistActualPort(server, candidatePort)
                 serverEngine = server
                 _isRunning.value = true
@@ -111,7 +111,7 @@ class LocalProxyServer(
         }
     }
 
-    private fun persistActualPort(
+    private suspend fun persistActualPort(
         server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>,
         actualPort: Int
     ) {
@@ -121,14 +121,14 @@ class LocalProxyServer(
         try {
             configRepository.updateConfig { it.copy(proxyPort = actualPort) }
         } catch (error: Exception) {
-            server.stop(1000, 2000)
+            server.stopSuspend(1000, 2000)
             throw IllegalStateException("代理实际端口回写配置失败：${error.message ?: "未知错误"}", error)
         }
     }
 
     suspend fun stop() = lifecycleMutex.withLock {
         try {
-            serverEngine?.stop(1000, 2000)
+            serverEngine?.stopSuspend(1000, 2000)
             serverEngine = null
             _isRunning.value = false
         } catch (_: Exception) {

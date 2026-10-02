@@ -15,6 +15,7 @@ import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralUsage
 import com.yuzhiqiang.antigravity.domain.model.proxy.normalizedNeutralUsage
 import io.ktor.client.call.body
 import io.ktor.client.request.get
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
@@ -41,7 +42,8 @@ import kotlinx.serialization.json.put
 
 internal data class AnthropicStreamEventResult(
     val chunks: List<NeutralStreamChunk>,
-    val usage: NeutralUsage?
+    val usage: NeutralUsage?,
+    val isStreamTerminal: Boolean = false
 )
 
 class AnthropicAdapter : ProviderAdapter {
@@ -173,6 +175,7 @@ class AnthropicAdapter : ProviderAdapter {
                         }
                         val eventResult = parsed.getOrThrow()
                         latestUsage = eventResult.usage
+                        if (eventResult.isStreamTerminal) streamEnded = true
                         val chunks = eventResult.chunks
                         for ((chunkIndex, chunk) in chunks.withIndex()) {
                             val effectiveChunk = if (chunk is NeutralStreamChunk.Error) {
@@ -232,7 +235,7 @@ class AnthropicAdapter : ProviderAdapter {
             ?: normalizeUrl(provider.effectiveBaseUrl, "/models")
         val url = ProviderAdapter.appendCpaCatalogVersion(rawEndpoint, provider)
         return try {
-            val response = ProviderAdapter.sharedHttpClient.get(url) {
+            ProviderAdapter.sharedHttpClient.prepareGet(url) {
                 ProviderAdapter.applyHeaders(
                     this,
                     provider,
@@ -242,28 +245,29 @@ class AnthropicAdapter : ProviderAdapter {
                     }
                 )
                 ProviderAdapter.applyTimeouts(this, provider, streaming = false)
-            }
-            val bodyResult = ProviderAdapter.readLimitedResponseText(response)
-            val body = bodyResult.getOrNull()
-            if (!response.status.isSuccess()) {
-                return ProviderAdapter.ModelCatalogResult(
-                    rawBody = body,
-                    errorMessage = "HTTP ${response.status.value}"
+            }.execute { response ->
+                val bodyResult = ProviderAdapter.readLimitedResponseText(response)
+                val body = bodyResult.getOrNull()
+                if (!response.status.isSuccess()) {
+                    return@execute ProviderAdapter.ModelCatalogResult(
+                        rawBody = body,
+                        errorMessage = "HTTP ${response.status.value}"
+                    )
+                }
+                if (body == null) {
+                    return@execute ProviderAdapter.ModelCatalogResult(
+                        errorMessage = bodyResult.exceptionOrNull()?.message ?: "读取响应失败"
+                    )
+                }
+                ProviderAdapter.ModelCatalogResult(
+                    models = com.yuzhiqiang.antigravity.proxy.catalog.UniversalModelCatalogParser.parse(
+                        body,
+                        protocol = provider.protocol,
+                        isCpaCatalog = ProviderAdapter.isCpaCatalogUrl(url, provider)
+                    ),
+                    rawBody = body
                 )
             }
-            if (body == null) {
-                return ProviderAdapter.ModelCatalogResult(
-                    errorMessage = bodyResult.exceptionOrNull()?.message ?: "读取响应失败"
-                )
-            }
-            ProviderAdapter.ModelCatalogResult(
-                models = com.yuzhiqiang.antigravity.proxy.catalog.UniversalModelCatalogParser.parse(
-                    body,
-                    protocol = provider.protocol,
-                    isCpaCatalog = ProviderAdapter.isCpaCatalogUrl(url, provider)
-                ),
-                rawBody = body
-            )
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -576,7 +580,7 @@ class AnthropicAdapter : ProviderAdapter {
                     chunk
                 }
             }
-            Result.success(AnthropicStreamEventResult(effectiveChunks, latestUsage))
+            Result.success(AnthropicStreamEventResult(effectiveChunks, latestUsage, isStreamTerminal = (type == "message_stop")))
         } catch (error: Exception) {
             Result.failure(IllegalArgumentException("Failed to parse Anthropic stream event: ${error.message}", error))
         }

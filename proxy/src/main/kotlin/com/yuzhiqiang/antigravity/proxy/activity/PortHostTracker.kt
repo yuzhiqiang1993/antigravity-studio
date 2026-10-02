@@ -144,7 +144,7 @@ object PortHostTracker {
                     AppLog.d(TAG) { "异步端口反查扫描异常: ${e.message}" }
                 } finally {
                     isScanning.set(false)
-                    if (scanPending.get() && isScanning.compareAndSet(false, true)) {
+                    if (scanPending.get()) {
                         scheduleAsyncPortScan(proxyPort)
                     }
                 }
@@ -241,10 +241,24 @@ object PortHostTracker {
         }
     }
 
+    private fun cleanupStaleListenersAndCaches(now: Long = System.currentTimeMillis()) {
+        val staleCutoff = now - 15_000L
+        val iterator = portListeners.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            entry.value.removeIf { it.timestamp < staleCutoff }
+            if (entry.value.isEmpty()) {
+                iterator.remove()
+            }
+        }
+        pruneCaches(now)
+    }
+
     /**
      * 执行系统级快照扫描并刷新 portCache
      */
     internal fun scanAndRefreshPorts(proxyPort: Int) {
+        val now = System.currentTimeMillis()
         val osName = System.getProperty("os.name", "").lowercase()
         val lines = when {
             osName.contains("mac") || osName.contains("linux") -> {
@@ -257,7 +271,10 @@ object PortHostTracker {
             else -> emptyList()
         }
 
-        if (lines.isEmpty()) return
+        if (lines.isEmpty()) {
+            cleanupStaleListenersAndCaches(now)
+            return
+        }
 
         val parsedEntries = if (osName.contains("win")) {
             parseWindowsNetstatOutput(lines, proxyPort)
@@ -265,10 +282,12 @@ object PortHostTracker {
             parseLsofOutput(lines, proxyPort)
         }
 
-        if (parsedEntries.isEmpty()) return
+        if (parsedEntries.isEmpty()) {
+            cleanupStaleListenersAndCaches(now)
+            return
+        }
 
         // 批量收集需要反查命令行的 PID
-        val now = System.currentTimeMillis()
         val neededPids = parsedEntries.values.map { it.second }.distinct().filter { pid ->
             val cached = pidInfoCache[pid]
             cached == null || (now - cached.second >= PID_CACHE_TTL_MS)
@@ -299,18 +318,7 @@ object PortHostTracker {
             }
         }
 
-        // 清理超期未命中的孤儿监听器，杜绝短连接关闭引发的内存泄漏
-        val staleCutoff = now - 15_000L
-        val iterator = portListeners.entries.iterator()
-        while (iterator.hasNext()) {
-            val entry = iterator.next()
-            entry.value.removeIf { it.timestamp < staleCutoff }
-            if (entry.value.isEmpty()) {
-                iterator.remove()
-            }
-        }
-
-        pruneCaches(now)
+        cleanupStaleListenersAndCaches(now)
     }
 
     /**

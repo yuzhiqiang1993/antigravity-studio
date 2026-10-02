@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.encoder
 
+import com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralUsage
 import kotlin.test.Test
@@ -7,6 +8,26 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class ResponseEncoderTest {
+
+    @Test
+    fun errorFramesIdentifySourceInBothHostEnvelopes() {
+        val labels = mapOf(
+            StreamErrorSource.UPSTREAM_RESPONSE to "上游返回错误",
+            StreamErrorSource.UPSTREAM_TRANSPORT to "上游连接异常",
+            StreamErrorSource.UPSTREAM_PROTOCOL to "上游响应格式异常",
+            StreamErrorSource.STUDIO_ADAPTER to "Studio 协议适配异常",
+            StreamErrorSource.STUDIO_PROXY to "Studio 代理内部异常"
+        )
+        for (wrapped in listOf(false, true)) {
+            for ((source, label) in labels) {
+                val frames = ResponseEncoder.newStreamEncoder(wrapped)
+                    .encode(NeutralStreamChunk.Error("test error", 502, source = source)).joinToString("")
+                assertTrue(frames.contains("[$label (502)]: test error"))
+                assertTrue(frames.contains("\"source\":\"${source.name}\""))
+                assertTrue(frames.contains("\"finishReason\":\"OTHER\""))
+            }
+        }
+    }
 
     @Test
     fun responseEncoderKeepsProviderCandidateIndex() {
@@ -120,7 +141,7 @@ class ResponseEncoderTest {
         // 1. 必须包含标准 error 帧
         assertTrue(frames.any { it.contains("\"code\":502") && it.contains("stream disconnected") })
         // 2. 必须包含可见的候选文本帧，供客户端界面展示错误
-        assertTrue(frames.any { it.contains("[Studio 代理异常 (502)]") })
+        assertTrue(frames.any { it.contains("[Studio 代理内部异常 (502)]") })
         // 3. 必须包含 finishReason 为 OTHER 的 Candidate 结束帧，使客户端状态机结束生成
         assertTrue(frames.any { it.contains("\"finishReason\":\"OTHER\"") })
         // 4. 标准流下必须包含 [DONE] 帧
@@ -139,7 +160,7 @@ class ResponseEncoderTest {
         // 包含带 response 包裹的错误及顶层错误
         assertTrue(frames.any { it.contains("\"response\"") && it.contains("\"code\":504") })
         assertTrue(frames.any { it.contains("\"error\"") && it.contains("\"code\":504") })
-        assertTrue(frames.any { it.contains("[Studio 代理异常 (504)]") })
+        assertTrue(frames.any { it.contains("[Studio 代理内部异常 (504)]") })
         assertTrue(frames.any { it.contains("\"finishReason\":\"OTHER\"") })
     }
 

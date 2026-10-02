@@ -215,7 +215,7 @@ class ByokStreamAttemptTest {
         assertTrue(result.committed)
         assertEquals(StreamErrorSource.UPSTREAM_RESPONSE, result.error?.source)
         assertTrue(frames.any { it.contains("a".repeat(256)) })
-        assertTrue(frames.any { it.contains("Studio 代理异常") })
+        assertTrue(frames.any { it.contains("上游返回错误") })
     }
 
     @Test
@@ -237,7 +237,7 @@ class ByokStreamAttemptTest {
         assertTrue(result.committed)
         assertEquals(StreamErrorSource.UPSTREAM_TRANSPORT, result.error?.source)
         assertTrue(frames.any { it.contains("partial") })
-        assertTrue(frames.any { it.contains("Studio 代理异常") })
+        assertTrue(frames.any { it.contains("上游连接异常") })
     }
 
     @Test
