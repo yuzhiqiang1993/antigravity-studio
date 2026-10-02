@@ -8,6 +8,41 @@ import kotlin.test.assertNull
 class ClientSourceDetectorTest {
 
     @Test
+    fun explicitClientTokenBoundariesAndPrioritiesRemainStable() {
+        val cases = listOf(
+            "Antigravity CLI" to ClientSourceDetector.CLIENT_CLI,
+            "Antigravity Desktop" to ClientSourceDetector.CLIENT_APP,
+            "IntelliJ IDEA" to ClientSourceDetector.CLIENT_JETBRAINS,
+            "VS Code" to ClientSourceDetector.CLIENT_VSCODE,
+            "my-vscode-client" to ClientSourceDetector.CLIENT_VSCODE,
+            "customvscodeclient" to ClientSourceDetector.CLIENT_VSCODE,
+            "visual_studio_code" to ClientSourceDetector.CLIENT_VSCODE,
+            "  PYCHARM  " to ClientSourceDetector.CLIENT_JETBRAINS,
+            "my-zed-client" to ClientSourceDetector.CLIENT_ZED,
+            "Xcode extension" to ClientSourceDetector.CLIENT_XCODE,
+            "plugin cli app ide" to ClientSourceDetector.CLIENT_PLUGIN,
+            "jetbrains ide app cli" to ClientSourceDetector.CLIENT_JETBRAINS,
+            "zed xcode ide app cli" to ClientSourceDetector.CLIENT_ZED,
+            "xcode ide app cli" to ClientSourceDetector.CLIENT_XCODE,
+            "ide app cli" to ClientSourceDetector.CLIENT_IDE,
+            "app cli" to ClientSourceDetector.CLIENT_APP,
+            "cli cockpit" to ClientSourceDetector.CLIENT_PLUGIN,
+            "IDE vscode" to ClientSourceDetector.CLIENT_VSCODE,
+            "my_ide/client" to ClientSourceDetector.CLIENT_IDE,
+            "ide2" to "ide2",
+            "ideal" to "ideal",
+            "zedify" to "zedify",
+            "terminally" to "terminally",
+            "company-client/1.0" to "company-client/1.0",
+            "客户端-IDE" to ClientSourceDetector.CLIENT_IDE,
+            "中文客户端" to "中文客户端"
+        )
+        for ((client, expected) in cases) {
+            assertEquals(expected, ClientSourceDetector.detect(client, "antigravity/cli/1.0"), client)
+        }
+    }
+
+    @Test
     fun detectsCliFromActualAntigravityCliUserAgent() {
         val source = ClientSourceDetector.detect(
             explicitClient = null,

@@ -273,39 +273,36 @@ object ClientSourceDetector {
 
     private fun normalizeExplicitClient(client: String): String {
         val lower = client.lowercase()
+        val tokens = lower.split(NON_ALPHANUMERIC_REGEX)
         return when {
-            lower.containsClientToken("cockpit") ||
-                    lower.containsClientToken("plugin") -> CLIENT_PLUGIN
+            "cockpit" in tokens ||
+                    "plugin" in tokens -> CLIENT_PLUGIN
 
             lower.contains("vscode") ||
                     lower.contains("visual_studio_code") -> CLIENT_VSCODE
 
-            lower.containsClientToken("jetbrains") ||
-                    lower.containsClientToken("intellij") ||
-                    lower.containsClientToken("idea") ||
-                    lower.containsClientToken("pycharm") -> CLIENT_JETBRAINS
+            "jetbrains" in tokens ||
+                    "intellij" in tokens ||
+                    "idea" in tokens ||
+                    "pycharm" in tokens -> CLIENT_JETBRAINS
 
-            lower.containsClientToken("zed") -> CLIENT_ZED
+            "zed" in tokens -> CLIENT_ZED
 
-            lower.containsClientToken("xcode") -> CLIENT_XCODE
+            "xcode" in tokens -> CLIENT_XCODE
 
-            lower.containsClientToken("ide") -> CLIENT_IDE
+            "ide" in tokens -> CLIENT_IDE
 
-            lower.containsClientToken("app") ||
-                    lower.containsClientToken("hub") ||
-                    lower.containsClientToken("desktop") ||
-                    lower.containsClientToken("electron") -> CLIENT_APP
+            "app" in tokens ||
+                    "hub" in tokens ||
+                    "desktop" in tokens ||
+                    "electron" in tokens -> CLIENT_APP
 
-            lower.containsClientToken("cli") ||
-                    lower.containsClientToken("agy") ||
-                    lower.containsClientToken("terminal") -> CLIENT_CLI
+            "cli" in tokens ||
+                    "agy" in tokens ||
+                    "terminal" in tokens -> CLIENT_CLI
 
             else -> client
         }
-    }
-
-    private fun String.containsClientToken(token: String): Boolean {
-        return split(NON_ALPHANUMERIC_REGEX).any { it == token }
     }
 
     private const val MAX_FALLBACK_LENGTH = 64
