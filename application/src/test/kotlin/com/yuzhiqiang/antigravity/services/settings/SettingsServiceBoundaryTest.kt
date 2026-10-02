@@ -10,8 +10,11 @@ import com.yuzhiqiang.antigravity.domain.model.OutboundProxyMode
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult
 import com.yuzhiqiang.antigravity.domain.model.ProxySummaryMetrics
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Test
 import kotlin.test.*
@@ -29,8 +32,9 @@ class SettingsServiceBoundaryTest {
     }
     private val store = TestConfigRepository()
     private val effects = mutableListOf<String>()
-    private var stopFailure: Exception? = null
-    private var startResult = Result.success(9001)
+    private var restartFailure: Exception? = null
+    private var restartResult = Result.success(9001)
+    private var restartAction: (suspend (Int) -> Result<Int>)? = null
     private var clearFailure: Exception? = null
     private val repository = object : ActivityRepository {
         override val liveLogs = MutableStateFlow<List<ActivityLog>>(emptyList())
@@ -70,15 +74,11 @@ class SettingsServiceBoundaryTest {
         configLoadError = store.loadError,
         configDirectoryPath = store.configDirPath,
         activityRepository = repository,
-        stopProxy = {
-            assertEquals(9000, store.currentConfig.proxyPort)
-            effects += "stop"
-            stopFailure?.let { throw it }
-        },
-        startProxy = { port ->
-            assertEquals(9000, port)
-            effects += "start"
-            startResult
+        restartProxy = { port ->
+            assertEquals(port, store.currentConfig.proxyPort)
+            effects += "restart:$port"
+            restartFailure?.let { throw it }
+            restartAction?.invoke(port) ?: restartResult
         },
         applyOutboundProxy = {
             assertEquals(it, store.currentConfig.outboundProxy)
@@ -132,10 +132,43 @@ class SettingsServiceBoundaryTest {
     }
 
     @Test
-    fun proxyPortPersistsThenStopsThenStartsAndReturnsActualPort() = runBlocking<Unit> {
+    fun proxyPortPersistsThenDelegatesAtomicRestartAndReturnsActualPort() = runBlocking<Unit> {
         assertEquals(9001, service.updateProxyPort(9000).getOrThrow())
-        assertEquals(listOf("stop", "start"), effects)
+        assertEquals(listOf("restart:9000"), effects)
         assertEquals(9000, service.config.value.proxyPort)
+    }
+
+    @Test
+    fun savingUnchangedPortStillDelegatesToRuntimeSoStoppedProxyCanStart() = runBlocking<Unit> {
+        val port = store.currentConfig.proxyPort
+        restartResult = Result.success(port)
+        assertEquals(port, service.updateProxyPort(port).getOrThrow())
+        assertEquals(listOf("restart:$port"), effects)
+    }
+
+    @Test
+    fun concurrentPortSavesKeepPersistenceAndRuntimeChangesInOrder() = runBlocking<Unit> {
+        withTimeout(5_000L) {
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            restartAction = { port ->
+                if (port == 9000) {
+                    entered.complete(Unit)
+                    release.await()
+                    assertEquals(9000, store.currentConfig.proxyPort)
+                }
+                Result.success(port)
+            }
+            val first = async { service.updateProxyPort(9000) }
+            entered.await()
+            val second = async { service.updateProxyPort(9002) }
+            assertEquals(9000, store.currentConfig.proxyPort)
+            release.complete(Unit)
+            assertEquals(9000, first.await().getOrThrow())
+            assertEquals(9002, second.await().getOrThrow())
+            assertEquals(listOf("restart:9000", "restart:9002"), effects)
+            assertEquals(9002, store.currentConfig.proxyPort)
+        }
     }
 
     @Test
@@ -151,25 +184,29 @@ class SettingsServiceBoundaryTest {
     @Test
     fun restartFailureRemainsAResultAndKeepsDesiredPort() = runBlocking<Unit> {
         val failure = IllegalStateException("start failed")
-        startResult = Result.failure(failure)
+        restartResult = Result.failure(failure)
         assertSame(failure, service.updateProxyPort(9000).exceptionOrNull())
-        assertEquals(listOf("stop", "start"), effects)
+        assertEquals(listOf("restart:9000"), effects)
         assertEquals(9000, store.currentConfig.proxyPort)
     }
 
     @Test
-    fun stopFailurePropagatesWithoutStarting() = runBlocking<Unit> {
+    fun runtimeStopFailurePropagates() = runBlocking<Unit> {
         val failure = IllegalStateException("stop failed")
-        stopFailure = failure
+        restartFailure = failure
         assertEquals(failure.message, assertFailsWith<IllegalStateException> { service.updateProxyPort(9000) }.message)
-        assertEquals(listOf("stop"), effects)
+        assertEquals(listOf("restart:9000"), effects)
     }
 
     @Test
     fun cancellationIsNotConvertedIntoRestartFailure() = runBlocking<Unit> {
-        stopFailure = CancellationException("cancel stop")
-        assertFailsWith<CancellationException> { service.updateProxyPort(9000) }
-        assertEquals(listOf("stop"), effects)
+        val cancellation = CancellationException("cancel restart")
+        restartFailure = cancellation
+        assertEquals(
+            cancellation.message,
+            assertFailsWith<CancellationException> { service.updateProxyPort(9000) }.message
+        )
+        assertEquals(listOf("restart:9000"), effects)
         probeFailure = CancellationException("cancel probe")
         assertFailsWith<CancellationException> { service.testOutboundProxy(OutboundProxyConfig()) }
     }

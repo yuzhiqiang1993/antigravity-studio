@@ -37,8 +37,10 @@ class ByokErrorHandlingTest {
         val wire = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"PRIVATE_CONTENT\"" +
             "event: response.failed\ndata: {\"response\":{\"error\":{\"message\":\"Codex: unexpected EOF\"}}}\n\n"
         val data = ProviderAdapter.readSseDataEvent(ByteReadChannel(wire)).getOrThrow()!!
-        val failure = OpenAiResponsesCodec.parseStreamEvent(data, OpenAiResponsesCodec.StreamState()).exceptionOrNull()!!
-        val error = ByokForwardHandler.classifyErrorSource(OpenAiResponsesCodec.parsingError(failure, responseStarted = true))
+        val failure =
+            OpenAiResponsesCodec.parseStreamEvent(data, OpenAiResponsesCodec.StreamState()).exceptionOrNull()!!
+        val error =
+            ByokForwardHandler.classifyErrorSource(OpenAiResponsesCodec.parsingError(failure, responseStarted = true))
         assertEquals(StreamErrorSource.UPSTREAM_PROTOCOL, error.source)
         val frames = ResponseEncoder.newStreamEncoder().encode(error).joinToString("")
         assertTrue(frames.contains("[上游响应格式异常 (502)]"))
@@ -217,6 +219,18 @@ class ByokErrorHandlingTest {
             val classified = ByokForwardHandler.classifyErrorSource(error)
             assertEquals(StreamErrorSource.UPSTREAM_RESPONSE, classified.source)
             assertTrue(ByokForwardHandler.canRetryAttempt(classified, false, 1, 2, 0))
+        }
+    }
+
+    @Test
+    fun requestCancellationAndDownstreamFailureNeverRetryOrChangeSource() {
+        for (source in listOf(StreamErrorSource.REQUEST_CANCELLED, StreamErrorSource.DOWNSTREAM_TRANSPORT)) {
+            for (status in listOf(499, 502)) {
+                val error = NeutralStreamChunk.Error("connection reset", status, source = source)
+                assertEquals(source, ByokForwardHandler.classifyErrorSource(error).source)
+                assertFalse(ByokForwardHandler.isRetryableError(error))
+                assertFalse(ByokForwardHandler.canRetryAttempt(error, false, 1, 3, 0))
+            }
         }
     }
 

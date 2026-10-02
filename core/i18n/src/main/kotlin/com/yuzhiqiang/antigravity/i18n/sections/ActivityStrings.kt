@@ -167,6 +167,8 @@ interface ActivityStrings {
     val activityErrorSourceUpstreamProtocol: String
     val activityErrorSourceStudioAdapter: String
     val activityErrorSourceStudioProxy: String
+    val activityRequestCancelled: String
+    val activityErrorSourceDownstreamTransport: String
     val activityDetailCopyJson: String
     val activityDetailCopyCurl: String
     val activityDetailCurlCopied: String
@@ -413,6 +415,8 @@ object ActivityStringsZh : ActivityStrings {
     override val activityErrorSourceUpstreamProtocol = "上游响应格式异常"
     override val activityErrorSourceStudioAdapter = "Studio 协议适配"
     override val activityErrorSourceStudioProxy = "Studio 代理内部"
+    override val activityRequestCancelled = "请求已取消"
+    override val activityErrorSourceDownstreamTransport = "下游连接异常"
     override val activityDetailCopyJson = "复制完整 JSON"
     override val activityDetailCopyCurl = "复制 cURL"
     override val activityDetailCurlCopied = "已复制 cURL 调试命令"
@@ -663,6 +667,8 @@ object ActivityStringsEn : ActivityStrings {
     override val activityErrorSourceUpstreamProtocol = "Invalid upstream response format"
     override val activityErrorSourceStudioAdapter = "Studio protocol adapter"
     override val activityErrorSourceStudioProxy = "Studio proxy internals"
+    override val activityRequestCancelled = "Request cancelled"
+    override val activityErrorSourceDownstreamTransport = "Downstream connection failure"
     override val activityDetailCopyJson = "Copy Full JSON"
     override val activityDetailCopyCurl = "Copy cURL"
     override val activityDetailCurlCopied = "cURL debug command copied"

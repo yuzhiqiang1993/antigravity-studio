@@ -20,13 +20,15 @@ import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondBytesWriter
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.copyTo
+import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
+import java.net.SocketTimeoutException
 
 internal data class OfficialResponseHandlingResult(
     val status: Int,
@@ -37,6 +39,7 @@ internal data class OfficialResponseHandlingResult(
 )
 
 internal class OfficialPassthroughResponseHandler(
+    private val nonStreamingReadTimeoutMs: Long = 120_000L,
     private val actualPortProvider: () -> Int
 ) {
     suspend fun handle(
@@ -94,10 +97,14 @@ internal class OfficialPassthroughResponseHandler(
             )
         }
 
-        val bodyBytes = withTimeout(120_000L) {
-            ProviderAdapter.readResponseBodyBytes(response)
-        }.getOrElse { error ->
-            throw IllegalStateException(error.message ?: "Failed to read official response body", error)
+        val requestId = logId ?: java.util.UUID.randomUUID().toString()
+        val bodyBytes = try {
+            withTimeoutOrNull(nonStreamingReadTimeoutMs) {
+                ProviderAdapter.readResponseBodyBytes(response).getOrThrow()
+            } ?: throw SocketTimeoutException("Official response body read timed out")
+        } catch (error: Throwable) {
+            logFailure(requestId, "upstream-read-body", error, StreamErrorSource.UPSTREAM_TRANSPORT)
+            throw error
         }
 
         val rawBodyText = if (OfficialPassthroughRouting.isTextualContentType(responseContentType)) {
@@ -115,7 +122,7 @@ internal class OfficialPassthroughResponseHandler(
             null
         }
 
-        var deliveryError: Throwable? = null
+        var deliveryFailure: NeutralStreamChunk.Error? = null
         try {
             onResponseStarted()
             OfficialPassthroughHttpSupport.copyForwardResponseHeaders(call, response)
@@ -126,23 +133,23 @@ internal class OfficialPassthroughResponseHandler(
             }
             call.respondBytes(responseBody, responseContentType, response.status)
         } catch (error: Throwable) {
-            deliveryError = error
+            deliveryFailure =
+                logFailure(requestId, "downstream-delivery", error, StreamErrorSource.DOWNSTREAM_TRANSPORT)
             throw error
         } finally {
             if (logId != null) {
                 val durationMs = timing.elapsedMs()
-                val failure = deliveryError
-                val isCancelled = isClientCancellationException(failure)
+                val failure = deliveryFailure
                 ActivityStatisticsWorker.observationScope.launch {
                     val json = responseBodyString?.let { text ->
                         runCatching { OfficialPassthroughJson.catalog.parseToJsonElement(text) }.getOrNull()
                     }
                     ActivityRecorder.finishActivity(
                         id = logId,
-                        statusCode = if (failure == null) status else if (isCancelled) 499 else 502,
+                        statusCode = failure?.statusCode ?: status,
                         durationMs = durationMs,
                         errorMessage = failure?.message,
-                        errorSource = failure?.let { StreamErrorSource.STUDIO_PROXY.name },
+                        errorSource = failure?.source?.name,
                         usage = json?.let(OfficialPassthroughUsage::parseGeminiUsage),
                         responseModelId = json?.let(OfficialPassthroughUsage::parseResponseModelId),
                         toolCallName = json?.let(OfficialPassthroughUsage::extractToolCallName),
@@ -185,30 +192,40 @@ internal class OfficialPassthroughResponseHandler(
         routedAccountEmail: String? = null,
         isRelayed: Boolean = false
     ): OfficialResponseHandlingResult {
-        val source: ByteReadChannel = response.body()
+        val requestId = logId ?: java.util.UUID.randomUUID().toString()
+        val source: ByteReadChannel = try {
+            response.body()
+        } catch (error: Throwable) {
+            logFailure(requestId, "upstream-open-body", error, StreamErrorSource.UPSTREAM_TRANSPORT)
+            throw error
+        }
         val firstBuffer = ByteArrayPool.acquire(8192)
         var firstBufferReleased = false
         var firstRead = -1
-        var firstReadError: Throwable? = null
+        var firstReadFailure: NeutralStreamChunk.Error? = null
         try {
             firstRead = source.readAvailable(firstBuffer)
+            if (firstRead <= 0) {
+                throw source.closedCause ?: java.io.IOException("Stream closed before receiving initial data")
+            }
         } catch (error: Throwable) {
-            if (error is kotlinx.coroutines.CancellationException) {
+            val failure = logFailure(requestId, "upstream-read-first", error, StreamErrorSource.UPSTREAM_TRANSPORT)
+            if (error is CancellationException) {
                 ByteArrayPool.release(firstBuffer)
                 firstBufferReleased = true
                 throw error
             }
-            firstReadError = error
+            firstReadFailure = failure
         }
 
-        if (firstReadError != null || firstRead <= 0) {
+        firstReadFailure?.let { failure ->
             ByteArrayPool.release(firstBuffer)
             firstBufferReleased = true
             return OfficialResponseHandlingResult(
-                status = 502,
+                status = failure.statusCode ?: 502,
                 retryNeeded = true,
-                errorMessage = firstReadError?.message ?: "Stream closed before receiving initial data",
-                errorSource = StreamErrorSource.UPSTREAM_TRANSPORT
+                errorMessage = failure.message,
+                errorSource = failure.source
             )
         }
 
@@ -217,8 +234,10 @@ internal class OfficialPassthroughResponseHandler(
         var latestResponseModelId: String? = null
         var capturedToolCallName: String? = null
         val debugStreamBody = if (isDebug) BoundedDebugTextBuffer() else null
-        var streamErrorCaught: Throwable? = null
-        val responseCompleted = kotlinx.coroutines.CompletableDeferred<Triple<Int, Throwable?, Long>>()
+        var streamFailure: NeutralStreamChunk.Error? = null
+        var failureSource = StreamErrorSource.DOWNSTREAM_TRANSPORT
+        var failureStage = "downstream-response-start"
+        val responseCompleted = kotlinx.coroutines.CompletableDeferred<Triple<Int, NeutralStreamChunk.Error?, Long>>()
         var observationJob: kotlinx.coroutines.Job? = null
         val observationLost = java.util.concurrent.atomic.AtomicBoolean(false)
         var responseDurationMs: Long? = null
@@ -263,21 +282,45 @@ internal class OfficialPassthroughResponseHandler(
         }
 
 
-        fun finishStatistics(finalStatus: Int, failure: Throwable?) {
+        fun finishStatistics(finalStatus: Int, failure: NeutralStreamChunk.Error?) {
             val completedDurationMs = responseDurationMs ?: timing.elapsedMs()
             if (logId != null) {
                 ActivityRecorder.finishActivity(
                     id = logId, statusCode = finalStatus, durationMs = completedDurationMs,
                     errorMessage = failure?.message,
-                    errorSource = failure?.let { StreamErrorSource.STUDIO_PROXY.name },
+                    errorSource = failure?.source?.name,
                     speedUnmeasurableReason = if (observationJob == null) SpeedUnmeasurableReason.OBSERVATION_LOST
-                        else SpeedUnmeasurableReason.STATISTICS_PENDING,
+                    else SpeedUnmeasurableReason.STATISTICS_PENDING,
                     toolCallName = capturedToolCallName,
                     persistToDatabase = (observationJob == null),
                     observationComplete = (observationJob == null)
                 )
             }
             responseCompleted.complete(Triple(finalStatus, failure, completedDurationMs))
+        }
+
+        suspend fun ByteWriteChannel.handleStreamFailure(error: Throwable) {
+            val failure = streamFailure ?: logFailure(requestId, failureStage, error, failureSource)
+            streamFailure = failure
+            if (error is CancellationException) throw error
+            if (failureSource != StreamErrorSource.UPSTREAM_TRANSPORT) return
+            try {
+                failureSource = StreamErrorSource.STUDIO_ADAPTER
+                failureStage = "stream-error-encode"
+                val encoder = ResponseEncoder.newStreamEncoder(path.contains("/v1internal"), modelId)
+                val frames = encoder.encode(failure)
+                for (frame in frames) {
+                    failureSource = StreamErrorSource.DOWNSTREAM_TRANSPORT
+                    failureStage = "downstream-write-error-frame"
+                    writeFully(frame.toByteArray(Charsets.UTF_8))
+                    failureStage = "downstream-flush-error-frame"
+                    flush()
+                }
+            } catch (deliveryError: Throwable) {
+                // 错误帧交付失败不能覆盖已确定的上游根因。
+                logFailure(requestId, failureStage, deliveryError, failureSource)
+                if (deliveryError is CancellationException) throw deliveryError
+            }
         }
 
         try {
@@ -288,30 +331,32 @@ internal class OfficialPassthroughResponseHandler(
             call.respondBytesWriter(contentType = responseContentType, status = response.status) {
                 if (logId == null && !isDebug) {
                     try {
+                        failureStage = "downstream-write-first"
                         writeFully(firstBuffer, 0, firstRead)
+                        failureStage = "downstream-flush-first"
                         flush()
-                        ByteArrayPool.release(firstBuffer)
-                        firstBufferReleased = true
-
-                        source.copyTo(this)
-                        source.closedCause?.let { throw it }
-                    } catch (streamError: Throwable) {
-                        if (streamError is kotlinx.coroutines.CancellationException) throw streamError
-                        streamErrorCaught = streamError
-                        val cloudCode = path.contains("/v1internal")
-                        val encoder = ResponseEncoder.newStreamEncoder(cloudCode, modelId)
-                        val errFrames = encoder.encode(
-                            NeutralStreamChunk.Error(
-                                streamError.message ?: "Official stream connection interrupted",
-                                502
-                            )
-                        )
-                        errFrames.forEach { frame ->
-                            writeFully(frame.toByteArray(Charsets.UTF_8))
+                        // 仍复用同一缓冲直传，但读写分开，避免把上游 reset 当成客户端断连。
+                        while (!source.isClosedForRead) {
+                            failureSource = StreamErrorSource.UPSTREAM_TRANSPORT
+                            failureStage = "upstream-read"
+                            val read = source.readAvailable(firstBuffer)
+                            if (read < 0) break
+                            if (read == 0) continue
+                            failureSource = StreamErrorSource.DOWNSTREAM_TRANSPORT
+                            failureStage = "downstream-write"
+                            writeFully(firstBuffer, 0, read)
+                            failureStage = "downstream-flush"
                             flush()
                         }
+                        failureSource = StreamErrorSource.UPSTREAM_TRANSPORT
+                        failureStage = "upstream-close"
+                        source.closedCause?.let { throw it }
+                    } catch (streamError: Throwable) {
+                        handleStreamFailure(streamError)
                     } finally {
                         responseDurationMs = timing.elapsedMs()
+                        ByteArrayPool.release(firstBuffer)
+                        firstBufferReleased = true
                     }
                 } else {
                     val observationChannel = Channel<PooledChunk>(128, onUndeliveredElement = { it.close() })
@@ -334,7 +379,10 @@ internal class OfficialPassthroughResponseHandler(
                             observationLost.set(true)
                             observationChannel.cancel()
                             if (t is kotlinx.coroutines.CancellationException && !isActive) throw t
-                            AppLog.w("Proxy/Passthrough", throwable = t) { "流式旁路观测解析异常" }
+                            AppLog.w(
+                                "Proxy/Passthrough",
+                                throwable = t
+                            ) { "流式旁路观测解析异常 requestId=$requestId stage=observation" }
                         }
                         val (finalStatus, failure, completedDurationMs) = responseCompleted.await()
                         if (logId != null) {
@@ -351,10 +399,7 @@ internal class OfficialPassthroughResponseHandler(
                             ActivityRecorder.finishActivity(
                                 id = logId, statusCode = finalStatus, durationMs = completedDurationMs,
                                 errorMessage = failure?.message,
-                                errorSource = failure?.let {
-                                    if (streamErrorCaught != null) StreamErrorSource.UPSTREAM_TRANSPORT.name
-                                    else StreamErrorSource.STUDIO_PROXY.name
-                                },
+                                errorSource = failure?.source?.name,
                                 firstTokenMs = streamTiming.firstTokenMs, lastTokenMs = streamTiming.lastTokenMs,
                                 maxChunkGapMs = streamTiming.maxChunkGapMs,
                                 stallCount = streamTiming.stallCount, stallDurationMs = streamTiming.stallDurationMs,
@@ -370,12 +415,20 @@ internal class OfficialPassthroughResponseHandler(
                                 observationLost = observationLost.get()
                             )
                             if (reason == SpeedUnmeasurableReason.STATISTICS_PENDING) {
-                                ActivityRecorder.completePerformanceAsync(logId, totalContentText, firstChunkText, streamTiming.meaningfulEventCount)
+                                ActivityRecorder.completePerformanceAsync(
+                                    logId,
+                                    totalContentText,
+                                    firstChunkText,
+                                    streamTiming.meaningfulEventCount
+                                )
                             }
                         }
                     }
                     observationJob?.invokeOnCompletion { cause ->
-                        if (logId != null) ActivityRecorder.completeObservation(logId, observationLost.get() || cause != null)
+                        if (logId != null) ActivityRecorder.completeObservation(
+                            logId,
+                            observationLost.get() || cause != null
+                        )
                         if (cause != null) {
                             observationLost.set(true)
                             observationChannel.cancel()
@@ -384,9 +437,14 @@ internal class OfficialPassthroughResponseHandler(
 
                     try {
                         // 1. 首包先写出并 flush，不等待统计解析。
+                        failureSource = StreamErrorSource.DOWNSTREAM_TRANSPORT
+                        failureStage = "downstream-write-first"
                         writeFully(firstBuffer, 0, firstRead)
+                        failureStage = "downstream-flush-first"
                         flush()
                         val firstDeliveredAt = timing.nowMs()
+                        failureSource = StreamErrorSource.STUDIO_PROXY
+                        failureStage = "observation-enqueue"
                         val obsFirstBuffer = ByteArrayPool.acquire(firstRead)
                         System.arraycopy(firstBuffer, 0, obsFirstBuffer, 0, firstRead)
                         val firstChunk = PooledChunk(obsFirstBuffer, firstRead, firstDeliveredAt, deliveryId++)
@@ -400,15 +458,22 @@ internal class OfficialPassthroughResponseHandler(
                         val buffer = ByteArrayPool.acquire(8192)
                         try {
                             while (!source.isClosedForRead) {
+                                failureSource = StreamErrorSource.UPSTREAM_TRANSPORT
+                                failureStage = "upstream-read"
                                 val read = source.readAvailable(buffer)
                                 if (read <= 0) {
                                     if (read < 0) break
                                     continue
                                 }
                                 // 2. 先发后审：立即写出给客户端，消除主传输管道上的 JSON 阻塞
+                                failureSource = StreamErrorSource.DOWNSTREAM_TRANSPORT
+                                failureStage = "downstream-write"
                                 writeFully(buffer, 0, read)
+                                failureStage = "downstream-flush"
                                 flush()
                                 val deliveredAt = timing.nowMs()
+                                failureSource = StreamErrorSource.STUDIO_PROXY
+                                failureStage = "observation-enqueue"
                                 // 3. 异步旁路投递给后台协程，非阻塞解析 Usage 与 TTFT
                                 // 第一次丢帧后停止投递，后台只解析连续前缀，不再复制或逐帧写警告。
                                 if (!observationLost.get()) {
@@ -421,41 +486,32 @@ internal class OfficialPassthroughResponseHandler(
                                     }
                                 }
                             }
+                            failureSource = StreamErrorSource.UPSTREAM_TRANSPORT
+                            failureStage = "upstream-close"
                             source.closedCause?.let { throw it }
                         } finally {
                             ByteArrayPool.release(buffer)
                         }
                     } catch (streamError: Throwable) {
-                        streamErrorCaught = streamError
-                        if (streamError is kotlinx.coroutines.CancellationException) throw streamError
-                        val cloudCode = path.contains("/v1internal")
-                        val encoder = ResponseEncoder.newStreamEncoder(cloudCode, modelId)
-                        val errFrames = encoder.encode(
-                            NeutralStreamChunk.Error(
-                                streamError.message ?: "Official stream connection interrupted",
-                                502
-                            )
-                        )
-                        errFrames.forEach { frame ->
-                            writeFully(frame.toByteArray(Charsets.UTF_8))
-                            flush()
-                        }
+                        handleStreamFailure(streamError)
                     } finally {
                         responseDurationMs = timing.elapsedMs()
-                        if (streamErrorCaught != null || observationLost.get() || observationJob?.isActive != true) {
+                        if (streamFailure != null || observationLost.get() || observationJob?.isActive != true) {
                             observationChannel.cancel()
                         } else {
                             observationChannel.close()
                         }
                     }
                 }
+                failureSource = StreamErrorSource.DOWNSTREAM_TRANSPORT
+                failureStage = "downstream-response-complete"
             }
-            val isCancelled = isClientCancellationException(streamErrorCaught)
-            finishStatistics(if (streamErrorCaught != null) (if (isCancelled) 499 else 502) else status, streamErrorCaught)
-        } catch (error: Exception) {
-            val isCancelled = isClientCancellationException(error) || isClientCancellationException(streamErrorCaught)
-            finishStatistics(if (isCancelled) 499 else 502, streamErrorCaught ?: error)
-            if (error is kotlinx.coroutines.CancellationException) throw error
+            finishStatistics(streamFailure?.statusCode ?: status, streamFailure)
+        } catch (error: Throwable) {
+            val failure = streamFailure ?: logFailure(requestId, failureStage, error, failureSource)
+            streamFailure = failure
+            finishStatistics(failure.statusCode ?: 502, failure)
+            if (error is CancellationException) throw error
         } finally {
             if (!firstBufferReleased) {
                 ByteArrayPool.release(firstBuffer)
@@ -463,26 +519,24 @@ internal class OfficialPassthroughResponseHandler(
             }
         }
 
-        val effectiveError = streamErrorCaught
-        val isCancelled = isClientCancellationException(effectiveError)
         return OfficialResponseHandlingResult(
-            status = if (effectiveError != null) (if (isCancelled) 499 else 502) else status,
+            status = streamFailure?.statusCode ?: status,
             responseStarted = true,
-            errorMessage = effectiveError?.message,
-            errorSource = effectiveError?.let {
-                if (isCancelled) StreamErrorSource.STUDIO_PROXY else StreamErrorSource.UPSTREAM_TRANSPORT
-            }
+            errorMessage = streamFailure?.message,
+            errorSource = streamFailure?.source
         )
     }
-}
 
-internal fun isClientCancellationException(error: Throwable?): Boolean {
-    if (error == null) return false
-    if (error is kotlinx.coroutines.CancellationException) return true
-    val msg = error.message ?: return false
-    return msg.contains("cannot write to channel", ignoreCase = true) ||
-            msg.contains("closedwritechannelexception", ignoreCase = true) ||
-            msg.contains("connection reset", ignoreCase = true) ||
-            msg.contains("broken pipe", ignoreCase = true) ||
-            msg.contains("client closed request", ignoreCase = true)
+    private fun logFailure(
+        logId: String?,
+        stage: String,
+        error: Throwable,
+        source: StreamErrorSource
+    ): NeutralStreamChunk.Error {
+        val failure = requestFailure(error, source)
+        AppLog.w("Proxy/Passthrough", throwable = error) {
+            "官方透传失败 requestId=$logId stage=$stage status=${failure.statusCode} source=${failure.source}"
+        }
+        return failure
+    }
 }

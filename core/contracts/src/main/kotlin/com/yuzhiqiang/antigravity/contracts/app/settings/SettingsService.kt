@@ -20,7 +20,8 @@ interface SettingsService {
     suspend fun updateDeveloperMode(enabled: Boolean)
     suspend fun toggleDeveloperMode()
 
-    // Save first. Restart failures are returned; save/stop exceptions propagate.
+    // Save first. The runtime keeps a running proxy on the same actual port, otherwise starts/restarts it.
+    // Start failures are returned; save/stop exceptions and cancellation propagate.
     suspend fun updateProxyPort(port: Int): Result<Int>
     suspend fun saveOutboundProxy(config: OutboundProxyConfig)
     suspend fun testOutboundProxy(config: OutboundProxyConfig): OutboundProxyTestResult

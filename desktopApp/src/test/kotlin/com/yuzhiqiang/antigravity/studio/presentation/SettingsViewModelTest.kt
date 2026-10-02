@@ -79,11 +79,12 @@ class SettingsViewModelTest {
                         if (clearFailure) error("clear failed")
                     }
                 },
-                stopProxy = {
+                restartProxy = {
                     proxyActions += "stop"
-                    stopFailure?.let { throw it }
+                    stopFailure?.let { failure -> throw failure }
+                    proxyActions += "start:$it"
+                    restartResult
                 },
-                startProxy = { proxyActions += "start:$it"; restartResult },
                 applyOutboundProxy = { applyFailure?.let { failure -> throw failure } },
                 testProxy = { OutboundProxyTestResult(success = true, latencyMs = 1, direct = true) },
                 inspectProxy = { OutboundProxyInspection(emptyList(), null, emptyList(), true) },

@@ -8,6 +8,8 @@ import com.yuzhiqiang.antigravity.domain.model.OutboundProxyConfig
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyInspection
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Uses the existing stores and runtime; owns no background work. */
@@ -16,14 +18,14 @@ class DefaultSettingsService(
     override val configLoadError: kotlinx.coroutines.flow.StateFlow<String?>,
     override val configDirectoryPath: String,
     private val activityRepository: ActivityRepository,
-    private val stopProxy: suspend () -> Unit,
-    private val startProxy: suspend (Int) -> Result<Int>,
+    private val restartProxy: suspend (Int) -> Result<Int>,
     private val applyOutboundProxy: (OutboundProxyConfig) -> Unit,
     private val testProxy: suspend (OutboundProxyConfig) -> OutboundProxyTestResult,
     private val inspectProxy: (OutboundProxyConfig) -> OutboundProxyInspection,
     private val applyPricingSource: suspend (String?) -> Unit
 ) : SettingsService {
     override val config get() = configStore.configState
+    private val proxyPortMutex = Mutex()
 
     private suspend fun update(transform: (AppConfig) -> AppConfig) = withContext(Dispatchers.IO) {
         configStore.updateConfig(transform)
@@ -39,10 +41,11 @@ class DefaultSettingsService(
     override suspend fun toggleDeveloperMode() = update { it.copy(developerMode = !it.developerMode) }
 
     override suspend fun updateProxyPort(port: Int): Result<Int> = withContext(Dispatchers.IO) {
-        require(port in 1024..65535)
-        configStore.updateConfig { it.copy(proxyPort = port) }
-        stopProxy()
-        startProxy(port)
+        proxyPortMutex.withLock {
+            require(port in 1024..65535)
+            configStore.updateConfig { it.copy(proxyPort = port) }
+            restartProxy(port)
+        }
     }
 
     override suspend fun saveOutboundProxy(config: OutboundProxyConfig) = withContext(Dispatchers.IO) {

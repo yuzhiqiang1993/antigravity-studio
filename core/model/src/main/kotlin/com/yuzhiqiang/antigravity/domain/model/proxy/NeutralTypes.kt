@@ -78,7 +78,9 @@ enum class StreamErrorSource {
     UPSTREAM_TRANSPORT,
     UPSTREAM_PROTOCOL,
     STUDIO_ADAPTER,
-    STUDIO_PROXY
+    STUDIO_PROXY,
+    REQUEST_CANCELLED,
+    DOWNSTREAM_TRANSPORT
 }
 
 sealed class NeutralStreamChunk {

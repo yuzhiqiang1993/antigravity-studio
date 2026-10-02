@@ -3,9 +3,12 @@ package com.yuzhiqiang.antigravity.proxy.server
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralRole
 import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
+import com.yuzhiqiang.antigravity.domain.model.ProviderProtocol
 import com.yuzhiqiang.antigravity.domain.model.ActivityRequestPhase
 import com.yuzhiqiang.antigravity.domain.model.ActivityToolCall
 import com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason
+import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlinx.coroutines.CancellationException
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.activity.ContextCompressionDetector
 import com.yuzhiqiang.antigravity.proxy.adapters.AdapterFactory
@@ -30,7 +33,8 @@ import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.toList
 
 class ByokForwardHandler(
-    private val configRepository: ConfigRepository
+    private val configRepository: ConfigRepository,
+    private val adapterProvider: (ProviderProtocol) -> ProviderAdapter = AdapterFactory::getAdapter
 ) {
 
     suspend fun forwardToByok(
@@ -93,14 +97,18 @@ class ByokForwardHandler(
             try {
                 forwardNonStreaming(call, route, cloudCode, timing, logId, isDebug)
             } catch (error: Throwable) {
+                val failure = requestFailure(
+                    if (error is DownstreamWriteException) error.cause!! else error,
+                    if (error is DownstreamWriteException) StreamErrorSource.DOWNSTREAM_TRANSPORT else StreamErrorSource.STUDIO_PROXY
+                )
+                logFailure(logId, error, failure)
                 ActivityRecorder.finishActivity(
                     id = logId,
-                    statusCode = if (error is kotlinx.coroutines.CancellationException ||
-                        error is DownstreamWriteException) 499 else 502,
+                    statusCode = failure.statusCode,
                     durationMs = timing.elapsedMs(),
                     providerName = route.provider.name,
-                    errorMessage = error.message ?: "请求交付失败",
-                    errorSource = StreamErrorSource.STUDIO_PROXY.name
+                    errorMessage = failure.message,
+                    errorSource = failure.source.name
                 )
                 throw error
             }
@@ -176,6 +184,7 @@ class ByokForwardHandler(
         try {
             call.respondText(body, ContentType.Application.Json, HttpStatusCode.fromValue(status))
         } catch (error: Throwable) {
+            if (error is CancellationException) throw error
             throw DownstreamWriteException(error)
         }
         ActivityRecorder.finishActivity(
@@ -231,6 +240,7 @@ class ByokForwardHandler(
                         }
                         flush()
                     } catch (error: Throwable) {
+                        if (error is CancellationException) throw error
                         throw DownstreamWriteException(error)
                     }
                 }
@@ -239,6 +249,7 @@ class ByokForwardHandler(
                     try {
                         flush()
                     } catch (error: Throwable) {
+                        if (error is CancellationException) throw error
                         throw DownstreamWriteException(error)
                     }
                 }
@@ -247,14 +258,17 @@ class ByokForwardHandler(
                 try {
                     flush()
                 } catch (error: Throwable) {
+                    if (error is CancellationException) throw error
                     throw DownstreamWriteException(error)
                 }
 
                 var emptyResponseRetries = 0
                 while (attempt <= maxRetries) {
                     attempt++
-                    ActivityRecorder.beginStreamAttempt(logId,
-                        afterTools = route.request.messages.lastOrNull()?.role == NeutralRole.TOOL)
+                    ActivityRecorder.beginStreamAttempt(
+                        logId,
+                        afterTools = route.request.messages.lastOrNull()?.role == NeutralRole.TOOL
+                    )
                     if (attempt > 1) {
                         ActivityRecorder.updateRetryCount(logId, attempt - 1)
                     }
@@ -292,16 +306,20 @@ class ByokForwardHandler(
                                     ActivityRecorder.updateToolCallName(logId, toolName)
                                 },
                                 onToolPrepared = { tool ->
-                                    ActivityRecorder.updateToolProgress(logId, ActivityToolCall(
-                                        tool.choiceIndex, tool.index, tool.id, tool.name.orEmpty()
-                                    ))
+                                    ActivityRecorder.updateToolProgress(
+                                        logId, ActivityToolCall(
+                                            tool.choiceIndex, tool.index, tool.id, tool.name.orEmpty()
+                                        )
+                                    )
                                 },
                                 onToolsDelivered = { tools ->
                                     val deliveredAt = System.currentTimeMillis()
                                     tools.forEach { tool ->
-                                        ActivityRecorder.updateToolProgress(logId, ActivityToolCall(
-                                            tool.choiceIndex, tool.index, tool.id, tool.name, deliveredAt
-                                        ))
+                                        ActivityRecorder.updateToolProgress(
+                                            logId, ActivityToolCall(
+                                                tool.choiceIndex, tool.index, tool.id, tool.name, deliveredAt
+                                            )
+                                        )
                                     }
                                 },
                                 onContentDelivered = {
@@ -347,7 +365,8 @@ class ByokForwardHandler(
                     )
                     if (!canRetryAttempt(
                             retryError, attemptResult.committed, attempt, maxRetries, emptyResponseRetries
-                        )) break
+                        )
+                    ) break
                     if (isEmptyResponse(retryError)) emptyResponseRetries++
 
                     ActivityRecorder.updateRequestPhase(logId, ActivityRequestPhase.RETRYING)
@@ -376,63 +395,76 @@ class ByokForwardHandler(
                 }
             }
         } catch (error: Throwable) {
-            val isClientCancellation = error is kotlinx.coroutines.CancellationException ||
-                    error is DownstreamWriteException ||
-                    error.message?.contains("Cannot write to channel", ignoreCase = true) == true ||
-                    error.message?.contains("ClosedWriteChannelException", ignoreCase = true) == true ||
-                    error.message?.contains("Connection reset", ignoreCase = true) == true ||
-                    error.message?.contains("Broken pipe", ignoreCase = true) == true
-            if (isClientCancellation) {
-                status = 499
-                errorMessage = "客户端主动中断或关闭连接 (Client Closed Request)"
-            } else {
-                status = 502
-                errorMessage = error.message ?: "Provider stream failed"
+            val failure = requestFailure(
+                if (error is DownstreamWriteException) error.cause!! else error,
+                if (error is DownstreamWriteException) StreamErrorSource.DOWNSTREAM_TRANSPORT else StreamErrorSource.STUDIO_PROXY
+            )
+            status = failure.statusCode
+            errorMessage = failure.message
+            errorSource = failure.source
+            logFailure(logId, error, failure)
+            if (error is CancellationException) throw error
+        } finally {
+            val snapshot = timingTracker.deliveredSnapshot()
+            val responseDurationMs = finalResult?.durationMs ?: timing.elapsedMs()
+            ActivityRecorder.finishActivity(
+                id = logId,
+                statusCode = status,
+                durationMs = responseDurationMs,
+                providerName = route.provider.name,
+                errorMessage = errorMessage,
+                errorSource = errorSource?.name,
+                usage = latestUsage,
+                responseModelId = latestResponseModelId,
+                firstTokenMs = snapshot.firstTokenMs,
+                lastTokenMs = snapshot.lastTokenMs,
+                maxChunkGapMs = snapshot.maxChunkGapMs,
+                stallCount = snapshot.stallCount,
+                stallDurationMs = snapshot.stallDurationMs,
+                meaningfulChunkCount = snapshot.meaningfulEventCount,
+                speedUnmeasurableReason = finalResult?.speedUnmeasurableReason
+                    ?: if (finalResult?.performanceText != null) SpeedUnmeasurableReason.STATISTICS_PENDING
+                    else SpeedUnmeasurableReason.OBSERVATION_LOST,
+                isStreaming = true,
+                retryCount = (attempt - 1).coerceAtLeast(0),
+                toolCallName = finalResult?.toolCallName,
+                responseBody = if (isDebug) sseBuffer?.toString() else null
+            )
+            finalResult?.takeIf { it.speedUnmeasurableReason == null }?.performanceText?.let { text ->
+                ActivityRecorder.completePerformanceAsync(
+                    logId,
+                    text,
+                    finalResult?.firstChunkText,
+                    snapshot.meaningfulEventCount
+                )
             }
-            errorSource = StreamErrorSource.STUDIO_PROXY
-        }
-
-        val snapshot = timingTracker.deliveredSnapshot()
-        val responseDurationMs = finalResult?.durationMs ?: timing.elapsedMs()
-        ActivityRecorder.finishActivity(
-            id = logId,
-            statusCode = status,
-            durationMs = responseDurationMs,
-            providerName = route.provider.name,
-            errorMessage = errorMessage,
-            errorSource = errorSource?.name,
-            usage = latestUsage,
-            responseModelId = latestResponseModelId,
-            firstTokenMs = snapshot.firstTokenMs,
-            lastTokenMs = snapshot.lastTokenMs,
-            maxChunkGapMs = snapshot.maxChunkGapMs,
-            stallCount = snapshot.stallCount,
-            stallDurationMs = snapshot.stallDurationMs,
-            meaningfulChunkCount = snapshot.meaningfulEventCount,
-            speedUnmeasurableReason = finalResult?.speedUnmeasurableReason
-                ?: SpeedUnmeasurableReason.STATISTICS_PENDING,
-            isStreaming = true,
-            retryCount = attempt - 1,
-            toolCallName = finalResult?.toolCallName,
-            responseBody = if (isDebug) sseBuffer?.toString() else null
-        )
-        finalResult?.takeIf { it.speedUnmeasurableReason == null }?.performanceText?.let { text ->
-            ActivityRecorder.completePerformanceAsync(logId, text, finalResult?.firstChunkText, snapshot.meaningfulEventCount)
         }
     }
 
+    private fun logFailure(logId: String, error: Throwable, failure: NeutralStreamChunk.Error) {
+        if (error is CancellationException) {
+            AppLog.d("Proxy/BYOK") {
+                "请求中断 id=$logId source=${failure.source} status=${failure.statusCode}\n${error.stackTraceToString()}"
+            }
+        } else {
+            AppLog.w(
+                "Proxy/BYOK",
+                throwable = error
+            ) { "请求失败 id=$logId source=${failure.source} status=${failure.statusCode}" }
+        }
+    }
 
     private class DownstreamWriteException(cause: Throwable) : RuntimeException(cause)
 
     private suspend fun collectProviderChunks(route: ResolvedRoute, timing: RequestTiming): List<NeutralStreamChunk> {
-        val adapter = AdapterFactory.getAdapter(route.provider.protocol)
+        val adapter = adapterProvider(route.provider.protocol)
         val chunks = mutableListOf<NeutralStreamChunk>()
         adapter.sendStream(route.provider, route.request, timing::nowMs).map { it.chunk }.toList(chunks)
         return chunks
     }
 
     private suspend fun openProviderStream(route: ResolvedRoute, timing: RequestTiming): ReceiveChannel<ObservedChunk> {
-        val adapter = AdapterFactory.getAdapter(route.provider.protocol)
+        val adapter = adapterProvider(route.provider.protocol)
         val streamFlow = adapter.sendStream(route.provider, route.request, timing::nowMs)
         return streamFlow.produceIn(CoroutineScope(currentCoroutineContext()))
     }
@@ -447,10 +479,10 @@ class ByokForwardHandler(
             val normalized = message.lowercase()
             val guidance = when {
                 normalized.contains("failed to connect") ||
-                        normalized.contains("connection refused") ||
-                        normalized.contains("connectexception") ||
-                        normalized.contains("no route to host") ||
-                        normalized.contains("network is unreachable") -> if (includeSystemProxyGuidance) {
+                    normalized.contains("connection refused") ||
+                    normalized.contains("connectexception") ||
+                    normalized.contains("no route to host") ||
+                    normalized.contains("network is unreachable") -> if (includeSystemProxyGuidance) {
                     "上游服务连接异常，请检查上游服务或系统网络代理是否正常运行，并确认地址与端口配置正确"
                 } else {
                     "上游服务连接异常，请检查上游服务是否正常运行，并确认服务地址与端口配置正确"
@@ -475,14 +507,16 @@ class ByokForwardHandler(
         internal fun classifyErrorSource(error: NeutralStreamChunk.Error): NeutralStreamChunk.Error {
             if (error.source == StreamErrorSource.UPSTREAM_RESPONSE ||
                 error.source == StreamErrorSource.UPSTREAM_PROTOCOL ||
-                error.source == StreamErrorSource.UPSTREAM_TRANSPORT
+                error.source == StreamErrorSource.UPSTREAM_TRANSPORT ||
+                error.source == StreamErrorSource.REQUEST_CANCELLED ||
+                error.source == StreamErrorSource.DOWNSTREAM_TRANSPORT
             ) {
                 return error
             }
             val message = error.message.lowercase()
             val hasExplicitUpstreamErrorShape = message.contains("api error") ||
-                    message.contains("upstream error") ||
-                    message.contains("stream error:")
+                message.contains("upstream error") ||
+                message.contains("stream error:")
             if (error.source == StreamErrorSource.STUDIO_ADAPTER && !hasExplicitUpstreamErrorShape) {
                 return error
             }
@@ -490,20 +524,20 @@ class ByokForwardHandler(
                 hasExplicitUpstreamErrorShape -> StreamErrorSource.UPSTREAM_RESPONSE
 
                 message.contains("request failed") ||
-                        message.contains("failed to read") ||
-                        message.contains("stream ended before completion") ||
-                        message.contains("stream disconnected") ||
-                        message.contains("closed before") ||
-                        message.contains("connection") ||
-                        message.contains("socket") ||
-                        message.contains("timeout") ||
-                        message.contains("timed out") ||
-                        message.contains("eof") ||
-                        message.contains("tls") -> StreamErrorSource.UPSTREAM_TRANSPORT
+                    message.contains("failed to read") ||
+                    message.contains("stream ended before completion") ||
+                    message.contains("stream disconnected") ||
+                    message.contains("closed before") ||
+                    message.contains("connection") ||
+                    message.contains("socket") ||
+                    message.contains("timeout") ||
+                    message.contains("timed out") ||
+                    message.contains("eof") ||
+                    message.contains("tls") -> StreamErrorSource.UPSTREAM_TRANSPORT
 
                 message.contains("invalid") ||
-                        message.contains("parse") ||
-                        message.contains("解析") -> StreamErrorSource.STUDIO_ADAPTER
+                    message.contains("parse") ||
+                    message.contains("解析") -> StreamErrorSource.STUDIO_ADAPTER
 
                 else -> StreamErrorSource.STUDIO_PROXY
             }
@@ -512,7 +546,7 @@ class ByokForwardHandler(
 
         internal fun isEmptyResponse(error: NeutralStreamChunk.Error): Boolean =
             error.source == StreamErrorSource.UPSTREAM_RESPONSE &&
-                    error.message.startsWith("empty_upstream_response:")
+                error.message.startsWith("empty_upstream_response:")
 
         internal fun canRetryAttempt(
             error: NeutralStreamChunk.Error,
@@ -521,37 +555,41 @@ class ByokForwardHandler(
             maxRetries: Int,
             emptyResponseRetries: Int
         ): Boolean = !committed && attempt <= maxRetries &&
-                error.source != StreamErrorSource.STUDIO_PROXY &&
-                (!isEmptyResponse(error) || emptyResponseRetries == 0) && isRetryableError(error)
+            error.source != StreamErrorSource.STUDIO_PROXY &&
+            error.source != StreamErrorSource.REQUEST_CANCELLED &&
+            error.source != StreamErrorSource.DOWNSTREAM_TRANSPORT &&
+            (!isEmptyResponse(error) || emptyResponseRetries == 0) && isRetryableError(error)
 
         fun isRetryableError(statusCode: Int): Boolean {
             return (statusCode in 500..599 && statusCode != 501) ||
-                    statusCode == 429 ||
-                    statusCode == 408 ||
-                    statusCode == 499
+                statusCode == 429 ||
+                statusCode == 408 ||
+                statusCode == 499
         }
 
         fun isRetryableError(error: NeutralStreamChunk.Error): Boolean {
-            if (error.source == StreamErrorSource.STUDIO_ADAPTER || error.source == StreamErrorSource.UPSTREAM_PROTOCOL) return false
+            if (error.source == StreamErrorSource.STUDIO_ADAPTER || error.source == StreamErrorSource.UPSTREAM_PROTOCOL ||
+                error.source == StreamErrorSource.REQUEST_CANCELLED || error.source == StreamErrorSource.DOWNSTREAM_TRANSPORT
+            ) return false
             if (isRetryableError(error.statusCode)) return true
             if (error.statusCode in 400..499) return false
             if (!error.responseStarted) return true
             val message = error.message.lowercase()
             return message.contains("tls handshake") ||
-                    message.contains("handshake") ||
-                    message.contains("eof") ||
-                    message.contains("connection reset") ||
-                    message.contains("connection refused") ||
-                    message.contains("broken pipe") ||
-                    message.contains("socket") ||
-                    message.contains("timed out") ||
-                    message.contains("timeout") ||
-                    message.contains("stream disconnected") ||
-                    message.contains("closed before") ||
-                    message.contains("overloaded") ||
-                    message.contains("rate limit") ||
-                    message.contains("cancel") ||
-                    message.contains("reset")
+                message.contains("handshake") ||
+                message.contains("eof") ||
+                message.contains("connection reset") ||
+                message.contains("connection refused") ||
+                message.contains("broken pipe") ||
+                message.contains("socket") ||
+                message.contains("timed out") ||
+                message.contains("timeout") ||
+                message.contains("stream disconnected") ||
+                message.contains("closed before") ||
+                message.contains("overloaded") ||
+                message.contains("rate limit") ||
+                message.contains("cancel") ||
+                message.contains("reset")
         }
 
         fun calculateBackoff(attempt: Int, baseDelayMs: Long, maxDelayMs: Long = 5_000L): Long {

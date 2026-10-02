@@ -11,6 +11,7 @@ import com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource
 import com.yuzhiqiang.antigravity.proxy.tokenizer.PerformanceTextBuffer
 import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.selects.select
@@ -234,9 +235,11 @@ internal suspend fun streamProviderAttempt(
             continue
         }
 
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
         val observed = received.getOrNull()
         if (observed == null) {
             val cause = received.exceptionOrNull()
+            if (cause is kotlinx.coroutines.CancellationException) throw cause
             if (cause == null && sawCompleted) return finish()
             return fail(
                 NeutralStreamChunk.Error(

@@ -16,7 +16,9 @@ class ResponseEncoderTest {
             StreamErrorSource.UPSTREAM_TRANSPORT to "上游连接异常",
             StreamErrorSource.UPSTREAM_PROTOCOL to "上游响应格式异常",
             StreamErrorSource.STUDIO_ADAPTER to "Studio 协议适配异常",
-            StreamErrorSource.STUDIO_PROXY to "Studio 代理内部异常"
+            StreamErrorSource.STUDIO_PROXY to "Studio 代理内部异常",
+            StreamErrorSource.REQUEST_CANCELLED to "请求取消",
+            StreamErrorSource.DOWNSTREAM_TRANSPORT to "下游连接异常"
         )
         for (wrapped in listOf(false, true)) {
             for ((source, label) in labels) {

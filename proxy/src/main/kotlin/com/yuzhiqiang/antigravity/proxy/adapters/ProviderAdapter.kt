@@ -272,8 +272,13 @@ interface ProviderAdapter {
                         output.write(buffer, 0, read)
                     }
                 }
-                channel.closedCause?.let { cause -> return Result.failure(cause) }
+                channel.closedCause?.let { cause ->
+                    if (cause is kotlinx.coroutines.CancellationException) throw cause
+                    return Result.failure(cause)
+                }
                 Result.success(output.toByteArray())
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
             } catch (error: Exception) {
                 Result.failure(error)
             }

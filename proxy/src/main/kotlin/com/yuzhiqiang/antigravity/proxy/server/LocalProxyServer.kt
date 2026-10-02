@@ -5,17 +5,24 @@ import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
 import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 import com.yuzhiqiang.antigravity.proxy.activity.PortHostTracker
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
+import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.*
 import io.ktor.server.cio.*
 import io.ktor.server.engine.*
 import io.ktor.server.routing.*
+import io.ktor.server.response.respond
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.BindException
 
 /**
@@ -28,10 +35,31 @@ class LocalProxyServer(
     messageFormatter: com.yuzhiqiang.antigravity.contracts.port.ProxyMessageFormatter = com.yuzhiqiang.antigravity.contracts.port.ProxyMessageFormatter.Default,
     externalFallbackEmailProvider: () -> String? = { null },
     modelRegistryPort: com.yuzhiqiang.antigravity.contracts.port.ModelRegistryPort,
-    gatewayClientProvider: (com.yuzhiqiang.antigravity.domain.model.account.AccountInfo?) -> io.ktor.client.HttpClient = { StudioHttpClientFactory.gatewayClient }
+    gatewayClientProvider: (com.yuzhiqiang.antigravity.domain.model.account.AccountInfo?) -> io.ktor.client.HttpClient = { StudioHttpClientFactory.gatewayClient },
+    private val systemProxyPrewarm: suspend () -> Unit = {
+        withContext(Dispatchers.IO) { PlatformNetworkConfig.awaitSystemProxyPrewarm(); Unit }
+    },
+    private val gatewayPrewarm: () -> Unit = {
+        StudioHttpClientFactory.prewarmGatewayConnection("https://daily-cloudcode-pa.googleapis.com")
+    }
 ) {
     private var serverEngine: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
     private val lifecycleMutex = Mutex()
+    internal var requestLifecycle: ProxyRequestLifecycle? = null
+        private set
+
+    // Replace only engine actions in unit tests, without binding host sockets.
+    internal var startEngine: suspend (EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>) -> Unit =
+        {
+            it.startSuspend(wait = false)
+        }
+    internal var stopEngine: suspend (EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>) -> Unit =
+        {
+            // EmbeddedServer swallows engine-stop exceptions; call CIO directly before disposing the application.
+            // CIO silently returns on its own timeout; let our shorter cleanup deadline report failure.
+            it.engine.stopSuspend(0, 10_000)
+            it.stopSuspend(0, 0)
+        }
 
     private val _isRunning = MutableStateFlow(false)
     val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
@@ -49,61 +77,105 @@ class LocalProxyServer(
         gatewayClientProvider = gatewayClientProvider
     )
 
-    suspend fun start(desiredPort: Int = configRepository.currentConfig.proxyPort): Result<Int> = lifecycleMutex.withLock {
-        if (_isRunning.value) return Result.success(_actualPort.value)
-
-        if (desiredPort !in 1024..65535) {
-            return Result.failure(IllegalArgumentException("代理端口必须位于 1024 - 65535 之间"))
+    suspend fun start(desiredPort: Int = configRepository.currentConfig.proxyPort): Result<Int> =
+        lifecycleMutex.withLock {
+            startLocked(desiredPort)
         }
+
+    suspend fun restart(desiredPort: Int = configRepository.currentConfig.proxyPort): Result<Int> =
+        lifecycleMutex.withLock {
+            currentCoroutineContext().ensureActive()
+            if (desiredPort !in 1024..65535) return Result.failure(invalidPort())
+            if (_isRunning.value && _actualPort.value == desiredPort && requestLifecycle?.isAccepting == true) {
+                return Result.success(_actualPort.value)
+            }
+            stopLocked()
+            startLocked(desiredPort)
+        }
+
+    private suspend fun startLocked(desiredPort: Int): Result<Int> {
+        currentCoroutineContext().ensureActive()
+        if (serverEngine != null) {
+            return if (_isRunning.value && requestLifecycle?.isAccepting == true) {
+                Result.success(_actualPort.value)
+            } else {
+                Result.failure(IllegalStateException("代理停止未完成，请重试停止或重启"))
+            }
+        }
+        if (desiredPort !in 1024..65535) return Result.failure(invalidPort())
 
         // 在开始监听前完成有界预热，避免首个生成请求等待或错过 macOS 系统代理。
-        withContext(Dispatchers.IO) {
-            PlatformNetworkConfig.awaitSystemProxyPrewarm()
-        }
-
+        systemProxyPrewarm()
+        currentCoroutineContext().ensureActive()
         val maxPort = (desiredPort + 20).coerceAtMost(65535)
         var lastError: Exception? = null
 
         for (candidatePort in desiredPort..maxPort) {
+            val requests = ProxyRequestLifecycle()
+            var server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
             try {
-                val server = buildServer(candidatePort)
-                server.startSuspend(wait = false)
-                persistActualPort(server, candidatePort)
-                serverEngine = server
-                _isRunning.value = true
-                _actualPort.value = candidatePort
-                PortHostTracker.currentProxyPort = candidatePort
-                if (candidatePort != desiredPort) {
-                    com.yuzhiqiang.antigravity.logging.AppLog.w(TAG) {
-                        "⚠️ 默认代理端口 $desiredPort 已被外部占用，本地代理已自动顺延绑定至端口 $candidatePort"
-                    }
-                } else {
-                    com.yuzhiqiang.antigravity.logging.AppLog.i(TAG) {
-                        "本地代理服务启动成功，监听端口 $candidatePort"
+                server = buildServer(candidatePort, requests)
+                startEngine(server)
+                persistActualPort(candidatePort)
+                gatewayPrewarm()
+                currentCoroutineContext().ensureActive()
+            } catch (error: Exception) {
+                if (server != null) {
+                    try {
+                        cleanupEngine(server, requests)
+                    } catch (cleanupError: Exception) {
+                        // Keep an unconfirmed engine reachable for a later stop; never retry another bind over it.
+                        serverEngine = server
+                        requestLifecycle = requests
+                        if (cleanupError !== error) error.addSuppressed(cleanupError)
+                        if (error is CancellationException) throw error
+                        currentCoroutineContext().ensureActive()
+                        return Result.failure(error)
                     }
                 }
-                // 启动成功后异步预热底层官方网关 HTTP/2 连接池，消除首包冷启动 TLS 延迟
-                StudioHttpClientFactory.prewarmGatewayConnection("https://daily-cloudcode-pa.googleapis.com")
-                return Result.success(candidatePort)
-            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                currentCoroutineContext().ensureActive()
                 lastError = error
                 val isBindError = error is BindException ||
-                        error.cause is BindException ||
-                        error.message?.contains("Address already in use", ignoreCase = true) == true
-                if (!isBindError) {
-                    return Result.failure(error)
+                    error.cause is BindException ||
+                    error.message?.contains("Address already in use", ignoreCase = true) == true
+                if (!isBindError) return Result.failure(error)
+                continue
+            }
+            serverEngine = server
+            requestLifecycle = requests
+            _actualPort.value = candidatePort
+            PortHostTracker.currentProxyPort = candidatePort
+            _isRunning.value = true
+            if (candidatePort != desiredPort) {
+                com.yuzhiqiang.antigravity.logging.AppLog.w(TAG) {
+                    "⚠️ 默认代理端口 $desiredPort 已被外部占用，本地代理已自动顺延绑定至端口 $candidatePort"
+                }
+            } else {
+                com.yuzhiqiang.antigravity.logging.AppLog.i(TAG) {
+                    "本地代理服务启动成功，监听端口 $candidatePort"
                 }
             }
+            return Result.success(candidatePort)
         }
         return Result.failure(lastError ?: IllegalStateException("No available port found near $desiredPort"))
     }
 
-    private fun buildServer(port: Int): EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration> {
+    private fun buildServer(
+        port: Int,
+        requests: ProxyRequestLifecycle
+    ): EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration> {
         return embeddedServer(CIO, host = "127.0.0.1", port = port) {
             intercept(ApplicationCallPipeline.Plugins) {
-                if (!ProxySecurityInterceptor.interceptCall(call)) {
-                    finish()
-                }
+                requests.track(
+                    reject = {
+                        call.respond(HttpStatusCode.ServiceUnavailable, "代理服务停止或重启中，请稍后重试")
+                        finish()
+                    },
+                    handle = {
+                        if (!ProxySecurityInterceptor.interceptCall(call)) finish() else proceed()
+                    }
+                )
             }
             routing {
                 routeRegistry.registerRoutes(this, port)
@@ -111,32 +183,63 @@ class LocalProxyServer(
         }
     }
 
-    private suspend fun persistActualPort(
-        server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>,
-        actualPort: Int
-    ) {
+    private suspend fun persistActualPort(actualPort: Int) {
         if (configRepository.currentConfig.proxyPort == actualPort) {
             return
         }
         try {
             configRepository.updateConfig { it.copy(proxyPort = actualPort) }
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
-            server.stopSuspend(1000, 2000)
             throw IllegalStateException("代理实际端口回写配置失败：${error.message ?: "未知错误"}", error)
         }
     }
 
-    suspend fun stop() = lifecycleMutex.withLock {
+    suspend fun stop() = lifecycleMutex.withLock { stopLocked() }
+
+    private suspend fun stopLocked() {
+        val server = serverEngine ?: return
+        val requests = requireNotNull(requestLifecycle)
+        requests.stopAccepting()
+        var drainFailure: Exception? = null
         try {
-            serverEngine?.stopSuspend(1000, 2000)
-            serverEngine = null
-            _isRunning.value = false
-        } catch (_: Exception) {
-            _isRunning.value = false
-        } finally {
-            com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.resetActiveTracking()
+            requests.drain()
+        } catch (error: Exception) {
+            drainFailure = error
         }
+        try {
+            cleanupEngine(server, requests)
+        } catch (error: Exception) {
+            drainFailure?.let {
+                if (error !== it) it.addSuppressed(error)
+                throw it
+            }
+            currentCoroutineContext().ensureActive()
+            throw error
+        }
+        // Only a confirmed engine stop may clear runtime state and session observations.
+        serverEngine = null
+        requestLifecycle = null
+        _isRunning.value = false
+        com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder.resetActiveTracking()
+        drainFailure?.let { throw it }
+        currentCoroutineContext().ensureActive()
     }
+
+    private suspend fun cleanupEngine(
+        server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>,
+        requests: ProxyRequestLifecycle
+    ) = withContext(NonCancellable) {
+        withTimeoutOrNull(3_000L) {
+            requests.stopAccepting()
+            requests.cancelRemaining()
+            stopEngine(server)
+            true
+        } ?: throw IllegalStateException("代理停止超时，请稍后重试停止或重启")
+    }
+
+    private fun invalidPort() = IllegalArgumentException("代理端口必须位于 1024 - 65535 之间")
 
     companion object {
         private const val TAG = "Proxy/Server"

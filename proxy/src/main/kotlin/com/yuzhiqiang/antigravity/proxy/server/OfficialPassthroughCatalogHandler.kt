@@ -16,6 +16,8 @@ import io.ktor.http.contentType
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.queryString
 import io.ktor.server.response.respondText
+import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -40,7 +42,9 @@ internal class OfficialPassthroughCatalogHandler(
         val isDebug = configRepository.currentConfig.isDebugMode
         val requestHeaders = if (isDebug) extractRequestHeaders(call) else null
 
+        val requestId = java.util.UUID.randomUUID().toString()
         if (officialUrlResult.isFailure) {
+            var deliveryFailure: NeutralStreamChunk.Error? = null
             val message = officialUrlResult.exceptionOrNull()?.message ?: "Invalid official Cloud Code endpoint"
             try {
                 OfficialPassthroughErrorResponder.respondError(
@@ -49,32 +53,36 @@ internal class OfficialPassthroughCatalogHandler(
                     message,
                     "native_forwarding_failed"
                 )
+            } catch (error: Throwable) {
+                deliveryFailure = logDeliveryFailure(requestId, "downstream-catalog-routing-error", error)
+                throw error
             } finally {
                 recordFailure(
                     path,
                     null,
                     timing,
-                    502,
-                    message,
-                    errorSource = StreamErrorSource.STUDIO_PROXY
+                    deliveryFailure?.statusCode ?: 502,
+                    deliveryFailure?.message ?: message,
+                    errorSource = deliveryFailure?.source ?: StreamErrorSource.STUDIO_PROXY
                 )
             }
             return
         }
 
         var responseStarted = false
+        var failureStage = "upstream-request"
         try {
             val officialUrl = officialUrlResult.getOrThrow()
             ProviderAdapter.officialClientFor(officialUrl).preparePost(officialUrl) {
                 OfficialPassthroughRequestSupport.applyCatalogRequest(this, call, rawBody)
             }.execute { response ->
                 val responseHeaders = if (isDebug) extractResponseHeaders(response.headers) else null
-                val body = ProviderAdapter.readResponseBodyText(response).getOrElse { error ->
-                    throw IllegalStateException(error.message ?: "Failed to read official catalog response", error)
-                }
+                failureStage = "upstream-read-catalog"
+                val body = ProviderAdapter.readResponseBodyText(response).getOrThrow()
+                failureStage = "catalog-transform"
                 if (response.status.value !in 200..299) {
                     responseStarted = true
-                    var deliveryError: Throwable? = null
+                    var deliveryFailure: NeutralStreamChunk.Error? = null
                     try {
                         call.respondText(
                             OfficialPassthroughRouting.rewriteOfficialUrls(body, call, actualPortProvider),
@@ -82,16 +90,16 @@ internal class OfficialPassthroughCatalogHandler(
                             response.status
                         )
                     } catch (error: Throwable) {
-                        deliveryError = error
+                        deliveryFailure = logDeliveryFailure(requestId, "downstream-catalog-delivery", error)
                         throw error
                     } finally {
                         recordFailure(
                             path,
                             null,
                             timing,
-                            if (deliveryError == null) response.status.value else 502,
-                            deliveryError?.message ?: body,
-                            errorSource = if (deliveryError == null) StreamErrorSource.UPSTREAM_RESPONSE else StreamErrorSource.STUDIO_PROXY,
+                            deliveryFailure?.statusCode ?: response.status.value,
+                            deliveryFailure?.message ?: body,
+                            errorSource = deliveryFailure?.source ?: StreamErrorSource.UPSTREAM_RESPONSE,
                             requestHeaders = requestHeaders,
                             requestBody = if (isDebug) rawBody else null,
                             responseHeaders = responseHeaders,
@@ -118,7 +126,7 @@ internal class OfficialPassthroughCatalogHandler(
                 val responseJson = CatalogInjector.injectCustomModels(overridden, configRepository.currentConfig)
                 val clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call)
                 responseStarted = true
-                var deliveryError: Throwable? = null
+                var deliveryFailure: NeutralStreamChunk.Error? = null
                 try {
                     call.respondText(
                         OfficialPassthroughRouting.rewriteOfficialUrls(responseJson.toString(), call, actualPortProvider),
@@ -126,16 +134,16 @@ internal class OfficialPassthroughCatalogHandler(
                         response.status
                     )
                 } catch (error: Throwable) {
-                    deliveryError = error
+                    deliveryFailure = logDeliveryFailure(requestId, "downstream-catalog-delivery", error)
                     throw error
                 } finally {
                     recordActivity(
                         path = path,
                         modelId = null,
                         timing = timing,
-                        status = if (deliveryError == null) response.status.value else 502,
-                        message = deliveryError?.message,
-                        errorSource = deliveryError?.let { StreamErrorSource.STUDIO_PROXY },
+                        status = deliveryFailure?.statusCode ?: response.status.value,
+                        message = deliveryFailure?.message,
+                        errorSource = deliveryFailure?.source,
                         clientSource = clientSource,
                         requestHeaders = requestHeaders,
                         requestBody = if (isDebug) rawBody else null,
@@ -145,13 +153,29 @@ internal class OfficialPassthroughCatalogHandler(
                 }
             }
         } catch (error: Exception) {
-            if (error is kotlinx.coroutines.CancellationException || responseStarted) throw error
+            if (responseStarted) throw error
+            val failure = requestFailure(error, StreamErrorSource.UPSTREAM_TRANSPORT)
+            AppLog.w("Proxy/Catalog", throwable = error) {
+                "官方目录失败 requestId=$requestId stage=$failureStage status=${failure.statusCode} source=${failure.source}"
+            }
+            if (error is CancellationException) {
+                recordFailure(
+                    path,
+                    null,
+                    timing,
+                    failure.statusCode ?: 499,
+                    failure.message,
+                    errorSource = failure.source
+                )
+                throw error
+            }
             respondCatalogFallback(
                 call,
                 path,
                 timing,
                 error.message ?: "官方目录获取失败",
-                rawBody
+                rawBody,
+                requestId
             )
         }
     }
@@ -161,7 +185,8 @@ internal class OfficialPassthroughCatalogHandler(
         path: String,
         timing: RequestTiming,
         reason: String,
-        rawBody: String? = null
+        rawBody: String? = null,
+        requestId: String = java.util.UUID.randomUUID().toString()
     ) {
         val config = configRepository.currentConfig
         val isDebug = config.isDebugMode
@@ -190,7 +215,7 @@ internal class OfficialPassthroughCatalogHandler(
             reason
         }
         val clientSource = com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector.detect(call)
-        var deliveryError: Throwable? = null
+        var deliveryFailure: NeutralStreamChunk.Error? = null
         try {
             if (hasCustomModels) {
                 call.respondText(
@@ -207,22 +232,30 @@ internal class OfficialPassthroughCatalogHandler(
                 if (status == HttpStatusCode.BadGateway) "native_forwarding_failed" else "internal"
             )
         } catch (error: Throwable) {
-            deliveryError = error
+            deliveryFailure = logDeliveryFailure(requestId, "downstream-catalog-fallback", error)
             throw error
         } finally {
             recordActivity(
                 path = path,
                 modelId = null,
                 timing = timing,
-                status = if (deliveryError == null) status.value else 502,
-                message = deliveryError?.message ?: if (status == HttpStatusCode.OK) null else finalReason,
-                errorSource = if (deliveryError != null) StreamErrorSource.STUDIO_PROXY else errorSource.takeIf { status != HttpStatusCode.OK },
+                status = deliveryFailure?.statusCode ?: status.value,
+                message = deliveryFailure?.message ?: if (status == HttpStatusCode.OK) null else finalReason,
+                errorSource = deliveryFailure?.source ?: errorSource.takeIf { status != HttpStatusCode.OK },
                 clientSource = clientSource,
                 requestHeaders = requestHeaders,
                 requestBody = if (isDebug) rawBody else null,
                 responseBody = if (isDebug) fallback.toString() else null
             )
         }
+    }
+
+    private fun logDeliveryFailure(requestId: String, stage: String, error: Throwable): NeutralStreamChunk.Error {
+        val failure = requestFailure(error, StreamErrorSource.DOWNSTREAM_TRANSPORT)
+        AppLog.w("Proxy/Catalog", throwable = error) {
+            "官方目录交付失败 requestId=$requestId stage=$stage status=${failure.statusCode} source=${failure.source}"
+        }
+        return failure
     }
 
     private fun recordFailure(

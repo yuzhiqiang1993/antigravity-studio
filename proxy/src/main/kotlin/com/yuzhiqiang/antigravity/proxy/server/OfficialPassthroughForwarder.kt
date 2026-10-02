@@ -41,8 +41,9 @@ internal class OfficialPassthroughForwarder(
     private val circuitBreaker: com.yuzhiqiang.antigravity.proxy.pool.AccountCircuitBreaker =
         circuitBreaker ?: accountPoolManager?.circuitBreaker ?: com.yuzhiqiang.antigravity.proxy.pool.AccountCircuitBreaker()
     private val telemetryTracker: com.yuzhiqiang.antigravity.proxy.pool.AccountTelemetryTracker =
-        telemetryTracker ?: accountPoolManager?.telemetryTracker ?: com.yuzhiqiang.antigravity.proxy.pool.AccountTelemetryTracker()
-    private val responseHandler = OfficialPassthroughResponseHandler(actualPortProvider)
+        telemetryTracker ?: accountPoolManager?.telemetryTracker
+        ?: com.yuzhiqiang.antigravity.proxy.pool.AccountTelemetryTracker()
+    private val responseHandler = OfficialPassthroughResponseHandler(actualPortProvider = actualPortProvider)
 
     suspend fun forwardOfficial(
         call: ApplicationCall,
@@ -205,12 +206,14 @@ internal class OfficialPassthroughForwarder(
                 proxyPort = actualPortProvider()
             )
         }
+        val requestId = logId ?: java.util.UUID.randomUUID().toString()
         val officialUrlResult = OfficialPassthroughRouting.officialUrl(
             path,
             call.request.queryString(),
             actualPortProvider
         )
         if (officialUrlResult.isFailure) {
+            var deliveryFailure: NeutralStreamChunk.Error? = null
             val message = officialUrlResult.exceptionOrNull()?.message ?: "Invalid official Cloud Code endpoint"
             try {
                 OfficialPassthroughErrorResponder.respondError(
@@ -219,14 +222,20 @@ internal class OfficialPassthroughForwarder(
                     message,
                     "native_forwarding_failed"
                 )
+            } catch (error: Throwable) {
+                deliveryFailure = requestFailure(error, StreamErrorSource.DOWNSTREAM_TRANSPORT)
+                AppLog.w("Proxy/Forwarder", throwable = error) {
+                    "官方路由错误响应交付失败 requestId=$requestId stage=downstream-routing-error status=${deliveryFailure?.statusCode} source=${deliveryFailure?.source}"
+                }
+                throw error
             } finally {
                 if (logId != null) {
                     ActivityRecorder.finishActivity(
                         id = logId,
-                        statusCode = 502,
+                        statusCode = deliveryFailure?.statusCode ?: 502,
                         durationMs = timing.elapsedMs(),
-                        errorMessage = message,
-                        errorSource = StreamErrorSource.STUDIO_PROXY.name,
+                        errorMessage = deliveryFailure?.message ?: message,
+                        errorSource = (deliveryFailure?.source ?: StreamErrorSource.STUDIO_PROXY).name,
                         responseBody = if (isDebug) message else null
                     )
                 }
@@ -242,6 +251,7 @@ internal class OfficialPassthroughForwarder(
         var lastStatus = 200
         var lastErrorMessage: String? = null
         var lastErrorSource: StreamErrorSource? = null
+        var failureStage = "upstream-request"
 
         var tokenRefreshed = false
 
@@ -255,6 +265,7 @@ internal class OfficialPassthroughForwarder(
                     ActivityRecorder.updateRetryCount(logId, attempt - 1)
                 }
                 var retryNeeded = false
+                failureStage = "upstream-request"
                 try {
                     val overrideToken = if ((isRelayed || tokenRefreshed || (hostAccount == null && currentAccount != null)) && currentAccount != null) {
                         currentAccount.tokens.accessToken
@@ -271,6 +282,7 @@ internal class OfficialPassthroughForwarder(
                             forceSanitize = forceSanitized
                         )
                     }.execute { response ->
+                        failureStage = "upstream-response"
                         lastStatus = response.status.value
                         val respondingAccountEmail = currentAccount?.email ?: hostEmail ?: messageFormatter.commonUnknown()
 
@@ -548,11 +560,16 @@ internal class OfficialPassthroughForwarder(
                 } catch (error: Exception) {
                     if (responseStarted) throw error
                     if (error is kotlinx.coroutines.CancellationException) throw error
-                    lastErrorMessage = error.message ?: "Official Cloud Code passthrough failed"
-                    lastErrorSource = StreamErrorSource.UPSTREAM_TRANSPORT
+                    val failure = requestFailure(error, StreamErrorSource.UPSTREAM_TRANSPORT)
+                    lastStatus = failure.statusCode ?: 502
+                    lastErrorMessage = failure.message
+                    lastErrorSource = failure.source
+                    AppLog.w("Proxy/Forwarder", throwable = error) {
+                        "官方透传失败 requestId=$requestId stage=$failureStage attempt=$attempt status=$lastStatus source=$lastErrorSource"
+                    }
                     val failedId = currentAccount?.id ?: hostAccount?.id
                     if (failedId != null) {
-                        circuitBreaker.recordFailure(failedId, family, 502)
+                        circuitBreaker.recordFailure(failedId, family, lastStatus)
                         telemetryTracker.recordObservation(failedId, timing.elapsedMs(), false)
                     }
 
@@ -583,7 +600,11 @@ internal class OfficialPassthroughForwarder(
                     }
 
                     if (attempt <= maxRetries) {
-                        val backoffMs = com.yuzhiqiang.antigravity.core.concurrency.calculateExponentialBackoff(attempt, baseDelayMs)
+                        val backoffMs = com.yuzhiqiang.antigravity.core.concurrency.calculateExponentialBackoff(
+                            attempt,
+                            baseDelayMs
+                        )
+                        failureStage = "retry-backoff"
                         delay(backoffMs)
                         continue
                     }
@@ -597,22 +618,28 @@ internal class OfficialPassthroughForwarder(
                             lastInPlaceBackoffMs = 0L
                             d
                         }
+
                         isRelayed -> 50L // 若发生账号接力换号，仅做 50ms 极短平滑延迟，立即重新发请求
                         else -> com.yuzhiqiang.antigravity.core.concurrency.calculateExponentialBackoff(attempt, baseDelayMs)
                     }
+                    failureStage = "retry-backoff"
                     delay(backoffMs)
                     continue
                 }
             }
         } catch (error: kotlinx.coroutines.CancellationException) {
+            val failure = requestFailure(error)
+            AppLog.w("Proxy/Forwarder", throwable = error) {
+                "官方透传取消 requestId=$requestId stage=$failureStage status=${failure.statusCode} source=${failure.source}"
+            }
             // 包含重试退避等待期间的取消；已交付的响应由 handler 自行收口。
             if (!responseStarted && logId != null) {
                 ActivityRecorder.finishActivity(
                     id = logId,
-                    statusCode = 499,
+                    statusCode = failure.statusCode ?: 499,
                     durationMs = timing.elapsedMs(),
-                    errorMessage = error.message ?: "客户端主动中断或取消请求",
-                    errorSource = StreamErrorSource.STUDIO_PROXY.name,
+                    errorMessage = failure.message,
+                    errorSource = failure.source.name,
                     retryCount = attempt - 1
                 )
             }
@@ -660,6 +687,12 @@ internal class OfficialPassthroughForwarder(
                         if (finalStatus == 429) "resource_exhausted" else "native_forwarding_failed"
                     )
                 }
+            } catch (error: Throwable) {
+                val deliveryFailure = requestFailure(error, StreamErrorSource.DOWNSTREAM_TRANSPORT)
+                AppLog.w("Proxy/Forwarder", throwable = error) {
+                    "官方错误响应交付失败 requestId=$requestId stage=downstream-error-delivery status=${deliveryFailure.statusCode} source=${deliveryFailure.source}"
+                }
+                throw error
             } finally {
                 if (logId != null) {
                     ActivityRecorder.finishActivity(
@@ -693,6 +726,8 @@ internal class OfficialPassthroughForwarder(
         effectiveAccountEmail: String?
     ) {
         val finalStatus = 429
+        val requestId = logId ?: java.util.UUID.randomUUID().toString()
+        var deliveryFailure: NeutralStreamChunk.Error? = null
         try {
             if (isStreaming) {
                 val cloudCode = path.contains("/v1internal")
@@ -714,14 +749,20 @@ internal class OfficialPassthroughForwarder(
                     "resource_exhausted"
                 )
             }
+        } catch (error: Throwable) {
+            deliveryFailure = requestFailure(error, StreamErrorSource.DOWNSTREAM_TRANSPORT)
+            AppLog.w("Proxy/Forwarder", throwable = error) {
+                "官方额度错误响应交付失败 requestId=$requestId stage=downstream-quota-error status=${deliveryFailure?.statusCode} source=${deliveryFailure?.source}"
+            }
+            throw error
         } finally {
             if (logId != null) {
                 ActivityRecorder.finishActivity(
                     id = logId,
-                    statusCode = finalStatus,
+                    statusCode = deliveryFailure?.statusCode ?: finalStatus,
                     durationMs = timing.elapsedMs(),
-                    errorMessage = errorMessage,
-                    errorSource = StreamErrorSource.STUDIO_PROXY.name,
+                    errorMessage = deliveryFailure?.message ?: errorMessage,
+                    errorSource = (deliveryFailure?.source ?: StreamErrorSource.STUDIO_PROXY).name,
                     retryCount = 0,
                     sessionId = sessionId,
                     hostAccountEmail = hostAccountEmail,

@@ -66,13 +66,19 @@ fun ActivityDetailDialog(
     val platform = LocalDesktopPlatform.current
     val s = strings()
     val scope = rememberCoroutineScope()
+    val isCancelled = log.errorSource == "REQUEST_CANCELLED"
     val statusTone = when {
         log.isPending -> BadgeTone.INFO
+        isCancelled -> BadgeTone.NEUTRAL
         log.statusCode in 200..299 -> BadgeTone.SUCCESS
         log.statusCode in 300..499 -> BadgeTone.WARNING
         else -> BadgeTone.ERROR
     }
-    val statusBadgeText = if (log.isPending) log.requestPhase?.let(s::activityRequestPhase) ?: s.activityPending else "HTTP ${log.statusCode}"
+    val statusBadgeText = when {
+        log.isPending -> log.requestPhase?.let(s::activityRequestPhase) ?: s.activityPending
+        isCancelled -> s.activityRequestCancelled
+        else -> "HTTP ${log.statusCode}"
+    }
     val hasDebugData =
         isDebugMode || log.requestHeaders != null || log.requestBody != null || log.responseHeaders != null || log.responseBody != null
 
@@ -390,9 +396,13 @@ fun ActivityDetailDialog(
 
                     // 4. 错误详情与异常响应体 (完整无脱敏)
                     if (!log.errorMessage.isNullOrBlank()) {
+                        val errorColor =
+                            if (isCancelled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+                        val errorBackground =
+                            if (isCancelled) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.errorContainer
                         DetailSectionCard(
-                            title = s.activityDetailErrorSection,
-                            headerColor = MaterialTheme.colorScheme.error
+                            title = if (isCancelled) s.activityRequestCancelled else s.activityDetailErrorSection,
+                            headerColor = errorColor
                         ) {
                             log.errorSource?.let { source ->
                                 val sourceLabel = when (source) {
@@ -401,22 +411,24 @@ fun ActivityDetailDialog(
                                     "UPSTREAM_PROTOCOL" -> s.activityErrorSourceUpstreamProtocol
                                     "STUDIO_ADAPTER" -> s.activityErrorSourceStudioAdapter
                                     "STUDIO_PROXY" -> s.activityErrorSourceStudioProxy
+                                    "REQUEST_CANCELLED" -> s.activityRequestCancelled
+                                    "DOWNSTREAM_TRANSPORT" -> s.activityErrorSourceDownstreamTransport
                                     else -> source
                                 }
                                 DetailItemRow(
                                     s.activityDetailErrorSource,
                                     sourceLabel,
-                                    highlightColor = MaterialTheme.colorScheme.error
+                                    highlightColor = errorColor
                                 )
                             }
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f))
+                                    .background(errorBackground.copy(alpha = 0.25f))
                                     .border(
                                         1.dp,
-                                        MaterialTheme.colorScheme.error.copy(alpha = 0.35f),
+                                        errorColor.copy(alpha = 0.35f),
                                         RoundedCornerShape(6.dp)
                                     )
                                     .padding(12.dp)
@@ -429,7 +441,7 @@ fun ActivityDetailDialog(
                                         fontSize = 12.sp,
                                         lineHeight = 18.sp
                                     ),
-                                    color = MaterialTheme.colorScheme.error
+                                    color = errorColor
                                 )
                             }
                         }

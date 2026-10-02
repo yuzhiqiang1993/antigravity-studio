@@ -404,6 +404,8 @@ object ResponseEncoder {
                         StreamErrorSource.UPSTREAM_PROTOCOL -> "上游响应格式异常"
                         StreamErrorSource.STUDIO_ADAPTER -> "Studio 协议适配异常"
                         StreamErrorSource.STUDIO_PROXY -> "Studio 代理内部异常"
+                        StreamErrorSource.REQUEST_CANCELLED -> "请求取消"
+                        StreamErrorSource.DOWNSTREAM_TRANSPORT -> "下游连接异常"
                     }
                     val errorText = "\n\n[$sourceLabel (${chunk.statusCode})]: ${chunk.message}"
                     val errorPayload = buildJsonObject {

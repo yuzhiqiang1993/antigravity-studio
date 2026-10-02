@@ -123,18 +123,25 @@ internal fun ActivityLogRow(
     val statusColors = AppStatusColors
     val requestPending = execution?.requestPending ?: log.isPending
     val isSuccess = log.statusCode in 200..399
+    val isCancelled = log.errorSource == "REQUEST_CANCELLED"
     val statusColor = when {
         requestPending -> MaterialTheme.colorScheme.primary
+        isCancelled -> MaterialTheme.colorScheme.onSurfaceVariant
         isSuccess -> statusColors.success
         else -> statusColors.error
     }
     val statusTone = when {
         requestPending -> BadgeTone.INFO
+        isCancelled -> BadgeTone.NEUTRAL
         log.statusCode in 200..299 -> BadgeTone.SUCCESS
         log.statusCode in 300..499 -> BadgeTone.WARNING
         else -> BadgeTone.ERROR
     }
-    val statusText = if (requestPending) s.activityPending else "${log.statusCode}"
+    val statusText = when {
+        requestPending -> s.activityPending
+        isCancelled -> s.activityRequestCancelled
+        else -> "${log.statusCode}"
+    }
 
     val hoverLift = animateDpAsState(
         targetValue = if (isHovered) (-2).dp else 0.dp,
