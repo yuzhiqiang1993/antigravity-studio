@@ -18,6 +18,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.input.key.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
 import com.yuzhiqiang.antigravity.ui.i18n.LocalAppLanguage
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSummary
@@ -159,10 +163,31 @@ fun SessionRenameDialog(
             OutlinedTextField(
                 value = renameText,
                 onValueChange = { renameText = it },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown &&
+                            (event.key == Key.Enter || event.key == Key.NumPadEnter)
+                        ) {
+                            if (renameText.isNotBlank() && !isAiGenerating) {
+                                onConfirmRename(renameText.trim())
+                                true
+                            } else false
+                        } else false
+                    },
                 label = { Text(s.sessionsRenameInputLabel) },
                 placeholder = { Text(s.sessionsRenameInputPlaceholder) },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (renameText.isNotBlank() && !isAiGenerating) {
+                            onConfirmRename(renameText.trim())
+                        }
+                    }
+                ),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                     fontWeight = FontWeight.Medium
                 ),

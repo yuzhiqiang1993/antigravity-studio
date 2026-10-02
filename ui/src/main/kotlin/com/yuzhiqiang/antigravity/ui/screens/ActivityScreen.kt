@@ -511,7 +511,7 @@ private fun ActivityPaginationBar(
                         }
                     }
                     Text(
-                        text = "条/页",
+                        text = s.activityItemsPerPage,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)

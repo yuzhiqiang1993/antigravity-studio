@@ -13,6 +13,12 @@ import com.yuzhiqiang.antigravity.ui.components.StudioDialogScaffold
 import com.yuzhiqiang.antigravity.ui.components.StudioOutlinedButton
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+
 /**
  * 通用确认对话框（接入 StudioDialogScaffold 标准弹窗脚手架）。
  */
@@ -31,7 +37,15 @@ fun ConfirmDialog(
     StudioDialogScaffold(
         title = title,
         onDismiss = onDismiss,
-        modifier = modifier.width(420.dp),
+        modifier = modifier
+            .width(420.dp)
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && (event.key == Key.Enter || event.key == Key.NumPadEnter) && !isDestructive) {
+                    onConfirm()
+                    onDismiss()
+                    true
+                } else false
+            },
         actions = {
             StudioOutlinedButton(
                 text = cancelLabel ?: s.commonCancel,

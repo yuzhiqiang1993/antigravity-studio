@@ -189,6 +189,7 @@ interface ActivityStrings {
     // Pagination
     val activityPagePrev: String
     val activityPageNext: String
+    val activityItemsPerPage: String
     fun activityTotalRecords(count: Int): String
     val activityBackToLive: String
 }
@@ -435,6 +436,7 @@ object ActivityStringsZh : ActivityStrings {
     // Pagination
     override val activityPagePrev = "上一页"
     override val activityPageNext = "下一页"
+    override val activityItemsPerPage = "条/页"
     override fun activityTotalRecords(count: Int) = "共 $count 条"
     override val activityBackToLive = "回到最新实时"
 }
@@ -684,6 +686,7 @@ object ActivityStringsEn : ActivityStrings {
     // Pagination
     override val activityPagePrev = "Prev"
     override val activityPageNext = "Next"
+    override val activityItemsPerPage = "/ page"
     override fun activityTotalRecords(count: Int) = "$count logs"
     override val activityBackToLive = "Back to Live"
 }

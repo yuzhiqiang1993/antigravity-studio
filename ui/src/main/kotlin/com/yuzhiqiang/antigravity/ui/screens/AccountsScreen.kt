@@ -472,11 +472,13 @@ fun AccountsScreen(
                     } else null
                 }
                 val availableWidth = maxWidth
-                // 动态计算最佳列数 (正常桌面窗口默认一行显示 3 个卡片)
+                // 动态计算最佳列数 (正常桌面窗口保持 3 列，小屏或分屏时平滑降级，超宽屏扩展至 4 列)
                 val columns = if (viewMode == AccountsViewMode.GRID) {
                     when {
-                        availableWidth >= 1480.dp -> 4 // 宽屏/4K: 4 列
-                        else -> 3                      // 正常桌面及最小宽度下统一保持 3 列，杜绝 2 列拉伸
+                        availableWidth >= 1480.dp -> 4
+                        availableWidth >= 980.dp -> 3
+                        availableWidth >= 640.dp -> 2
+                        else -> 1
                     }
                 } else {
                     1 // 列表模式始终单列全宽
