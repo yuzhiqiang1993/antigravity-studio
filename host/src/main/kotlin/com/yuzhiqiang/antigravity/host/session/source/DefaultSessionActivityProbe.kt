@@ -1,7 +1,9 @@
 package com.yuzhiqiang.antigravity.host.session.source
 
 import com.yuzhiqiang.antigravity.contracts.port.SessionActivityProbe
+import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
 import com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus
+import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.*
 import java.io.File
 import java.nio.file.Files
@@ -40,7 +42,7 @@ class DefaultSessionActivityProbe(
     }
 
     private fun resolveTranscriptFile(sessionId: String): File? {
-        if (sessionId.isBlank()) return null
+        if (!isValidSessionId(sessionId)) return null
         val home = userHomeDirProvider()
         return candidateRoots.flatMap { root ->
             candidateSubPaths.map { File(home, "$root/$sessionId/$it") }
@@ -51,6 +53,7 @@ class DefaultSessionActivityProbe(
         resolveTranscriptFile(sessionId)?.let(TranscriptTailScanner::scanStatus) ?: SessionTurnStatus.UNKNOWN
 
     override fun watchSession(sessionId: String, startedAtMillis: Long, onStatus: (SessionTurnStatus) -> Unit): AutoCloseable {
+        require(isValidSessionId(sessionId)) { "非法会话 ID" }
         val watch = Watch(startedAtMillis, onStatus)
         val evicted = synchronized(lock) {
             check(!closed) { "会话观测器已关闭" }
@@ -83,7 +86,7 @@ class DefaultSessionActivityProbe(
             }
             removed
         }
-        evicted?.notify?.invoke(SessionTurnStatus.UNKNOWN)
+        evicted?.let { notifySafely(it, SessionTurnStatus.UNKNOWN) }
         return AutoCloseable { synchronized(lock) { if (watches[sessionId] === watch) watches.remove(sessionId) } }
     }
 
@@ -140,7 +143,13 @@ class DefaultSessionActivityProbe(
             if (watches[sessionId] !== watch || watch.status == status) false
             else { watch.status = status; true }
         }
-        if (valid) watch.notify(status)
+        if (valid) notifySafely(watch, status)
+    }
+
+    private fun notifySafely(watch: Watch, status: SessionTurnStatus) {
+        runCatchingCancellable { watch.notify(status) }.onFailure { error ->
+            AppLog.w("SessionActivityProbe", error) { "会话观测回调失败" }
+        }
     }
 
     override fun close() {

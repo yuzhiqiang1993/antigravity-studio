@@ -270,6 +270,60 @@ class DefaultSessionActivityProbeTest {
     }
 
     @Test
+    fun invalidSessionIdsCannotReadFilesOrEvictValidWatches() = runTest {
+        val states = mutableListOf<SessionTurnStatus>()
+        var homeReads = 0
+        val probe = DefaultSessionActivityProbe({ homeReads++; tempDir }, backgroundScope, maxTrackedSessions = 1)
+        val escaped = File(tempDir, ".gemini/antigravity/outside/transcript.jsonl")
+        write(escaped, 1, "DONE", 2000)
+        val invalidIds = listOf("../outside", "..\\outside", "/outside", "", "s".repeat(65))
+        for (sid in invalidIds) {
+            assertEquals(SessionTurnStatus.UNKNOWN, probe.probeSessionStatus(sid))
+        }
+        assertEquals(0, homeReads)
+        probe.watchSession("s", 1000, states::add)
+        for (sid in invalidIds) {
+            assertFailsWith<IllegalArgumentException> { probe.watchSession(sid, 1000) {} }
+        }
+        write(transcript(), 1)
+        runCurrent()
+        assertEquals(listOf(SessionTurnStatus.WORKING), states)
+        probe.close()
+    }
+
+    @Test
+    fun failingCallbackDoesNotStopOtherSessionObservations() = runTest {
+        val probe = DefaultSessionActivityProbe({ tempDir }, backgroundScope)
+        val states = mutableListOf<SessionTurnStatus>()
+        write(transcript("broken"), 1)
+        write(transcript("healthy"), 1)
+        probe.watchSession("broken", 1000) { error("observer failed") }
+        probe.watchSession("healthy", 1000, states::add)
+        runCurrent()
+        assertEquals(listOf(SessionTurnStatus.WORKING), states)
+        write(transcript("healthy"), 2, "DONE", 2000)
+        advanceTimeBy(601)
+        assertEquals(SessionTurnStatus.COMPLETED, states.last())
+        probe.close()
+    }
+
+    @Test
+    fun failingEvictionCallbackDoesNotLeakTheReplacementWatch() = runTest {
+        val probe = DefaultSessionActivityProbe({ tempDir }, backgroundScope, maxTrackedSessions = 1)
+        probe.watchSession("broken", 1000) { error("observer failed") }
+        val states = mutableListOf<SessionTurnStatus>()
+        write(transcript("healthy"), 1)
+        val handle = probe.watchSession("healthy", 1000, states::add)
+        runCurrent()
+        assertEquals(listOf(SessionTurnStatus.WORKING), states)
+        handle.close()
+        write(transcript("healthy"), 2, "DONE", 2000)
+        advanceTimeBy(601)
+        assertEquals(listOf(SessionTurnStatus.WORKING), states)
+        probe.close()
+    }
+
+    @Test
     fun mostRecentlyUpdatedCandidateWins() {
         val old = transcript()
         write(old, 1, "DONE", 500)
