@@ -21,6 +21,7 @@ import java.net.Proxy
 import java.net.ProxySelector
 import java.net.SocketAddress
 import java.net.URI
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -73,7 +74,9 @@ object AccountHttpClientRegistry {
         val user = config.username
         val pass = config.password
         val authPart = if (!user.isNullOrBlank() && !pass.isNullOrBlank()) {
-            "${user.trim()}@"
+            val credential = Credentials.basic(user, pass)
+            MessageDigest.getInstance("SHA-256").digest(credential.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) } + "@"
         } else {
             ""
         }

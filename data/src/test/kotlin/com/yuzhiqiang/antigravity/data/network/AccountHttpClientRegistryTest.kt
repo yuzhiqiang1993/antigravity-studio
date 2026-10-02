@@ -10,6 +10,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 
 class AccountHttpClientRegistryTest {
 
@@ -50,6 +51,32 @@ class AccountHttpClientRegistryTest {
 
         assertNotSame(client1, client3, "不同代理配置应创建独立的 scoped HttpClient")
         assertEquals(2, AccountHttpClientRegistry.activeScopedPoolCount())
+    }
+
+    @Test
+    fun passwordRotationRefreshesBothClientsAndPreservesSharedConfigurations() {
+        val original = AccountProxyConfig(enabled = true, protocol = OutboundProxyProtocol.HTTP,
+            host = "127.0.0.1", port = 7890, username = "test-user", password = "test-before")
+        val rotated = original.copy(password = "test-after")
+        val originalAccount = createAccount("original", original)
+        val rotatedAccount = createAccount("rotated", rotated)
+        val originalApi = AccountHttpClientRegistry.getApiClient(originalAccount)
+        val originalGateway = AccountHttpClientRegistry.getGatewayClient(originalAccount)
+
+        AccountHttpClientRegistry.evictUnusedClients(listOf(original, rotated))
+        val rotatedApi = AccountHttpClientRegistry.getApiClient(rotatedAccount)
+        val rotatedGateway = AccountHttpClientRegistry.getGatewayClient(rotatedAccount)
+        assertNotSame(originalApi, rotatedApi)
+        assertNotSame(originalGateway, rotatedGateway)
+        assertSame(rotatedApi, AccountHttpClientRegistry.getApiClient(createAccount("shared", rotated)))
+        assertSame(originalApi, AccountHttpClientRegistry.getApiClient(originalAccount))
+        assertEquals(2, AccountHttpClientRegistry.activeScopedPoolCount())
+
+        AccountHttpClientRegistry.evictUnusedClients(listOf(rotated))
+        assertEquals(1, AccountHttpClientRegistry.activeScopedPoolCount())
+        assertEquals(1, AccountHttpClientRegistry.activeScopedDispatcherCount())
+        assertSame(rotatedApi, AccountHttpClientRegistry.getApiClient(rotatedAccount))
+        assertSame(rotatedGateway, AccountHttpClientRegistry.getGatewayClient(rotatedAccount))
     }
 
     @Test
