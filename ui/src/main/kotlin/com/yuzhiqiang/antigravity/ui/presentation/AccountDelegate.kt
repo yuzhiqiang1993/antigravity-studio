@@ -13,6 +13,7 @@ import com.yuzhiqiang.antigravity.contracts.app.account.HostAccountService
 import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
 import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
 import com.yuzhiqiang.antigravity.contracts.app.account.QuotaService
+import com.yuzhiqiang.antigravity.ui.components.AccountOperation
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 import java.util.concurrent.atomic.AtomicBoolean
@@ -51,6 +52,8 @@ class AccountDelegate(
     val ideActiveEmailFlow: StateFlow<String?> get() = hostAccountService.ideActiveEmail
 
     private fun showNotice(message: String, kind: NoticeKind) = UiEventBus.showNotice(message, kind)
+
+    val operationFeedback = AccountOperationFeedbackStore(scope)
 
     private val accountSwitchRequestActive = AtomicBoolean(false)
     private val s get() = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
@@ -131,22 +134,24 @@ class AccountDelegate(
         }
         isAccountSwitchingFlow.value = true
 
-        hostAccountService.prepareForSwitch(appCli = applyToAppCli, ide = applyToIde)
-
+        val feedbackId = operationFeedback.begin(targetAccount.id, AccountOperation.SWITCH, s.accountsSwitching)
         scope.launch(Dispatchers.IO) {
             try {
-                val result = hotSwitchCoordinator.switchAccountWithRestart(
-                    targetAccount = targetAccount,
-                    applyToIde = applyToIde,
-                    applyToAppCli = applyToAppCli,
-                    restartIde = restartIde,
-                    restartApp = restartApp
-                )
+                val result = try {
+                    hostAccountService.prepareForSwitch(appCli = applyToAppCli, ide = applyToIde)
+                    hotSwitchCoordinator.switchAccountWithRestart(
+                        targetAccount = targetAccount,
+                        applyToIde = applyToIde,
+                        applyToAppCli = applyToAppCli,
+                        restartIde = restartIde,
+                        restartApp = restartApp
+                    )
+                } catch (error: Exception) {
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    Result.failure(error)
+                }
                 result.fold(
                     onSuccess = { report ->
-                        syncHostAccounts().join()
-                        onRefreshHostStatus()
-
                         val statuses = listOfNotNull(
                             formatSwitchTarget("IDE", report.ide),
                             formatSwitchTarget("App & CLI", report.appCli)
@@ -157,7 +162,10 @@ class AccountDelegate(
                             AccountSwitchOverallStatus.WARNING -> NoticeKind.WARNING
                             AccountSwitchOverallStatus.ERROR -> NoticeKind.ERROR
                         }
+                        operationFeedback.finish(targetAccount.id, AccountOperation.SWITCH, feedbackId, s.noticeSwitchResult(summary), noticeKind)
                         showNotice(s.noticeSwitchResult(summary), noticeKind)
+                        syncHostAccounts().join()
+                        onRefreshHostStatus()
                         if (configStore.currentConfig.desktopNotificationsEnabled) {
                             platform.showDesktopNotification(
                                 title = "Antigravity Studio",
@@ -172,10 +180,11 @@ class AccountDelegate(
                         }
                     },
                     onFailure = { error ->
+                        val failMsg = s.noticeSwitchFailed(error.message ?: s.commonUnknown)
+                        operationFeedback.finish(targetAccount.id, AccountOperation.SWITCH, feedbackId, failMsg, NoticeKind.ERROR)
+                        showNotice(failMsg, NoticeKind.ERROR)
                         syncHostAccounts().join()
                         onRefreshHostStatus()
-                        val failMsg = s.noticeSwitchFailed(error.message ?: s.commonUnknown)
-                        showNotice(failMsg, NoticeKind.ERROR)
                         if (configStore.currentConfig.desktopNotificationsEnabled) {
                             platform.showDesktopNotification(
                                 title = "Antigravity Studio",
@@ -185,8 +194,9 @@ class AccountDelegate(
                     }
                 )
             } finally {
-                isAccountSwitchingFlow.value = false
+                operationFeedback.cancelPending(targetAccount.id, AccountOperation.SWITCH, feedbackId)
                 accountSwitchRequestActive.set(false)
+                isAccountSwitchingFlow.value = false
             }
         }
     }
@@ -362,26 +372,34 @@ class AccountDelegate(
         val account = accountStore.currentAccounts().firstOrNull { it.id == accountId } ?: return
         val activeIds = currentActiveAccounts().map { it.id }.toSet()
         val isActive = account.id in activeIds
+        val feedbackId = if (isManual) operationFeedback.begin(accountId, AccountOperation.REFRESH, s.accountsRefreshingTooltip) else null
         scope.launch(Dispatchers.IO) {
-            val result = quotaPoller.refreshSingle(account, isActive)
-            if (isManual) {
-                result.fold(
-                    onSuccess = { snapshot ->
-                        if (snapshot.isForbidden) {
-                            showNotice(s.noticeQuotaNeedsVerification, NoticeKind.WARNING)
-                        } else {
-                            showNotice(s.noticeQuotaRefreshedSingle, NoticeKind.SUCCESS)
-                        }
-                    },
-                    onFailure = {
-                        showNotice(
-                            s.noticeQuotaRefreshFailedSingle(it.message ?: s.commonError),
-                            NoticeKind.ERROR
-                        )
+            try {
+                val result = try {
+                    quotaPoller.refreshSingle(account, isActive)
+                } catch (error: Exception) {
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    Result.failure(error)
+                }
+                if (isManual) {
+                    val snapshot = result.getOrNull()
+                    val kind = when {
+                        result.isFailure || snapshot?.isError == true -> NoticeKind.ERROR
+                        snapshot?.isForbidden == true -> NoticeKind.WARNING
+                        else -> NoticeKind.SUCCESS
                     }
-                )
+                    val message = when (kind) {
+                        NoticeKind.ERROR -> s.noticeQuotaRefreshFailedSingle(result.exceptionOrNull()?.message ?: s.commonError)
+                        NoticeKind.WARNING -> s.noticeQuotaNeedsVerification
+                        else -> s.noticeQuotaRefreshedSingle
+                    }
+                    operationFeedback.finish(accountId, AccountOperation.REFRESH, requireNotNull(feedbackId), message, kind)
+                    showNotice(message, kind)
+                }
+                onFinished?.invoke()
+            } finally {
+                if (feedbackId != null) operationFeedback.cancelPending(accountId, AccountOperation.REFRESH, feedbackId)
             }
-            onFinished?.invoke()
         }
     }
 

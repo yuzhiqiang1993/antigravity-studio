@@ -164,8 +164,9 @@ internal fun servingBorder(
     primaryColor: Color = MaterialTheme.colorScheme.primary,
     accentColor: Color = MaterialTheme.colorScheme.tertiary
 ): Modifier {
+    if (!com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current.repeat) return Modifier
     val infiniteTransition = rememberInfiniteTransition(label = "servingBorder")
-    val phase by infiniteTransition.animateFloat(
+    val phase = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -221,7 +222,7 @@ internal fun servingBorder(
                 }
             }
 
-            val head = (phase * totalLength) % totalLength
+            val head = (phase.value * totalLength) % totalLength
 
             // 顺时针巡航：从 tail (i=0) 到 head (i=sliceCount-1)
             for (i in 0 until sliceCount) {

@@ -77,6 +77,7 @@ fun SessionMasterList(
     modifier: Modifier = Modifier
 ) {
     val s = strings()
+    val motion = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current
     val isDark = MaterialTheme.isDark
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -470,7 +471,11 @@ fun SessionMasterList(
                                     // 现代化桌面级微缩进 (14dp)，层次分明，彻底告别生硬粗红电线，纯净清爽
                                     Box(
                                         modifier = Modifier
-                                            .animateItem()
+                                            .animateItem(
+                                                fadeInSpec = if (motion.animate) tween(AppTokens.Motion.interaction) else null,
+                                                fadeOutSpec = if (motion.animate) tween(AppTokens.Motion.interaction) else null,
+                                                placementSpec = if (motion.animate && state.currentFilter.query.isBlank()) motion.spatial() else null
+                                            )
                                             .fillMaxWidth()
                                             .padding(start = 14.dp)
                                     ) {
@@ -499,7 +504,13 @@ fun SessionMasterList(
                                 }
 
                                 item(key = "group_spacer_${group.groupKey}", contentType = "group_spacer") {
-                                    Spacer(Modifier.animateItem().height(10.dp))
+                                    Spacer(
+                                        Modifier.animateItem(
+                                            fadeInSpec = if (motion.animate) tween(AppTokens.Motion.interaction) else null,
+                                            fadeOutSpec = if (motion.animate) tween(AppTokens.Motion.interaction) else null,
+                                            placementSpec = if (motion.animate && state.currentFilter.query.isBlank()) motion.spatial() else null
+                                        ).height(10.dp)
+                                    )
                                 }
                             }
                         }
@@ -515,7 +526,11 @@ fun SessionMasterList(
                                 isSelectionMode = state.isSelectionMode,
                                 isChecked = session.id in state.selectedSessionIds,
                                 isGeneratingTitle = session.id in state.generatingTitleSessionIds || state.isGeneratingTitleId == session.id,
-                                modifier = Modifier.animateItem(),
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = if (motion.animate) tween(AppTokens.Motion.interaction) else null,
+                                    fadeOutSpec = if (motion.animate) tween(AppTokens.Motion.interaction) else null,
+                                    placementSpec = if (motion.animate && state.currentFilter.query.isBlank()) motion.spatial() else null
+                                ),
                                 showSourceBadge = state.activeSourceTab == null,
                                 onCardClick = {
                                     if (state.isSelectionMode) {

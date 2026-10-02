@@ -11,13 +11,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
@@ -51,10 +49,10 @@ fun Modifier.studioRotating(
     isRotating: Boolean,
     durationMillis: Int = AppTokens.Motion.durationRotate
 ): Modifier {
-    if (!isRotating) return this
+    if (!isRotating || !LocalStudioMotion.current.repeat) return this
 
     val transition = rememberInfiniteTransition(label = "studio_rotating_transition")
-    val angle by transition.animateFloat(
+    val angle = transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
@@ -64,7 +62,7 @@ fun Modifier.studioRotating(
         label = "studio_rotating_angle"
     )
 
-    return this.rotate(angle)
+    return this.graphicsLayer { rotationZ = angle.value }
 }
 
 /**
@@ -77,10 +75,10 @@ fun Modifier.studioPulse(
     maxScale: Float = 1.05f,
     durationMillis: Int = 1000
 ): Modifier {
-    if (!isPulsing) return this
+    if (!isPulsing || !LocalStudioMotion.current.repeat) return this
 
     val transition = rememberInfiniteTransition(label = "studio_pulse_transition")
-    val scale by transition.animateFloat(
+    val scale = transition.animateFloat(
         initialValue = minScale,
         targetValue = maxScale,
         animationSpec = infiniteRepeatable(
@@ -90,5 +88,5 @@ fun Modifier.studioPulse(
         label = "studio_pulse_scale"
     )
 
-    return this.scale(scale)
+    return this.graphicsLayer { scaleX = scale.value; scaleY = scale.value }
 }

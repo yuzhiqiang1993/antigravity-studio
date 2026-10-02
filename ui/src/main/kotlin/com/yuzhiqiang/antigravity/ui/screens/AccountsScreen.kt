@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
+import com.yuzhiqiang.antigravity.ui.animation.StudioDialogHost
+
 import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -12,9 +14,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -23,10 +22,10 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.ui.components.AccountCardActions
+import com.yuzhiqiang.antigravity.ui.components.AccountOperation
 import com.yuzhiqiang.antigravity.ui.components.AccountCardState
 import com.yuzhiqiang.antigravity.ui.components.ActiveRelayAccountUiModel
 import com.yuzhiqiang.antigravity.ui.presentation.AccountDisplaySorter
@@ -132,7 +131,9 @@ fun AccountsScreen(
     val quotas by accountViewModel.accountQuotas.collectAsState()
     val isRefreshingQuotas by accountViewModel.isRefreshingQuotas.collectAsState()
     val isPrivacyMode by activityViewModel.isPrivacyMode.collectAsState()
+    val motion = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current
     val config by accountViewModel.config.collectAsState()
+    val operationFeedback by accountViewModel.operationFeedback.collectAsState()
     val refreshingAccountIds by accountViewModel.refreshingAccountIds.collectAsState()
     val isIdeRunning by hostViewModel.isIdeRunning.collectAsState()
     val isAppRunning by hostViewModel.isAppRunning.collectAsState()
@@ -532,11 +533,9 @@ fun AccountsScreen(
                             Box(
                                 modifier = Modifier
                                     .animateItem(
-                                        placementSpec = spring(
-                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                            stiffness = Spring.StiffnessMedium,
-                                            visibilityThreshold = IntOffset.VisibilityThreshold
-                                        )
+                                        fadeInSpec = if (motion.animate) androidx.compose.animation.core.tween(AppTokens.Motion.interaction) else null,
+                                        fadeOutSpec = if (motion.animate) androidx.compose.animation.core.tween(AppTokens.Motion.interaction) else null,
+                                        placementSpec = if (motion.animate && searchQuery.isBlank()) motion.spatial() else null
                                     )
                                     .fillMaxWidth()
                             ) {
@@ -630,6 +629,8 @@ fun AccountsScreen(
                                     quotaSnapshot = quotas[acc.id],
                                     state = AccountCardState(
                                         isRefreshing = refreshingAccountIds.contains(acc.id),
+                                        refreshFeedback = operationFeedback[acc.id to AccountOperation.REFRESH],
+                                        switchFeedback = operationFeedback[acc.id to AccountOperation.SWITCH],
                                         isPrivacyMode = isPrivacyMode,
                                         isIdeActive = matchesIde,
                                         isAppCliActive = matchesAppCli,
@@ -659,21 +660,21 @@ fun AccountsScreen(
         }
     }
 
-    if (showAddDialog) {
+    StudioDialogHost(visible = showAddDialog) {
         AddAccountDialog(
             viewModel = accountViewModel,
             onDismiss = { showAddDialog = false }
         )
     }
 
-    if (showQuotaRefreshConfigDialog) {
+    StudioDialogHost(visible = showQuotaRefreshConfigDialog) {
         QuotaRefreshConfigDialog(
             viewModel = accountViewModel,
             onDismiss = { showQuotaRefreshConfigDialog = false }
         )
     }
 
-    if (showAccountPoolRelayConfigDialog) {
+    StudioDialogHost(visible = showAccountPoolRelayConfigDialog) {
         AccountPoolRelayConfigDialog(
             config = config.accountPoolRelayConfig,
             accounts = accounts,
@@ -692,7 +693,7 @@ fun AccountsScreen(
         )
     }
 
-    if (showWakeDialog) {
+    StudioDialogHost(visible = showWakeDialog) {
         AccountWakeDialog(
             accountViewModel = accountViewModel,
             accounts = accounts,
@@ -706,7 +707,7 @@ fun AccountsScreen(
         )
     }
 
-    accountToSwitch?.let { targetAcc ->
+    StudioDialogHost(value = accountToSwitch) { targetAcc ->
         val isTargetIdeActive = !ideActiveEmail.isNullOrBlank() &&
                 targetAcc.email.equals(ideActiveEmail, ignoreCase = true)
 
@@ -740,7 +741,7 @@ fun AccountsScreen(
         )
     }
 
-    accountToConfigureProxy?.let { acc ->
+    StudioDialogHost(value = accountToConfigureProxy) { acc ->
         AccountProxyConfigDialog(
             account = acc,
             onDismiss = { accountToConfigureProxy = null },
@@ -752,7 +753,7 @@ fun AccountsScreen(
         )
     }
 
-    accountToManageTags?.let { acc ->
+    StudioDialogHost(value = accountToManageTags) { acc ->
         com.yuzhiqiang.antigravity.ui.dialogs.AccountTagsDialog(
             account = acc,
             allAvailableTags = allAvailableTags,

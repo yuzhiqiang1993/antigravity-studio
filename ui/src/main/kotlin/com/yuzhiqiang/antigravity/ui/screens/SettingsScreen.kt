@@ -2,9 +2,6 @@ package com.yuzhiqiang.antigravity.ui.screens
 
 import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.animation.*
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -97,24 +94,9 @@ fun SettingsScreen(
         )
 
         // 通栏内容区（带 ViewPager 级方向感知水平滑动动画）
-        AnimatedContent(
+        com.yuzhiqiang.antigravity.ui.animation.StudioPageTransition(
             targetState = selectedSection,
-            transitionSpec = {
-                val direction = if (targetState.ordinal >= initialState.ordinal) {
-                    AnimatedContentTransitionScope.SlideDirection.Left
-                } else {
-                    AnimatedContentTransitionScope.SlideDirection.Right
-                }
-
-                slideIntoContainer(
-                    towards = direction,
-                    animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
-                ) + fadeIn(animationSpec = tween(200)) togetherWith
-                        slideOutOfContainer(
-                            towards = direction,
-                            animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
-                        ) + fadeOut(animationSpec = tween(160))
-            },
+            order = { it.ordinal },
             modifier = Modifier.fillMaxWidth()
         ) { targetSection ->
             SettingsContent(
@@ -128,6 +110,7 @@ fun SettingsScreen(
                 onUpdateLanguage = { settingsViewModel.updateLanguage(it) },
                 onUpdateThemeMode = { settingsViewModel.updateThemeMode(it) },
                 onUpdateThemePalette = { settingsViewModel.updateThemePalette(it) },
+                onUpdateReduceMotion = settingsViewModel::updateReduceMotion,
                 onUpdateAutoCheckUpdate = { settingsViewModel.updateAutoCheckUpdate(it) },
                 onUpdateDefaultSwitchTarget = { settingsViewModel.updateDefaultSwitchTarget(it) },
                 onUpdateAiTitleModel = { settingsViewModel.updateAiTitleModel(it) },
@@ -185,6 +168,7 @@ private fun SettingsContent(
     onUpdateLanguage: (com.yuzhiqiang.antigravity.i18n.AppLanguage) -> Unit,
     onUpdateThemeMode: (String) -> Unit,
     onUpdateThemePalette: (String) -> Unit,
+    onUpdateReduceMotion: (Boolean) -> Unit,
     onUpdateAutoCheckUpdate: (Boolean) -> Unit,
     onUpdateDefaultSwitchTarget: (String) -> Unit,
     onUpdateAiTitleModel: (String) -> Unit = {},
@@ -219,6 +203,7 @@ private fun SettingsContent(
                 onUpdateLanguage = onUpdateLanguage,
                 onUpdateThemeMode = onUpdateThemeMode,
                 onUpdateThemePalette = onUpdateThemePalette,
+                onUpdateReduceMotion = onUpdateReduceMotion,
                 onUpdateAutoCheckUpdate = onUpdateAutoCheckUpdate,
                 onUpdateDefaultSwitchTarget = onUpdateDefaultSwitchTarget,
                 onUpdateAiTitleModel = onUpdateAiTitleModel,

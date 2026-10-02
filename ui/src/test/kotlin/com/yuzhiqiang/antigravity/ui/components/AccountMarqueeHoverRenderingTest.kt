@@ -3,6 +3,8 @@ package com.yuzhiqiang.antigravity.ui.components
 import androidx.compose.foundation.layout.padding
 import com.yuzhiqiang.antigravity.contracts.testing.FakeDesktopPlatform
 import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -70,6 +72,43 @@ class AccountMarqueeHoverRenderingTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    fun reducedMotionAndHiddenWindowStopRepeatingPixelsAndResume() {
+        var policy by androidx.compose.runtime.mutableStateOf(com.yuzhiqiang.antigravity.ui.animation.StudioMotionPolicy())
+        val account = AccountInfo("motion", AccountProfile("motion@example.invalid"), OAuthTokens("", "", 9999999999L))
+        ImageComposeScene(440, 460) {
+            CompositionLocalProvider(
+                LocalDesktopPlatform provides remember { FakeDesktopPlatform() },
+                LocalStrings provides StringsEn,
+                com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion provides policy
+            ) {
+                AntigravityTheme(themeMode = "dark") {
+                    StudioAccountCard(account, null, AccountCardState(isActivelyServing = true),
+                        AccountCardActions({}, {}, {}, {}), Modifier.padding(16.dp))
+                }
+            }
+        }.use { scene ->
+            var time = 0L
+            fun frame(name: String): ByteArray {
+                repeat(40) {
+                    androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+                    scene.render(time * 1_000_000).close()
+                    time += 16
+                }
+                val bytes = scene.render(time * 1_000_000).use { requireNotNull(it.encodeToData()).bytes }
+                File("build/reports/studio-motion/card-$name.png").apply { parentFile.mkdirs(); writeBytes(bytes) }
+                return bytes
+            }
+            kotlin.test.assertFalse(frame("active-1").contentEquals(frame("active-2")))
+            policy = policy.copy(reduceMotion = true)
+            kotlin.test.assertTrue(frame("reduced-1").contentEquals(frame("reduced-2")))
+            policy = policy.copy(reduceMotion = false, windowVisible = false)
+            kotlin.test.assertTrue(frame("hidden-1").contentEquals(frame("hidden-2")))
+            policy = policy.copy(windowVisible = true)
+            kotlin.test.assertFalse(frame("resumed-1").contentEquals(frame("resumed-2")))
         }
     }
 

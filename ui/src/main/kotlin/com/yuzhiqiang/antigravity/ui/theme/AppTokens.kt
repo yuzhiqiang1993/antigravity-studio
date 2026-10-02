@@ -14,6 +14,14 @@ import androidx.compose.ui.unit.dp
 object AppTokens {
 
     object Motion {
+        const val interaction = 120
+        const val navigationEnter = 180
+        const val navigationExit = 120
+        const val containerEnter = 220
+        const val containerExit = 160
+        const val dataUpdate = 320
+        const val pressScale = 0.98f
+        val navigationOffset = 8.dp
         const val durationShort = 180
         const val durationMedium = 280
         const val durationLong = 400

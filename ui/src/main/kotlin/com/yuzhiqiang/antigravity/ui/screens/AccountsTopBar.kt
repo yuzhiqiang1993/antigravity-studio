@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
+import com.yuzhiqiang.antigravity.ui.animation.StudioDialogHost
 import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -514,7 +515,7 @@ internal fun AccountsTopBar(
                 }
             }
 
-            if (showManageTagsDialog) {
+            StudioDialogHost(visible = showManageTagsDialog) {
                 ManageAccountTagsDialog(
                     tags = allAvailableTags,
                     tagCounts = tagCounts,
@@ -539,7 +540,7 @@ internal fun AccountsTopBar(
                 )
             }
 
-            if (showCreateTagDialog) {
+            StudioDialogHost(visible = showCreateTagDialog) {
                 CreateOrRenameTagDialog(
                     onDismiss = { showCreateTagDialog = false },
                     onConfirm = { newTag ->
@@ -548,7 +549,7 @@ internal fun AccountsTopBar(
                 )
             }
 
-            tagToRename?.let { oldTag ->
+            StudioDialogHost(value = tagToRename) { oldTag ->
                 CreateOrRenameTagDialog(
                     initialName = oldTag,
                     isRename = true,

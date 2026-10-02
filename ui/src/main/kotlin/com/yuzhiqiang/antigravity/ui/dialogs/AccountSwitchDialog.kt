@@ -48,7 +48,7 @@ import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 import com.yuzhiqiang.antigravity.ui.theme.statusColors
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import com.yuzhiqiang.antigravity.ui.animation.StudioDialog as Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState

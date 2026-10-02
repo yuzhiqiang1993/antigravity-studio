@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.dialogs.provider
 
+import com.yuzhiqiang.antigravity.ui.animation.StudioDialogHost
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -30,7 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import com.yuzhiqiang.antigravity.ui.animation.StudioDialog as Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.yuzhiqiang.antigravity.domain.model.TokenLimitSource
 import com.yuzhiqiang.antigravity.ui.components.StudioCheckbox
@@ -63,7 +64,7 @@ fun CatalogModelRowCard(
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 
-    if (showFailureDetailDialog) {
+    StudioDialogHost(visible = showFailureDetailDialog) {
         ModelTestFailureDetailDialog(
             config = config,
             onDismiss = { showFailureDetailDialog = false },
@@ -74,8 +75,8 @@ fun CatalogModelRowCard(
         )
     }
 
-    if (customDialogType != null) {
-        val isInput = customDialogType == "input"
+    StudioDialogHost(value = customDialogType) { displayedType ->
+        val isInput = displayedType == "input"
         CustomTokenInputDialog(
             title = if (isInput) s.providerCustomInputTokenTitle(config.name) else s.providerCustomOutputTokenTitle(
                 config.name

@@ -1,9 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -66,6 +64,7 @@ fun <T> StudioSlidingTabLayout(
     activeContentColor: Color = MaterialTheme.colorScheme.primary,
     inactiveContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
 ) {
+    val motion = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current
     val density = LocalDensity.current
     val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
@@ -77,17 +76,11 @@ fun <T> StudioSlidingTabLayout(
     val currentPosition = tabPositions[selectedIndex]
     val indicatorOffset by animateDpAsState(
         targetValue = currentPosition?.first ?: 0.dp,
-        animationSpec = spring(
-            dampingRatio = 0.82f,
-            stiffness = Spring.StiffnessMediumLow
-        )
+        animationSpec = motion.spatial()
     )
     val indicatorWidth by animateDpAsState(
         targetValue = currentPosition?.second ?: 0.dp,
-        animationSpec = spring(
-            dampingRatio = 0.82f,
-            stiffness = Spring.StiffnessMediumLow
-        )
+        animationSpec = motion.spatial()
     )
 
     // 当选中的 Tab 改变时，自动将选中的 Tab 平滑滚动居中 (仅在启用滚动时生效)
@@ -100,7 +93,7 @@ fun <T> StudioSlidingTabLayout(
                     centerOffset.toPx().toInt().coerceAtLeast(0)
                 }
                 coroutineScope.launch {
-                    scrollState.animateScrollTo(targetScroll, animationSpec = tween(300))
+                    scrollState.animateScrollTo(targetScroll, animationSpec = tween(motion.duration(240)))
                 }
             }
         }

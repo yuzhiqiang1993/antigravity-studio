@@ -33,6 +33,7 @@ class DefaultSettingsService(
 
     override suspend fun updateLanguage(languageCode: String) = update { it.copy(language = languageCode) }
     override suspend fun updateThemeMode(themeMode: String) = update { it.copy(themeMode = themeMode) }
+    override suspend fun updateReduceMotion(reduceMotion: Boolean) = update { it.copy(reduceMotion = reduceMotion) }
     override suspend fun updateThemePalette(themePalette: String) = update { it.copy(themePalette = themePalette) }
     override suspend fun updateAutoCheckUpdate(autoCheck: Boolean) = update { it.copy(autoCheckUpdate = autoCheck) }
     override suspend fun updateDefaultSwitchTarget(target: String) = update { it.copy(defaultSwitchTarget = target) }

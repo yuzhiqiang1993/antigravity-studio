@@ -1,10 +1,9 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
+import com.yuzhiqiang.antigravity.ui.animation.StudioDialogHost
+
 import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.animation.*
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -196,28 +195,11 @@ fun ModelsScreen(
                     .fillMaxWidth()
                     .padding(top = 2.dp, bottom = 16.dp)
             ) {
-                AnimatedContent(
+                com.yuzhiqiang.antigravity.ui.animation.StudioPageTransition(
                     targetState = selectedTabId,
-                    transitionSpec = {
-                val targetIndex = tabItems.indexOfFirst { it.id == targetState }.coerceAtLeast(0)
-                val initialIndex = tabItems.indexOfFirst { it.id == initialState }.coerceAtLeast(0)
-                val direction = if (targetIndex >= initialIndex) {
-                    AnimatedContentTransitionScope.SlideDirection.Left
-                } else {
-                    AnimatedContentTransitionScope.SlideDirection.Right
-                }
-
-                slideIntoContainer(
-                    towards = direction,
-                    animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
-                ) + fadeIn(animationSpec = tween(200)) togetherWith
-                        slideOutOfContainer(
-                            towards = direction,
-                            animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
-                        ) + fadeOut(animationSpec = tween(160))
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) { currentTabId ->
+                    order = { id -> tabItems.indexOfFirst { it.id == id } },
+                    modifier = Modifier.fillMaxWidth()
+                ) { currentTabId ->
             if (currentTabId == "official") {
                 OfficialModelsView(
                     groupedModels = filteredOfficial,
@@ -373,16 +355,16 @@ fun ModelsScreen(
 }
 }
 
-    if (showAddProviderDialog) {
-        val currentModels = editingProvider?.let { provider ->
+    StudioDialogHost(value = (editingProvider to editingSingleModel).takeIf { showAddProviderDialog }) { (dialogProvider, dialogModel) ->
+        val currentModels = dialogProvider?.let { provider ->
             config.providerModelBindings.filter { model -> model.providerConfigId == provider.id }
         }.orEmpty()
 
         ProviderEditorDialog(
             modelService = modelViewModel.modelService,
-            initialProvider = editingProvider,
+            initialProvider = dialogProvider,
             initialModels = currentModels,
-            editingSingleModel = editingSingleModel,
+            editingSingleModel = dialogModel,
             isDebugMode = config.isDebugMode,
             onViewModelCatalog = { rawBody ->
                 debugDialogTitle = s.providerViewModelsResponse
@@ -394,9 +376,9 @@ fun ModelsScreen(
                 editingSingleModel = null
             },
             onSave = { provider, models ->
-                val saved = if (editingSingleModel != null) {
+                val saved = if (dialogModel != null) {
                     val updated = models.firstOrNull { model ->
-                        model.providerModelId == editingSingleModel?.providerModelId
+                        model.providerModelId == dialogModel.providerModelId
                     }
                     updated != null && modelViewModel.updateSingleModel(updated)
                 } else {
@@ -408,7 +390,7 @@ fun ModelsScreen(
         )
     }
 
-    policyEditingTarget?.let { (targetType, targetId) ->
+    StudioDialogHost(value = policyEditingTarget) { (targetType, targetId) ->
         val currentPolicy = config.compressionPolicyAssignments.firstOrNull { assignment ->
             assignment.targetType == targetType && assignment.targetId == targetId
         }?.policy
@@ -467,7 +449,7 @@ fun ModelsScreen(
         )
     }
 
-    debugDialogJson?.let { jsonContent ->
+    StudioDialogHost(value = debugDialogJson) { jsonContent ->
         OfficialCatalogDebugDialog(
             title = debugDialogTitle ?: s.modelsJsonData,
             jsonContent = jsonContent,
@@ -483,7 +465,7 @@ fun ModelsScreen(
         )
     }
 
-    activeReasoningModelInfo?.let { (name, levels) ->
+    StudioDialogHost(value = activeReasoningModelInfo) { (name, levels) ->
         ReasoningDetailDialog(
             modelName = name,
             reasoningLevels = levels,
@@ -491,7 +473,7 @@ fun ModelsScreen(
         )
     }
 
-    activeMultimodalModelInfo?.let { (name, hasVision) ->
+    StudioDialogHost(value = activeMultimodalModelInfo) { (name, hasVision) ->
         MultimodalDetailDialog(
             modelName = name,
             supportsVision = hasVision,
@@ -499,7 +481,7 @@ fun ModelsScreen(
         )
     }
 
-    activeModelMetaInfo?.let { meta ->
+    StudioDialogHost(value = activeModelMetaInfo) { meta ->
         ModelInfoDialog(
             modelName = meta.name,
             modelId = meta.id,

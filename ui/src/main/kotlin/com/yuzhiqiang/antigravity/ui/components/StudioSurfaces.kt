@@ -215,7 +215,7 @@ fun StudioDialogScaffold(
         } catch (_: Exception) {}
     }
 
-    androidx.compose.ui.window.Dialog(
+    com.yuzhiqiang.antigravity.ui.animation.StudioDialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
     ) {

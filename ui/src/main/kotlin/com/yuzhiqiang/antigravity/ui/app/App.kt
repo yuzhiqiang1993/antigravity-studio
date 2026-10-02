@@ -1,9 +1,10 @@
 package com.yuzhiqiang.antigravity.ui.app
 
+import com.yuzhiqiang.antigravity.ui.animation.StudioDialogHost
+
 import androidx.compose.animation.core.animateDpAsState
 
 import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +40,6 @@ import com.yuzhiqiang.antigravity.ui.screens.UsageScreen
 import com.yuzhiqiang.antigravity.ui.session.screens.SessionScreen
 
 import com.yuzhiqiang.antigravity.ui.theme.AntigravityTheme
-import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import org.koin.compose.KoinContext
 import com.yuzhiqiang.antigravity.ui.presentation.UiNotificationCenter
 import org.koin.compose.koinInject
@@ -52,6 +52,7 @@ fun App(
     viewModel: AppShellViewModel = koinViewModel(),
     notificationCenter: UiNotificationCenter = koinInject(),
     platform: DesktopPlatform = koinInject(),
+    windowVisible: Boolean = true,
     onBackgroundColorChanged: (Int) -> Unit = {}
 ) {
     val config by viewModel.config.collectAsState()
@@ -89,6 +90,8 @@ fun App(
 
     KoinContext {
     CompositionLocalProvider(
+        com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion provides
+            com.yuzhiqiang.antigravity.ui.animation.StudioMotionPolicy(config.reduceMotion, windowVisible),
         LocalDesktopPlatform provides platform,
         LocalAppLanguage provides currentLang,
         LocalStrings provides currentStrings,
@@ -119,14 +122,9 @@ fun App(
                                     .weight(1f)
                                     .fillMaxHeight()
                             ) {
-                                AnimatedContent(
+                                com.yuzhiqiang.antigravity.ui.animation.StudioPageTransition(
                                     targetState = currentTab,
-                                    transitionSpec = {
-                                        fadeIn(animationSpec = tween(160, easing = AppTokens.Motion.fastOutSlowIn))
-                                            .togetherWith(
-                                                fadeOut(animationSpec = tween(120, easing = AppTokens.Motion.fastOutSlowIn))
-                                            )
-                                    },
+                                    order = { listOf(NavTab.OVERVIEW, NavTab.ACCOUNTS, NavTab.MODELS, NavTab.SESSIONS, NavTab.USAGE, NavTab.ACTIVITY, NavTab.SETTINGS).indexOf(it) },
                                     modifier = Modifier.fillMaxSize()
                                 ) { tab ->
                                     when (tab) {
@@ -214,7 +212,7 @@ private fun NoticeSnackbarHost(
 @Composable
 private fun DoctorDialogHost(viewModel: AppShellViewModel) {
     val showDoctor by viewModel.showDoctorDialog.collectAsState()
-    if (showDoctor) {
+    StudioDialogHost(visible = showDoctor) {
         DoctorDialog(
             viewModel = viewModel,
             onDismiss = { viewModel.closeDoctorDialog() }
@@ -225,7 +223,7 @@ private fun DoctorDialogHost(viewModel: AppShellViewModel) {
 @Composable
 private fun ConfirmDialogHost(notificationCenter: UiNotificationCenter) {
     val confirmState by notificationCenter.confirmDialog.collectAsState()
-    confirmState?.let { state ->
+    StudioDialogHost(value = confirmState) { state ->
         ConfirmDialog(
             title = state.title,
             message = state.message,
@@ -244,7 +242,7 @@ private fun ConfirmDialogHost(notificationCenter: UiNotificationCenter) {
 @Composable
 private fun CustomHostPathDialogHost(viewModel: AppShellViewModel) {
     val hostPathDialogState by viewModel.hostPathDialogState.collectAsState()
-    hostPathDialogState?.let { state ->
+    StudioDialogHost(value = hostPathDialogState) { state ->
         CustomHostPathDialog(
             service = viewModel.hostService,
             hostKey = state.hostKey,
@@ -263,12 +261,12 @@ private fun UpdateDialogHost(viewModel: AppShellViewModel) {
     val downloadState by viewModel.downloadState.collectAsState()
 
     val releaseToUpdate = activeRelease
-    if (showUpdateDialog && releaseToUpdate != null) {
+    StudioDialogHost(value = releaseToUpdate?.takeIf { showUpdateDialog }) { displayedRelease ->
         UpdateDialog(
-            release = releaseToUpdate,
+            release = displayedRelease,
             currentVersion = AppVersion.CURRENT,
             downloadState = downloadState,
-            onStartDownload = { viewModel.startDownloadUpdate(releaseToUpdate) },
+            onStartDownload = { viewModel.startDownloadUpdate(displayedRelease) },
             onCancelDownload = { viewModel.cancelDownloadUpdate() },
             onInstall = { artifact -> viewModel.installUpdate(artifact) },
             onShowInFolder = { file -> viewModel.showDownloadedFileInFolder(file) },
@@ -283,7 +281,7 @@ private fun UpdateDialogHost(viewModel: AppShellViewModel) {
 private fun UpdateRestrictedDialogHost(viewModel: AppShellViewModel) {
     val showUpdateRestrictedDialog by viewModel.showUpdateRestrictedDialog.collectAsState()
     val updateRestrictedError by viewModel.updateRestrictedError.collectAsState()
-    if (showUpdateRestrictedDialog) {
+    StudioDialogHost(visible = showUpdateRestrictedDialog) {
         com.yuzhiqiang.antigravity.ui.dialogs.UpdateRestrictedDialog(
             errorMessage = updateRestrictedError,
             onOpenGithub = { viewModel.openGithubRepo() },

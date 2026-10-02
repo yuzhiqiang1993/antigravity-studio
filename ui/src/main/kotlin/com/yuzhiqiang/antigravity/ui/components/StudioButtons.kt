@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,6 +27,15 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.semantics.Role
+import com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,19 +67,27 @@ private fun StudioButtonBase(
     contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
     backgroundColor: Color,
     borderColor: Color? = null,
-    contentColor: Color
+    contentColor: Color,
+    interactionSource: MutableInteractionSource
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
+    val motion = LocalStudioMotion.current
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale = animateFloatAsState(
+        if (pressed && enabled && !isLoading && motion.animate) AppTokens.Motion.pressScale else 1f,
+        animationSpec = motion.spatial(), label = "buttonPress"
+    )
+    val density = LocalDensity.current
+    var restingWidth by remember { mutableStateOf(0.dp) }
 
     val animatedBg by animateColorAsState(
         targetValue = backgroundColor,
-        animationSpec = tween(durationMillis = 150),
+        animationSpec = tween(durationMillis = motion.duration(AppTokens.Motion.interaction)),
         label = "StudioButtonBg"
     )
 
     val animatedBorder by animateColorAsState(
         targetValue = borderColor ?: Color.Transparent,
-        animationSpec = tween(durationMillis = 150),
+        animationSpec = tween(durationMillis = motion.duration(AppTokens.Motion.interaction)),
         label = "StudioButtonBorder"
     )
 
@@ -85,7 +104,10 @@ private fun StudioButtonBase(
 
     Box(
         modifier = modifier
+            .then(if (isLoading && restingWidth > 0.dp) Modifier.width(restingWidth) else Modifier)
+            .onSizeChanged { if (!isLoading) restingWidth = with(density) { it.width.toDp() } }
             .height(height)
+            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
             .clip(shape)
             .background(animatedBg)
             .then(borderModifier)
@@ -95,7 +117,8 @@ private fun StudioButtonBase(
                 interactionSource = interactionSource,
                 indication = rippleIndication,
                 enabled = enabled && !isLoading,
-                onClick = onClick
+                onClick = onClick,
+                role = Role.Button
             )
             .padding(contentPadding),
         contentAlignment = Alignment.Center
@@ -104,22 +127,22 @@ private fun StudioButtonBase(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.control)
         ) {
-            if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    strokeWidth = 2.dp,
-                    color = contentColor
-                )
-            } else if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(16.dp)
-                )
+            if (icon != null) {
+                Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                    if (isLoading) {
+                        if (motion.repeat) {
+                            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = contentColor)
+                        } else {
+                            Icon(Icons.Outlined.HourglassEmpty, contentDescription = null, modifier = Modifier.size(14.dp), tint = contentColor)
+                        }
+                    } else {
+                        Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp))
+                    }
+                }
             }
             Text(
                 text = text,
+                modifier = Modifier.graphicsLayer { alpha = if (isLoading && icon == null) 0f else 1f },
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = FontWeight.Medium
                 ),
@@ -127,6 +150,13 @@ private fun StudioButtonBase(
                 maxLines = 1,
                 softWrap = false
             )
+        }
+        if (isLoading && icon == null) {
+            if (motion.repeat) {
+                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = contentColor)
+            } else {
+                Icon(Icons.Outlined.HourglassEmpty, contentDescription = null, modifier = Modifier.size(14.dp), tint = contentColor)
+            }
         }
     }
 }
@@ -168,8 +198,8 @@ fun StudioButton(
 
     val effectiveBg = when {
         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-        isPressed -> targetBg.copy(alpha = if (isDestructive) 0.80f else 0.85f)
-        isHovered -> if (isDark) targetBg.copy(alpha = 0.92f) else targetBg.copy(alpha = 0.90f)
+        isPressed && !isLoading -> targetBg.copy(alpha = if (isDestructive) 0.80f else 0.85f)
+        isHovered && !isLoading -> if (isDark) targetBg.copy(alpha = 0.92f) else targetBg.copy(alpha = 0.90f)
         else -> targetBg
     }
     val effectiveContentColor = if (enabled) targetContent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
@@ -184,6 +214,7 @@ fun StudioButton(
         height = height,
         shape = shape,
         contentPadding = contentPadding,
+        interactionSource = interactionSource,
         backgroundColor = effectiveBg,
         borderColor = targetBorder,
         contentColor = effectiveContentColor
@@ -216,8 +247,8 @@ fun StudioTonalButton(
 
     val effectiveBg = when {
         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-        isPressed -> if (containerColor.alpha < 0.5f) containerColor.copy(alpha = (containerColor.alpha * 2.2f).coerceAtMost(0.35f)) else containerColor.copy(alpha = 0.95f)
-        isHovered -> if (containerColor.alpha < 0.5f) containerColor.copy(alpha = (containerColor.alpha * 1.6f).coerceAtMost(0.24f)) else if (isDark) MaterialTheme.colorScheme.surfaceVariant else containerColor.copy(alpha = 0.85f)
+        isPressed && !isLoading -> if (containerColor.alpha < 0.5f) containerColor.copy(alpha = (containerColor.alpha * 2.2f).coerceAtMost(0.35f)) else containerColor.copy(alpha = 0.95f)
+        isHovered && !isLoading -> if (containerColor.alpha < 0.5f) containerColor.copy(alpha = (containerColor.alpha * 1.6f).coerceAtMost(0.24f)) else if (isDark) MaterialTheme.colorScheme.surfaceVariant else containerColor.copy(alpha = 0.85f)
         else -> containerColor
     }
 
@@ -241,6 +272,7 @@ fun StudioTonalButton(
         height = height,
         shape = shape,
         contentPadding = contentPadding,
+        interactionSource = interactionSource,
         backgroundColor = effectiveBg,
         borderColor = borderColor,
         contentColor = effectiveContentColor
@@ -278,14 +310,14 @@ fun StudioOutlinedButton(
 
     val effectiveBg = when {
         !enabled -> Color.Transparent
-        isPressed -> baseColor.copy(alpha = 0.18f)
-        isHovered -> baseColor.copy(alpha = if (isDark) 0.14f else 0.10f)
+        isPressed && !isLoading -> baseColor.copy(alpha = 0.18f)
+        isHovered && !isLoading -> baseColor.copy(alpha = if (isDark) 0.14f else 0.10f)
         else -> if (customColor != null) customColor.copy(alpha = 0.06f) else Color.Transparent
     }
 
     val effectiveBorder = when {
         !enabled -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-        isHovered -> baseColor.copy(alpha = if (isDark) 0.8f else 0.9f)
+        isHovered && !isLoading -> baseColor.copy(alpha = if (isDark) 0.8f else 0.9f)
         else -> baseColor.copy(alpha = if (isDark) 0.4f else 0.5f)
     }
 
@@ -301,6 +333,7 @@ fun StudioOutlinedButton(
         height = height,
         shape = shape,
         contentPadding = contentPadding,
+        interactionSource = interactionSource,
         backgroundColor = effectiveBg,
         borderColor = effectiveBorder,
         contentColor = effectiveContentColor

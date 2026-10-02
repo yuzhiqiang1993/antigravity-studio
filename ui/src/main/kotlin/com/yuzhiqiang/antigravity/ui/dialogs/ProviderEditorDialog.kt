@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.dialogs
 
+import com.yuzhiqiang.antigravity.ui.animation.StudioDialogHost
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -8,7 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import com.yuzhiqiang.antigravity.ui.animation.StudioDialog as Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.yuzhiqiang.antigravity.domain.model.*
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
@@ -468,7 +469,7 @@ fun ProviderEditorDialog(
         }
     }
 
-    if (showDiscardConfirm) {
+    StudioDialogHost(visible = showDiscardConfirm) {
         ConfirmDialog(
             title = s.providerDiscardConfirmTitle,
             message = s.providerDiscardConfirmMessage,
@@ -481,7 +482,7 @@ fun ProviderEditorDialog(
         )
     }
 
-    reasoningModelId?.let { modelId ->
+    StudioDialogHost(value = reasoningModelId) { modelId ->
         val modelConfig = fetchedModelConfigs.firstOrNull { config -> config.id == modelId }
         if (modelConfig != null) {
             ReasoningConfigDialog(

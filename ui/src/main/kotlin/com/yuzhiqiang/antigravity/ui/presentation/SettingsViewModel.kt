@@ -86,6 +86,10 @@ class SettingsViewModel(
         settingsService.updateThemeMode(themeMode)
     }
 
+    fun updateReduceMotion(reduceMotion: Boolean): Job = settingCommands.submit {
+        settingsService.updateReduceMotion(reduceMotion)
+    }
+
     fun updateThemePalette(themePalette: String): Job = settingCommands.submit {
         settingsService.updateThemePalette(themePalette)
     }

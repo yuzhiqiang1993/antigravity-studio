@@ -99,7 +99,13 @@ fun StudioAccountCard(
 ) {
     val platform = LocalDesktopPlatform.current
     val s = strings()
-    val isRefreshing = state.isRefreshing
+    val motion = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current
+    val initialRefreshResult = remember(account.id) { state.refreshFeedback?.takeUnless { it.running }?.id }
+    val initialSwitchResult = remember(account.id) { state.switchFeedback?.takeUnless { it.running }?.id }
+    val refreshFeedback = state.refreshFeedback?.takeUnless { it.id == initialRefreshResult }
+    val switchFeedback = state.switchFeedback?.takeUnless { it.id == initialSwitchResult }
+    val operationFeedback = listOfNotNull(switchFeedback, refreshFeedback).maxByOrNull { it.id }
+    val isRefreshing = state.isRefreshing || refreshFeedback?.running == true
     val isPrivacyMode = state.isPrivacyMode
     val isIdeActive = state.isIdeActive
     val isAppCliActive = state.isAppCliActive
@@ -248,7 +254,7 @@ fun StudioAccountCard(
     )
 
     val hoverLift = androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (isCardHovered) (-2).dp else 0.dp,
+        targetValue = if (isCardHovered && motion.animate) (-2).dp else 0.dp,
         animationSpec = androidx.compose.animation.core.tween(150),
         label = "AccountCardHoverLift"
     )
@@ -262,27 +268,26 @@ fun StudioAccountCard(
     val displayEmail = if (isPrivacyMode) account.maskedEmail() else account.email
 
     // 活跃呼吸动效 (Breathing Glow for Active Serving) —— 仅在活跃且非受限时创建无限动画，避免空闲卡片每帧空转
-    val shouldBreathe = isActivelyServing && !isRestricted
+    val shouldBreathe = isActivelyServing && !isRestricted && motion.repeat
     val breathingCycle = if (shouldBreathe) {
         val breathingTransition = rememberInfiniteTransition(label = "cardBreathing")
-        val cycle by breathingTransition.animateFloat(
-            initialValue = 0.035f,
-            targetValue = 0.125f,
+        breathingTransition.animateFloat(
+            initialValue = 0.02f,
+            targetValue = 0.055f,
             animationSpec = infiniteRepeatable(
                 animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "cardBreathingCycle"
         )
-        cycle
     } else {
-        0f
+        rememberUpdatedState(0.02f)
     }
 
-    // 活跃状态切换时平滑淡入/淡出呼吸 (350ms 优雅过渡)
-    val activeBreathingAlpha by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = breathingCycle,
-        animationSpec = androidx.compose.animation.core.tween(durationMillis = 350),
+    // 活跃状态变化只控制透明度包络，循环值在绘制阶段读取。
+    val activeBreathingAlpha = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (shouldBreathe) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(durationMillis = motion.duration(180)),
         label = "activeBreathingAlpha"
     )
     val breathingColor = MaterialTheme.colorScheme.primary
@@ -305,7 +310,7 @@ fun StudioAccountCard(
                 .then(if (isActivelyServing) servingBorder() else Modifier)
                 .border(BorderStroke(animatedBorderWidth, animatedBorderColor), cardShape)
                 .drawBehind {
-                    val alpha = activeBreathingAlpha
+                    val alpha = activeBreathingAlpha.value * breathingCycle.value
                     if (alpha > 0.001f) {
                         drawRect(
                             brush = Brush.verticalGradient(
@@ -579,16 +584,31 @@ fun StudioAccountCard(
                     }
                 }
 
-                StudioTooltip(text = s.accountsLastSyncTime(timeStr)) {
-                    Text(
-                        text = timeStr,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = StudioDesignTokens.TextSize.caption,
-                            fontWeight = FontWeight.Medium
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Box(Modifier.weight(1f)) {
+                    androidx.compose.animation.Crossfade(
+                        targetState = operationFeedback,
+                        animationSpec = tween(motion.duration(AppTokens.Motion.interaction)),
+                        label = "accountOperationFeedback"
+                    ) { feedback ->
+                        StudioTooltip(text = feedback?.message ?: s.accountsLastSyncTime(timeStr)) {
+                            Text(
+                                text = feedback?.message ?: timeStr,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = StudioDesignTokens.TextSize.caption,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = when (feedback?.kind) {
+                                    NoticeKind.SUCCESS -> MaterialTheme.statusColors.success
+                                    NoticeKind.WARNING -> MaterialTheme.statusColors.warning
+                                    NoticeKind.ERROR -> MaterialTheme.statusColors.error
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
                 }
 
                 // 右侧核心操作组与更多操作下拉菜单: [设为激活/切号] + [刷新配额] + [更多操作 ⋮]
@@ -599,10 +619,12 @@ fun StudioAccountCard(
                     var showMoreMenu by remember(account.id) { mutableStateOf(false) }
 
                     // 1. 高频操作：设为激活 / 切号（单客户端激活时仍允许同步到另一客户端）
-                    if (!isDualActive) {
+                    if (!isDualActive || switchFeedback != null) {
                         StudioCardActionButton(
-                            painter = painterResource(Res.drawable.ic_switch_account),
-                            tooltip = if (isAnyActive) s.accountsSyncToOtherHost else s.accountsSetAsActiveTooltip,
+                            painter = if (switchFeedback == null) painterResource(Res.drawable.ic_switch_account) else null,
+                            icon = switchFeedback?.let { operationFeedbackIcon(it) },
+                            rotating = switchFeedback?.running == true,
+                            tooltip = switchFeedback?.message ?: if (isAnyActive) s.accountsSyncToOtherHost else s.accountsSetAsActiveTooltip,
                             enabled = !isSwitching,
                             onClick = onSetActive
                         )
@@ -610,8 +632,8 @@ fun StudioAccountCard(
 
                     // 2. 高频操作：刷新配额 (复用 studioRotating 规范动效)
                     StudioCardActionButton(
-                        icon = Icons.Outlined.Refresh,
-                        tooltip = if (isRefreshing) s.accountsRefreshingTooltip else s.accountsRefreshThisTooltip,
+                        icon = refreshFeedback?.let { operationFeedbackIcon(it) } ?: Icons.Outlined.Refresh,
+                        tooltip = refreshFeedback?.message ?: if (isRefreshing) s.accountsRefreshingTooltip else s.accountsRefreshThisTooltip,
                         enabled = !isRefreshing,
                         rotating = isRefreshing,
                         onClick = { if (!isRefreshing) onRefresh() }
@@ -742,9 +764,9 @@ fun StudioAccountCard(
         }
     }
 
-    if (showAnomalyDialog && anomaly != null) {
+    com.yuzhiqiang.antigravity.ui.animation.StudioDialogHost(value = anomaly?.takeIf { showAnomalyDialog }) { displayedAnomaly ->
         AccountAnomalyDialog(
-            anomaly = anomaly,
+            anomaly = displayedAnomaly,
             accountEmail = account.email,
             onDismiss = { showAnomalyDialog = false },
             onRefresh = actions.onRefresh

@@ -54,6 +54,8 @@ data class AppConfig(
     val language: String = "zh-CN",
     @SerialName("theme_mode")
     val themeMode: String = "system",
+    @SerialName("reduce_motion")
+    val reduceMotion: Boolean = false,
     @SerialName("theme_palette")
     val themePalette: String = "dawn",
     @SerialName("auto_check_update")

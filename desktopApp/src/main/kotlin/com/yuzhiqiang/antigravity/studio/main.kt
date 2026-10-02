@@ -480,6 +480,7 @@ fun main() {
             }
             App(
                 viewModel = shellViewModel,
+                windowVisible = isVisible && !windowState.isMinimized,
                 onBackgroundColorChanged = { argb ->
                     val color = java.awt.Color(argb)
                     if (window.background != color) window.background = color

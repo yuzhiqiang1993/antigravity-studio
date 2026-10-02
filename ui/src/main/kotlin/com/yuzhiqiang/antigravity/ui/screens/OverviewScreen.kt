@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
+import com.yuzhiqiang.antigravity.ui.animation.StudioDialogHost
 import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
@@ -567,7 +568,7 @@ fun OverviewScreen(
     }
 
         // 宿主生态全景对话框
-        if (showDiscoveryDialog) {
+        StudioDialogHost(visible = showDiscoveryDialog) {
             HostDiscoveryDialog(
                 items = listOf(
                     HostDiscoveryItemState(

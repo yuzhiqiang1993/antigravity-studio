@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.session.screens
 
+import com.yuzhiqiang.antigravity.ui.animation.StudioDialogHost
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
@@ -99,7 +101,7 @@ fun SessionScreen(
     }
 
     // 3. 交互动作对话框挂载 (一体化修改标题与 AI 智能生成)
-    renameTargetSession?.let { targetSession ->
+    StudioDialogHost(value = renameTargetSession) { targetSession ->
         val isAiGenerating =
             targetSession.id in state.generatingTitleSessionIds || state.isGeneratingTitleId == targetSession.id
         SessionRenameDialog(
@@ -122,7 +124,7 @@ fun SessionScreen(
         )
     }
 
-    moveWorkspaceTargetSessions?.let { targetSessions ->
+    StudioDialogHost(value = moveWorkspaceTargetSessions) { targetSessions ->
         val workspaceSessionCounts = remember(state.sessions, state.activeSourceTab) {
             val targetList = if (state.activeSourceTab != null) {
                 state.sessions.filter { it.sourceType == state.activeSourceTab }
@@ -152,7 +154,7 @@ fun SessionScreen(
         )
     }
 
-    if (showCleanupRuleDialog) {
+    StudioDialogHost(visible = showCleanupRuleDialog) {
         SessionCleanupRuleDialog(
             currentRule = state.currentFilter.cleanupRule,
             allSessions = state.sessions,
@@ -172,7 +174,7 @@ fun SessionScreen(
         )
     }
 
-    showDeleteConfirmIds?.let { targetIds ->
+    StudioDialogHost(value = showDeleteConfirmIds) { targetIds ->
         SessionDeleteConfirmDialog(
             targetIds = targetIds,
             onConfirm = {

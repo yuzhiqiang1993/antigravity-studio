@@ -116,10 +116,8 @@ fun SpotlightTourOverlay(
     val activeTargetRect = targetRect ?: lastValidRect
 
     // 挖孔平滑弹性动画 Spec（镜头对焦般灵动轻快）
-    val cutoutSpringSpec = spring<Float>(
-        dampingRatio = 0.82f,
-        stiffness = Spring.StiffnessMediumLow
-    )
+    val motion = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current
+    val cutoutSpringSpec = motion.spatial<Float>()
 
     val defaultPadding = with(density) { 6.dp.toPx() }
     val animatedLeft by animateFloatAsState(
@@ -145,15 +143,14 @@ fun SpotlightTourOverlay(
     )
 
     // 呼吸脉冲光晕动画
-    val infiniteTransition = rememberInfiniteTransition()
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
+    val pulseAlpha = if (motion.repeat) {
+        val infiniteTransition = rememberInfiniteTransition()
+        val alpha by infiniteTransition.animateFloat(
+            initialValue = 0.45f, targetValue = 0.95f,
+            animationSpec = infiniteRepeatable(tween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse)
         )
-    )
+        alpha
+    } else 0.65f
 
     val primaryColor = MaterialTheme.colorScheme.primary
 

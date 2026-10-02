@@ -47,6 +47,8 @@ class AccountViewModel(
     private val saveRelayConfig: ((AccountPoolRelayConfig) -> AccountPoolRelayConfig) -> Job
 ) : ViewModel() {
 
+    val operationFeedback = accountDelegate.operationFeedback.state
+
     val wakeProgress: StateFlow<com.yuzhiqiang.antigravity.domain.model.account.AccountWakeProgress> =
         accountWakeService?.progress ?: MutableStateFlow(com.yuzhiqiang.antigravity.domain.model.account.AccountWakeProgress())
 

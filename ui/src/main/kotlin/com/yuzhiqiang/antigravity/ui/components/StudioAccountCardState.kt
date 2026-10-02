@@ -9,6 +9,8 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 @Immutable
 data class AccountCardState(
     val isRefreshing: Boolean = false,
+    val refreshFeedback: AccountOperationFeedback? = null,
+    val switchFeedback: AccountOperationFeedback? = null,
     val isPrivacyMode: Boolean = false,
     val isIdeActive: Boolean = false,
     val isAppCliActive: Boolean = false,

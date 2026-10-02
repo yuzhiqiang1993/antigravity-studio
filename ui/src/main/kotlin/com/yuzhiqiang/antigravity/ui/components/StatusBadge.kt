@@ -94,7 +94,7 @@ fun StatusBadge(
         )
     }
 
-    val shouldPulse = pulse && showDot
+    val shouldPulse = pulse && showDot && com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current.repeat
     val pulseAlpha = if (shouldPulse) {
         val infiniteTransition = rememberInfiniteTransition(label = "statusBadgePulse")
         infiniteTransition.animateFloat(

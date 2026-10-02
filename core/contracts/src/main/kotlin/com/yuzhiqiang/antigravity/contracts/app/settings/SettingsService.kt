@@ -13,6 +13,7 @@ interface SettingsService {
 
     suspend fun updateLanguage(languageCode: String)
     suspend fun updateThemeMode(themeMode: String)
+    suspend fun updateReduceMotion(reduceMotion: Boolean)
     suspend fun updateThemePalette(themePalette: String)
     suspend fun updateAutoCheckUpdate(autoCheck: Boolean)
     suspend fun updateDefaultSwitchTarget(target: String)

@@ -7,6 +7,8 @@ interface SettingsStrings {
     val settingsData: String
     val settingsLanguage: String
     val settingsLanguageDescription: String
+    val settingsReduceMotion: String
+    val settingsReduceMotionDescription: String
     val settingsTheme: String
     val settingsThemeDescription: String
     val settingsThemeSystem: String
@@ -156,6 +158,8 @@ object SettingsStringsZh : SettingsStrings {
     override val settingsData = "数据与日志"
     override val settingsLanguage = "界面语言"
     override val settingsLanguageDescription = "切换应用显示语言"
+    override val settingsReduceMotion = "减少动态效果"
+    override val settingsReduceMotionDescription = "减少位移、缩放和持续动画，保留状态提示"
     override val settingsTheme = "外观主题"
     override val settingsThemeDescription = "选择系统、浅色或深色外观"
     override val settingsThemeSystem = "跟随系统"
@@ -315,6 +319,8 @@ object SettingsStringsEn : SettingsStrings {
     override val settingsData = "Data & Logs"
     override val settingsLanguage = "Language"
     override val settingsLanguageDescription = "Choose the application display language"
+    override val settingsReduceMotion = "Reduce motion"
+    override val settingsReduceMotionDescription = "Reduce movement, scaling and repeating effects while keeping status feedback"
     override val settingsTheme = "Appearance Theme"
     override val settingsThemeDescription = "Use the system, light or dark appearance"
     override val settingsThemeSystem = "System Default"

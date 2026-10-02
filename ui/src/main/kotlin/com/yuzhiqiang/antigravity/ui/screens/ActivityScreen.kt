@@ -1,5 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
+import com.yuzhiqiang.antigravity.ui.animation.StudioDialogHost
+
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -51,6 +53,7 @@ fun ActivityScreen(
     val currentPage by activityViewModel.currentPage.collectAsState()
     val pageSize by activityViewModel.pageSize.collectAsState()
     val dbTotalCount by activityViewModel.totalCount.collectAsState()
+    val motion = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current
     val autoScroll = config.activityAutoScroll
     val listState = rememberLazyListState()
     var searchQuery by remember { mutableStateOf("") }
@@ -323,32 +326,38 @@ fun ActivityScreen(
                         }
                         AnimatedVisibility(
                             visible = showInspector && selectedLog != null,
-                            enter = expandHorizontally(tween(220)) + fadeIn(tween(180)),
-                            exit = shrinkHorizontally(tween(180)) + fadeOut(tween(140))
+                            enter = expandHorizontally(tween(motion.duration(AppTokens.Motion.containerEnter))) + fadeIn(tween(motion.duration(AppTokens.Motion.navigationEnter))),
+                            exit = shrinkHorizontally(tween(motion.duration(AppTokens.Motion.containerExit))) + fadeOut(tween(motion.duration(AppTokens.Motion.navigationExit)))
                         ) {
                             Box(Modifier.width(inspectorWidth).fillMaxHeight()) {
                                 val displayedLog = selectedLog ?: lastSelectedLog
-                                displayedLog?.let { selected ->
-                                    val log = logs.firstOrNull { it.id == selected.id } ?: selected
-                                    key(log.id) {
-                                        com.yuzhiqiang.antigravity.ui.dialogs.ActivityDetailDialog(
-                                            log = log,
-                                            cost = costs[log.id],
-                                            onDismiss = { selectedLog = null },
-                                            readToolExecutions = activityViewModel.activityService::readToolExecutions,
-                                            onCopyNotice = { UiEventBus.showNotice(it) },
-                                            onOpenNetworkSettings = onOpenNetworkSettings,
-                                            isDebugMode = config.isDebugMode,
-                                            isPrivacyMode = isPrivacyMode,
-                                            embedded = true
-                                        )
+                                com.yuzhiqiang.antigravity.ui.animation.StudioPageTransition(
+                                    targetState = displayedLog,
+                                    contentKey = { it?.id },
+                                    modifier = Modifier.fillMaxSize()
+                                ) { selected ->
+                                    if (selected != null) {
+                                        val log = logs.firstOrNull { it.id == selected.id } ?: selected
+                                        key(log.id) {
+                                            com.yuzhiqiang.antigravity.ui.dialogs.ActivityDetailDialog(
+                                                log = log,
+                                                cost = costs[log.id],
+                                                onDismiss = { selectedLog = null },
+                                                readToolExecutions = activityViewModel.activityService::readToolExecutions,
+                                                onCopyNotice = { UiEventBus.showNotice(it) },
+                                                onOpenNetworkSettings = onOpenNetworkSettings,
+                                                isDebugMode = config.isDebugMode,
+                                                isPrivacyMode = isPrivacyMode,
+                                                embedded = true
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                     if (!showInspector) {
-                        selectedLog?.let { selected ->
+                        StudioDialogHost(value = selectedLog) { selected ->
                             val log = logs.firstOrNull { it.id == selected.id } ?: selected
                             key(log.id) {
                                 com.yuzhiqiang.antigravity.ui.dialogs.ActivityDetailDialog(
@@ -381,7 +390,7 @@ fun ActivityScreen(
             }
         }
     }
-    if (showModelLatencyStats) {
+    StudioDialogHost(visible = showModelLatencyStats) {
         com.yuzhiqiang.antigravity.ui.dialogs.ModelLatencyStatsDialog(
             logs = displayedLogs,
             config = config,
@@ -390,7 +399,7 @@ fun ActivityScreen(
         )
     }
 
-    if (showClearConfirmDialog) {
+    StudioDialogHost(visible = showClearConfirmDialog) {
         com.yuzhiqiang.antigravity.ui.dialogs.ConfirmDialog(
             title = s.activityClearConfirmTitle,
             message = s.activityClearConfirmMessage,
@@ -406,7 +415,7 @@ fun ActivityScreen(
         )
     }
 
-    if (showFilterDialog) {
+    StudioDialogHost(visible = showFilterDialog) {
         ActivityFilterDialog(
             totalCount = logs.size,
             matchingCount = displayedLogs.size,

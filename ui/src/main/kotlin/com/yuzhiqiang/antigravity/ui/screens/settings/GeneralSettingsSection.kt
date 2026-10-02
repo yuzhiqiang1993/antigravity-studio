@@ -49,6 +49,7 @@ fun GeneralSettingsSection(
     onUpdateLanguage: (AppLanguage) -> Unit,
     onUpdateThemeMode: (String) -> Unit,
     onUpdateThemePalette: (String) -> Unit = {},
+    onUpdateReduceMotion: (Boolean) -> Unit = {},
     onUpdateAutoCheckUpdate: (Boolean) -> Unit,
     onUpdateDefaultSwitchTarget: (String) -> Unit = {},
     onUpdateAiTitleModel: (String) -> Unit = {},
@@ -175,6 +176,15 @@ fun GeneralSettingsSection(
                     }
                 }
 
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+
+                SettingRow(
+                    icon = Icons.Outlined.Settings,
+                    title = s.settingsReduceMotion,
+                    description = s.settingsReduceMotionDescription
+                ) {
+                    StudioSwitch(checked = config.reduceMotion, onCheckedChange = onUpdateReduceMotion)
+                }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
 
                 // 会话标题提炼模型 (限定官方 Gemini 模型)

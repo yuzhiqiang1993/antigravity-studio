@@ -27,6 +27,8 @@ import androidx.compose.material3.*
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -65,6 +67,7 @@ fun AppSidebar(
 ) {
     val s = strings()
     val tourManager = LocalSpotlightTourManager.current
+    val motion = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current
     val currentTab by viewModel.currentTab.collectAsState()
     val isCollapsed by viewModel.isSidebarCollapsed.collectAsState()
 
@@ -81,32 +84,32 @@ fun AppSidebar(
     val targetWidth = if (isCollapsed) 72.dp else 228.dp
     val sidebarWidth by animateDpAsState(
         targetValue = targetWidth,
-        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+        animationSpec = tween(durationMillis = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current.duration(280), easing = FastOutSlowInEasing)
     )
 
     // 水平内边距平滑过渡，防止折叠瞬间产生边距突变
     val horizontalPadding by animateDpAsState(
         targetValue = if (isCollapsed) 8.dp else 12.dp,
-        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+        animationSpec = tween(durationMillis = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current.duration(280), easing = FastOutSlowInEasing)
     )
 
     // Logo 尺寸平滑过渡（64dp <-> 44dp）
     val logoSize by animateDpAsState(
         targetValue = if (isCollapsed) 44.dp else 64.dp,
-        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+        animationSpec = tween(durationMillis = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current.duration(280), easing = FastOutSlowInEasing)
     )
 
     // 品牌文字透明度与高度收放动画
     val titleAlpha by animateFloatAsState(
         targetValue = if (isCollapsed) 0f else 1f,
         animationSpec = tween(
-            durationMillis = if (isCollapsed) 150 else 240,
+            durationMillis = motion.duration(if (isCollapsed) 150 else 240),
             easing = FastOutSlowInEasing
         )
     )
     val titleHeight by animateDpAsState(
         targetValue = if (isCollapsed) 0.dp else 22.dp,
-        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+        animationSpec = tween(durationMillis = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current.duration(280), easing = FastOutSlowInEasing)
     )
 
     val brandGradient = Brush.horizontalGradient(
@@ -203,9 +206,24 @@ fun AppSidebar(
                 )
                 Spacer(Modifier.height(12.dp))
 
+                val itemBounds = remember { mutableStateMapOf<NavTab, androidx.compose.ui.geometry.Rect>() }
+                val selectedBounds = itemBounds[currentTab]
+                var lastMainBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+                SideEffect { if (selectedBounds != null) lastMainBounds = selectedBounds }
+                val indicatorBounds = selectedBounds ?: lastMainBounds
+                val indicatorY = animateFloatAsState(indicatorBounds?.top ?: 0f, motion.spatial(), label = "sidebarSelectionY")
+                val indicatorHeight = animateFloatAsState(indicatorBounds?.height ?: 0f, motion.spatial(), label = "sidebarSelectionHeight")
+                val indicatorAlpha = animateFloatAsState(if (selectedBounds != null) 1f else 0f,
+                    tween(motion.duration(AppTokens.Motion.interaction)), label = "sidebarSelectionAlpha")
+                val indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.65f else 0.85f)
                 // 主导航条目列表 (M3 NavigationDrawerItem)
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().drawBehind {
+                        drawRoundRect(indicatorColor.copy(alpha = indicatorColor.alpha * indicatorAlpha.value),
+                            topLeft = androidx.compose.ui.geometry.Offset(0f, indicatorY.value),
+                            size = androidx.compose.ui.geometry.Size(size.width, indicatorHeight.value),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()))
+                    },
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -228,7 +246,8 @@ fun AppSidebar(
                             selected = currentTab == item.tab,
                             isCollapsed = isCollapsed,
                             onClick = { viewModel.selectTab(item.tab) },
-                            modifier = itemModifier
+                            modifier = itemModifier.onGloballyPositioned { itemBounds[item.tab] = it.boundsInParent() },
+                            drawSelection = false
                         )
                     }
                 }
@@ -275,6 +294,7 @@ private fun AppSidebarDrawerItem(
     selected: Boolean,
     isCollapsed: Boolean,
     showBadge: Boolean = false,
+    drawSelection: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -332,7 +352,7 @@ private fun AppSidebarDrawerItem(
             .pointerHoverIcon(PointerIcon.Hand),
         shape = itemShape,
         colors = NavigationDrawerItemDefaults.colors(
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.65f else 0.85f),
+            selectedContainerColor = if (drawSelection) MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.65f else 0.85f) else Color.Transparent,
             unselectedContainerColor = Color.Transparent,
             selectedIconColor = MaterialTheme.colorScheme.primary,
             unselectedIconColor = MaterialTheme.colorScheme.onSurface,
@@ -357,13 +377,13 @@ private fun SidebarUnifiedEdgeHandle(
 
     val handleOffsetX = animateDpAsState(
         targetValue = if (isCollapsed) 20.dp else 0.dp,
-        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+        animationSpec = tween(durationMillis = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current.duration(280), easing = FastOutSlowInEasing)
     )
     val handleOffsetY = 36.dp
 
     val iconRotation = animateFloatAsState(
         targetValue = if (isCollapsed) 180f else 0f,
-        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+        animationSpec = tween(durationMillis = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current.duration(280), easing = FastOutSlowInEasing)
     )
 
     val bg by animateColorAsState(

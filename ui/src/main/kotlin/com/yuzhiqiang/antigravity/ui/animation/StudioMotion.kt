@@ -61,6 +61,10 @@ fun rememberStudioShimmerBrush(
     isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f,
     durationMillis: Int = AppTokens.Motion.durationShimmer
 ): Brush {
+    if (!LocalStudioMotion.current.repeat) {
+        val color = if (isDark) StudioThemeColors.InnerCardDark else StudioThemeColors.TrackLight
+        return Brush.linearGradient(listOf(color, color))
+    }
     val transition = rememberInfiniteTransition(label = "studio_shimmer_transition")
     val translateAnim by transition.animateFloat(
         initialValue = -300f,
@@ -107,7 +111,13 @@ fun rememberAnimatedQuotaPercentage(
     val currentValue = remember { mutableStateOf(targetPercentage.toFloat()) }
     val lastTarget = remember { mutableStateOf(targetPercentage) }
 
-    LaunchedEffect(targetPercentage) {
+    val motion = LocalStudioMotion.current
+    LaunchedEffect(targetPercentage, motion.animate) {
+        if (!motion.animate) {
+            lastTarget.value = targetPercentage
+            currentValue.value = targetPercentage.toFloat()
+            return@LaunchedEffect
+        }
         if (lastTarget.value == targetPercentage) {
             return@LaunchedEffect
         }
@@ -126,7 +136,7 @@ fun rememberAnimatedQuotaPercentage(
             animationSpec = animationSpec
         ) {
             val p = this.value
-            currentValue.value = from + (to - from) * p
+            currentValue.value = (from + (to - from) * p).coerceIn(minOf(from, to), maxOf(from, to))
         }
         currentValue.value = to
     }
@@ -147,7 +157,13 @@ fun rememberAnimatedQuotaProgress(
     val currentValue = remember { mutableStateOf(targetFraction) }
     val lastTarget = remember { mutableStateOf(targetFraction) }
 
-    LaunchedEffect(targetFraction) {
+    val motion = LocalStudioMotion.current
+    LaunchedEffect(targetFraction, motion.animate) {
+        if (!motion.animate) {
+            lastTarget.value = targetFraction
+            currentValue.value = targetFraction
+            return@LaunchedEffect
+        }
         if (lastTarget.value == targetFraction) {
             return@LaunchedEffect
         }
@@ -165,7 +181,7 @@ fun rememberAnimatedQuotaProgress(
             animationSpec = animationSpec
         ) {
             val p = this.value
-            currentValue.value = from + (targetFraction - from) * p
+            currentValue.value = (from + (targetFraction - from) * p).coerceIn(0f, 1f)
         }
         currentValue.value = targetFraction
     }
@@ -188,7 +204,13 @@ fun rememberAnimatedNumberLong(
     val currentValue = remember { mutableStateOf(targetValue) }
     val lastTarget = remember { mutableStateOf(targetValue) }
 
-    LaunchedEffect(targetValue) {
+    val motion = LocalStudioMotion.current
+    LaunchedEffect(targetValue, motion.animate) {
+        if (!motion.animate) {
+            lastTarget.value = targetValue
+            currentValue.value = targetValue
+            return@LaunchedEffect
+        }
         if (lastTarget.value == targetValue) {
             return@LaunchedEffect
         }
@@ -252,6 +274,11 @@ fun StudioTickerText(
     modifier: Modifier = Modifier,
     contentAlignment: Alignment = Alignment.CenterStart
 ) {
+    val motion = LocalStudioMotion.current
+    if (!motion.animate) {
+        Text(text, modifier = modifier, style = style, color = color, textAlign = textAlign)
+        return
+    }
     androidx.compose.animation.AnimatedContent(
         targetState = text,
         transitionSpec = {
@@ -290,7 +317,7 @@ fun <T> StudioCrossfade(
         targetState = targetState,
         modifier = modifier,
         animationSpec = tween(
-            durationMillis = AppTokens.Motion.durationMedium,
+            durationMillis = LocalStudioMotion.current.duration(AppTokens.Motion.dataUpdate),
             easing = AppTokens.Motion.fastOutSlowIn
         ),
         label = label,
