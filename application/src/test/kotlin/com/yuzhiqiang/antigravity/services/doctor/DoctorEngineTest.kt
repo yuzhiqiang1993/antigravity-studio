@@ -4,17 +4,77 @@ import com.yuzhiqiang.antigravity.contracts.port.FakeConfigRepository
 import com.yuzhiqiang.antigravity.contracts.port.FakeDoctorNetworkPort
 import com.yuzhiqiang.antigravity.contracts.port.FakeDoctorProxyPort
 import com.yuzhiqiang.antigravity.contracts.port.FakeHostOperations
+import com.yuzhiqiang.antigravity.contracts.port.DoctorNetworkPort
+import com.yuzhiqiang.antigravity.contracts.port.DoctorProxyPort
 import com.yuzhiqiang.antigravity.services.doctor.DoctorEngine
 import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorCheckCategory
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.Provider
+import com.yuzhiqiang.antigravity.domain.model.ProviderModelBinding
+import com.yuzhiqiang.antigravity.domain.model.OutboundProxyConfig
+import com.yuzhiqiang.antigravity.domain.model.OutboundProxyInspection
+import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorCheckStatus
+import com.yuzhiqiang.antigravity.domain.model.host.HostDetailedStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.test.assertFailsWith
 
 class DoctorEngineTest {
+
+    @Test
+    fun unexpectedInspectionFailuresRemainVisibleAlongsideSuccessfulChecks(): Unit = runBlocking {
+        for (category in listOf(DoctorCheckCategory.PROXY, DoctorCheckCategory.NETWORK, DoctorCheckCategory.PROVIDER, DoctorCheckCategory.HOST)) {
+            val proxy = object : DoctorProxyPort by FakeDoctorProxyPort() {
+                override fun isTcpConnectable(port: Int): Boolean {
+                    if (category == DoctorCheckCategory.PROXY) error("inspection failed")
+                    return true
+                }
+            }
+            val network = object : DoctorNetworkPort by FakeDoctorNetworkPort() {
+                override fun inspectOutboundProxy(config: OutboundProxyConfig): OutboundProxyInspection {
+                    if (category == DoctorCheckCategory.NETWORK) error("inspection failed")
+                    return FakeDoctorNetworkPort().inspection
+                }
+                override suspend fun fetchProviderModels(provider: Provider): List<String> {
+                    if (category == DoctorCheckCategory.PROVIDER) error("inspection failed")
+                    return listOf("test-model")
+                }
+            }
+            val hosts = object : FakeHostOperations() {
+                override fun inspect(hostKey: String, port: Int, proxyRunning: Boolean, paths: Map<String, String?>): HostDetailedStatus {
+                    if (category == DoctorCheckCategory.HOST) error("inspection failed")
+                    return super.inspect(hostKey, port, proxyRunning, paths)
+                }
+            }
+            val config = FakeConfigRepository(AppConfig(
+                providers = listOf(Provider(id = "test-provider", name = "Test", baseUrl = "http://127.0.0.1:9999")),
+                providerModelBindings = listOf(ProviderModelBinding(
+                    bindingId = "test-binding", providerConfigId = "test-provider",
+                    providerModelId = "test-model", displayName = "Test model"
+                ))
+            ))
+            val report = DoctorEngine(config, hosts, proxy, network).diagnose()
+            val failure = report.items.single { it.category == category && it.status == DoctorCheckStatus.FAILED }
+            assertEquals("inspection failed", failure.message)
+            assertEquals(DoctorCheckStatus.FAILED, report.overallStatus)
+            assertTrue(report.items.any { it.status == DoctorCheckStatus.PASSED })
+        }
+    }
+
+    @Test
+    fun cancellationIsNotConvertedIntoDiagnosticFailure(): Unit = runBlocking {
+        val network = object : DoctorNetworkPort by FakeDoctorNetworkPort() {
+            override fun inspectOutboundProxy(config: OutboundProxyConfig): OutboundProxyInspection =
+                throw CancellationException("cancelled")
+        }
+        assertFailsWith<CancellationException> {
+            DoctorEngine(FakeConfigRepository(), FakeHostOperations(), FakeDoctorProxyPort(), network).diagnose()
+        }
+    }
 
     @Test
     fun testDiagnoseParallelExecutionAndResultCompleteness() = runBlocking {

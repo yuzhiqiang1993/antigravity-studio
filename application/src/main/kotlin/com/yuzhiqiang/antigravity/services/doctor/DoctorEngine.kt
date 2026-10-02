@@ -26,11 +26,22 @@ class DoctorEngine(
         val isProxyRunning = proxyPort.isRunning.value
         val actualPort = if (isProxyRunning) proxyPort.actualPort.value else config.proxyPort
 
+        suspend fun check(category: DoctorCheckCategory, title: String, block: suspend () -> List<DoctorCheckItem>) =
+            runCatchingCancellable { block() }.getOrElse { error ->
+                listOf(DoctorCheckItem(
+                    id = "check.${category.name.lowercase()}.failed",
+                    category = category,
+                    title = title,
+                    status = DoctorCheckStatus.FAILED,
+                    message = error.message ?: s.commonError
+                ))
+            }
+
         coroutineScope {
-            val proxyDeferred = async { runCatchingCancellable { checkProxy(s, actualPort, isProxyRunning) }.getOrElse { emptyList() } }
-            val networkDeferred = async { runCatchingCancellable { checkNetwork(s, config) }.getOrElse { emptyList() } }
-            val providerDeferred = async { runCatchingCancellable { checkProviders(s, config) }.getOrElse { emptyList() } }
-            val hostDeferred = async { runCatchingCancellable { checkHosts(s, config, actualPort, isProxyRunning) }.getOrElse { emptyList() } }
+            val proxyDeferred = async { check(DoctorCheckCategory.PROXY, s.doctorCategoryProxy) { checkProxy(s, actualPort, isProxyRunning) } }
+            val networkDeferred = async { check(DoctorCheckCategory.NETWORK, s.doctorCategoryNetwork) { checkNetwork(s, config) } }
+            val providerDeferred = async { check(DoctorCheckCategory.PROVIDER, s.doctorCategoryProvider) { checkProviders(s, config) } }
+            val hostDeferred = async { check(DoctorCheckCategory.HOST, s.doctorCategoryHost) { checkHosts(s, config, actualPort, isProxyRunning) } }
 
             val items = proxyDeferred.await() + networkDeferred.await() + providerDeferred.await() + hostDeferred.await()
 
