@@ -181,6 +181,31 @@ class TranscriptTailScannerTest {
     }
 
     @Test
+    fun lastRecordPreservesUtf8MetadataAcrossBlocksAndTrailingBlankLines() {
+        val file = File(tempDir, "utf8-tail.jsonl")
+        val content = "中文🙂".repeat(10000)
+        val record = """{"step_index":42,"created_at":"1970-01-01T00:00:02Z","type":"PLANNER_RESPONSE","status":"DONE","content":"$content"}"""
+        file.writeText("""{"type":"USER_INPUT"}""" + "\r\n" + record + "\r\n \t\r\n\r\n")
+        val observation = TranscriptTailScanner.scanObservation(file)
+        assertEquals(SessionTurnStatus.COMPLETED, observation.status)
+        assertEquals(42L, observation.stepIndex)
+        assertEquals(2000L, observation.createdAtMillis)
+    }
+
+    @Test
+    fun latestRecordAroundBlockBoundariesKeepsPartialWritesUnknown() {
+        val file = File(tempDir, "boundary-tail.jsonl")
+        for (length in listOf(8191, 8192, 8193, 131071, 131072, 131073)) {
+            val record = """{"step_index":42,"type":"PLANNER_RESPONSE","status":"DONE","content":"${"x".repeat(length)}"}"""
+            val previous = """{"type":"PLANNER_RESPONSE","status":"DONE","content":"old"}""" + "\n"
+            file.writeText(previous + record + "\n")
+            assertEquals(42L, TranscriptTailScanner.scanObservation(file).stepIndex)
+            file.writeText(previous + record.dropLast(1))
+            assertEquals(SessionTurnStatus.UNKNOWN, TranscriptTailScanner.scanStatus(file))
+        }
+    }
+
+    @Test
     fun observationIncludesActualStepAndTimestamp() {
         val file = File(tempDir, "metadata.jsonl")
         file.writeText("""{"step_index":42,"created_at":"1970-01-01T00:00:02Z","type":"USER_INPUT","status":"DONE"}""")

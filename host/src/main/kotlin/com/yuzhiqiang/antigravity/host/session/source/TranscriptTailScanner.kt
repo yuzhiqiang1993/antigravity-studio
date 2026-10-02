@@ -17,19 +17,8 @@ object TranscriptTailScanner {
 
     fun scanObservation(transcriptFile: File): SessionActivityObservation {
         if (!transcriptFile.isFile || transcriptFile.length() <= 0L) return SessionActivityObservation(sourceAvailable = false)
-        val text = if (transcriptFile.length() <= 256 * 1024L) {
-            try {
-                transcriptFile.readText(Charsets.UTF_8)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                return SessionActivityObservation(sourceAvailable = false)
-            }
-        } else readTailText(transcriptFile) ?: return SessionActivityObservation(sourceAvailable = false)
-        scanObservationFromTextLines(text)?.let { return it }
-        val recordText = readTailText(transcriptFile, MAX_RECORD_BYTES)
+        val lastLine = readLastNonBlankLine(transcriptFile)
             ?: return SessionActivityObservation(sourceAvailable = false)
-        val lastLine = recordText.lineSequence().lastOrNull { it.isNotBlank() }.orEmpty()
         scanObservationFromTextLines(lastLine)?.let { return it }
         val status = scanStatusFromRawTailHeuristic(lastLine)
         return SessionActivityObservation(if (status == SessionTurnStatus.WORKING) status else SessionTurnStatus.UNKNOWN)
@@ -171,25 +160,40 @@ object TranscriptTailScanner {
         }
     }
 
-    private fun readTailText(file: File, maxBytesToRead: Long = 128 * 1024L): String? {
-        val fileLength = file.length()
-        if (fileLength == 0L) return ""
-        val bytesToRead = minOf(fileLength, maxBytesToRead)
-        val startOffset = fileLength - bytesToRead
-
-        val buffer = ByteArray(bytesToRead.toInt())
-        try {
+    private fun readLastNonBlankLine(file: File): String? {
+        return try {
             java.io.RandomAccessFile(file, "r").use { raf ->
-                raf.seek(startOffset)
-                raf.readFully(buffer)
+                var position = raf.length()
+                var lineEnd = position
+                val lowerBound = (position - MAX_RECORD_BYTES).coerceAtLeast(0L)
+                val buffer = ByteArray(8192)
+                fun readLine(start: Long): String {
+                    val bytes = ByteArray((lineEnd - start).toInt())
+                    raf.seek(start)
+                    raf.readFully(bytes)
+                    return String(bytes, Charsets.UTF_8)
+                }
+                while (position > lowerBound) {
+                    val blockStart = (position - buffer.size).coerceAtLeast(lowerBound)
+                    val count = (position - blockStart).toInt()
+                    raf.seek(blockStart)
+                    raf.readFully(buffer, 0, count)
+                    for (index in count - 1 downTo 0) {
+                        if (buffer[index] == '\n'.code.toByte() || buffer[index] == '\r'.code.toByte()) {
+                            val line = readLine(blockStart + index + 1)
+                            if (line.isNotBlank()) return@use line
+                            lineEnd = blockStart + index
+                        }
+                    }
+                    position = blockStart
+                }
+                readLine(lowerBound)
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Throwable) {
-            return null
+        } catch (_: Exception) {
+            null
         }
-
-        return String(buffer, Charsets.UTF_8)
     }
 
 }
