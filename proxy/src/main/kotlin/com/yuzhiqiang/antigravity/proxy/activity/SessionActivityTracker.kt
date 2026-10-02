@@ -83,6 +83,10 @@ internal class SessionActivityTracker(
         }
     }
 
+    fun resetTools(id: String) {
+        synchronized(lock) { requests[id]?.hasTool = false }
+    }
+
     fun route(id: String, accountId: String?) {
         synchronized(lock) {
             requests[id]?.accountId = accountId

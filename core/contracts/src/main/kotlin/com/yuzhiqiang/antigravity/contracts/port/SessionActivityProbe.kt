@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.contracts.port
 
+import com.yuzhiqiang.antigravity.domain.model.HostToolExecution
 import com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus
 
 /**
@@ -7,6 +8,13 @@ import com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus
  * 允许代理层感知智能体多步生命周期（Working 工具执行与最终回复完成）。
  */
 interface SessionActivityProbe : AutoCloseable {
+    /** 按调用 ID 读取宿主执行证据；null 表示观测不可用，不代表工具完成。 */
+    suspend fun readToolExecutions(
+        sessionId: String,
+        callIds: Set<String>,
+        startedAtMillis: Long
+    ): List<HostToolExecution>? = null
+
     val isAvailable: Boolean get() = true
     /**
      * 探测指定会话当前转录日志状态

@@ -1,7 +1,10 @@
 package com.yuzhiqiang.antigravity.proxy.server
 
+import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralRole
 import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
+import com.yuzhiqiang.antigravity.domain.model.ActivityRequestPhase
+import com.yuzhiqiang.antigravity.domain.model.ActivityToolCall
 import com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.activity.ContextCompressionDetector
@@ -250,6 +253,8 @@ class ByokForwardHandler(
                 var emptyResponseRetries = 0
                 while (attempt <= maxRetries) {
                     attempt++
+                    ActivityRecorder.beginStreamAttempt(logId,
+                        afterTools = route.request.messages.lastOrNull()?.role == NeutralRole.TOOL)
                     if (attempt > 1) {
                         ActivityRecorder.updateRetryCount(logId, attempt - 1)
                     }
@@ -285,6 +290,22 @@ class ByokForwardHandler(
                                 },
                                 onToolCall = { toolName ->
                                     ActivityRecorder.updateToolCallName(logId, toolName)
+                                },
+                                onToolPrepared = { tool ->
+                                    ActivityRecorder.updateToolProgress(logId, ActivityToolCall(
+                                        tool.choiceIndex, tool.index, tool.id, tool.name.orEmpty()
+                                    ))
+                                },
+                                onToolsDelivered = { tools ->
+                                    val deliveredAt = System.currentTimeMillis()
+                                    tools.forEach { tool ->
+                                        ActivityRecorder.updateToolProgress(logId, ActivityToolCall(
+                                            tool.choiceIndex, tool.index, tool.id, tool.name, deliveredAt
+                                        ))
+                                    }
+                                },
+                                onContentDelivered = {
+                                    ActivityRecorder.updateRequestPhase(logId, ActivityRequestPhase.RECEIVING_RESPONSE)
                                 },
                                 onHeartbeat = ::writeHeartbeat
                             )
@@ -329,6 +350,7 @@ class ByokForwardHandler(
                         )) break
                     if (isEmptyResponse(retryError)) emptyResponseRetries++
 
+                    ActivityRecorder.updateRequestPhase(logId, ActivityRequestPhase.RETRYING)
                     delay(calculateBackoff(attempt, baseDelayMs))
                     writeHeartbeat()
                 }

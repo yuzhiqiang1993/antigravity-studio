@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.dialogs
 
+import com.yuzhiqiang.antigravity.domain.model.HostToolExecution
 import com.yuzhiqiang.antigravity.domain.model.AgentActionClassifier
 import com.yuzhiqiang.antigravity.domain.model.AgentActionType
 import com.yuzhiqiang.antigravity.domain.model.generationTokensPerSecond
@@ -59,7 +60,8 @@ fun ActivityDetailDialog(
     onOpenNetworkSettings: (() -> Unit)? = null,
     isDebugMode: Boolean = false,
     isPrivacyMode: Boolean = false,
-    embedded: Boolean = false
+    embedded: Boolean = false,
+    readToolExecutions: (suspend (ActivityLog) -> List<HostToolExecution>?)? = null
 ) {
     val s = strings()
     val scope = rememberCoroutineScope()
@@ -69,7 +71,7 @@ fun ActivityDetailDialog(
         log.statusCode in 300..499 -> BadgeTone.WARNING
         else -> BadgeTone.ERROR
     }
-    val statusBadgeText = if (log.isPending) s.activityPending else "HTTP ${log.statusCode}"
+    val statusBadgeText = if (log.isPending) log.requestPhase?.let(s::activityRequestPhase) ?: s.activityPending else "HTTP ${log.statusCode}"
     val hasDebugData =
         isDebugMode || log.requestHeaders != null || log.requestBody != null || log.responseHeaders != null || log.responseBody != null
 
@@ -150,6 +152,9 @@ fun ActivityDetailDialog(
                         .padding(AppTokens.Spacing.card),
                     verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.md)
                 ) {
+                    if (log.toolCalls.isNotEmpty()) {
+                        ActivityToolProgress(log, readToolExecutions)
+                    }
                     DetailSectionCard(title = s.activityTimingTitle) {
                         if (log.timingBreakdown() != null) {
                             ActivityTimingBreakdown(log)

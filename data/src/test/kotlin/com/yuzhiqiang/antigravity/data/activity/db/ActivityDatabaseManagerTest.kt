@@ -1,6 +1,8 @@
 package com.yuzhiqiang.antigravity.data.activity.db
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.domain.model.ActivityRequestPhase
+import com.yuzhiqiang.antigravity.domain.model.ActivityToolCall
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 import com.yuzhiqiang.antigravity.data.activity.db.ActivityDatabaseManager
@@ -46,6 +48,20 @@ class ActivityDatabaseManagerTest {
             ActivityDatabaseManager.close()
         }
         tempDir.deleteRecursively()
+    }
+
+    @Test
+    fun toolIdentityAndDeliverySurviveReloadWhileRuntimePhaseDoesNot() = runBlocking {
+        val calls = listOf(ActivityToolCall(0, 0, "first", "run_command"),
+            ActivityToolCall(0, 1, "second", "run_command", System.currentTimeMillis()))
+        ActivityDatabaseManager.enqueue(ActivityLog("tools", method = "POST", path = "/generate",
+            toolCalls = calls, requestPhase = ActivityRequestPhase.TOOL_DELIVERED))
+        ActivityDatabaseManager.enqueue(ActivityLog("legacy", method = "POST", path = "/generate"))
+        ActivityDatabaseManager.flush()
+        val logs = ActivityDatabaseManager.observeRecentLogs(limit = 10).first().associateBy { it.id }
+        assertEquals(calls, logs.getValue("tools").toolCalls)
+        assertNull(logs.getValue("tools").requestPhase)
+        assertTrue(logs.getValue("legacy").toolCalls.isEmpty())
     }
 
     @Test
@@ -500,4 +516,3 @@ class ActivityDatabaseManagerTest {
         assertEquals(3000, readerTimeout, "createActivityRoomDatabase 读取连接的 busy_timeout 必须为 3000ms")
     }
 }
-

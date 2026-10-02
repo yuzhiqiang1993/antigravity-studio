@@ -5,6 +5,8 @@ import com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason
 import com.yuzhiqiang.antigravity.proxy.tokenizer.PerformanceTextBuffer
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.domain.model.ActivityRequestPhase
+import com.yuzhiqiang.antigravity.domain.model.ActivityToolCall
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 import com.yuzhiqiang.antigravity.domain.model.calculateSpeedMetrics
@@ -194,6 +196,41 @@ object ActivityRecorder : LiveActivityBuffer {
     fun updateRetryCount(id: String, retryCount: Int) {
         inFlightLogs.computeIfPresent(id) { _, log -> log.copy(retryCount = retryCount) }
         updateLogById(id) { it.copy(retryCount = retryCount) }
+    }
+
+    private fun updateProgress(id: String, transform: (ActivityLog) -> ActivityLog) {
+        inFlightLogs.computeIfPresent(id) { _, log -> transform(log) }
+        updateLogById(id, transform)
+    }
+
+    fun updateRequestPhase(id: String, phase: ActivityRequestPhase) {
+        updateProgress(id) { it.copy(requestPhase = phase) }
+    }
+
+    /** 未交付的尝试重试时，清除其工具身份，避免旧名称污染下一次响应。 */
+    fun beginStreamAttempt(id: String, afterTools: Boolean = false) {
+        sessionTracker.resetTools(id)
+        updateProgress(id) { log ->
+            log.copy(requestPhase = if (afterTools) ActivityRequestPhase.WAITING_MODEL else ActivityRequestPhase.WAITING_UPSTREAM,
+                toolCallName = null, toolCalls = emptyList())
+        }
+    }
+
+    fun updateToolProgress(id: String, tool: ActivityToolCall) {
+        updateProgress(id) { log ->
+            val index = log.toolCalls.indexOfFirst { it.choiceIndex == tool.choiceIndex && it.index == tool.index }
+            val previous = log.toolCalls.getOrNull(index)
+            val merged = tool.copy(
+                id = tool.id ?: previous?.id,
+                name = tool.name.ifBlank { previous?.name.orEmpty() },
+                deliveredAtMillis = tool.deliveredAtMillis ?: previous?.deliveredAtMillis
+            )
+            val calls = log.toolCalls.toMutableList().apply {
+                if (index < 0) add(merged) else set(index, merged)
+            }
+            log.copy(toolCalls = calls, requestPhase = if (merged.deliveredAtMillis != null)
+                ActivityRequestPhase.TOOL_DELIVERED else ActivityRequestPhase.PREPARING_TOOL)
+        }
     }
 
     /**

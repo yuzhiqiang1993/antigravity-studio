@@ -28,6 +28,10 @@ class DefaultSessionActivityProbe(
     private val watches = linkedMapOf<String, Watch>()
     private var pollingJob: Job? = null
     private var closed = false
+    private val toolExecutionReader by lazy { HostToolExecutionReader() }
+
+    override suspend fun readToolExecutions(sessionId: String, callIds: Set<String>, startedAtMillis: Long) =
+        toolExecutionReader.read(sessionId, callIds, startedAtMillis)
     private val candidateRoots = listOf(
         ".gemini/antigravity/brain", ".gemini/antigravity-ide/brain",
         ".gemini/antigravity-cli/brain", ".antigravity/brain"

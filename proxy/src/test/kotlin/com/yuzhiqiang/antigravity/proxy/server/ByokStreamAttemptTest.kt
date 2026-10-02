@@ -18,6 +18,59 @@ import kotlin.test.assertTrue
 class ByokStreamAttemptTest {
 
     @Test
+    fun toolProgressSeparatesPreparationFromSuccessfulDeliveryForParallelCalls() = runBlocking {
+        val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
+        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "first", "run_command", "{")))
+        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(1, "second", "run_command", "{}", isComplete = true)))
+        channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, null, null, "}", isComplete = true)))
+        channel.send(ObservedChunk(NeutralStreamChunk.Error("late error", 502)))
+        channel.close()
+        val events = mutableListOf<String>()
+        val delivered = mutableListOf<ResponseEncoder.EncodedToolContent>()
+        val result = streamProviderAttempt(
+            channel, ResponseEncoder.newStreamEncoder(), 0L, 60_000L,
+            onFrames = { events += "write" },
+            onToolPrepared = { events += "prepare:${it.index}" },
+            onToolsDelivered = { batch ->
+                assertEquals("write", events.last())
+                delivered += batch
+                events += "deliver:${batch.single().index}"
+            }
+        )
+        assertEquals(listOf("prepare:0", "prepare:1", "write", "deliver:1",
+            "prepare:0", "write", "deliver:0", "write"), events)
+        assertEquals(listOf("second", "first"), delivered.map { it.id })
+        assertEquals(listOf("run_command", "run_command"), delivered.map { it.name })
+        assertTrue(result.committed)
+        assertFalse(result.isSuccessful)
+    }
+
+    @Test
+    fun partialArgumentsInvalidArgumentsAndFailedWritesNeverReportDelivery() = runBlocking {
+        for (scenario in listOf("partial", "invalid", "write_failure")) {
+            val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
+            channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "id", "run_command",
+                if (scenario == "write_failure") "{}" else "{", isComplete = scenario != "partial")))
+            channel.send(ObservedChunk(NeutralStreamChunk.Error("upstream error", 502)))
+            channel.close()
+            val delivered = mutableListOf<ResponseEncoder.EncodedToolContent>()
+            try {
+                val result = streamProviderAttempt(
+                    channel, ResponseEncoder.newStreamEncoder(), 0L, 60_000L,
+                    onFrames = { error("downstream closed") },
+                    onToolsDelivered = { delivered += it }
+                )
+                assertFalse(result.committed)
+                assertFalse(result.isSuccessful)
+            } catch (error: IllegalStateException) {
+                assertEquals("write_failure", scenario)
+                assertEquals("downstream closed", error.message)
+            }
+            assertTrue(delivered.isEmpty(), scenario)
+        }
+    }
+
+    @Test
     fun sameUpstreamEventPartsAreDeliveredAndMeasuredAsOneBatch() = runBlocking {
         val channel = Channel<ObservedChunk>(Channel.UNLIMITED)
         channel.send(ObservedChunk(

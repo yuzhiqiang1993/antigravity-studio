@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.data.activity.db
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
+import com.yuzhiqiang.antigravity.domain.model.ActivityToolCall
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.*
@@ -433,7 +434,9 @@ object ActivityDatabaseManager {
             checkpointIndex = checkpointIndex,
             toolCallName = toolCallName,
             modelIdentityJson = modelIdentityJson,
-            extraMetadataJson = null
+            extraMetadataJson = toolCalls.takeIf { it.isNotEmpty() }?.let {
+                json.encodeToString(mapOf("tool_calls" to it))
+            }
         )
 
         val payload = if (hasPayload) {
@@ -506,7 +509,11 @@ object ActivityDatabaseManager {
             isRelayed = isRelayed,
             compressionState = ContextCompressionState.fromString(compressionState),
             checkpointIndex = checkpointIndex,
-            toolCallName = toolCallName
+            toolCallName = toolCallName,
+            toolCalls = extraMetadataJson?.let { metadata ->
+                runCatching { json.decodeFromString<Map<String, List<ActivityToolCall>>>(metadata)["tool_calls"] }
+                    .getOrNull()
+            }.orEmpty()
         )
     }
 }

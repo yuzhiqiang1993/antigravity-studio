@@ -1,6 +1,8 @@
 package com.yuzhiqiang.antigravity.i18n.sections
 
 import com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason
+import com.yuzhiqiang.antigravity.domain.model.ActivityRequestPhase
+import com.yuzhiqiang.antigravity.domain.model.HostToolStatus
 
 interface ActivityStrings {
     // Activity Screen & Detail Dialog
@@ -53,6 +55,14 @@ interface ActivityStrings {
     val activityTpsTooltip: String
     val activityPending: String
     val activityProcessing: String
+    val activityToolProgressTitle: String
+    val activityToolProgressExplanation: String
+    val activityToolDelivered: String
+    val activityToolNotDelivered: String
+    val activityToolDuration: String
+    fun activityRequestPhase(phase: ActivityRequestPhase): String
+    fun activityHostToolStatus(status: HostToolStatus): String
+    fun activityToolRequest(name: String): String
     val activityExecutionWorking: String
     val activityTagFilterTitle: String
     val activityFilterClients: String
@@ -233,6 +243,27 @@ object ActivityStringsZh : ActivityStrings {
     override val activityTpsTooltip = "生成速率 (TPS)：模型纯吐字速度，已剔除首字与等待时间"
     override val activityPending = "请求中"
     override val activityProcessing = "处理中..."
+    override val activityToolProgressTitle = "工具调用与执行"
+    override val activityToolProgressExplanation = "模型请求与宿主工具执行分别计时。已发送不代表已执行；宿主不可观测时显示状态未知。"
+    override val activityToolDelivered = "调用已发送"
+    override val activityToolNotDelivered = "调用未发送"
+    override val activityToolDuration = "宿主执行耗时"
+    override fun activityToolRequest(name: String) = "工具调用 · $name"
+    override fun activityRequestPhase(phase: ActivityRequestPhase): String = when (phase) {
+        ActivityRequestPhase.WAITING_UPSTREAM -> "等待上游响应"
+        ActivityRequestPhase.WAITING_MODEL -> "等待模型继续"
+        ActivityRequestPhase.RECEIVING_RESPONSE -> "接收模型响应"
+        ActivityRequestPhase.PREPARING_TOOL -> "生成工具参数"
+        ActivityRequestPhase.TOOL_DELIVERED -> "工具调用已发送"
+        ActivityRequestPhase.RETRYING -> "等待重试"
+    }
+    override fun activityHostToolStatus(status: HostToolStatus): String = when (status) {
+        HostToolStatus.QUEUED -> "宿主等待执行"
+        HostToolStatus.RUNNING -> "宿主正在执行"
+        HostToolStatus.COMPLETED -> "宿主执行完成"
+        HostToolStatus.FAILED -> "宿主执行失败或取消"
+        HostToolStatus.UNKNOWN -> "宿主执行状态未知"
+    }
     override val activityExecutionWorking = "会话执行中"
     override val activityTagFilterTitle = "日志筛选"
     override val activityFilterClients = "客户端"
@@ -460,6 +491,27 @@ object ActivityStringsEn : ActivityStrings {
     override val activityTpsTooltip = "Generation Speed (TPS): Net token generation speed, excluding wait and TTFT"
     override val activityPending = "Processing"
     override val activityProcessing = "In progress..."
+    override val activityToolProgressTitle = "Tool calls and execution"
+    override val activityToolProgressExplanation = "Model requests and host tool execution are timed separately. Delivery does not confirm execution; unavailable host evidence is shown as unknown."
+    override val activityToolDelivered = "Call delivered"
+    override val activityToolNotDelivered = "Call not delivered"
+    override val activityToolDuration = "Host execution time"
+    override fun activityToolRequest(name: String) = "Tool call · $name"
+    override fun activityRequestPhase(phase: ActivityRequestPhase): String = when (phase) {
+        ActivityRequestPhase.WAITING_UPSTREAM -> "Waiting for upstream"
+        ActivityRequestPhase.WAITING_MODEL -> "Waiting for model to continue"
+        ActivityRequestPhase.RECEIVING_RESPONSE -> "Receiving model response"
+        ActivityRequestPhase.PREPARING_TOOL -> "Generating tool arguments"
+        ActivityRequestPhase.TOOL_DELIVERED -> "Tool call delivered"
+        ActivityRequestPhase.RETRYING -> "Waiting to retry"
+    }
+    override fun activityHostToolStatus(status: HostToolStatus): String = when (status) {
+        HostToolStatus.QUEUED -> "Queued on host"
+        HostToolStatus.RUNNING -> "Running on host"
+        HostToolStatus.COMPLETED -> "Completed on host"
+        HostToolStatus.FAILED -> "Failed or cancelled on host"
+        HostToolStatus.UNKNOWN -> "Host execution unknown"
+    }
     override val activityExecutionWorking = "Session working"
     override val activityTagFilterTitle = "Log Filter"
     override val activityFilterClients = "Clients"

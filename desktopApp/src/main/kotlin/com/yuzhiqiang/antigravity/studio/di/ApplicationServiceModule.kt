@@ -120,7 +120,8 @@ val applicationServiceModule = module {
             get(),
             get(),
             OfficialCatalogProbe.officialModelsFlow,
-            liveActivityBuffer = ActivityRecorder
+            liveActivityBuffer = ActivityRecorder,
+            sessionActivityProbe = get()
         )
     }
 

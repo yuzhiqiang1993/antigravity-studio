@@ -395,8 +395,13 @@ internal fun ActivityEndpointBadge(
 
     val actionType = remember(log.toolCallName) { AgentActionClassifier.classify(log.toolCallName) }
 
-    val endpointDisplayName = remember(log.path, log.compressionState, log.toolCallName, actionType, isAiChat, log.isPending, s) {
-        when (log.compressionState) {
+    val endpointDisplayName = remember(log.path, log.compressionState, log.toolCallName, log.requestPhase, actionType, isAiChat, log.isPending, s) {
+        val phase = log.requestPhase
+        if (log.isPending && phase != null) {
+            s.activityRequestPhase(phase)
+        } else if (!log.toolCallName.isNullOrBlank() && log.compressionState == ContextCompressionState.NONE) {
+            s.activityToolRequest(log.toolCallName.orEmpty())
+        } else when (log.compressionState) {
             ContextCompressionState.COMPRESSION_TASK -> s.activityEndpointCompressionTask
             ContextCompressionState.TITLE_GENERATION -> s.activityEndpointTitleGen
             ContextCompressionState.TERMINAL_CLASSIFIER -> s.activityEndpointTerminalClassifier
@@ -618,4 +623,3 @@ internal fun ActivityTokenMetricsRow(
         }
     }
 }
-

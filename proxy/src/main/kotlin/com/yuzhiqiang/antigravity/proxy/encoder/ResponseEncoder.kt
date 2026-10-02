@@ -12,7 +12,10 @@ import kotlinx.serialization.json.put
 
 /** 将中立流事件编码为 Gemini/Cloud Code 响应。 */
 object ResponseEncoder {
-    internal data class EncodedToolContent(val name: String, val arguments: JsonObject, val rawArgumentChars: Int)
+    internal data class EncodedToolContent(
+        val name: String, val arguments: JsonObject, val rawArgumentChars: Int,
+        val id: String? = null, val choiceIndex: Int = 0, val index: Int = 0
+    )
     private val json = Json { ignoreUnknownKeys = true }
     private val EXPLICITLY_FAILED_REASONS = setOf("FAILED", "ERROR", "CANCELLED", "CANCELED")
     private val NORMAL_FINISH_REASONS = setOf("STOP", "TOOL_CALL")
@@ -498,7 +501,8 @@ object ResponseEncoder {
                 frames.add(sse(wrapIfNeeded(toolCallPayload(
                     key.first, pending.id, pending.name, arguments.getOrThrow()
                 ))))
-                toolContent.add(EncodedToolContent(pending.name.orEmpty(), arguments.getOrThrow(), rawArguments.length))
+                toolContent.add(EncodedToolContent(pending.name.orEmpty(), arguments.getOrThrow(), rawArguments.length,
+                    pending.id, key.first, key.second))
             }
             emittedToolCalls.addAll(calls.keys)
             emittedToolCallCount += calls.size

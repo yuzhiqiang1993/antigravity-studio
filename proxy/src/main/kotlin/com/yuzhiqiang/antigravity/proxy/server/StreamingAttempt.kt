@@ -56,6 +56,9 @@ internal suspend fun streamProviderAttempt(
     onFrames: suspend (List<String>) -> Unit,
     onFirstToken: suspend (Long) -> Unit = {},
     onToolCall: suspend (String) -> Unit = {},
+    onToolPrepared: (NeutralStreamChunk.ToolCallDelta) -> Unit = {},
+    onToolsDelivered: (List<ResponseEncoder.EncodedToolContent>) -> Unit = {},
+    onContentDelivered: () -> Unit = {},
     onHeartbeat: suspend () -> Unit = {}
 ): StreamAttemptResult {
     var latestUsage: NeutralUsage? = null
@@ -94,6 +97,8 @@ internal suspend fun streamProviderAttempt(
         if (deliversContent) observedAtMs?.let(timingTracker::recordMeaningfulContent)
         onFrames(frames)
         committed = true
+        if (deliversContent) onContentDelivered()
+        if (tools.isNotEmpty()) onToolsDelivered(tools)
         if (deliversContent) {
             timingTracker.recordDelivery(clockMs(), deliversBufferedContent = tools.isNotEmpty())
             for (part in textParts) {
@@ -286,6 +291,7 @@ internal suspend fun streamProviderAttempt(
             if (committed) emitFrames(frames)
             return result(error = mapError(failure), errorFrames = frames)
         }
+        if (chunk is NeutralStreamChunk.ToolCallDelta) onToolPrepared(chunk)
         if (frames.isNotEmpty()) eventFrames += frames
         if (encoder.encodedToolContent.isNotEmpty()) {
             eventTools += encoder.encodedToolContent

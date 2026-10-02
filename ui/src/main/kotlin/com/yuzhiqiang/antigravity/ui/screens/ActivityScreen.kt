@@ -332,6 +332,7 @@ fun ActivityScreen(
                                         com.yuzhiqiang.antigravity.ui.dialogs.ActivityDetailDialog(
                                             log = log,
                                             onDismiss = { selectedLog = null },
+                                            readToolExecutions = activityViewModel.activityService::readToolExecutions,
                                             onCopyNotice = { UiEventBus.showNotice(it) },
                                             onOpenNetworkSettings = onOpenNetworkSettings,
                                             isDebugMode = config.isDebugMode,
@@ -350,6 +351,7 @@ fun ActivityScreen(
                                 com.yuzhiqiang.antigravity.ui.dialogs.ActivityDetailDialog(
                                     log = log,
                                     onDismiss = { selectedLog = null },
+                                    readToolExecutions = activityViewModel.activityService::readToolExecutions,
                                     onCopyNotice = { UiEventBus.showNotice(it) },
                                     onOpenNetworkSettings = onOpenNetworkSettings,
                                     isDebugMode = config.isDebugMode,

@@ -47,6 +47,8 @@ data class ActivityLog(
     @SerialName("compression_state") val compressionState: ContextCompressionState = ContextCompressionState.NONE,
     @SerialName("checkpoint_index") val checkpointIndex: Int? = null,
     @SerialName("tool_call_name") val toolCallName: String? = null,
+    @SerialName("tool_calls") val toolCalls: List<ActivityToolCall> = emptyList(),
+    @kotlinx.serialization.Transient val requestPhase: ActivityRequestPhase? = null,
     @SerialName("request_headers") val requestHeaders: Map<String, String>? = null,
     @SerialName("request_body") val requestBody: String? = null,
     @SerialName("response_headers") val responseHeaders: Map<String, String>? = null,

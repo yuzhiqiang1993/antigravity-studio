@@ -3,6 +3,8 @@ package com.yuzhiqiang.antigravity.proxy.activity
 import com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery
 import com.yuzhiqiang.antigravity.contracts.port.SessionActivityProbe
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.domain.model.ActivityRequestPhase
+import com.yuzhiqiang.antigravity.domain.model.ActivityToolCall
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 import com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason
 import com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus
@@ -50,6 +52,39 @@ class ActivityRecorderSessionLifecycleTest {
     private fun pendingPerformanceIds(): Set<*> {
         val field = ActivityRecorder.javaClass.getDeclaredField("pendingPerformanceLogs").apply { isAccessible = true }
         return (field.get(ActivityRecorder) as Map<*, *>).keys.toSet()
+    }
+
+    @Test
+    fun retryClearsUndeliveredToolsAndDoesNotLeaveSessionWorkingAfterTextResponse() {
+        val id = start()
+        ActivityRecorder.beginStreamAttempt(id)
+        ActivityRecorder.updateToolCallName(id, "run_command")
+        ActivityRecorder.updateToolProgress(id, ActivityToolCall(0, 0, "discarded", "run_command"))
+        ActivityRecorder.updateRequestPhase(id, ActivityRequestPhase.RETRYING)
+        ActivityRecorder.beginStreamAttempt(id, afterTools = true)
+        val retried = ActivityRecorder.logs.value.single()
+        assertEquals(ActivityRequestPhase.WAITING_MODEL, retried.requestPhase)
+        assertNull(retried.toolCallName)
+        assertTrue(retried.toolCalls.isEmpty())
+        ActivityRecorder.finishActivity(id, 200, 100)
+        assertTrue(ActivityRecorder.activeServingAccountIds.value.isEmpty())
+        assertTrue(persisted.single().toolCalls.isEmpty())
+    }
+
+    @Test
+    fun parallelSameNameToolsKeepIdentityAndDeliveryThroughPersistence() {
+        val id = start()
+        ActivityRecorder.beginStreamAttempt(id)
+        ActivityRecorder.updateToolProgress(id, ActivityToolCall(0, 0, "first", "run_command"))
+        ActivityRecorder.updateToolProgress(id, ActivityToolCall(0, 1, "second", "run_command"))
+        ActivityRecorder.updateToolProgress(id, ActivityToolCall(0, 1, deliveredAtMillis = 1234L))
+        ActivityRecorder.updateToolProgress(id, ActivityToolCall(0, 1))
+        ActivityRecorder.finishActivity(id, 200, 100)
+        val calls = persisted.single().toolCalls
+        assertEquals(listOf("first", "second"), calls.map { it.id })
+        assertEquals(listOf("run_command", "run_command"), calls.map { it.name })
+        assertNull(calls.first().deliveredAtMillis)
+        assertEquals(1234L, calls.last().deliveredAtMillis)
     }
 
     @Test
