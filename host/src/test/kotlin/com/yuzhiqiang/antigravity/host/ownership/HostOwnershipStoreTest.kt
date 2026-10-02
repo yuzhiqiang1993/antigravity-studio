@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import org.junit.Assume.assumeFalse
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -57,6 +58,92 @@ class HostOwnershipStoreTest {
         HostOwnershipStore.environmentWriter = previousWriter
         HostOwnershipStore.environmentClearer = previousClearer
         root.deleteRecursively()
+    }
+
+    @Test
+    fun forceResetIdeKeepsOtherInlineSettingsValid() = withIdeSettings(
+        """{"editor.fontSize": 18, "jetski.cloudCodeUrl": "$endpoint", "editor.wordWrap": "on"}"""
+    ) { settings ->
+        assumeFalse("Windows APPDATA 无法通过 user.home 隔离，避免修改真实 IDE 配置",
+            System.getProperty("os.name", "").lowercase().contains("win"))
+        HostOwnershipStore.forceResetIde(settings).getOrThrow()
+
+        val updated = Json.parseToJsonElement(settings.readText()).jsonObject
+        assertEquals(JsonPrimitive(18), updated["editor.fontSize"])
+        assertEquals(JsonPrimitive("on"), updated["editor.wordWrap"])
+        assertFalse(updated.containsKey("jetski.cloudCodeUrl"))
+    }
+
+    @Test
+    fun disableIdePreservesSettingsEditedAfterTakeover() = withIdeSettings("""{"editor.fontSize": 14}""") { settings ->
+        HostOwnershipStore.enableIde(settings, 8330).getOrThrow()
+        settings.writeText("""{
+            // 用户在接管后调整的设置
+            "editor.fontSize": 18,
+            "jetski.cloudCodeUrl": "$endpoint",
+            "editor.wordWrap": "on"
+        }""")
+
+        HostOwnershipStore.disableIde(settings, 8330).getOrThrow()
+
+        assertTrue(settings.readText().contains("// 用户在接管后调整的设置"))
+        val updated = Json.parseToJsonElement(settings.readText().replace("// 用户在接管后调整的设置", "")).jsonObject
+        assertEquals(JsonPrimitive(18), updated["editor.fontSize"])
+        assertEquals(JsonPrimitive("on"), updated["editor.wordWrap"])
+        assertFalse(updated.containsKey("jetski.cloudCodeUrl"))
+    }
+
+    @Test
+    fun disableIdeRestoresPreviousEndpointAndKeepsLaterSettings() = withIdeSettings(
+        """{"editor.fontSize": 14, "jetski.cloudCodeUrl": "https://original.example"}"""
+    ) { settings ->
+        HostOwnershipStore.enableIde(settings, 8330).getOrThrow()
+        settings.writeText(settings.readText().replace("14", "18"))
+
+        HostOwnershipStore.disableIde(settings, 8330).getOrThrow()
+
+        val updated = Json.parseToJsonElement(settings.readText()).jsonObject
+        assertEquals(JsonPrimitive(18), updated["editor.fontSize"])
+        assertEquals(JsonPrimitive("https://original.example"), updated["jetski.cloudCodeUrl"])
+    }
+
+    @Test
+    fun disableIdePreservesEndpointChangedOutsideStudio() = withIdeSettings("{}\n") { settings ->
+        HostOwnershipStore.enableIde(settings, 8330).getOrThrow()
+        val external = settings.readText().replace(endpoint, "https://replacement.example")
+        settings.writeText(external)
+
+        HostOwnershipStore.disableIde(settings, 8330).getOrThrow()
+
+        assertEquals(external, settings.readText())
+        assertFalse(File(root, AppDataPaths.IDE_RECEIPT_FILE_NAME).exists())
+    }
+
+    @Test
+    fun disableIdeRestoresUneditedContentExactlyAndLeavesOtherSettingsAlone() = withIdeSettings(
+        "{\n  // original formatting\n  \"editor.fontSize\": 14\n}\n"
+    ) { settings ->
+        val original = settings.readText()
+        HostOwnershipStore.enableIde(settings, 8330).getOrThrow()
+        val other = File(root, "other-settings.json")
+        val external = """{"jetski.cloudCodeUrl": "https://other.example"}"""
+        other.writeText(external)
+
+        HostOwnershipStore.disableIde(other, 8330).getOrThrow()
+
+        assertEquals(original, settings.readText())
+        assertEquals(external, other.readText())
+    }
+
+    private fun withIdeSettings(original: String, test: (File) -> Unit) {
+        val previousHome = System.getProperty("user.home")
+        System.setProperty("user.home", root.path)
+        try {
+            val settings = File(root, "settings.json").apply { writeText(original) }
+            test(settings)
+        } finally {
+            System.setProperty("user.home", previousHome)
+        }
     }
 
     @Test

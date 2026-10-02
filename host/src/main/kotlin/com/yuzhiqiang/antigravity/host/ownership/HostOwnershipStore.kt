@@ -425,26 +425,24 @@ object HostOwnershipStore {
         return writeSettingsResult
     }
 
-    /** 释放 IDE 接入；优先恢复 receipt 保存的完整原始内容。 */
+    /** 释放 IDE 接入；仅恢复接管的端点，保留用户后续修改。 */
     fun disableIde(settingsFile: File, proxyPort: Int): Result<Unit> {
         val previousReceipt = readIdeReceipt().getOrElse { error -> return Result.failure(error) }
-        val candidateFiles =
-            (com.yuzhiqiang.antigravity.host.ide.IdeHostManager.getCandidateSettingsFiles() + listOf(settingsFile)).distinct()
-        for (file in candidateFiles) {
-            if (!file.exists()) continue
+        val file = previousReceipt?.settingsPath?.let(::File) ?: settingsFile
+        if (file.exists()) {
             val content = readText(file).getOrElse { error -> return Result.failure(error) }
-            val settingsPath = file.absoluteFile.normalize().path
-            if (previousReceipt?.settingsPath == settingsPath &&
-                !previousReceipt.originalContent.contains("127.0.0.1") &&
-                extractIdeEndpoint(previousReceipt.originalContent) == null
-            ) {
-                writeTextAtomically(file, previousReceipt.originalContent)
-                    .getOrElse { error -> return Result.failure(error) }
-                continue
-            }
-            val updated = removeIdeEndpoint(content)
-            if (updated != null && updated != content) {
-                writeTextAtomically(file, updated).getOrElse { error -> return Result.failure(error) }
+            val managedEndpoint = previousReceipt?.managedEndpoint ?: localEndpoint(proxyPort)
+            if (extractIdeEndpoint(content) == managedEndpoint) {
+                val original = previousReceipt?.originalContent
+                val originalEndpoint = original?.let(::extractIdeEndpoint)
+                val updated = when {
+                    original != null && content == updateIdeEndpoint(original, managedEndpoint) -> original
+                    originalEndpoint != null -> updateIdeEndpoint(content, originalEndpoint)
+                    else -> removeIdeEndpoint(content)
+                }
+                if (updated != null && updated != content) {
+                    writeTextAtomically(file, updated).getOrElse { error -> return Result.failure(error) }
+                }
             }
         }
         return removeIdeReceipts()
@@ -583,7 +581,10 @@ object HostOwnershipStore {
         } else {
             val inlineMatch = IDE_ENDPOINT_REGEX.find(content)
             if (inlineMatch != null) {
-                content.removeRange(inlineMatch.range)
+                val next = (inlineMatch.range.last + 1 until content.length)
+                    .firstOrNull { !content[it].isWhitespace() }
+                val end = if (next != null && content[next] == ',') next + 1 else inlineMatch.range.last + 1
+                content.removeRange(inlineMatch.range.first, end)
             } else {
                 content
             }
