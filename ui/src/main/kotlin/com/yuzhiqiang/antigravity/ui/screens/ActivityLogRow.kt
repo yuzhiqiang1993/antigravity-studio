@@ -83,6 +83,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.domain.model.ActivityExecutionState
+import com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.i18n.Strings
@@ -113,25 +115,27 @@ internal fun ActivityLogRow(
     isDebugMode: Boolean = false,
     isPrivacyMode: Boolean = false,
     isSelected: Boolean = false,
-    onCopyNotice: ((String) -> Unit)? = null
+    onCopyNotice: ((String) -> Unit)? = null,
+    execution: ActivityExecutionState? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 
     val statusColors = AppStatusColors
+    val requestPending = execution?.requestPending ?: log.isPending
     val isSuccess = log.statusCode in 200..399
     val statusColor = when {
-        log.isPending -> MaterialTheme.colorScheme.primary
+        requestPending -> MaterialTheme.colorScheme.primary
         isSuccess -> statusColors.success
         else -> statusColors.error
     }
     val statusTone = when {
-        log.isPending -> BadgeTone.INFO
+        requestPending -> BadgeTone.INFO
         log.statusCode in 200..299 -> BadgeTone.SUCCESS
         log.statusCode in 300..499 -> BadgeTone.WARNING
         else -> BadgeTone.ERROR
     }
-    val statusText = if (log.isPending) s.activityPending else "${log.statusCode}"
+    val statusText = if (requestPending) s.activityPending else "${log.statusCode}"
     val time = formatLogTime(log.timestamp)
 
     val hoverLift by animateDpAsState(
@@ -274,7 +278,7 @@ internal fun ActivityLogRow(
                         }
 
                         val firstTokenMs = log.firstTokenMs
-                        if (log.isPending) {
+                        if (requestPending) {
                             if (log.toolCallName.isNullOrBlank() && firstTokenMs != null && firstTokenMs >= 0L) {
                                 val ttftTier = getFirstTokenLatencyTier(firstTokenMs)
                                 MetricPill(
@@ -319,9 +323,16 @@ internal fun ActivityLogRow(
                         StatusBadge(
                             text = statusText,
                             tone = statusTone,
-                            showDot = log.isPending,
-                            pulse = log.isPending
+                            showDot = requestPending,
+                            pulse = requestPending
                         )
+                        if (!requestPending && execution != null) {
+                            StatusBadge(
+                                text = if (execution.status == SessionTurnStatus.WORKING) s.activityExecutionWorking else s.accountsSessionStateUnknown,
+                                tone = if (execution.status == SessionTurnStatus.WORKING) BadgeTone.INFO else BadgeTone.NEUTRAL,
+                                showDot = execution.status == SessionTurnStatus.WORKING
+                            )
+                        }
                     }
                 }
 

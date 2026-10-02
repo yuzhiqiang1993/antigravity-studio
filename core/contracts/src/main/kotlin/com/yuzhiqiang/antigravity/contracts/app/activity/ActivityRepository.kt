@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.contracts.app.activity
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.domain.model.ActivityExecutionState
 import com.yuzhiqiang.antigravity.domain.model.ProxySummaryMetrics
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,6 +14,8 @@ import kotlinx.coroutines.flow.StateFlow
 interface ActivityRepository {
     /** 响应式内存活跃日志流 */
     val liveLogs: StateFlow<List<ActivityLog>>
+    /** 按日志请求 ID 关联的实时执行状态，日志与账号展示共用。 */
+    val executionStates: StateFlow<Map<String, ActivityExecutionState>>
 
     /** 当前处于服务中的账号 ID 集合流 */
     val activeServingAccountIds: StateFlow<Set<String>>

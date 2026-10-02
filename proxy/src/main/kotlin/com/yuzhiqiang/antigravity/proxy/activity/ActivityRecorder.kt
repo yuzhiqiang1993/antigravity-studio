@@ -48,6 +48,7 @@ object ActivityRecorder : LiveActivityBuffer {
     private val pendingPerformanceLogs = ConcurrentHashMap<String, ActivityLog>()
 
     private val sessionTracker = SessionActivityTracker(probe = { sessionActivityProbe })
+    override val executionStates = sessionTracker.executionStates
     override val activeServingAccountIds = sessionTracker.activeAccounts
     override val activeSessionIds = sessionTracker.activeSessions
     override val uncertainSessionAccounts = sessionTracker.uncertainSessions

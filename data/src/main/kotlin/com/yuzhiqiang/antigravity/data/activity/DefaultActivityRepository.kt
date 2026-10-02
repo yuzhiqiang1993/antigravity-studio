@@ -37,6 +37,7 @@ class DefaultActivityRepository(
     override val isPrivacyMode: StateFlow<Boolean> = _isPrivacyMode.asStateFlow()
 
     override val liveLogs: StateFlow<List<ActivityLog>> = liveActivityBuffer.logs
+    override val executionStates = liveActivityBuffer.executionStates
     override val activeServingAccountIds: StateFlow<Set<String>> = liveActivityBuffer.activeServingAccountIds
     override val activeSessionIds: StateFlow<Set<String>> = liveActivityBuffer.activeSessionIds
     override val uncertainSessionAccounts = liveActivityBuffer.uncertainSessionAccounts

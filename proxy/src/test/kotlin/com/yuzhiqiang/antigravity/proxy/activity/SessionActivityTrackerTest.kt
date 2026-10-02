@@ -30,6 +30,34 @@ class SessionActivityTrackerTest {
         tracker.finish(id, tool, complete, failed)
 
     @Test
+    fun logExecutionAndAccountActivityShareRoutingToolAndRecoveryEvidence() {
+        start("r", account = "old")
+        assertTrue(tracker.executionStates.value.getValue("r").requestPending)
+        tracker.route("r", "new")
+        assertEquals("new", tracker.executionStates.value.getValue("r").accountId)
+        assertEquals(setOf("new"), tracker.activeAccounts.value)
+        end("r", tool = false, complete = false)
+        assertFalse(tracker.executionStates.value.getValue("r").requestPending)
+        assertEquals(SessionTurnStatus.WORKING, tracker.executionStates.value.getValue("r").status)
+        tracker.tool("r")
+        end("r")
+        assertEquals(SessionTurnStatus.WORKING, tracker.executionStates.value.getValue("r").status)
+        probe.emit("s", SessionTurnStatus.UNKNOWN)
+        assertEquals(SessionTurnStatus.UNKNOWN, tracker.executionStates.value.getValue("r").status)
+        assertTrue(tracker.activeAccounts.value.isEmpty())
+        assertEquals(setOf("new"), tracker.uncertainSessions.value["s"])
+        probe.emit("s", SessionTurnStatus.WORKING)
+        assertEquals(SessionTurnStatus.WORKING, tracker.executionStates.value.getValue("r").status)
+        assertEquals(setOf("new"), tracker.activeAccounts.value)
+        probe.emit("s", SessionTurnStatus.COMPLETED)
+        assertTrue(tracker.executionStates.value.isEmpty())
+        assertTrue(tracker.activeAccounts.value.isEmpty())
+        start("reset")
+        tracker.reset()
+        assertTrue(tracker.executionStates.value.isEmpty())
+    }
+
+    @Test
     fun lateToolsHandOffWithoutAnInactiveGapAndDoNotExpire() = runTest {
         start("r")
         val starts = tracker.activeStartTimes.value

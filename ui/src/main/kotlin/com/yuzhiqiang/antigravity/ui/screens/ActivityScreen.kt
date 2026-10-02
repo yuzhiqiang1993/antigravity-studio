@@ -44,6 +44,7 @@ fun ActivityScreen(
     val tourManager = LocalSpotlightTourManager.current
     val config by activityViewModel.config.collectAsState()
     val logs by activityViewModel.activityLogs.collectAsState()
+    val executionStates by activityViewModel.executionStates.collectAsState()
     val officialModels by activityViewModel.officialModels.collectAsState()
     val isPrivacyMode by activityViewModel.isPrivacyMode.collectAsState()
     val currentPage by activityViewModel.currentPage.collectAsState()
@@ -304,6 +305,7 @@ fun ActivityScreen(
                                     ) { log ->
                                         ActivityLogRow(
                                             log = log,
+                                            execution = executionStates[log.id],
                                             s = s,
                                             searchQuery = searchQuery,
                                             onClick = { selectedLog = log },

@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
+import com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.ui.i18n.strings
@@ -143,9 +144,13 @@ fun AccountsScreen(
     val allServingAccountIds by accountViewModel.allServingAccountIds.collectAsState()
     val activeRelayAssignments by accountViewModel.activeRelayAssignments.collectAsState()
     val sessionServingAccounts by accountViewModel.sessionServingAccounts.collectAsState()
-    val activeServingAccountIds by activityViewModel.activeServingAccountIds.collectAsState()
-    val uncertainSessionAccounts by activityViewModel.uncertainSessionAccounts.collectAsState()
-    val uncertainAccountIds = remember(uncertainSessionAccounts) { uncertainSessionAccounts.values.flatten().toSet() }
+    val executionStates by activityViewModel.executionStates.collectAsState()
+    val activeServingAccountIds = remember(executionStates) {
+        executionStates.values.filter { it.status == SessionTurnStatus.WORKING }.mapNotNullTo(mutableSetOf()) { it.accountId }
+    }
+    val uncertainAccountIds = remember(executionStates) {
+        executionStates.values.filter { it.status == SessionTurnStatus.UNKNOWN }.mapNotNullTo(mutableSetOf()) { it.accountId }
+    }
     val activeAccountStartTimes by activityViewModel.activeAccountStartTimes.collectAsState()
     val sessions by accountViewModel.sessions.collectAsState(initial = emptyList())
     val lastSwitchApplyToIde = config.lastSwitchApplyToIde

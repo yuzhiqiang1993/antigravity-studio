@@ -53,6 +53,29 @@ class ActivityRecorderSessionLifecycleTest {
     }
 
     @Test
+    fun runtimeExecutionSurvivesDisplayEvictionAndClearUntilToolCompletes() {
+        val id = start()
+        assertEquals(ActivityRecorder.logs.value.single().isPending, ActivityRecorder.executionStates.value.getValue(id).requestPending)
+        ActivityRecorder.finishActivity(id, 200, 100, persistToDatabase = false, observationComplete = false)
+        assertEquals(ActivityRecorder.logs.value.single().isPending, ActivityRecorder.executionStates.value.getValue(id).requestPending)
+        ActivityRecorder.updateToolCallName(id, "run_command")
+        ActivityRecorder.finishActivity(id, 200, 100)
+        assertEquals(ActivityRecorder.logs.value.single().routedAccountId, ActivityRecorder.executionStates.value.getValue(id).accountId)
+        assertEquals(SessionTurnStatus.WORKING, ActivityRecorder.executionStates.value.getValue(id).status)
+        repeat(ActivityRecorder.MAX_LOGS + 1) {
+            val other = start(sid = null)
+            ActivityRecorder.finishActivity(other, 200, 1)
+        }
+        assertTrue(ActivityRecorder.logs.value.none { it.id == id })
+        ActivityRecorder.clear()
+        assertEquals(setOf(id), ActivityRecorder.executionStates.value.keys)
+        assertEquals(setOf("a"), ActivityRecorder.activeServingAccountIds.value)
+        callbacks.getValue("s")(SessionTurnStatus.COMPLETED)
+        assertTrue(ActivityRecorder.executionStates.value.isEmpty())
+        assertTrue(ActivityRecorder.activeServingAccountIds.value.isEmpty())
+    }
+
+    @Test
     fun toolOnlyObservationDoesNotLeavePerformancePlaceholder() {
         val id = start()
         ActivityRecorder.finishActivity(id, 200, 100, persistToDatabase = false, observationComplete = false,

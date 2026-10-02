@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.contracts.port
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.domain.model.ActivityExecutionState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,6 +12,7 @@ class FakeLiveActivityBuffer(
 ) : LiveActivityBuffer {
     private val _logs = MutableStateFlow(initialLogs)
     override val logs: StateFlow<List<ActivityLog>> = _logs.asStateFlow()
+    override val executionStates = MutableStateFlow<Map<String, ActivityExecutionState>>(emptyMap())
     override val activeServingAccountIds: StateFlow<Set<String>> = MutableStateFlow(emptySet())
     override val activeSessionIds: StateFlow<Set<String>> = MutableStateFlow(emptySet())
     override val uncertainSessionAccounts = MutableStateFlow<Map<String, Set<String>>>(emptyMap())

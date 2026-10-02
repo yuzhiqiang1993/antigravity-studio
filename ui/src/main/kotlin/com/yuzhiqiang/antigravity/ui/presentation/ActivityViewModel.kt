@@ -31,6 +31,7 @@ class ActivityViewModel(
     val isPrivacyMode get() = effectiveDelegate.isPrivacyMode
 
     val activeServingAccountIds get() = activityService.activeServingAccountIds
+    val executionStates get() = activityService.executionStates
     val activeSessionIds get() = activityService.activeSessionIds
     val uncertainSessionAccounts get() = activityService.uncertainSessionAccounts
     val accountLastActiveTime get() = activityService.accountLastActiveTime

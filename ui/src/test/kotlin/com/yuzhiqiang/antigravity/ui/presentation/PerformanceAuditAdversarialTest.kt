@@ -31,6 +31,7 @@ class PerformanceAuditAdversarialTest {
         override val officialModels = MutableStateFlow<List<OfficialCatalogModel>>(emptyList())
         override val liveLogCapacity = 50
         override val liveLogs = MutableStateFlow<List<ActivityLog>>(emptyList())
+        override val executionStates = MutableStateFlow<Map<String, com.yuzhiqiang.antigravity.domain.model.ActivityExecutionState>>(emptyMap())
         override val totalCount = MutableStateFlow(0)
         override val proxySummaryMetrics = MutableStateFlow(ProxySummaryMetrics())
         override val isPrivacyMode = MutableStateFlow(false)

@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.contracts.port
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import com.yuzhiqiang.antigravity.domain.model.ActivityExecutionState
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -9,6 +10,8 @@ import kotlinx.coroutines.flow.StateFlow
  */
 interface LiveActivityBuffer {
     val logs: StateFlow<List<ActivityLog>>
+    /** 日志请求 ID 对应的执行证据；不受日志缓存淘汰影响。 */
+    val executionStates: StateFlow<Map<String, ActivityExecutionState>>
     val capacity: Int
     val activeServingAccountIds: StateFlow<Set<String>>
     val activeSessionIds: StateFlow<Set<String>>

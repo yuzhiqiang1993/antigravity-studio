@@ -53,6 +53,7 @@ interface ActivityStrings {
     val activityTpsTooltip: String
     val activityPending: String
     val activityProcessing: String
+    val activityExecutionWorking: String
     val activityTagFilterTitle: String
     val activityFilterClients: String
     val activityFilterEndpoints: String
@@ -232,6 +233,7 @@ object ActivityStringsZh : ActivityStrings {
     override val activityTpsTooltip = "生成速率 (TPS)：模型纯吐字速度，已剔除首字与等待时间"
     override val activityPending = "请求中"
     override val activityProcessing = "处理中..."
+    override val activityExecutionWorking = "会话执行中"
     override val activityTagFilterTitle = "日志筛选"
     override val activityFilterClients = "客户端"
     override val activityFilterEndpoints = "请求接口"
@@ -458,6 +460,7 @@ object ActivityStringsEn : ActivityStrings {
     override val activityTpsTooltip = "Generation Speed (TPS): Net token generation speed, excluding wait and TTFT"
     override val activityPending = "Processing"
     override val activityProcessing = "In progress..."
+    override val activityExecutionWorking = "Session working"
     override val activityTagFilterTitle = "Log Filter"
     override val activityFilterClients = "Clients"
     override val activityFilterEndpoints = "Endpoints"

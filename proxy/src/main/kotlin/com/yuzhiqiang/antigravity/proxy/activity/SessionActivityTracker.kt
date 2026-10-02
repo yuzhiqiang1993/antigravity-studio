@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.proxy.activity
 
 import com.yuzhiqiang.antigravity.contracts.port.SessionActivityProbe
+import com.yuzhiqiang.antigravity.domain.model.ActivityExecutionState
 import com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +38,8 @@ internal class SessionActivityTracker(
     private var generation = 0L
     private val starts = mutableMapOf<String, Long>()
     private val _activeAccounts = MutableStateFlow<Set<String>>(emptySet())
+    private val _executionStates = MutableStateFlow<Map<String, ActivityExecutionState>>(emptyMap())
+    val executionStates = _executionStates.asStateFlow()
     val activeAccounts = _activeAccounts.asStateFlow()
     private val _activeSessions = MutableStateFlow<Set<String>>(emptySet())
     val activeSessions = _activeSessions.asStateFlow()
@@ -162,14 +165,19 @@ internal class SessionActivityTracker(
             val discard = uncertainIds.filter { sid -> requests.values.none { it.generation == generation && it.sessionId == sid } }.take(excess).toSet()
             holds.entries.removeIf { it.value.status == SessionTurnStatus.UNKNOWN && it.value.request.sessionId in discard }
         }
-        val active = requests.values.filter { it.generation == generation } + holds.values.filter { it.status == SessionTurnStatus.WORKING }.map { it.request }
-        val accounts = active.mapNotNullTo(mutableSetOf()) { it.accountId }
+        val currentRequests = requests.filterValues { it.generation == generation }
+        val executions = currentRequests.mapValues { (_, request) ->
+            ActivityExecutionState(request.accountId, SessionTurnStatus.WORKING, request.networkPending)
+        } + holds.mapValues { (_, hold) -> ActivityExecutionState(hold.request.accountId, hold.status) }
+        val active = currentRequests.values + holds.values.filter { it.status == SessionTurnStatus.WORKING }.map { it.request }
+        val accounts = executions.values.filter { it.status == SessionTurnStatus.WORKING }.mapNotNullTo(mutableSetOf()) { it.accountId }
         val sessions = active.flatMapTo(mutableSetOf()) { listOfNotNull(it.sessionId, it.parentId) }
         starts.keys.retainAll(accounts)
         active.forEach { entry -> entry.accountId?.let { starts.putIfAbsent(it, entry.startedAt) } }
         _activeAccounts.value = accounts
         _activeSessions.value = sessions
         _activeStartTimes.value = starts.toMap()
+        _executionStates.value = executions
         _uncertainSessions.value = holds.values.filter { it.status == SessionTurnStatus.UNKNOWN }
             .groupBy { requireNotNull(it.request.sessionId) }
             .mapValues { (_, entries) -> entries.mapNotNullTo(mutableSetOf()) { it.request.accountId } }
