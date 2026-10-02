@@ -23,6 +23,7 @@ import com.yuzhiqiang.antigravity.core.lifecycle.AppCloseable
 import com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle
 import com.yuzhiqiang.antigravity.data.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.data.quota.QuotaFetchService
+import com.yuzhiqiang.antigravity.data.quota.FileQuotaSnapshotStore
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
 import com.yuzhiqiang.antigravity.data.usage.UsageRepository
@@ -33,6 +34,7 @@ import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
 import com.yuzhiqiang.antigravity.host.events.HostEventHub
 import com.yuzhiqiang.antigravity.host.events.HostFileWatcher
 import com.yuzhiqiang.antigravity.host.events.HostProcessWatcher
+import com.yuzhiqiang.antigravity.host.lifecycle.CrossProcessAccountSwitchLock
 import com.yuzhiqiang.antigravity.network.PlatformNetworkConfig
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.adapters.AdapterFactory
@@ -171,7 +173,8 @@ val applicationServiceModule = module {
             customHostPathsProvider = { config.currentConfig.customHostPaths },
             proxyPortProvider = { proxy.actualPort.value },
             googleAuthService = get(),
-            hostOperations = get()
+            hostOperations = get(),
+            crossProcessLock = CrossProcessAccountSwitchLock()
         )
     }
 
@@ -256,7 +259,7 @@ val applicationServiceModule = module {
         val poller = QuotaPoller(
             quotaFetchService = quotaFetchService,
             coroutineScope = pollerScope,
-            customRootDir = configStore.configFile.parentFile,
+            snapshotStore = FileQuotaSnapshotStore(configStore.configFile.parentFile),
             onAccountSnapshotUpdated = { snapshot ->
                 if (snapshot.tier != AccountTier.FREE) {
                     pollerScope.launch(Dispatchers.IO) {

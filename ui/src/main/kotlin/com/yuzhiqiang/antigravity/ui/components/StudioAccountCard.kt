@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.components
 
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
@@ -57,7 +58,6 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import com.yuzhiqiang.antigravity.ui.i18n.strings
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
@@ -91,6 +91,7 @@ fun StudioAccountCard(
     actions: AccountCardActions,
     modifier: Modifier = Modifier
 ) {
+    val platform = LocalDesktopPlatform.current
     val s = strings()
     val isRefreshing = state.isRefreshing
     val isPrivacyMode = state.isPrivacyMode
@@ -351,7 +352,7 @@ fun StudioAccountCard(
                                     interactionSource = emailInteractionSource,
                                     indication = null
                                 ) {
-                                    if (copyToClipboard(account.email)) {
+                                    if (platform.copyToClipboard(account.email)) {
                                         onCopyEmail?.invoke()
                                     }
                                 }

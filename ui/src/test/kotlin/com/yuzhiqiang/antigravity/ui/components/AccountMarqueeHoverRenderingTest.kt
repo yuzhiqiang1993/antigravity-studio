@@ -1,6 +1,9 @@
 package com.yuzhiqiang.antigravity.ui.components
 
 import androidx.compose.foundation.layout.padding
+import com.yuzhiqiang.antigravity.contracts.testing.FakeDesktopPlatform
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -35,7 +38,7 @@ class AccountMarqueeHoverRenderingTest {
             for (theme in listOf("light", "dark")) {
                 var bounds = Rect.Zero
                 ImageComposeScene(440, 460) {
-                    CompositionLocalProvider(LocalStrings provides StringsEn) {
+                    CompositionLocalProvider(LocalDesktopPlatform provides remember { FakeDesktopPlatform() }, LocalStrings provides StringsEn) {
                         AntigravityTheme(themeMode = theme) {
                             StudioAccountCard(account, null, AccountCardState(isActivelyServing = active), AccountCardActions({}, {}, {}, {}),
                                 Modifier.padding(16.dp).onGloballyPositioned { bounds = it.boundsInRoot() })

@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens.models
 
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,7 +28,6 @@ import com.yuzhiqiang.antigravity.ui.presentation.ModelTestStatus
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 import androidx.compose.ui.graphics.luminance
 
 @Composable
@@ -50,6 +50,7 @@ fun CustomProviderView(
     onOpenInfoDetail: (ModelMetaInfo) -> Unit,
     onCopyNotice: (String) -> Unit
 ) {
+    val platform = LocalDesktopPlatform.current
     val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val passedCount = models.count {
@@ -131,7 +132,7 @@ fun CustomProviderView(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
                                     .clickable {
-                                        if (copyToClipboard(provider.effectiveBaseUrl)) {
+                                        if (platform.copyToClipboard(provider.effectiveBaseUrl)) {
                                             onCopyNotice(s.modelsCopiedProviderUrl)
                                         }
                                     }

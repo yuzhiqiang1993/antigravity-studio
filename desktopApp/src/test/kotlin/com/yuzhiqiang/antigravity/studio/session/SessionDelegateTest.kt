@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.studio.session
 
+import com.yuzhiqiang.antigravity.contracts.testing.FakeDesktopPlatform
 import com.yuzhiqiang.antigravity.contracts.fixtures.*
 
 import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
@@ -49,6 +50,7 @@ class SessionDelegateTest {
         val testScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + DefaultAppDispatchers().default)
         try {
             val delegate = SessionDelegate(
+                platform = FakeDesktopPlatform(),
                 scope = testScope,
                 sessionService = SessionServiceStub(repository),
                 dispatchers = DefaultAppDispatchers()
@@ -106,6 +108,7 @@ class SessionDelegateTest {
         val testScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + DefaultAppDispatchers().default)
         try {
             val delegate = SessionDelegate(
+                platform = FakeDesktopPlatform(),
                 scope = testScope,
                 sessionService = SessionServiceStub(repository),
                 dispatchers = DefaultAppDispatchers()
@@ -164,6 +167,7 @@ class SessionDelegateTest {
         val testScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + DefaultAppDispatchers().default)
         try {
             val delegate = SessionDelegate(
+                platform = FakeDesktopPlatform(),
                 scope = testScope,
                 sessionService = SessionServiceStub(repository),
                 dispatchers = DefaultAppDispatchers()
@@ -225,6 +229,7 @@ class SessionDelegateTest {
         val testScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + DefaultAppDispatchers().default)
         try {
             val delegate = SessionDelegate(
+                platform = FakeDesktopPlatform(),
                 scope = testScope,
                 sessionService = SessionServiceStub(repository),
                 dispatchers = DefaultAppDispatchers()
@@ -260,6 +265,7 @@ class SessionDelegateTest {
         val testScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + DefaultAppDispatchers().default)
         try {
             val delegate = SessionDelegate(
+                platform = FakeDesktopPlatform(),
                 scope = testScope,
                 sessionService = SessionServiceStub(repository),
                 dispatchers = DefaultAppDispatchers()
@@ -300,6 +306,7 @@ class SessionDelegateTest {
             val testScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + DefaultAppDispatchers().default)
             try {
                 val delegate = SessionDelegate(
+                    platform = FakeDesktopPlatform(),
                     scope = testScope,
                     sessionService = SessionServiceStub(repository),
                     dispatchers = DefaultAppDispatchers()
@@ -356,6 +363,7 @@ class SessionDelegateTest {
         val testScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + DefaultAppDispatchers().default)
         try {
             val delegate = SessionDelegate(
+                platform = FakeDesktopPlatform(),
                 scope = testScope,
                 sessionService = SessionServiceStub(repository),
                 dispatchers = DefaultAppDispatchers()

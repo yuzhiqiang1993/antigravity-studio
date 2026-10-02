@@ -25,7 +25,7 @@ import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorCheckItem
 import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorCheckStatus
 import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorReport
 import com.yuzhiqiang.antigravity.ui.dialogs.activity.toJsonString
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
+import com.yuzhiqiang.antigravity.contracts.testing.FakeDesktopPlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -285,9 +285,10 @@ class PerformanceChallengerAdversarialTest {
         assertEquals("test-log-123", parsedJson["id"]?.toString()?.trim('"'))
         assertEquals("POST", parsedJson["method"]?.toString()?.trim('"'))
 
-        // 2. 剪贴板集成验证 (不抛出异常)
-        val copyResult = copyToClipboard(jsonString)
-        assertTrue(copyResult, "copyToClipboard 必须安全返回 true 而不抛出未捕获异常")
+        // 2. 通过契约传递完整文本，不触碰真实桌面剪贴板。
+        val platform = FakeDesktopPlatform()
+        assertTrue(platform.copyToClipboard(jsonString))
+        assertEquals(jsonString, platform.clipboardText)
 
         // 3. 高并发测试：50 个协程同时在 Dispatchers.Default 下并发序列化
         val concurrentJobs = (0 until 50).map { id ->

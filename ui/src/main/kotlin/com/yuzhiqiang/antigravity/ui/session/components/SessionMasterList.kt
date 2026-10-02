@@ -45,7 +45,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 import com.yuzhiqiang.antigravity.ui.theme.isDark
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.ui.i18n.strings
@@ -58,7 +57,6 @@ import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
 import kotlinx.coroutines.launch
-import java.io.File
 
 /**
  * 左侧 Master 导航列表面板 (SessionMasterList):
@@ -109,7 +107,7 @@ fun SessionMasterList(
         state.availableWorkspaces.map { ws ->
             val clean = WorkspacePathUtils.sanitizeWorkspacePath(ws)
             val count = workspaceSessionCounts[clean] ?: 0
-            val sortName = File(clean).name.takeIf { it.isNotEmpty() }?.lowercase() ?: ws.lowercase()
+            val sortName = WorkspacePathUtils.fileName(clean).takeIf { it.isNotEmpty() }?.lowercase() ?: ws.lowercase()
             Triple(ws, count, sortName)
         }.sortedWith(
             compareByDescending<Triple<String, Int, String>> { it.second }

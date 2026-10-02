@@ -19,7 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.i18n.Strings
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
+import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 
@@ -247,12 +247,13 @@ fun PayloadDisplayBlock(
 }
 
 fun copyHeadersToClipboard(
+    platform: DesktopPlatform,
     headers: Map<String, String>,
     onCopyNotice: (String) -> Unit,
     s: Strings
 ) {
     val text = headers.entries.joinToString("\n") { "${it.key}: ${it.value}" }
-    if (copyToClipboard(text)) {
+    if (platform.copyToClipboard(text)) {
         onCopyNotice(s.commonCopied)
     }
 }

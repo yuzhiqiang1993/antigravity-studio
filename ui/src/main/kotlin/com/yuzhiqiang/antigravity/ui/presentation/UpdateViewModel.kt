@@ -23,11 +23,7 @@ class UpdateViewModel(
     fun cancelDownloadUpdate() = delegate.cancelDownloadUpdate()
     fun installUpdate(artifact: com.yuzhiqiang.antigravity.domain.model.update.DownloadedUpdateArtifact) =
         delegate.installUpdate(artifact)
-    fun quitAppForInstallation(
-        shutdown: () -> Unit = { com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle.shutdown() },
-        exitProcess: (Int) -> Unit = { kotlin.system.exitProcess(it) },
-        forceHalt: (Int) -> Unit = { Runtime.getRuntime().halt(it) }
-    ) = delegate.quitAppForInstallation(shutdown, exitProcess, forceHalt)
+    fun quitAppForInstallation() = delegate.quitAppForInstallation()
     fun showDownloadedFileInFolder(filePath: String) = delegate.showDownloadedFileInFolder(filePath)
     fun resetDownloadState() = delegate.resetDownloadState()
     fun ignoreUpdateVersion(version: String) = delegate.ignoreUpdateVersion(version)

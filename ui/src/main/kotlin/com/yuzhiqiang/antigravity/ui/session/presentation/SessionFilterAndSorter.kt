@@ -2,7 +2,6 @@ package com.yuzhiqiang.antigravity.ui.session.presentation
 
 import com.yuzhiqiang.antigravity.i18n.currentStrings
 import com.yuzhiqiang.antigravity.domain.model.session.*
-import java.io.File
 
 /**
  * 会话多维过滤、排序与工作区分组算法组件（纯函数式、零状态）。
@@ -147,7 +146,7 @@ object SessionFilterAndSorter {
             val label = if (key == WorkspacePathUtils.UNCATEGORIZED_WORKSPACE_KEY || key == "未归类工作区") {
                 s.sessionsUncategorizedWorkspace
             } else {
-                File(key).name.ifBlank { key }
+                WorkspacePathUtils.fileName(key).ifBlank { key }
             }
             val totalSize = items.sumOf { it.sizeBytes }
             val isExpanded = isSearching || (key !in collapsedKeys)

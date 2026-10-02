@@ -1,7 +1,9 @@
 package com.yuzhiqiang.antigravity.services.auth
 
+import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchLockException
 import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchCredentialOperations
 import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchHostOperations
+import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchLock
 import com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher
 import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
@@ -23,7 +25,8 @@ class HotSwitchCoordinator(
     private val customHostPathsProvider: () -> Map<String, String?> = { emptyMap() },
     private val proxyPortProvider: () -> Int? = { null },
     private val googleAuthService: AccountTokenRefresher,
-    private val hostOperations: AccountSwitchHostOperations
+    private val hostOperations: AccountSwitchHostOperations,
+    private val crossProcessLock: AccountSwitchLock
 ) : AccountSwitchService {
     private val switchMutex = Mutex()
 
@@ -36,8 +39,6 @@ class HotSwitchCoordinator(
     init {
         _ideActiveAccount.value = accountStore.currentActiveAccount()
     }
-
-    private val crossProcessLock: CrossProcessAccountSwitchLock = CrossProcessAccountSwitchLock()
 
     /**
      * 执行一次分目标账号切换；已有任务执行时立即拒绝新请求。
@@ -85,7 +86,7 @@ class HotSwitchCoordinator(
                 }
                 result
             }
-        } catch (e: CrossProcessAccountSwitchLock.LockAcquisitionException) {
+        } catch (e: AccountSwitchLockException) {
             Result.failure(e)
         } finally {
             _isSwitching.value = false

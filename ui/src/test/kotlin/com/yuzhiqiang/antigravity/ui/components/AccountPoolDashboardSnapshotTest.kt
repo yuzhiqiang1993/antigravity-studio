@@ -21,6 +21,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.yuzhiqiang.antigravity.contracts.testing.FakeDesktopPlatform
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
@@ -88,12 +91,13 @@ class AccountPoolDashboardSnapshotTest {
         ) {
             val isDarkTheme = themeMode == "dark"
             AntigravityTheme(themeMode = if (isDarkTheme) "dark" else "light") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(24.dp)
-                ) {
+                CompositionLocalProvider(LocalDesktopPlatform provides remember { FakeDesktopPlatform() }) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(24.dp)
+                    ) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -403,6 +407,7 @@ class AccountPoolDashboardSnapshotTest {
                 }
             }
         }
+    }
 
         try {
             val image = scene.render()
@@ -494,7 +499,7 @@ class AccountPoolDashboardSnapshotTest {
             density = Density(2f)
         ) {
             AntigravityTheme(themeMode = themeMode) {
-                CompositionLocalProvider(LocalStrings provides if (isEnglish) StringsEn else StringsZh) {
+                CompositionLocalProvider(LocalDesktopPlatform provides remember { FakeDesktopPlatform() }, LocalStrings provides if (isEnglish) StringsEn else StringsZh) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -665,12 +670,13 @@ class AccountPoolDashboardSnapshotTest {
         ) {
             val isDarkTheme = themeMode == "dark"
             AntigravityTheme(themeMode = if (isDarkTheme) "dark" else "light") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(24.dp)
-                ) {
+                CompositionLocalProvider(LocalDesktopPlatform provides remember { FakeDesktopPlatform() }) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(24.dp)
+                    ) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -777,6 +783,7 @@ class AccountPoolDashboardSnapshotTest {
                 }
             }
         }
+    }
 
         try {
             val image = scene.render()
@@ -822,7 +829,7 @@ class AccountPoolDashboardSnapshotTest {
         )
 
         scene.setContent {
-            CompositionLocalProvider(LocalStrings provides StringsZh) {
+            CompositionLocalProvider(LocalDesktopPlatform provides remember { FakeDesktopPlatform() }, LocalStrings provides StringsZh) {
                 AntigravityTheme(themeMode = if (isDarkTheme) "dark" else "light") {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         AccountPoolDashboard(

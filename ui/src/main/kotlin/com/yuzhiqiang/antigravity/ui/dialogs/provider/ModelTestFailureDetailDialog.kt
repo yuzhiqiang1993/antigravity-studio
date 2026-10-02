@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.dialogs.provider
 
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,7 +27,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.yuzhiqiang.antigravity.ui.i18n.strings
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -37,6 +37,7 @@ fun ModelTestFailureDetailDialog(
     onDismiss: () -> Unit,
     onRetryTest: () -> Unit
 ) {
+    val platform = LocalDesktopPlatform.current
     val s = strings()
     val statusColors = AppStatusColors
     val coroutineScope = rememberCoroutineScope()
@@ -241,7 +242,7 @@ fun ModelTestFailureDetailDialog(
                                 config.testStatusCode?.let { appendLine("Status Code: $it") }
                                 appendLine("Error: $rawError")
                             }
-                            if (copyToClipboard(copyPayload)) {
+                            if (platform.copyToClipboard(copyPayload)) {
                                 isCopied = true
                                 coroutineScope.launch {
                                     delay(2000)

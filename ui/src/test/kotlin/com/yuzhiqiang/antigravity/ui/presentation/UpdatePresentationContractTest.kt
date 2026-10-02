@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.contracts.fixtures.*
 
 import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import com.yuzhiqiang.antigravity.contracts.testing.FakeDesktopPlatform
 import com.yuzhiqiang.antigravity.domain.model.update.AppUpdateDownloadState
 import com.yuzhiqiang.antigravity.domain.model.update.DownloadProgress
 import com.yuzhiqiang.antigravity.domain.model.update.DownloadedUpdateArtifact
@@ -23,11 +24,14 @@ class UpdatePresentationContractTest {
     )
     private val artifact = DownloadedUpdateArtifact("/tmp/update-test.dmg", "test-digest")
 
-    private suspend fun withPage(action: suspend (FakeUpdateService, UpdateViewModel) -> Unit) {
+    private suspend fun withPage(
+        platform: FakeDesktopPlatform = FakeDesktopPlatform(),
+        action: suspend (FakeUpdateService, UpdateViewModel) -> Unit
+    ) {
         UiEventBus.dismissNotice()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val service = FakeUpdateService()
-        val delegate = UpdateDelegate(scope, service, Dispatchers.Unconfined)
+        val delegate = UpdateDelegate(scope, service, platform, Dispatchers.Unconfined)
         try {
             action(service, UpdateViewModel(delegate))
         } finally {
@@ -64,6 +68,30 @@ class UpdatePresentationContractTest {
             assertFalse(page.showUpdateDialog.value)
             assertFalse(page.hasNewVersionBadge.value)
             assertNull(UiEventBus.notice.value)
+        }
+    }
+
+    @Test
+    fun preloadAndDownloadUseInjectedEnvironment() = runBlocking {
+        val baseEnvironment = FakeDesktopPlatform().environment
+        listOf(
+            Triple("Mac OS X", "aarch64", "macos-arm64.dmg"),
+            Triple("Windows 11", "amd64", "windows-x64.exe"),
+            Triple("Linux", "x86_64", "linux-x64.deb")
+        ).forEach { (osName, osArch, assetSuffix) ->
+            val platform = FakeDesktopPlatform(baseEnvironment.copy(osName = osName, osArch = osArch))
+            withPage(platform) { service, page ->
+                val platformRelease = release.copy(assets = release.assets.filter { it.name.endsWith(assetSuffix) })
+                service.check = { Result.success(platformRelease) }
+                service.cached = { artifact }
+                page.checkForUpdates()
+                assertEquals(artifact, assertIs<AppUpdateDownloadState.Completed>(page.downloadState.value).artifact)
+
+                page.resetDownloadState()
+                service.transfer = { flowOf(DownloadProgress.Completed(artifact)) }
+                page.startDownloadUpdate(platformRelease)
+                assertEquals(artifact, assertIs<AppUpdateDownloadState.Completed>(page.downloadState.value).artifact)
+            }
         }
     }
 
@@ -176,31 +204,24 @@ class UpdatePresentationContractTest {
     }
 
     @Test
-    fun quitAppForInstallationHidesDialogAndTriggersExit() = runBlocking {
-        withPage { service, page ->
-            var shutdownCalled = false
-            var exitCode: Int? = null
-            var haltCalled = false
-
+    fun quitAppForInstallationHidesDialogBeforeDelegatingExit() = runBlocking {
+        lateinit var pageUnderTest: UpdateViewModel
+        val platform = object : FakeDesktopPlatform() {
+            override fun quitAfterUpdate() {
+                assertFalse(pageUnderTest.showUpdateDialog.value)
+                super.quitAfterUpdate()
+            }
+        }
+        withPage(platform) { service, page ->
+            pageUnderTest = page
             service.check = { Result.success(release) }
             page.checkForUpdates()
             assertTrue(page.showUpdateDialog.value)
 
-            page.quitAppForInstallation(
-                shutdown = { shutdownCalled = true },
-                exitProcess = { exitCode = it },
-                forceHalt = { haltCalled = true }
-            )
+            page.quitAppForInstallation()
 
             assertFalse(page.showUpdateDialog.value)
-            withTimeout(2000L) {
-                while (!shutdownCalled || exitCode == null) {
-                    delay(20)
-                }
-            }
-            assertTrue(shutdownCalled)
-            assertEquals(0, exitCode)
-            assertFalse(haltCalled)
+            assertEquals(1, platform.quitRequests)
         }
     }
 }

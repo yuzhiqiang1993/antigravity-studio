@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.dialogs
 
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -39,7 +40,6 @@ import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
 import com.yuzhiqiang.antigravity.ui.components.StudioMarkdownViewer
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
-import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import org.jetbrains.compose.resources.painterResource
 
 @Composable
@@ -55,6 +55,7 @@ fun UpdateDialog(
     onIgnoreVersion: (String) -> Unit,
     onQuitApp: () -> Unit = {}
 ) {
+    val platform = LocalDesktopPlatform.current
     val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     val statusColors = AppStatusColors
 
@@ -447,7 +448,7 @@ fun UpdateDialog(
                                             tint = statusColors.success,
                                             modifier = Modifier.size(16.dp)
                                         )
-                                        val completedMessage = if (hasLaunchedInstaller && DesktopPlatformService.isMac) {
+                                        val completedMessage = if (hasLaunchedInstaller && platform.environment.isMac) {
                                             s.updateMacDmgGuide
                                         } else {
                                             s.updatePackageReady
@@ -516,7 +517,7 @@ fun UpdateDialog(
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
                                     .clickable {
-                                        release.currentPlatformAsset()?.downloadUrl?.let(::openBrowserUrl)
+                                        release.currentPlatformAsset(platform.environment)?.downloadUrl?.let(platform::openBrowser)
                                     }
                                     .padding(vertical = 4.dp)
                             )
@@ -596,7 +597,7 @@ fun UpdateDialog(
                                     Text(text = s.commonCancel, fontSize = 12.5.sp)
                                 }
 
-                                if (hasLaunchedInstaller && DesktopPlatformService.isMac) {
+                                if (hasLaunchedInstaller && platform.environment.isMac) {
                                     Button(
                                         onClick = onQuitApp,
                                         shape = RoundedCornerShape(8.dp),
@@ -653,7 +654,7 @@ fun UpdateDialog(
                             isFailed -> {
                                 OutlinedButton(
                                     onClick = {
-                                        release.currentPlatformAsset()?.downloadUrl?.let(::openBrowserUrl)
+                                        release.currentPlatformAsset(platform.environment)?.downloadUrl?.let(platform::openBrowser)
                                         onDismiss()
                                     },
                                     shape = RoundedCornerShape(8.dp),
@@ -751,8 +752,4 @@ private fun formatSpeed(bytesPerSec: Long): String {
         mb >= 1.0 -> "${(mb * 10).toInt() / 10.0} MB/s"
         else -> "${kb.toInt()} KB/s"
     }
-}
-
-private fun openBrowserUrl(url: String) {
-    DesktopPlatformService.openBrowser(url)
 }

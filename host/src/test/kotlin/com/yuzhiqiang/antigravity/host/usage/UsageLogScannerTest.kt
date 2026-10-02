@@ -200,6 +200,7 @@ class UsageLogScannerTest {
 
     @Test
     fun testDiscoverRealIdeDirectory() {
+        org.junit.Assume.assumeTrue("真实宿主目录扫描需手动启用", System.getProperty("studio.test.hostIntegration") == "true")
         val userHome = System.getProperty("user.home") ?: return
         val ideDir = File(userHome, ".gemini/antigravity-ide/conversations")
         if (!ideDir.exists()) return

@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.session.presentation
 
 import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
+import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 import com.yuzhiqiang.antigravity.domain.model.session.*
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
 import kotlinx.coroutines.*
@@ -14,7 +15,8 @@ import java.util.concurrent.atomic.AtomicInteger
 class SessionDelegate(
     private val scope: CoroutineScope,
     private val sessionService: SessionService,
-    private val dispatchers: AppDispatchers
+    private val dispatchers: AppDispatchers,
+    platform: DesktopPlatform
 ) {
     private val _uiState = MutableStateFlow(SessionUiState())
     val uiState: StateFlow<SessionUiState> = _uiState.asStateFlow()
@@ -27,7 +29,7 @@ class SessionDelegate(
     private val searchQueryFlow = MutableStateFlow("")
 
     private val batchCoordinator = SessionBatchActionCoordinator(
-        scope, sessionService, dispatchers, _uiState,
+        scope, sessionService, dispatchers, platform, _uiState,
         onClearSelection = { clearSelection() },
         onSelectSession = { selectSession(it) }
     )

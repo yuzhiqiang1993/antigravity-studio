@@ -11,6 +11,30 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 class ArchitectureRulesTest(unittest.TestCase):
+    def test_ui_and_application_reject_platform_implementations(self):
+        references = {
+            "java.io.File": "java.io", "java.nio.file.Files": "java.nio",
+            "java.awt.Window": "java.awt", "javax.swing.JFileChooser": "javax.swing",
+            "java.lang.Runtime": "java.lang.Runtime",
+            "com.yuzhiqiang.antigravity.core.file.AtomicFileWriter": "com.yuzhiqiang.antigravity.core.file",
+            "com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService": "com.yuzhiqiang.antigravity.core.platform",
+        }
+        calls = ("Runtime.getRuntime()", 'System.getProperty("os.name")', 'System.getenv("HOME")')
+        for module, package in ((":ui", "ui"), (":application", "services")):
+            for qualified in (False, True):
+                with self.subTest(module=module, qualified=qualified):
+                    source = f"package com.yuzhiqiang.antigravity.{package}\n"
+                    source += "\n".join(
+                        f"val ref{index} = {reference}::class" if qualified else f"import {reference}"
+                        for index, reference in enumerate(references)
+                    )
+                    source += "\n" + "\n".join(f"val call{index} = {call}" for index, call in enumerate(calls))
+                    result = self.run_gate("", source, package=package, module=module)
+                    for diagnostic in references.values():
+                        self.assert_rejected(result, diagnostic)
+                    for call in calls:
+                        self.assert_rejected(result, call.split("(")[0] + "(")
+
     def test_application_cannot_reintroduce_composition_or_concrete_stores(self):
         for imported in ("org.koin.dsl.module", "io.ktor.server.engine.embeddedServer",
                          "io.ktor.client.HttpClient",

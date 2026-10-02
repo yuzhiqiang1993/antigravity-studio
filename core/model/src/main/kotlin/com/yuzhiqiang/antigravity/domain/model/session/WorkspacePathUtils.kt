@@ -64,6 +64,13 @@ object WorkspacePathUtils {
         return if (sanitized.startsWith("/")) "file://$sanitized" else "file:///$sanitized"
     }
 
+    /** 仅按路径字符提取末段，同时支持正反斜杠；根目录没有文件名。 */
+    fun fileName(path: String): String {
+        val normalized = path.replace('\\', '/').trimEnd('/')
+        if (normalized.length == 2 && normalized[0].isLetter() && normalized[1] == ':') return ""
+        return normalized.substringAfterLast('/')
+    }
+
     const val UNCATEGORIZED_WORKSPACE_KEY = "未归类工作区"
 
     /**

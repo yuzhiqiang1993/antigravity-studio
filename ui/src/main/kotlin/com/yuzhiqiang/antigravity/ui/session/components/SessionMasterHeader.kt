@@ -30,7 +30,6 @@ import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
 
-import java.io.File
 import com.yuzhiqiang.antigravity.domain.model.session.WorkspacePathUtils
 
 @Composable
@@ -78,7 +77,7 @@ internal fun SessionMasterHeader(
 
                     // 1. 规范工程工作区下拉选择器 (解决 30+ 工程挤压横条的痛点，支持秒搜与一键重置)
                     val currentCleanWs = state.currentFilter.selectedWorkspace?.let { WorkspacePathUtils.sanitizeWorkspacePath(it) }
-                    val selectedWsName = currentCleanWs?.let { File(it).name.ifBlank { it } }
+                    val selectedWsName = currentCleanWs?.let { WorkspacePathUtils.fileName(it).ifBlank { it } }
                     val selectedWsCount = currentCleanWs?.let { workspaceSessionCounts[it] } ?: 0
 
                     Box {

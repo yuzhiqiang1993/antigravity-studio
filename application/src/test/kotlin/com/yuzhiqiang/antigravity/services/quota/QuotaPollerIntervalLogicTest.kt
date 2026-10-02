@@ -6,8 +6,8 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import com.yuzhiqiang.antigravity.contracts.port.InMemoryQuotaSnapshotStore
 import kotlinx.coroutines.*
-import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -39,10 +39,9 @@ class QuotaPollerIntervalLogicTest {
 
     @Test
     fun testWhenAutoRefreshDisabledNothingIsPolled() = runBlocking {
-        val root = Files.createTempDirectory("quota-test-disabled-").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val quotaSource = CountingQuotaSource()
-        val poller = QuotaPoller(quotaSource, scope, root)
+        val poller = QuotaPoller(quotaSource, scope, InMemoryQuotaSnapshotStore())
 
         val activeAccount = createAccount("active_1", isActive = true)
         val bgAccount = createAccount("bg_1", isActive = false)
@@ -65,16 +64,14 @@ class QuotaPollerIntervalLogicTest {
         } finally {
             poller.stop()
             scope.cancel()
-            root.deleteRecursively()
         }
     }
 
     @Test
     fun testWhenActiveIsNeverRefreshOnlyBackgroundIsPolled() = runBlocking {
-        val root = Files.createTempDirectory("quota-test-active-never-").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val quotaSource = CountingQuotaSource()
-        val poller = QuotaPoller(quotaSource, scope, root)
+        val poller = QuotaPoller(quotaSource, scope, InMemoryQuotaSnapshotStore())
 
         val activeAccount = createAccount("active_1", isActive = true)
         val bgAccount = createAccount("bg_1", isActive = false)
@@ -97,16 +94,14 @@ class QuotaPollerIntervalLogicTest {
         } finally {
             poller.stop()
             scope.cancel()
-            root.deleteRecursively()
         }
     }
 
     @Test
     fun testWhenBackgroundIsNeverRefreshOnlyActiveIsPolled() = runBlocking {
-        val root = Files.createTempDirectory("quota-test-bg-never-").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val quotaSource = CountingQuotaSource()
-        val poller = QuotaPoller(quotaSource, scope, root)
+        val poller = QuotaPoller(quotaSource, scope, InMemoryQuotaSnapshotStore())
 
         val activeAccount = createAccount("active_1", isActive = true)
         val bgAccount = createAccount("bg_1", isActive = false)
@@ -129,7 +124,6 @@ class QuotaPollerIntervalLogicTest {
         } finally {
             poller.stop()
             scope.cancel()
-            root.deleteRecursively()
         }
     }
 }

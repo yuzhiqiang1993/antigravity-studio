@@ -205,6 +205,7 @@ class HostVersionCheckerTest {
 
     @Test
     fun testLiveNetworkCheckDirectFromOfficial() = runBlocking {
+        org.junit.Assume.assumeTrue("真实网络联调需手动启用", System.getProperty("studio.test.liveNetwork") == "true")
         HostVersionChecker.httpFetcher = null // 真实网络请求
         val versions = mapOf(
             "ide" to "2.5.5",

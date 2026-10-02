@@ -14,7 +14,7 @@ import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
 import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
 import com.yuzhiqiang.antigravity.contracts.app.account.QuotaService
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
+import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
  */
 class AccountDelegate(
     private val scope: CoroutineScope,
+    private val platform: DesktopPlatform,
     private val configStore: ConfigRepository,
     private val accountStore: AccountRepository,
     private val authenticationService: AccountAuthenticationService,
@@ -74,8 +75,8 @@ class AccountDelegate(
             val url = oauthAuthUrlFlow.value
             if (!url.isNullOrBlank()) {
                 if (openBrowserDirectly) {
-                    com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService.openBrowser(url)
-                } else if (copyToClipboard(url)) {
+                    platform.openBrowser(url)
+                } else if (platform.copyToClipboard(url)) {
                     showNotice(s.noticeAuthLinkCopied, NoticeKind.SUCCESS)
                 }
             }
@@ -84,7 +85,7 @@ class AccountDelegate(
 
         scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             val saved = authenticationService.authorize(openBrowserDirectly = openBrowserDirectly) { authUrl ->
-                if (!openBrowserDirectly && copyToClipboard(authUrl)) {
+                if (!openBrowserDirectly && platform.copyToClipboard(authUrl)) {
                     showNotice(s.noticeAuthLinkCopiedBrowser, NoticeKind.SUCCESS)
                 }
             }
@@ -158,7 +159,7 @@ class AccountDelegate(
                         }
                         showNotice(s.noticeSwitchResult(summary), noticeKind)
                         if (configStore.currentConfig.desktopNotificationsEnabled) {
-                            com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService.showDesktopNotification(
+                            platform.showDesktopNotification(
                                 title = "Antigravity Studio",
                                 message = s.noticeSwitchResult(summary)
                             )
@@ -176,7 +177,7 @@ class AccountDelegate(
                         val failMsg = s.noticeSwitchFailed(error.message ?: s.commonUnknown)
                         showNotice(failMsg, NoticeKind.ERROR)
                         if (configStore.currentConfig.desktopNotificationsEnabled) {
-                            com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService.showDesktopNotification(
+                            platform.showDesktopNotification(
                                 title = "Antigravity Studio",
                                 message = failMsg
                             )

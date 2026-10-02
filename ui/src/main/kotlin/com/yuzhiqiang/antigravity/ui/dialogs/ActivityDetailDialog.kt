@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.dialogs
 
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import com.yuzhiqiang.antigravity.domain.model.HostToolExecution
 import com.yuzhiqiang.antigravity.domain.model.AgentActionClassifier
 import com.yuzhiqiang.antigravity.domain.model.AgentActionType
@@ -42,7 +43,6 @@ import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.utils.CurlCommandGenerator
 
 import com.yuzhiqiang.antigravity.ui.utils.calculateCacheHitRate
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 import com.yuzhiqiang.antigravity.ui.utils.formatDuration
 import com.yuzhiqiang.antigravity.ui.utils.formatHitRate
 import com.yuzhiqiang.antigravity.ui.utils.formatTokens
@@ -63,6 +63,7 @@ fun ActivityDetailDialog(
     embedded: Boolean = false,
     readToolExecutions: (suspend (ActivityLog) -> List<HostToolExecution>?)? = null
 ) {
+    val platform = LocalDesktopPlatform.current
     val s = strings()
     val scope = rememberCoroutineScope()
     val statusTone = when {
@@ -447,7 +448,7 @@ fun ActivityDetailDialog(
                                     title = s.activityDetailRequestHeaders,
                                     headers = reqHeaders,
                                     onCopy = {
-                                        copyHeadersToClipboard(reqHeaders, onCopyNotice, s)
+                                        copyHeadersToClipboard(platform, reqHeaders, onCopyNotice, s)
                                     },
                                     s = s
                                 )
@@ -460,7 +461,7 @@ fun ActivityDetailDialog(
                                     title = s.activityDetailRequestBody,
                                     payload = reqBody,
                                     onCopy = {
-                                        if (copyToClipboard(reqBody)) {
+                                        if (platform.copyToClipboard(reqBody)) {
                                             onCopyNotice(s.commonCopied)
                                         }
                                     },
@@ -475,7 +476,7 @@ fun ActivityDetailDialog(
                                     title = s.activityDetailResponseHeaders,
                                     headers = respHeaders,
                                     onCopy = {
-                                        copyHeadersToClipboard(respHeaders, onCopyNotice, s)
+                                        copyHeadersToClipboard(platform, respHeaders, onCopyNotice, s)
                                     },
                                     s = s
                                 )
@@ -488,7 +489,7 @@ fun ActivityDetailDialog(
                                     title = s.activityDetailResponseBody,
                                     payload = respBody,
                                     onCopy = {
-                                        if (copyToClipboard(respBody)) {
+                                        if (platform.copyToClipboard(respBody)) {
                                             onCopyNotice(s.commonCopied)
                                         }
                                     },
@@ -527,7 +528,7 @@ fun ActivityDetailDialog(
                                     val jsonString = withContext(Dispatchers.Default) {
                                         log.toJsonString()
                                     }
-                                    if (copyToClipboard(jsonString)) {
+                                    if (platform.copyToClipboard(jsonString)) {
                                         onCopyNotice(s.commonCopied)
                                     }
                                 }
@@ -551,7 +552,7 @@ fun ActivityDetailDialog(
                         OutlinedButton(
                             onClick = {
                                 val curlCmd = CurlCommandGenerator.generate(log)
-                                if (copyToClipboard(curlCmd)) {
+                                if (platform.copyToClipboard(curlCmd)) {
                                     onCopyNotice(s.activityDetailCurlCopied)
                                 }
                             },
@@ -576,7 +577,7 @@ fun ActivityDetailDialog(
                         if (!copyErrorMsg.isNullOrBlank()) {
                             OutlinedButton(
                                 onClick = {
-                                    if (copyToClipboard(copyErrorMsg)) {
+                                    if (platform.copyToClipboard(copyErrorMsg)) {
                                         onCopyNotice(s.commonCopied)
                                     }
                                 },

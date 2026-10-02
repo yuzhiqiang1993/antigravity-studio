@@ -87,7 +87,7 @@ fun cleanDisplayTitle(
 /**
  * 路径紧凑格式化（将长用户根目录替换为 ~，便于在桌面紧凑空间中展示）
  */
-fun formatDisplayPath(rawPath: String): String = WorkspacePathUtils.formatDisplayPath(rawPath, System.getProperty("user.home").orEmpty())
+fun formatDisplayPath(rawPath: String, userHome: String): String = WorkspacePathUtils.formatDisplayPath(rawPath, userHome)
 
 /**
  * 格式化会话活跃耗时（毫秒跨度 -> 紧凑文字，如 "12m", "1h 24m", "45s"）

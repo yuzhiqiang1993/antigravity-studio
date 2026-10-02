@@ -26,8 +26,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import com.yuzhiqiang.antigravity.ui.i18n.strings
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import com.yuzhiqiang.antigravity.domain.model.session.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSummary
 import com.yuzhiqiang.antigravity.ui.components.StudioButton
@@ -37,7 +40,6 @@ import com.yuzhiqiang.antigravity.ui.components.StudioTextField
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
-import java.io.File
 
 
 /**
@@ -52,13 +54,15 @@ fun SessionMoveWorkspaceDialog(
     onConfirmMove: (String) -> Unit
 ) {
     val s = strings()
+    val platform = LocalDesktopPlatform.current
+    val scope = rememberCoroutineScope()
     val isMultiple = targetSessions.size > 1
     val singleSession = targetSessions.firstOrNull()
     val originalClean = remember(singleSession) {
         singleSession?.workspacePath?.let { WorkspacePathUtils.sanitizeWorkspacePath(it) }.orEmpty()
     }
     val currentProjectName = remember(singleSession, originalClean) {
-        singleSession?.workspaceName?.ifBlank { File(originalClean).name.ifBlank { originalClean } } ?: originalClean
+        singleSession?.workspaceName?.ifBlank { WorkspacePathUtils.fileName(originalClean).ifBlank { originalClean } } ?: originalClean
     }
 
     // 用户已选中的目标工程绝对路径
@@ -67,15 +71,7 @@ fun SessionMoveWorkspaceDialog(
     var searchQuery by remember { mutableStateOf("") }
 
     // 格式化展示路径（将系统用户目录 /Users/xxx 智能简化为 ~）
-    val userHome = remember { System.getProperty("user.home").orEmpty() }
-    fun formatDisplayPath(path: String): String {
-        if (path.isBlank()) return ""
-        return if (userHome.isNotBlank() && path.startsWith(userHome)) {
-            "~" + path.removePrefix(userHome)
-        } else {
-            path
-        }
-    }
+    val userHome = platform.environment.userHome
 
     // 候选工程去重归一化与排序：当前工程排在首位以供对照，其余按会话数倒序
     val processedWorkspaces = remember(availableWorkspaces, workspaceSessionCounts, originalClean, isMultiple) {
@@ -89,7 +85,7 @@ fun SessionMoveWorkspaceDialog(
                 }.thenByDescending { ws ->
                     workspaceSessionCounts[ws] ?: 0
                 }.thenBy { ws ->
-                    File(ws).name.lowercase()
+                    WorkspacePathUtils.fileName(ws).lowercase()
                 }
             )
     }
@@ -101,7 +97,7 @@ fun SessionMoveWorkspaceDialog(
         else {
             val q = queryTrimmed.lowercase()
             processedWorkspaces.filter { ws ->
-                File(ws).name.lowercase().contains(q) || ws.lowercase().contains(q)
+                WorkspacePathUtils.fileName(ws).lowercase().contains(q) || ws.lowercase().contains(q)
             }
         }
     }
@@ -109,6 +105,18 @@ fun SessionMoveWorkspaceDialog(
     // 判断用户当前输入的文本是否是一个不在列表中的自定义绝对路径
     val sanitizedCustomInput = remember(queryTrimmed) {
         WorkspacePathUtils.sanitizeWorkspacePath(queryTrimmed)
+    }
+    LaunchedEffect(searchQuery, platform) {
+        val requestedInput = searchQuery
+        val requestedPath = sanitizedCustomInput
+        if (requestedPath.startsWith("/")) {
+            val isDirectory = platform.isDirectory(requestedPath)
+            currentCoroutineContext().ensureActive()
+            // 输入或手动选择已变化时，旧目录探测不能覆盖当前目标。
+            if (isDirectory && searchQuery == requestedInput && selectedTargetWorkspace == null) {
+                selectedTargetWorkspace = requestedPath
+            }
+        }
     }
     val isCustomPathInput = remember(sanitizedCustomInput, processedWorkspaces) {
         sanitizedCustomInput.isNotBlank() &&
@@ -151,10 +159,7 @@ fun SessionMoveWorkspaceDialog(
                 value = searchQuery,
                 onValueChange = { input ->
                     searchQuery = input
-                    val sanitized = WorkspacePathUtils.sanitizeWorkspacePath(input)
-                    if (sanitized.startsWith("/") && File(sanitized).isDirectory) {
-                        selectedTargetWorkspace = sanitized
-                    }
+                    selectedTargetWorkspace = null
                 },
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = s.sessionsMoveWorkspaceSearchPlaceholder,
@@ -174,7 +179,10 @@ fun SessionMoveWorkspaceDialog(
                     ) {
                         if (searchQuery.isNotBlank()) {
                             IconButton(
-                                onClick = { searchQuery = "" },
+                                onClick = {
+                                    searchQuery = ""
+                                    selectedTargetWorkspace = null
+                                },
                                 modifier = Modifier.size(24.dp)
                             ) {
                                 Icon(
@@ -188,14 +196,17 @@ fun SessionMoveWorkspaceDialog(
                         StudioTooltip(text = s.sessionsMoveWorkspaceBrowseTooltip) {
                             IconButton(
                                 onClick = {
-                                    val picked = DesktopPlatformService.pickPath(
-                                        title = s.sessionsMoveWorkspacePickerTitle,
-                                        forDirectory = true
-                                    )
-                                    if (picked != null) {
-                                        val path = WorkspacePathUtils.sanitizeWorkspacePath(picked.absolutePath)
-                                        selectedTargetWorkspace = path
-                                        searchQuery = path
+                                    scope.launch {
+                                        val picked = platform.pickPath(
+                                            title = s.sessionsMoveWorkspacePickerTitle,
+                                            forDirectory = true
+                                        )
+                                        currentCoroutineContext().ensureActive()
+                                        if (picked != null) {
+                                            val path = WorkspacePathUtils.sanitizeWorkspacePath(picked)
+                                            selectedTargetWorkspace = path
+                                            searchQuery = path
+                                        }
                                     }
                                 },
                                 modifier = Modifier.size(24.dp)
@@ -232,7 +243,7 @@ fun SessionMoveWorkspaceDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = File(targetWs).name.ifBlank { targetWs },
+                            text = WorkspacePathUtils.fileName(targetWs).ifBlank { targetWs },
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -296,7 +307,7 @@ fun SessionMoveWorkspaceDialog(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = File(sanitizedCustomInput).name.ifBlank { sanitizedCustomInput },
+                                        text = WorkspacePathUtils.fileName(sanitizedCustomInput).ifBlank { sanitizedCustomInput },
                                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -313,7 +324,7 @@ fun SessionMoveWorkspaceDialog(
                                     }
                                 }
                                 Text(
-                                    text = formatDisplayPath(sanitizedCustomInput),
+                                    text = formatDisplayPath(sanitizedCustomInput, userHome),
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                                     maxLines = 1,
@@ -349,8 +360,8 @@ fun SessionMoveWorkspaceDialog(
                     filteredCandidates.forEach { ws ->
                         val isCurrent = !isMultiple && ws.equals(originalClean, ignoreCase = true)
                         val isSelected = selectedTargetWorkspace?.equals(ws, ignoreCase = true) == true
-                        val folderName = File(ws).name.ifBlank { ws }
-                        val displayPath = formatDisplayPath(ws)
+                        val folderName = WorkspacePathUtils.fileName(ws).ifBlank { ws }
+                        val displayPath = formatDisplayPath(ws, userHome)
                         val count = workspaceSessionCounts[ws]
 
                         Surface(

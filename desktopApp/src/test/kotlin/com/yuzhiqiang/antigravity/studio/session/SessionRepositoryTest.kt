@@ -413,10 +413,10 @@ class SessionRepositoryTest {
         val refinedError = aiService.localSemanticRefine(errorContext, "分析代码报错原因", "session-err-1")
         assertTrue(refinedError.contains("QuotaFetchService"), "必须智能提取核心类名 QuotaFetchService: $refinedError")
 
-        // 2. 验证提炼结果与当前标题一模一样时的重组差异化
+        // 2. 原标题已准确表达诉求时应保留，避免为制造差异而丢失原意。
         val sameTitleContext = "重构会话管理模块设计与实现"
         val refinedDiff = aiService.localSemanticRefine(sameTitleContext, "重构会话管理模块设计与实现", "session-diff-1")
-        assertNotEquals("重构会话管理模块设计与实现", refinedDiff, "AI 提炼结果必须与原标题产生实质区分")
+        assertEquals(sameTitleContext, refinedDiff, "准确的原标题应保留真实诉求")
 
         // 3. 验证 UI 文案调整类需求提炼
         val uiContext = "这里的 UI 文案调整一下，改成：输入，输出，缓存"

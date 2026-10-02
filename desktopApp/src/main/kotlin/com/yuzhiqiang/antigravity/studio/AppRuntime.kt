@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.studio
 
+import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 import com.yuzhiqiang.antigravity.contracts.app.account.AccountAuthenticationService
 import com.yuzhiqiang.antigravity.contracts.app.account.AccountRepository
 import com.yuzhiqiang.antigravity.contracts.app.account.AccountSwitchService
@@ -52,6 +53,7 @@ import kotlinx.coroutines.withContext
 
 /** 应用运行期间唯一的领域状态与后台任务持有者，页面只借用，不负责关闭。 */
 class AppRuntime(
+    val platform: DesktopPlatform,
     val configStore: ConfigRepository,
     val accountStore: AccountRepository,
     val authenticationService: AccountAuthenticationService,
@@ -85,7 +87,7 @@ class AppRuntime(
     val actualProxyPort = proxyServer.actualPort
 
     val activityDelegate = ActivityDelegate(scope, activityService)
-    val updateDelegate = UpdateDelegate(scope, updateService)
+    val updateDelegate = UpdateDelegate(scope, updateService, platform)
 
     val appCliActiveEmail: StateFlow<String?> get() = hostAccountService.appCliActiveEmail
 
@@ -108,7 +110,8 @@ class AppRuntime(
 
     val hostDelegate = HostLifecycleDelegate(
         scope = scope,
-        service = hostService
+        service = hostService,
+        platform = platform
     )
 
     val isIdeHostActive: StateFlow<Boolean> = hostDelegate.isIdeHostActive
@@ -131,6 +134,7 @@ class AppRuntime(
     }
 
     val accountDelegate = AccountDelegate(
+        platform = platform,
         scope = scope,
         configStore = configStore,
         accountStore = accountStore,
@@ -147,12 +151,14 @@ class AppRuntime(
     )
 
     val sessionDelegate = SessionDelegate(
+        platform = platform,
         scope = scope,
         sessionService = sessionService,
         dispatchers = DefaultAppDispatchers()
     )
 
     fun createAppShellViewModel(doctorService: DoctorService): AppShellViewModel = AppShellViewModel(
+        platform = platform,
         configStore = configStore,
         doctorService = doctorService,
         hostService = hostService,

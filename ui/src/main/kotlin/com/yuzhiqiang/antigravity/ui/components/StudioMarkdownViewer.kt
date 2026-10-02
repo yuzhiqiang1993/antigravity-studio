@@ -26,7 +26,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
-import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 
 /**
  * 结构化的 Markdown 块级元素
@@ -49,6 +49,7 @@ fun StudioMarkdownViewer(
     markdown: String,
     modifier: Modifier = Modifier
 ) {
+    val platform = LocalDesktopPlatform.current
     val blocks = remember(markdown) { parseMarkdownBlocks(markdown) }
 
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -68,8 +69,8 @@ fun StudioMarkdownViewer(
                         2 -> 14.sp to 8.dp
                         else -> 13.5.sp to 6.dp
                     }
-                    val annotated = remember(block.text, onSurface, primary, codeBg) {
-                        renderInlineMarkdown(block.text, onSurface, primary, codeBg)
+                    val annotated = remember(block.text, onSurface, primary, codeBg, platform) {
+                        renderInlineMarkdown(block.text, onSurface, primary, codeBg) { platform.openBrowser(it) }
                     }
                     Box(modifier = Modifier.padding(top = topPadding, bottom = 2.dp)) {
                         RenderInlineText(
@@ -111,8 +112,8 @@ fun StudioMarkdownViewer(
                             )
                         }
 
-                        val annotated = remember(block.text, onSurfaceVariant, primary, codeBg) {
-                            renderInlineMarkdown(block.text, onSurfaceVariant, primary, codeBg)
+                        val annotated = remember(block.text, onSurfaceVariant, primary, codeBg, platform) {
+                            renderInlineMarkdown(block.text, onSurfaceVariant, primary, codeBg) { platform.openBrowser(it) }
                         }
                         RenderInlineText(
                             annotatedText = annotated,
@@ -127,8 +128,8 @@ fun StudioMarkdownViewer(
 
                 is MarkdownBlock.Quote -> {
                     val quoteText = block.lines.joinToString("\n")
-                    val annotated = remember(quoteText, onSurfaceVariant, primary, codeBg) {
-                        renderInlineMarkdown(quoteText, onSurfaceVariant, primary, codeBg)
+                    val annotated = remember(quoteText, onSurfaceVariant, primary, codeBg, platform) {
+                        renderInlineMarkdown(quoteText, onSurfaceVariant, primary, codeBg) { platform.openBrowser(it) }
                     }
                     Row(
                         modifier = Modifier
@@ -196,8 +197,8 @@ fun StudioMarkdownViewer(
                 }
 
                 is MarkdownBlock.Paragraph -> {
-                    val annotated = remember(block.text, onSurfaceVariant, primary, codeBg) {
-                        renderInlineMarkdown(block.text, onSurfaceVariant, primary, codeBg)
+                    val annotated = remember(block.text, onSurfaceVariant, primary, codeBg, platform) {
+                        renderInlineMarkdown(block.text, onSurfaceVariant, primary, codeBg) { platform.openBrowser(it) }
                     }
                     RenderInlineText(
                         annotatedText = annotated,
@@ -338,7 +339,8 @@ private fun renderInlineMarkdown(
     text: String,
     defaultColor: Color,
     primaryColor: Color,
-    codeBackground: Color
+    codeBackground: Color,
+    openBrowser: (String) -> Unit
 ): AnnotatedString {
     return buildAnnotatedString {
         var cursor = 0
@@ -390,7 +392,7 @@ private fun renderInlineMarkdown(
                                 )
                             ),
                             linkInteractionListener = {
-                                DesktopPlatformService.openBrowser(url)
+                                openBrowser(url)
                             }
                         )
                     )

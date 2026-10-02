@@ -21,6 +21,8 @@ import com.yuzhiqiang.antigravity.data.storage.WindowStateStore
 import com.yuzhiqiang.antigravity.studio.di.applicationModule
 import com.yuzhiqiang.antigravity.ui.di.uiModule
 import com.yuzhiqiang.antigravity.ui.app.App
+import com.yuzhiqiang.antigravity.ui.presentation.AppShellViewModel
+import org.koin.compose.viewmodel.koinViewModel
 import com.yuzhiqiang.antigravity.data.activity.db.coreDatabaseModule
 import com.yuzhiqiang.antigravity.studio.tray.AppTray
 import org.koin.core.component.KoinComponent
@@ -467,7 +469,22 @@ fun main() {
                 }
             }
 
-            App(window = window)
+            val shellViewModel: AppShellViewModel = koinViewModel()
+            DisposableEffect(window, shellViewModel) {
+                val focusListener = object : java.awt.event.WindowFocusListener {
+                    override fun windowGainedFocus(e: java.awt.event.WindowEvent?) = shellViewModel.onWindowFocusGained()
+                    override fun windowLostFocus(e: java.awt.event.WindowEvent?) = Unit
+                }
+                window.addWindowFocusListener(focusListener)
+                onDispose { window.removeWindowFocusListener(focusListener) }
+            }
+            App(
+                viewModel = shellViewModel,
+                onBackgroundColorChanged = { argb ->
+                    val color = java.awt.Color(argb)
+                    if (window.background != color) window.background = color
+                },
+            )
         }
     }
 }

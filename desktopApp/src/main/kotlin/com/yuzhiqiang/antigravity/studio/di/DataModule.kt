@@ -69,7 +69,9 @@ val dataModule = module {
     }
 
     single {
-        GoogleAuthService().also { service ->
+        GoogleAuthService(openBrowser = { url ->
+            com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService.openBrowser(url)
+        }).also { service ->
             AppLifecycle.register(
                 AppCloseable.of("GoogleAuthService", priority = 50) {
                     service.close()

@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.dialogs
 
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,8 +24,9 @@ import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.statusColors
-import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.contracts.app.host.HostService
+import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
+import kotlinx.coroutines.launch
 import com.yuzhiqiang.antigravity.domain.model.host.HostPathCandidate
 
 /**
@@ -43,6 +45,8 @@ fun CustomHostPathDialog(
     onSave: (String?) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val platform = LocalDesktopPlatform.current
+    val scope = rememberCoroutineScope()
     val s = strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val successColor = MaterialTheme.statusColors.success
@@ -61,9 +65,11 @@ fun CustomHostPathDialog(
         }
     }
 
-    val openFilePicker = {
-        openSystemHostPicker(hostKey, s.hostPathDialogTitle(hostTitle)) { selected ->
-            pathInput = selected
+    val openFilePicker: () -> Unit = {
+        scope.launch {
+            openSystemHostPicker(platform, hostKey, s.hostPathDialogTitle(hostTitle)) { selected ->
+                pathInput = selected
+            }
         }
     }
 
@@ -267,8 +273,8 @@ fun CustomHostPathDialog(
                                 decorationBox = { innerTextField ->
                                     Box(contentAlignment = Alignment.CenterStart) {
                                         if (pathInput.isEmpty()) {
-                                            val isWin = System.getProperty("os.name", "").lowercase().contains("win")
-                                            val isMac = System.getProperty("os.name", "").lowercase().contains("mac")
+                                            val isWin = platform.environment.isWindows
+                                            val isMac = platform.environment.isMac
                                             val example = when (hostKey) {
                                                 "ide" -> if (isWin) "C:\\Program Files\\Antigravity IDE" else "/Applications/Antigravity IDE.app"
                                                 "app" -> if (isWin) "C:\\Program Files\\Antigravity" else "/Applications/Antigravity.app"
@@ -458,15 +464,16 @@ fun CustomHostPathDialog(
     }
 }
 
-private fun openSystemHostPicker(
+private suspend fun openSystemHostPicker(
+    platform: DesktopPlatform,
     hostKey: String,
     dialogTitle: String,
     onSelected: (String) -> Unit
 ) {
-    val forDirectory = if (DesktopPlatformService.isWindows) false else hostKey != "cli"
-    val file = DesktopPlatformService.pickPath(dialogTitle, forDirectory = forDirectory)
-    if (file != null) {
-        onSelected(file.absolutePath)
+    val forDirectory = !platform.environment.isWindows && hostKey != "cli"
+    val path = platform.pickPath(dialogTitle, forDirectory = forDirectory)
+    if (path != null) {
+        onSelected(path)
     }
 }
 

@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens.settings
 
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,11 +23,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.components.StudioCard
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
-import java.io.File
+import com.yuzhiqiang.antigravity.domain.model.session.WorkspacePathUtils
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 
 @Composable
 fun DataSettingsSection(
@@ -45,6 +47,8 @@ fun DataSettingsSection(
     onOpenDirectory: () -> Unit,
     s: Strings
 ) {
+    val platform = LocalDesktopPlatform.current
+    val scope = rememberCoroutineScope()
 
     Column(
         verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.md),
@@ -147,9 +151,11 @@ fun DataSettingsSection(
                         }
                         OutlinedButton(
                             onClick = {
-                                val picked = pickPricingJsonFile(s.settingsCustomPricingFileDialogTitle)
-                                if (picked != null) {
-                                    onUpdateCustomPricing(picked)
+                                scope.launch {
+                                    val picked = platform.pickFile(s.settingsCustomPricingFileDialogTitle, "json")
+                                    if (picked != null) {
+                                        onUpdateCustomPricing(picked)
+                                    }
                                 }
                             },
                             shape = RoundedCornerShape(AppTokens.Radius.small),
@@ -157,7 +163,7 @@ fun DataSettingsSection(
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
                         ) {
                             Text(
-                                text = if (customPricingPath.isNullOrBlank()) s.settingsCustomPricingSelectFile else File(customPricingPath).name,
+                                text = if (customPricingPath.isNullOrBlank()) s.settingsCustomPricingSelectFile else WorkspacePathUtils.fileName(customPricingPath),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Medium
                             )
@@ -246,8 +252,4 @@ fun DataSettingsSection(
         }
     }
 
-}
-
-private fun pickPricingJsonFile(title: String): String? {
-    return DesktopPlatformService.pickFile(title, "json")?.absolutePath
 }

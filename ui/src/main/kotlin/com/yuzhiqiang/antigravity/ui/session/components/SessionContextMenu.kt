@@ -15,16 +15,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import com.yuzhiqiang.antigravity.ui.i18n.strings
+import kotlinx.coroutines.launch
 import com.yuzhiqiang.antigravity.domain.model.session.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSummary
 import com.yuzhiqiang.antigravity.domain.model.session.copyText
 import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenu
 import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem
 import com.yuzhiqiang.antigravity.ui.components.StudioMenuDivider
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
-import java.io.File
 
 /**
  * 桌面端原生右键上下文菜单容器 (SessionContextMenuArea):
@@ -47,6 +46,8 @@ fun SessionContextMenuArea(
     var showMenu by remember { mutableStateOf(false) }
     var menuOffset by remember { mutableStateOf(DpOffset.Zero) }
     val density = LocalDensity.current
+    val platform = LocalDesktopPlatform.current
+    val scope = rememberCoroutineScope()
 
     Box(
         modifier = modifier
@@ -130,13 +131,7 @@ fun SessionContextMenuArea(
                 onClick = {
                     showMenu = false
                     val cleanPath = WorkspacePathUtils.sanitizeWorkspacePath(session.workspacePath)
-                    val file = File(cleanPath)
-                    val parent = file.parentFile
-                    if (file.exists()) {
-                        DesktopPlatformService.openDirectory(file)
-                    } else if (parent?.exists() == true) {
-                        DesktopPlatformService.openDirectory(parent)
-                    }
+                    scope.launch { platform.openDirectoryOrParent(cleanPath) }
                 }
             )
 
@@ -157,7 +152,7 @@ fun SessionContextMenuArea(
                     if (onCopySessionId != null) {
                         onCopySessionId()
                     } else {
-                        copyToClipboard(session.copyText)
+                        platform.copyToClipboard(session.copyText)
                     }
                 }
             )

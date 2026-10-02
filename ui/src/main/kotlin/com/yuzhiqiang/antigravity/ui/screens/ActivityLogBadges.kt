@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -36,7 +37,6 @@ import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
 import com.yuzhiqiang.antigravity.ui.utils.calculateCacheHitRate
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 import com.yuzhiqiang.antigravity.ui.utils.formatHitRate
 import com.yuzhiqiang.antigravity.ui.utils.formatTokens
 import com.yuzhiqiang.antigravity.ui.utils.getCacheHitRateColor
@@ -314,6 +314,7 @@ internal fun SessionBadge(
     onCopyNotice: ((String) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
+    val platform = LocalDesktopPlatform.current
     val isDark = MaterialTheme.isDark
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
@@ -348,7 +349,7 @@ internal fun SessionBadge(
                     interactionSource = interactionSource,
                     indication = ripple(),
                     onClick = {
-                        copyToClipboard(sessionId)
+                        platform.copyToClipboard(sessionId)
                         onCopyNotice?.invoke(s.sessionsCopySessionIdSuccess)
                     }
                 )

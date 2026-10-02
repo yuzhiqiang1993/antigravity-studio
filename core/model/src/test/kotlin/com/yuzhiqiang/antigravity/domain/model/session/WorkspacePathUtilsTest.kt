@@ -6,6 +6,20 @@ import kotlin.test.*
 class WorkspacePathUtilsTest {
 
     @Test
+    fun fileNameSupportsBothSeparatorsWithoutReadingTheFileSystem() {
+        assertEquals("project", WorkspacePathUtils.fileName("/Users/test/project/"))
+        assertEquals("project", WorkspacePathUtils.fileName("""C:\Users\test\project\"""))
+        assertEquals("project", WorkspacePathUtils.fileName("""C:\Users/test\project/"""))
+        assertEquals("share", WorkspacePathUtils.fileName("""\\server\share\"""))
+        assertEquals("notes.txt", WorkspacePathUtils.fileName("notes.txt"))
+        assertEquals("", WorkspacePathUtils.fileName(""))
+        assertEquals("", WorkspacePathUtils.fileName("/"))
+        assertEquals("", WorkspacePathUtils.fileName("""\"""))
+        assertEquals("", WorkspacePathUtils.fileName("C:/"))
+        assertEquals("", WorkspacePathUtils.fileName("""C:\"""))
+    }
+
+    @Test
     fun testToFileUriWindowsPath() {
         // Windows 反斜杠绝对路径
         assertEquals("file:///C:/Users/John/project", WorkspacePathUtils.toFileUri("""C:\Users\John\project"""))

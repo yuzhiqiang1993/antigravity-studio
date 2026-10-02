@@ -44,13 +44,15 @@ import org.koin.compose.KoinContext
 import com.yuzhiqiang.antigravity.ui.presentation.UiNotificationCenter
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
-import java.awt.Window as AwtWindow
+import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 
 @Composable
 fun App(
     viewModel: AppShellViewModel = koinViewModel(),
     notificationCenter: UiNotificationCenter = koinInject(),
-    window: AwtWindow? = null
+    platform: DesktopPlatform = koinInject(),
+    onBackgroundColorChanged: (Int) -> Unit = {}
 ) {
     val config by viewModel.config.collectAsState()
     val currentLang = AppLanguage.fromCode(config.language)
@@ -60,21 +62,6 @@ fun App(
     val currentStrings = if (currentLang == AppLanguage.ZH_CN) StringsZh else StringsEn
     val currentTab by viewModel.currentTab.collectAsState()
     val showOnboarding by viewModel.showOnboardingDialog.collectAsState()
-
-    // 窗口焦点感知：恢复可见时立即刷新宿主账号与运行状态
-    DisposableEffect(window) {
-        val focusListener = object : java.awt.event.WindowFocusListener {
-            override fun windowGainedFocus(e: java.awt.event.WindowEvent?) {
-                viewModel.onWindowFocusGained()
-            }
-            override fun windowLostFocus(e: java.awt.event.WindowEvent?) {}
-        }
-        window?.addWindowFocusListener(focusListener)
-        onDispose {
-            window?.removeWindowFocusListener(focusListener)
-        }
-    }
-
 
     val tourManager = remember {
         com.yuzhiqiang.antigravity.ui.components.tour.SpotlightTourManager().apply {
@@ -102,6 +89,7 @@ fun App(
 
     KoinContext {
     CompositionLocalProvider(
+        LocalDesktopPlatform provides platform,
         LocalAppLanguage provides currentLang,
         LocalStrings provides currentStrings,
         com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager provides tourManager
@@ -112,12 +100,7 @@ fun App(
         ) {
             val backgroundColor = MaterialTheme.colorScheme.background
             SideEffect {
-                window?.let { w ->
-                    val awtColor = java.awt.Color(backgroundColor.toArgb())
-                    if (w.background != awtColor) {
-                        w.background = awtColor
-                    }
-                }
+                onBackgroundColorChanged(backgroundColor.toArgb())
             }
             Surface(
                 modifier = Modifier.fillMaxSize(),

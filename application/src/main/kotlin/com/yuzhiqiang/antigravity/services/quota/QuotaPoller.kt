@@ -24,18 +24,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
-import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
-import com.yuzhiqiang.antigravity.core.platform.AppDataPaths
+import com.yuzhiqiang.antigravity.contracts.port.QuotaSnapshotStore
 import com.yuzhiqiang.antigravity.logging.AppLog
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import java.io.File
-
-@Serializable
-data class QuotaStoreData(
-    val version: Int = 1,
-    val snapshots: Map<String, AccountQuotaSnapshot> = emptyMap()
-)
 
 /**
  * 多线程/高并发配额智能轮询器。
@@ -44,22 +34,10 @@ data class QuotaStoreData(
 class QuotaPoller(
     private val quotaFetchService: com.yuzhiqiang.antigravity.contracts.port.AccountQuotaSource,
     private val coroutineScope: CoroutineScope = CoroutineScope(Dispatchers.IO),
-    private val customRootDir: File? = null,
+    private val snapshotStore: QuotaSnapshotStore,
     private val onAccountSnapshotUpdated: ((snapshot: AccountQuotaSnapshot) -> Unit)? = null
 ) : com.yuzhiqiang.antigravity.contracts.app.account.QuotaService {
     private val concurrencySemaphore = Semaphore(permits = 8)
-    private val json = Json {
-        prettyPrint = false
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-        isLenient = true
-    }
-
-    private val quotasFile: File by lazy {
-        customRootDir?.let { File(it, AppDataPaths.QUOTAS_FILE_NAME) }
-            ?: AppDataPaths.resolve(AppDataPaths.QUOTAS_FILE_NAME)
-    }
-
     private var pollerJob: Job? = null
     private var isRunning = false
 
@@ -87,25 +65,20 @@ class QuotaPoller(
     }
 
     private fun loadCachedSnapshots() {
-        try {
-            if (quotasFile.exists()) {
-                val text = quotasFile.readText(Charsets.UTF_8)
-                if (text.isNotBlank()) {
-                    val data = json.decodeFromString(QuotaStoreData.serializer(), text)
-                    if (data.snapshots.isNotEmpty()) {
-                        val sanitized = data.snapshots.mapValues { (_, snap) ->
-                            if (snap.isForbidden && snap.isNetworkError) {
-                                snap.copy(isForbidden = false, isError = true)
-                            } else {
-                                snap
-                            }
-                        }
-                        _quotaSnapshots.value = sanitized
+        snapshotStore.load().fold(
+            onSuccess = { snapshots ->
+                _quotaSnapshots.value = snapshots.mapValues { (_, snapshot) ->
+                    if (snapshot.isForbidden && snapshot.isNetworkError) {
+                        snapshot.copy(isForbidden = false, isError = true)
+                    } else {
+                        snapshot
                     }
                 }
+            },
+            onFailure = { error ->
+                AppLog.w("Quota/Poller", error) { "配额缓存读取失败：${error.message ?: "未知错误"}" }
             }
-        } catch (_: Exception) {
-        }
+        )
     }
 
     suspend fun flush() {
@@ -123,16 +96,7 @@ class QuotaPoller(
                 val latestSnapshots = _quotaSnapshots.value
                 // 排队期间可能已由前一个任务写入相同快照，失败不推进此标记。
                 if (latestSnapshots == lastPersistedSnapshots) return@withLock
-                val content = json.encodeToString(
-                    QuotaStoreData.serializer(),
-                    QuotaStoreData(snapshots = latestSnapshots)
-                )
-                AtomicFileWriter.writeText(
-                    target = quotasFile,
-                    content = content,
-                    permissionPolicy = AtomicFileWriter.PermissionPolicy.OWNER_ONLY,
-                    disallowSymlinks = true
-                ).getOrThrow()
+                snapshotStore.save(latestSnapshots).getOrThrow()
                 lastPersistedSnapshots = latestSnapshots
             } catch (cancelled: CancellationException) {
                 throw cancelled

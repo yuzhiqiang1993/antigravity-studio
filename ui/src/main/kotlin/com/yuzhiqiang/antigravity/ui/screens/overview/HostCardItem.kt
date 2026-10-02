@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens.overview
 
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -32,7 +33,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import antigravity_studio.shared.generated.resources.*
-import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
 import com.yuzhiqiang.antigravity.ui.components.StatusBadge
 import com.yuzhiqiang.antigravity.ui.components.StudioButton
@@ -91,6 +91,7 @@ fun HostCardItem(
     modifier: Modifier = Modifier,
     isVisible: Boolean = true
 ) {
+    val platform = LocalDesktopPlatform.current
     val s = com.yuzhiqiang.antigravity.ui.i18n.strings()
     val isDark = MaterialTheme.isDark
     val warningColor = AppStatusColors.warning
@@ -326,7 +327,7 @@ fun HostCardItem(
                                                             interactionSource = versionInteractionSource,
                                                             indication = null
                                                         ) {
-                                                            DesktopPlatformService.openBrowser(targetOfficialUrl)
+                                                            platform.openBrowser(targetOfficialUrl)
                                                         }
                                                 } else Modifier
                                             )
@@ -419,7 +420,7 @@ fun HostCardItem(
                                                 indication = null
                                             ) {
                                                 data.versionUpdateUrl?.let { url ->
-                                                    DesktopPlatformService.openBrowser(url)
+                                                    platform.openBrowser(url)
                                                 }
                                             }
                                     ) {

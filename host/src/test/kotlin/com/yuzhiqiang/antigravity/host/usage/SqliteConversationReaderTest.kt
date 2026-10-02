@@ -13,6 +13,7 @@ class SqliteConversationReaderTest {
 
     @Test
     fun testReadRealConversationDbIfPresent() {
+        org.junit.Assume.assumeTrue("真实宿主数据读取需手动启用", System.getProperty("studio.test.hostIntegration") == "true")
         val userHome = File(System.getProperty("user.home") ?: "")
         val convoDir = File(userHome, ".gemini/antigravity-ide/conversations")
         if (!convoDir.exists()) return

@@ -1,7 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.render
 
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
+import com.yuzhiqiang.antigravity.domain.model.platform.DesktopEnvironment
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -9,14 +8,10 @@ import kotlin.test.assertTrue
 
 class AdaptiveRenderPolicyTest {
 
-    @BeforeTest
-    @AfterTest
-    fun cleanup() {
-        AdaptiveRenderPolicy.resetForTest()
-        System.clearProperty("antigravity.render.forceLowSpec")
-        System.clearProperty("antigravity.render.batteryMode")
-        System.clearProperty("skiko.renderApi")
-    }
+    private val environment = DesktopEnvironment(
+        osName = "Linux", osArch = "x86_64", userHome = "/home/test",
+        processorCount = 8, maxMemoryMb = 4096
+    )
 
     @Test
     fun testEvaluateSoftwareRenderingDetection() {
@@ -79,26 +74,26 @@ class AdaptiveRenderPolicyTest {
 
     @Test
     fun testPolicySwitchesHighSpec() {
-        AdaptiveRenderPolicy.setTestOverride(HardwareProfile.HIGH_SPEC)
+        val profile = HardwareProfile.HIGH_SPEC
 
-        assertFalse(AdaptiveRenderPolicy.isLowSpecHardware)
-        assertFalse(AdaptiveRenderPolicy.shouldSkipTransitionAnimation())
-        assertFalse(AdaptiveRenderPolicy.shouldUseSimplifiedGeometry())
-        assertFalse(AdaptiveRenderPolicy.shouldRenderPeakBadgeOnly())
-        assertEquals(350, AdaptiveRenderPolicy.getAnimationDurationMillis())
-        assertEquals(500, AdaptiveRenderPolicy.getAnimationDurationMillis(defaultDurationMillis = 500))
+        assertFalse(profile.isLowSpec)
+        assertFalse(AdaptiveRenderPolicy.shouldSkipTransitionAnimation(profile))
+        assertFalse(AdaptiveRenderPolicy.shouldUseSimplifiedGeometry(profile))
+        assertFalse(AdaptiveRenderPolicy.shouldRenderPeakBadgeOnly(profile))
+        assertEquals(350, AdaptiveRenderPolicy.getAnimationDurationMillis(profile))
+        assertEquals(500, AdaptiveRenderPolicy.getAnimationDurationMillis(profile, defaultDurationMillis = 500))
     }
 
     @Test
     fun testPolicySwitchesLowSpec() {
-        AdaptiveRenderPolicy.setTestOverride(HardwareProfile.LOW_SPEC)
+        val profile = HardwareProfile.LOW_SPEC
 
-        assertTrue(AdaptiveRenderPolicy.isLowSpecHardware)
-        assertTrue(AdaptiveRenderPolicy.shouldSkipTransitionAnimation())
-        assertTrue(AdaptiveRenderPolicy.shouldUseSimplifiedGeometry())
-        assertTrue(AdaptiveRenderPolicy.shouldRenderPeakBadgeOnly())
-        assertEquals(0, AdaptiveRenderPolicy.getAnimationDurationMillis())
-        assertEquals(0, AdaptiveRenderPolicy.getAnimationDurationMillis(defaultDurationMillis = 500))
+        assertTrue(profile.isLowSpec)
+        assertTrue(AdaptiveRenderPolicy.shouldSkipTransitionAnimation(profile))
+        assertTrue(AdaptiveRenderPolicy.shouldUseSimplifiedGeometry(profile))
+        assertTrue(AdaptiveRenderPolicy.shouldRenderPeakBadgeOnly(profile))
+        assertEquals(0, AdaptiveRenderPolicy.getAnimationDurationMillis(profile))
+        assertEquals(0, AdaptiveRenderPolicy.getAnimationDurationMillis(profile, defaultDurationMillis = 500))
     }
 
     @Test
@@ -113,55 +108,26 @@ class AdaptiveRenderPolicyTest {
     }
 
     @Test
-    fun testBooleanOverride() {
-        AdaptiveRenderPolicy.setTestOverride(isLowSpec = true)
-        assertTrue(AdaptiveRenderPolicy.isLowSpecHardware)
-
-        AdaptiveRenderPolicy.setTestOverride(isLowSpec = false)
-        assertFalse(AdaptiveRenderPolicy.isLowSpecHardware)
-
-        AdaptiveRenderPolicy.resetForTest()
+    fun testEnvironmentForceLowSpecOverridesDetectedConstraints() {
+        assertEquals(HardwareProfile.LOW_SPEC, AdaptiveRenderPolicy.evaluate(environment.copy(forceLowSpec = true)))
+        val constrained = environment.copy(
+            processorCount = 1, maxMemoryMb = 512, renderApi = "SOFTWARE",
+            isHeadless = true, isBatterySaver = true, forceLowSpec = false
+        )
+        assertEquals(HardwareProfile.HIGH_SPEC, AdaptiveRenderPolicy.evaluate(constrained))
     }
 
     @Test
-    fun testSystemPropertyForceLowSpec() {
-        try {
-            System.setProperty("antigravity.render.forceLowSpec", "true")
-            assertTrue(AdaptiveRenderPolicy.isLowSpecHardware)
-
-            System.setProperty("antigravity.render.forceLowSpec", "false")
-            assertFalse(AdaptiveRenderPolicy.isLowSpecHardware)
-        } finally {
-            System.clearProperty("antigravity.render.forceLowSpec")
-        }
-    }
-
-    @Test
-    fun testSystemPropertyBatteryMode() {
-        try {
-            System.setProperty("antigravity.render.batteryMode", "true")
-            assertTrue(AdaptiveRenderPolicy.isLowSpecHardware)
-
-            // 纯函数严密验证省电模式自适应升降级
-            val lowProfile = AdaptiveRenderPolicy.evaluate(
-                cores = 8,
-                isSoftwareRender = false,
-                maxMemoryMb = 4096,
-                isHeadless = false,
-                isBatterySaver = true
-            )
-            assertTrue(lowProfile.isLowSpec)
-
-            val highProfile = AdaptiveRenderPolicy.evaluate(
-                cores = 8,
-                isSoftwareRender = false,
-                maxMemoryMb = 4096,
-                isHeadless = false,
-                isBatterySaver = false
-            )
-            assertFalse(highProfile.isLowSpec)
-        } finally {
-            System.clearProperty("antigravity.render.batteryMode")
+    fun testEnvironmentSnapshotIncludesEveryConstraint() {
+        listOf(
+            environment.copy(processorCount = 2),
+            environment.copy(maxMemoryMb = 1023),
+            environment.copy(renderApi = "  software  "),
+            environment.copy(isHeadless = true),
+            environment.copy(isBatterySaver = true)
+        ).forEach { constrained ->
+            assertEquals(HardwareProfile.LOW_SPEC, AdaptiveRenderPolicy.evaluate(constrained))
+            assertEquals(HardwareProfile.HIGH_SPEC, AdaptiveRenderPolicy.evaluate(environment))
         }
     }
 }

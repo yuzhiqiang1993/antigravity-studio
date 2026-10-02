@@ -1,5 +1,7 @@
-package com.yuzhiqiang.antigravity.services.auth
+package com.yuzhiqiang.antigravity.host.lifecycle
 
+import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchLock
+import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchLockException
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.*
@@ -21,7 +23,7 @@ class CrossProcessAccountSwitchLock(
     private val lockDirectory: File = File(System.getProperty("user.home"), ".gemini/antigravity"),
     private val lockTimeoutMs: Long = 120_000L,
     private val heartbeatIntervalMs: Long = 5_000L
-) {
+) : AccountSwitchLock {
     private val inProcessMutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -44,10 +46,8 @@ class CrossProcessAccountSwitchLock(
             get() = if (lastHeartbeat > 0) lastHeartbeat else acquiredAt
     }
 
-    class LockAcquisitionException(message: String, cause: Throwable? = null) : Exception(message, cause)
-
-    suspend fun <T> withCrossProcessLock(
-        owner: String = "antigravity-studio",
+    override suspend fun <T> withCrossProcessLock(
+        owner: String,
         block: suspend () -> T
     ): T = inProcessMutex.withLock {
         val sessionId = UUID.randomUUID().toString()
@@ -106,12 +106,12 @@ class CrossProcessAccountSwitchLock(
                     AppLog.w("Auth/Lock") { "检测到过期的跨进程切号锁，正在清理..." }
                     runCatching { file.delete() }
                 } else {
-                    throw LockAcquisitionException("跨进程账号切换锁已被其他进程持有: ${file.absolutePath}", e)
+                    throw AccountSwitchLockException("跨进程账号切换锁已被其他进程持有: ${file.absolutePath}", e)
                 }
             }
         }
         if (!acquired) {
-            throw LockAcquisitionException("未能获取跨进程账号切换锁")
+            throw AccountSwitchLockException("未能获取跨进程账号切换锁")
         }
     }
 

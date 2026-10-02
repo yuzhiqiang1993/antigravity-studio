@@ -7,8 +7,6 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import com.yuzhiqiang.antigravity.ui.render.AdaptiveRenderPolicy
 import com.yuzhiqiang.antigravity.ui.render.HardwareProfile
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -17,16 +15,8 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalComposeUiApi::class)
 class StudioMotionAdaptiveTest {
 
-    @BeforeTest
-    @AfterTest
-    fun cleanup() {
-        AdaptiveRenderPolicy.resetForTest()
-    }
-
     @Test
     fun testAdaptiveAnimationMaintainsSmoothSpringMotionWithoutDroppingAnimations() {
-        AdaptiveRenderPolicy.setTestOverride(HardwareProfile.LOW_SPEC)
-
         var progressTarget by mutableStateOf(10)
         var pctTarget by mutableStateOf(20)
         var numberTarget by mutableStateOf(1000L)
@@ -67,8 +57,7 @@ class StudioMotionAdaptiveTest {
 
     @Test
     fun testHighSpecDoesNotSkipAnimation() {
-        AdaptiveRenderPolicy.setTestOverride(HardwareProfile.HIGH_SPEC)
-        assertFalse(AdaptiveRenderPolicy.shouldSkipTransitionAnimation())
+        assertFalse(AdaptiveRenderPolicy.shouldSkipTransitionAnimation(HardwareProfile.HIGH_SPEC))
 
         var observedProgress = 0f
         val scene = ImageComposeScene(width = 100, height = 100) {

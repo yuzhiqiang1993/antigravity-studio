@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,8 +21,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
-import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
+import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
+import com.yuzhiqiang.antigravity.domain.model.session.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.i18n.currentStrings
 import com.yuzhiqiang.antigravity.i18n.Strings
@@ -31,10 +32,8 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import com.yuzhiqiang.antigravity.ui.components.*
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 import antigravity_studio.shared.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
-import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
 import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
 import com.yuzhiqiang.antigravity.ui.components.tour.SpotlightTourManager
@@ -44,32 +43,25 @@ import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
 
 
-private fun exportAccountsToFile(
+private suspend fun exportAccountsToFile(
+    platform: DesktopPlatform,
     viewModel: AccountViewModel,
     s: Strings
 ) {
     try {
-        val targetFile = DesktopPlatformService.pickSaveFile(s.accountsExportDialogTitle, "antigravity_accounts.json", "json")
+        val targetPath = platform.pickSaveFile(s.accountsExportDialogTitle, "antigravity_accounts.json", "json")
             ?: return
-        val finalFile = if (targetFile.name.endsWith(".json", ignoreCase = true)) targetFile else File(targetFile.parentFile ?: File("."), "${targetFile.name}.json")
+        val finalPath = if (targetPath.endsWith(".json", ignoreCase = true)) targetPath else "$targetPath.json"
         val count = viewModel.accounts.value.count { it.tokens.refreshToken.isNotBlank() }
-        viewModel.viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val exportedJson = viewModel.exportAccountsJson()
-                AtomicFileWriter.writeText(
-                    target = finalFile,
-                    content = exportedJson,
-                    permissionPolicy = AtomicFileWriter.PermissionPolicy.OWNER_ONLY,
-                    disallowSymlinks = true
-                ).getOrThrow()
-                UiEventBus.showNotice(s.accountsExportSuccessNotice(count, finalFile.name), NoticeKind.SUCCESS)
-            } catch (e: Exception) {
-                UiEventBus.showNotice(s.accountsExportFailedNotice(e.message ?: s.commonUnknown), NoticeKind.ERROR)
-            }
-        }
+        val exportedJson = withContext(Dispatchers.IO) { viewModel.exportAccountsJson() }
+        platform.writePrivateText(finalPath, exportedJson)
+        UiEventBus.showNotice(s.accountsExportSuccessNotice(count, WorkspacePathUtils.fileName(finalPath)), NoticeKind.SUCCESS)
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         UiEventBus.showNotice(s.accountsExportFailedNotice(e.message ?: s.commonUnknown), NoticeKind.ERROR)
     }
@@ -98,6 +90,8 @@ internal fun AccountsTopBar(
     poolRelayContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val platform = LocalDesktopPlatform.current
+    val scope = rememberCoroutineScope()
     val accountsList by viewModel.accounts.collectAsState()
     val selectedTag by viewModel.selectedTag.collectAsState()
     val allAvailableTags by viewModel.allAvailableTags.collectAsState()
@@ -489,7 +483,7 @@ internal fun AccountsTopBar(
                                             showMoreMenu = false
                                             val count = viewModel.accounts.value.count { it.tokens.refreshToken.isNotBlank() }
                                             val exportedJson = viewModel.exportAccountsJson()
-                                            if (copyToClipboard(exportedJson)) {
+                                            if (platform.copyToClipboard(exportedJson)) {
                                                 UiEventBus.showNotice(
                                                     s.accountsExportCopiedNotice(count),
                                                     NoticeKind.SUCCESS
@@ -510,7 +504,7 @@ internal fun AccountsTopBar(
                                         },
                                         onClick = {
                                             showMoreMenu = false
-                                            exportAccountsToFile(viewModel, s)
+                                            scope.launch { exportAccountsToFile(platform, viewModel, s) }
                                         }
                                     )
                                 }

@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.studio.presentation
 
+import com.yuzhiqiang.antigravity.contracts.testing.FakeDesktopPlatform
 import com.yuzhiqiang.antigravity.ui.presentation.*
 
 import com.yuzhiqiang.antigravity.contracts.fixtures.*
@@ -26,13 +27,13 @@ class AppShellViewModelTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val config = ConfigStore(root)
         val accounts = AccountStore(root)
-        val auth = GoogleAuthService()
+        val auth = GoogleAuthService(openBrowser = {})
         val hostActiveState = HostActiveStateHolder()
         val pollerScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val quotaPoller = QuotaPoller(
             quotaFetchService = QuotaFetchService(),
             coroutineScope = pollerScope,
-            customRootDir = root
+            snapshotStore = com.yuzhiqiang.antigravity.contracts.port.InMemoryQuotaSnapshotStore()
         )
         val pool = AccountPoolManager(
             accountOperations = com.yuzhiqiang.antigravity.services.account.DefaultPoolAccountOperations(
@@ -60,6 +61,7 @@ class AppShellViewModelTest {
             refreshUsage = { fail("UI wiring tests must not scan usage") }
         )
         val runtime = AppRuntime(
+            platform = FakeDesktopPlatform(),
             configStore = config,
             accountStore = accounts,
             authenticationService = FakeAccountAuthenticationService(),

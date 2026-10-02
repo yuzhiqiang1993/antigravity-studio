@@ -5,6 +5,7 @@ import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchCredentialOperatio
 import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchHostOperations
 import com.yuzhiqiang.antigravity.contracts.port.HostAccountProbePort
 import com.yuzhiqiang.antigravity.contracts.port.HostOperations
+import com.yuzhiqiang.antigravity.contracts.port.PortProcessProbe
 import com.yuzhiqiang.antigravity.contracts.port.ParentSessionQuery
 import com.yuzhiqiang.antigravity.contracts.port.UpdateInstallerPort
 import com.yuzhiqiang.antigravity.contracts.port.UsageScannerPort
@@ -16,18 +17,24 @@ import com.yuzhiqiang.antigravity.host.credentials.DefaultAccountSwitchCredentia
 import com.yuzhiqiang.antigravity.host.credentials.DefaultHostAccountProbePort
 import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
 import com.yuzhiqiang.antigravity.host.lifecycle.DefaultAccountSwitchHostOperations
+import com.yuzhiqiang.antigravity.host.process.DefaultPortProcessProbe
 import com.yuzhiqiang.antigravity.host.session.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.host.session.source.IdeSessionStorageHelper
 import com.yuzhiqiang.antigravity.host.session.source.ParentSessionResolver
 import com.yuzhiqiang.antigravity.host.usage.UsageLogScanner
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector
+import com.yuzhiqiang.antigravity.proxy.activity.PortHostTracker
 import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
 import com.yuzhiqiang.antigravity.studio.update.AppUpdateInstaller
 import org.koin.dsl.module
 
 val hostModule = module {
     single<HostOperations> { HostProcessOperations() }
+
+    single<PortProcessProbe>(createdAtStart = true) {
+        DefaultPortProcessProbe().also { PortHostTracker.processProbe = it }
+    }
 
     single { OfficialCredentialsStore() }
 

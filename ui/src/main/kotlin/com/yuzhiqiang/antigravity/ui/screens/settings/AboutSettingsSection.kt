@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens.settings
 
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -38,7 +39,6 @@ import com.yuzhiqiang.antigravity.ui.components.StudioCard
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.domain.model.update.AppVersion
 import com.yuzhiqiang.antigravity.domain.model.update.UpdateState
-import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
 import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
@@ -56,6 +56,7 @@ fun AboutSettingsSection(
     onOpenOnboarding: () -> Unit = {},
     s: Strings
 ) {
+    val platform = LocalDesktopPlatform.current
     val tourManager = LocalSpotlightTourManager.current
     var clickCount by remember { mutableStateOf(0) }
     var lastClickTime by remember { mutableStateOf(0L) }
@@ -344,7 +345,7 @@ fun AboutSettingsSection(
                 icon = Icons.Outlined.Code,
                 title = s.settingsRepo,
                 subtitle = "${AppVersion.GITHUB_OWNER}/${AppVersion.GITHUB_REPO}",
-                onClick = { openWebUrl(AppVersion.GITHUB_REPO_URL) },
+                onClick = { platform.openBrowser(AppVersion.GITHUB_REPO_URL) },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -363,7 +364,7 @@ fun AboutSettingsSection(
                 icon = Icons.Outlined.Feedback,
                 title = s.settingsFeedback,
                 subtitle = s.settingsFeedbackDesc,
-                onClick = { openWebUrl("${AppVersion.GITHUB_REPO_URL}/issues") },
+                onClick = { platform.openBrowser("${AppVersion.GITHUB_REPO_URL}/issues") },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -460,8 +461,4 @@ private fun AboutActionCard(
             }
         }
     }
-}
-
-private fun openWebUrl(url: String) {
-    DesktopPlatformService.openBrowser(url)
 }

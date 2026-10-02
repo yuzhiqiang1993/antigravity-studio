@@ -1,6 +1,9 @@
 package com.yuzhiqiang.antigravity.ui.components
 
 import androidx.compose.foundation.layout.padding
+import com.yuzhiqiang.antigravity.contracts.testing.FakeDesktopPlatform
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -32,7 +35,7 @@ class AccountSessionStateRenderingTest {
             for (mode in listOf("light", "dark")) {
                 for ((name, active, unknown) in listOf(Triple("unknown", false, true), Triple("working", true, true), Triple("completed", false, false))) {
                     ImageComposeScene(440, 460) {
-                        CompositionLocalProvider(LocalStrings provides strings) {
+                        CompositionLocalProvider(LocalDesktopPlatform provides remember { FakeDesktopPlatform() }, LocalStrings provides strings) {
                             AntigravityTheme(themeMode = mode) {
                                 StudioAccountCard(
                                     account, null,

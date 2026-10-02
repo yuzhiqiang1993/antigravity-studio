@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.session.presentation
 
 import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
+import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 import com.yuzhiqiang.antigravity.i18n.currentStrings
 import com.yuzhiqiang.antigravity.domain.model.session.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.domain.model.session.SessionDetail
@@ -9,11 +10,9 @@ import com.yuzhiqiang.antigravity.domain.model.session.copyText
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import java.io.File
 
 /**
  * 会话批处理与操作协调器：
@@ -23,6 +22,7 @@ class SessionBatchActionCoordinator(
     private val scope: CoroutineScope,
     private val sessionRepository: SessionRepository,
     private val dispatchers: AppDispatchers,
+    private val platform: DesktopPlatform,
     private val uiState: MutableStateFlow<SessionUiState>,
     private val onClearSelection: () -> Unit,
     private val onSelectSession: (String?) -> Unit
@@ -96,7 +96,7 @@ class SessionBatchActionCoordinator(
         val oldPath = oldSession.workspacePath
         val oldPaths = oldSession.workspacePaths
         val oldName = oldSession.workspaceName
-        val newName = File(cleanPath).name.ifBlank { cleanPath }
+        val newName = WorkspacePathUtils.fileName(cleanPath).ifBlank { cleanPath }
 
         // 1. 0ms 乐观更新
         uiState.update {
@@ -111,7 +111,7 @@ class SessionBatchActionCoordinator(
             if (result.isSuccess) {
                 val workspaces = sessionRepository.getAvailableWorkspaces()
                 uiState.update { it.copy(availableWorkspaces = workspaces) }
-                val folderName = File(cleanPath).name.ifBlank { cleanPath }
+                val folderName = WorkspacePathUtils.fileName(cleanPath).ifBlank { cleanPath }
                 showNotice(s.sessionsMoveWorkspaceSuccess(folderName), NoticeKind.SUCCESS)
             } else {
                 uiState.update {
@@ -145,7 +145,7 @@ class SessionBatchActionCoordinator(
                     isSelectionMode = false
                 )
             }
-            val folderName = File(cleanPath).name.ifBlank { cleanPath }
+            val folderName = WorkspacePathUtils.fileName(cleanPath).ifBlank { cleanPath }
             if (successCount == sessionIds.size) {
                 showNotice(s.sessionsBatchMoveSuccess(successCount, folderName), NoticeKind.SUCCESS)
             } else {
@@ -209,7 +209,7 @@ class SessionBatchActionCoordinator(
         val s = currentStrings()
         val session = uiState.value.sessions.find { it.id == sessionId }
         val textToCopy = session?.copyText ?: sessionId
-        if (copyToClipboard(textToCopy)) {
+        if (platform.copyToClipboard(textToCopy)) {
             showNotice(s.sessionsCopySessionIdSuccess, NoticeKind.SUCCESS)
         }
     }

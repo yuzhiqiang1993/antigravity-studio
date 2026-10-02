@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.dialogs
 
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,10 +28,8 @@ import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
 import com.yuzhiqiang.antigravity.ui.components.StudioOutlinedButton
 import com.yuzhiqiang.antigravity.ui.screens.models.ActionSquareIcon
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
-import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 import com.yuzhiqiang.antigravity.ui.theme.isDark
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 
 data class HostDiscoveryItemState(
     val key: String,
@@ -47,6 +46,7 @@ fun HostDiscoveryDialog(
     items: List<HostDiscoveryItemState>,
     onDismiss: () -> Unit
 ) {
+    val platform = LocalDesktopPlatform.current
     val s = strings()
     val isDark = MaterialTheme.isDark
     val scrollState = rememberScrollState()
@@ -143,7 +143,7 @@ fun HostDiscoveryDialog(
                         StudioOutlinedButton(
                             text = s.hostDiscoveryDialogVisitOfficial,
                             onClick = {
-                                DesktopPlatformService.openBrowser("https://antigravity.google")
+                                platform.openBrowser("https://antigravity.google")
                             },
                             icon = Icons.Outlined.Download
                         )
@@ -213,7 +213,7 @@ fun HostDiscoveryDialog(
                                         StudioOutlinedButton(
                                             text = s.hostDownloadAction,
                                             onClick = {
-                                                DesktopPlatformService.openBrowser(item.downloadUrl)
+                                                platform.openBrowser(item.downloadUrl)
                                             },
                                             icon = Icons.Outlined.Download
                                         )

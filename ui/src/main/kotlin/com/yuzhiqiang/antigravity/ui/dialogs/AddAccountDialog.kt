@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.dialogs
 
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,21 +39,22 @@ import com.yuzhiqiang.antigravity.ui.components.StudioTextField
 import com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
-import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
-import com.yuzhiqiang.antigravity.ui.utils.readFromClipboard
-import kotlinx.coroutines.Dispatchers
+import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
+import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private enum class AddAccountMode {
     BROWSER_OAUTH,
     MANUAL_TOKEN
 }
 
-private fun pickJsonFile(s: com.yuzhiqiang.antigravity.i18n.Strings = com.yuzhiqiang.antigravity.i18n.currentStrings()): String? {
-    val file = DesktopPlatformService.pickFile(s.accountsAddSelectJsonFileTitle, "json")
-    return runCatching { file?.readText(Charsets.UTF_8) }.getOrNull()
+private suspend fun pickJsonFile(
+    platform: DesktopPlatform,
+    s: com.yuzhiqiang.antigravity.i18n.Strings
+): String? {
+    val path = platform.pickFile(s.accountsAddSelectJsonFileTitle, "json") ?: return null
+    return platform.readText(path)
 }
 
 @Composable
@@ -202,6 +204,7 @@ private fun BrowserOAuthContent(
     onSubmitManualCallback: (String) -> Unit,
     onCancel: () -> Unit
 ) {
+    val platform = LocalDesktopPlatform.current
     val s = strings()
     var manualCallbackInput by remember { mutableStateOf("") }
 
@@ -246,7 +249,7 @@ private fun BrowserOAuthContent(
             OutlinedButton(
                 onClick = {
                     if (!authUrl.isNullOrBlank()) {
-                        copyToClipboard(authUrl)
+                        platform.copyToClipboard(authUrl)
                     } else {
                         onStartAuth(false)
                     }
@@ -379,6 +382,7 @@ private fun ManualTokenContent(
     isSubmitting: Boolean,
     onSubmit: () -> Unit
 ) {
+    val platform = LocalDesktopPlatform.current
     val s = strings()
     val scope = rememberCoroutineScope()
     val parsedEntries = remember(token) {
@@ -405,12 +409,17 @@ private fun ManualTokenContent(
         ) {
             OutlinedButton(
                 onClick = {
-                    scope.launch(Dispatchers.IO) {
-                        val fileContent = pickJsonFile(s)
-                        if (!fileContent.isNullOrBlank()) {
-                            withContext(Dispatchers.Main) {
+                    scope.launch {
+                        try {
+                            val fileContent = pickJsonFile(platform, s)
+                            if (!fileContent.isNullOrBlank()) {
                                 onTokenChange(fileContent)
                             }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            AppLog.e("AddAccountDialog", e) { "读取账号导入文件失败" }
+                            UiEventBus.showNotice("${s.commonError}: ${e.message ?: s.commonUnknown}", NoticeKind.ERROR)
                         }
                     }
                 },
@@ -429,7 +438,7 @@ private fun ManualTokenContent(
 
             OutlinedButton(
                 onClick = {
-                    val clipText = readFromClipboard()
+                    val clipText = platform.readFromClipboard()
                     if (!clipText.isNullOrBlank()) {
                         onTokenChange(clipText)
                     }

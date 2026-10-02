@@ -47,13 +47,12 @@ class SessionUiComponentsTest {
 
     @Test
     fun testFormatDisplayPath() {
-        val userHome = System.getProperty("user.home") ?: ""
-        if (userHome.isNotBlank()) {
-            val fullPath = "$userHome/workspace/project-a"
-            assertEquals("~/workspace/project-a", formatDisplayPath(fullPath))
-            assertEquals("~/workspace/project-a", formatDisplayPath("file://$fullPath"))
-        }
-        assertEquals("/var/log/app", formatDisplayPath("/var/log/app"))
+        val userHome = "/Users/test"
+        val fullPath = "$userHome/workspace/project-a"
+        assertEquals("~/workspace/project-a", formatDisplayPath(fullPath, userHome))
+        assertEquals("~/workspace/project-a", formatDisplayPath("file://$fullPath", userHome))
+        assertEquals("/var/log/app", formatDisplayPath("/var/log/app", userHome))
+        assertEquals(fullPath, formatDisplayPath(fullPath, ""))
     }
 
     @Test

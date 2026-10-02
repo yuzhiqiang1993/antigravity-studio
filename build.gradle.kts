@@ -292,12 +292,20 @@ subprojects {
             ?: listOf(applicationPackage))
         // ProcessBuilder 仅允许出现在 :core:runtime 的 ProcessCommand。
         // 注意：本门禁只扫描生产源码（src/main/kotlin）；测试源码为保真度可直接使用 ProcessBuilder。
-        if (project.path != ":core:runtime") {
-            forbiddenPatterns.set(listOf("ProcessBuilder("))
-        }
+        val platformBoundaries = listOf(":ui", ":application")
+        forbiddenPatterns.set(buildList {
+            if (project.path != ":core:runtime") add("ProcessBuilder(")
+            if (project.path in platformBoundaries) {
+                addAll(listOf("Runtime.getRuntime(", "System.getProperty(", "System.getenv("))
+            }
+        })
         val noUi = listOf(
                 "androidx.compose", "org.jetbrains.compose", "com.yuzhiqiang.antigravity.ui",
                 "com.yuzhiqiang.antigravity.studio"
+        )
+        val noPlatformImplementation = listOf(
+            "java.io", "java.nio", "java.awt", "javax.swing", "java.lang.Runtime",
+            "$applicationPackage.core.platform", "$applicationPackage.core.file"
         )
         forbiddenImports.set(when (project.path) {
             ":core:contracts" -> noUi + listOf(
@@ -333,11 +341,12 @@ subprojects {
                 "$applicationPackage.data.update", "io.ktor.server", "androidx.room", "org.koin"
             )
             ":proxy" -> noUi + listOf(
+                "$applicationPackage.core.platform.ProcessCommand", "java.lang.ProcessHandle",
                 "$applicationPackage.host", "$applicationPackage.data", "$applicationPackage.services",
                 "$applicationPackage.ui", "$applicationPackage.i18n",
                 "androidx.room", "org.koin"
             )
-            ":application" -> noUi + listOf(
+            ":application" -> noUi + noPlatformImplementation + listOf(
                 "org.koin", "io.ktor.server", "io.ktor.client", "com.sun.jna", "java.sql",
                 "$applicationPackage.data.update",
                 "$applicationPackage.data",
@@ -352,7 +361,7 @@ subprojects {
                 "$applicationPackage.network"
             )
             ":core:i18n", ":core:runtime" -> noUi
-            ":ui" -> listOf(
+            ":ui" -> noPlatformImplementation + listOf(
                 "$applicationPackage.host.credentials",
                 "$applicationPackage.host.app", "$applicationPackage.host.cli",
                 "$applicationPackage.host.ide", "$applicationPackage.host.extension",

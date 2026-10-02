@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.studio.presentation
 
+import com.yuzhiqiang.antigravity.contracts.testing.FakeDesktopPlatform
 import com.yuzhiqiang.antigravity.ui.presentation.*
 
 import com.yuzhiqiang.antigravity.contracts.fixtures.*
@@ -48,9 +49,10 @@ class AccountHostContractTest {
         val accountStore = AccountStore(tempDir)
         val hotSwitchCoordinator = FakeAccountSwitchService()
         val tokenRenewalManager = FakeTokenRenewalService()
-        val quotaPoller = QuotaPoller(quotaFetchService = com.yuzhiqiang.antigravity.data.quota.QuotaFetchService(), coroutineScope = testScope)
+        val quotaPoller = QuotaPoller(snapshotStore = com.yuzhiqiang.antigravity.contracts.port.InMemoryQuotaSnapshotStore(), quotaFetchService = com.yuzhiqiang.antigravity.data.quota.QuotaFetchService(), coroutineScope = testScope)
 
         val delegate = AccountDelegate(
+            platform = FakeDesktopPlatform(),
             scope = testScope,
             configStore = configStore,
             accountStore = accountStore,

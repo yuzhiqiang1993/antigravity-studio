@@ -25,7 +25,6 @@ import com.yuzhiqiang.antigravity.ui.components.StudioSlidingTabLayout
 import com.yuzhiqiang.antigravity.ui.components.StudioTabItem
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
-import java.io.File
 
 /**
  * 分面维度徽章标牌 (FacetDimensionLabel):

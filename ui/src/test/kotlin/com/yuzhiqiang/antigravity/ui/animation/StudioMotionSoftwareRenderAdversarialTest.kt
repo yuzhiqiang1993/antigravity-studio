@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
+import com.yuzhiqiang.antigravity.domain.model.platform.DesktopEnvironment
 import com.yuzhiqiang.antigravity.ui.render.AdaptiveRenderPolicy
 import com.yuzhiqiang.antigravity.ui.render.HardwareProfile
 import kotlin.test.AfterTest
@@ -17,12 +18,15 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalComposeUiApi::class)
 class StudioMotionSoftwareRenderAdversarialTest {
 
+    private val environment = DesktopEnvironment(
+        osName = "Linux", osArch = "x86_64", userHome = "/home/test",
+        processorCount = 8, maxMemoryMb = 4096
+    )
     private val originalRenderApi: String? = System.getProperty("skiko.renderApi")
 
     @BeforeTest
     @AfterTest
     fun cleanup() {
-        AdaptiveRenderPolicy.resetForTest()
         if (originalRenderApi != null) {
             System.setProperty("skiko.renderApi", originalRenderApi)
         } else {
@@ -30,41 +34,14 @@ class StudioMotionSoftwareRenderAdversarialTest {
         }
     }
 
-    /**
-     * 对抗挑战 2.1：
-     * 强制设置系统属性 `System.setProperty("skiko.renderApi", "SOFTWARE")`（不使用任何 testOverride 绕过），
-     * 验证 AdaptiveRenderPolicy 是否能够全自动将当前硬件画像评估为 LOW_SPEC，且 shouldSkipTransitionAnimation() 为 true。
-     */
+    /** 软件渲染信息由环境快照传入，大小写与空白不影响策略判定。 */
     @Test
-    fun testSoftwareRasterizationAutoDetectionWithoutOverride() {
-        AdaptiveRenderPolicy.resetForTest()
-        System.setProperty("skiko.renderApi", "SOFTWARE")
-
-        assertEquals(
-            HardwareProfile.LOW_SPEC,
-            AdaptiveRenderPolicy.currentProfile,
-            "When skiko.renderApi is SOFTWARE, currentProfile must be LOW_SPEC"
-        )
-        assertTrue(
-            AdaptiveRenderPolicy.shouldSkipTransitionAnimation(),
-            "shouldSkipTransitionAnimation must be true under SOFTWARE rasterization"
-        )
-
-        // 大小写不敏感校验
-        System.setProperty("skiko.renderApi", "software")
-        assertEquals(
-            HardwareProfile.LOW_SPEC,
-            AdaptiveRenderPolicy.currentProfile,
-            "Case-insensitive 'software' must also trigger LOW_SPEC"
-        )
-
-        // 带空格格式容错校验
-        System.setProperty("skiko.renderApi", "  SOFTWARE  ")
-        assertEquals(
-            HardwareProfile.LOW_SPEC,
-            AdaptiveRenderPolicy.currentProfile,
-            "Whitespace-padded ' SOFTWARE ' must also trigger LOW_SPEC"
-        )
+    fun testSoftwareRasterizationDetectionFromEnvironment() {
+        for (renderApi in listOf("SOFTWARE", "software", "  SOFTWARE  ")) {
+            val profile = AdaptiveRenderPolicy.evaluate(environment.copy(renderApi = renderApi))
+            assertEquals(HardwareProfile.LOW_SPEC, profile)
+            assertTrue(AdaptiveRenderPolicy.shouldSkipTransitionAnimation(profile))
+        }
     }
 
     /**
@@ -81,7 +58,6 @@ class StudioMotionSoftwareRenderAdversarialTest {
      */
     @Test
     fun testSoftwareRenderModeRobustTransitionsAndNoDeadlockUnderRapidTransitions() {
-        AdaptiveRenderPolicy.resetForTest()
         System.setProperty("skiko.renderApi", "SOFTWARE")
 
         var targetPct by mutableStateOf(0)
@@ -139,21 +115,12 @@ class StudioMotionSoftwareRenderAdversarialTest {
         scene.close()
     }
 
-    /**
-     * 对抗挑战 2.3：
-     * 验证环境还原：当移除 SOFTWARE 设置且未设置 LOW_SPEC 时，
-     * 策略引擎正确恢复为非软件光栅化状态，不发生状态残留或污染。
-     */
+    /** 前一快照的软件渲染约束不能污染下一次环境评估。 */
     @Test
-    fun testRestorationAfterSoftwarePropertyCleared() {
-        System.setProperty("skiko.renderApi", "SOFTWARE")
-        assertTrue(AdaptiveRenderPolicy.shouldSkipTransitionAnimation())
-
-        System.clearProperty("skiko.renderApi")
-        AdaptiveRenderPolicy.resetForTest()
-
-        // 验证 skiko.renderApi 不再是 SOFTWARE
-        val renderApi = System.getProperty("skiko.renderApi")
-        assertFalse(renderApi?.trim()?.uppercase() == "SOFTWARE")
+    fun testIndependentEnvironmentSnapshotsDoNotRetainSoftwareState() {
+        val softwareProfile = AdaptiveRenderPolicy.evaluate(environment.copy(renderApi = "SOFTWARE"))
+        assertTrue(AdaptiveRenderPolicy.shouldSkipTransitionAnimation(softwareProfile))
+        val hardwareProfile = AdaptiveRenderPolicy.evaluate(environment)
+        assertFalse(AdaptiveRenderPolicy.shouldSkipTransitionAnimation(hardwareProfile))
     }
 }

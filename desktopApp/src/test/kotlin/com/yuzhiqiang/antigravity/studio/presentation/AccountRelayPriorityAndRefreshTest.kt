@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.studio.presentation
 
+import com.yuzhiqiang.antigravity.contracts.testing.FakeDesktopPlatform
 import com.yuzhiqiang.antigravity.ui.presentation.*
 
 import com.yuzhiqiang.antigravity.contracts.fixtures.*
@@ -79,13 +80,14 @@ class AccountRelayPriorityAndRefreshTest {
         var activeAccounts = listOf(accountApp, accountIde, accountRelay)
 
         val accountDelegate = AccountDelegate(
+            platform = FakeDesktopPlatform(),
             scope = CoroutineScope(Dispatchers.Unconfined),
             configStore = configStore,
             accountStore = accountStore,
             authenticationService = FakeAccountAuthenticationService(),
             hotSwitchCoordinator = FakeAccountSwitchService(),
             tokenRenewalManager = FakeTokenRenewalService(),
-            quotaService = QuotaPoller(quotaFetchService = com.yuzhiqiang.antigravity.data.quota.QuotaFetchService()),
+            quotaService = QuotaPoller(snapshotStore = com.yuzhiqiang.antigravity.contracts.port.InMemoryQuotaSnapshotStore(), quotaFetchService = com.yuzhiqiang.antigravity.data.quota.QuotaFetchService()),
             hostAccountService = FakeHostAccountService(),
             hostObservationService = FakeHostObservationService(),
             isAccountSwitchingFlow = MutableStateFlow(false),

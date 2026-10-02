@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -37,7 +38,6 @@ import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
 import com.yuzhiqiang.antigravity.ui.screens.models.*
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 import kotlinx.coroutines.launch
 
 @Composable
@@ -47,6 +47,7 @@ fun ModelsScreen(
     hostViewModel: HostViewModel = org.koin.compose.viewmodel.koinViewModel(),
     modifier: Modifier = Modifier
 ) {
+    val platform = LocalDesktopPlatform.current
     val tourManager = LocalSpotlightTourManager.current
     val accounts by modelViewModel.accounts.collectAsState()
     val config by modelViewModel.config.collectAsState()
@@ -475,7 +476,7 @@ fun ModelsScreen(
                 debugDialogTitle = null
             },
             onCopy = {
-                if (copyToClipboard(jsonContent)) {
+                if (platform.copyToClipboard(jsonContent)) {
                     UiEventBus.showNotice(s.modelsCopiedJson)
                 }
             }

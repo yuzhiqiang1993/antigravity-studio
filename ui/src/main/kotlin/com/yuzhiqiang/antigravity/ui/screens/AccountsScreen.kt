@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
@@ -31,6 +32,7 @@ import com.yuzhiqiang.antigravity.ui.components.ActiveRelayAccountUiModel
 import com.yuzhiqiang.antigravity.ui.presentation.AccountDisplaySorter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -71,7 +73,6 @@ import com.yuzhiqiang.antigravity.ui.presentation.NavTab
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 
 private enum class AccountsViewMode {
     GRID,
@@ -120,6 +121,7 @@ fun AccountsScreen(
     activityViewModel: com.yuzhiqiang.antigravity.ui.presentation.ActivityViewModel = org.koin.compose.viewmodel.koinViewModel(),
     modifier: Modifier = Modifier
 ) {
+    val platform = LocalDesktopPlatform.current
     val s = strings()
     val tourManager = LocalSpotlightTourManager.current
     val accounts by accountViewModel.accounts.collectAsState()
@@ -251,19 +253,30 @@ fun AccountsScreen(
         }
     }
     val activeSessionIds by activityViewModel.activeSessionIds.collectAsState()
-    val boundCounts = remember(sessionServingAccounts, activeSessionIds) {
+    val parentLookupSessionIds = remember(activeSessionIds, sessionServingAccounts) {
+        (activeSessionIds + sessionServingAccounts.keys.map { it.substringBeforeLast(':') }).toSet()
+    }
+    var parentSessionIds by remember(accountViewModel, parentLookupSessionIds) {
+        mutableStateOf<Map<String, String?>>(emptyMap())
+    }
+    LaunchedEffect(accountViewModel, parentLookupSessionIds, sessions) {
+        parentSessionIds = withContext(Dispatchers.IO) {
+            parentLookupSessionIds.associateWith(accountViewModel::resolveParentSessionId)
+        }
+    }
+    val boundCounts = remember(sessionServingAccounts, activeSessionIds, parentSessionIds) {
         // 只统计有活跃请求的会话绑定（若主会话自身活跃，或其有子会话活跃，均计入）
         sessionServingAccounts.entries
             .filter { entry ->
                 val sid = entry.key.substringBeforeLast(':')
                 sid in activeSessionIds || activeSessionIds.any {
-                    accountViewModel.resolveParentSessionId(it) == sid
+                    parentSessionIds[it] == sid
                 }
             }
             .groupingBy { it.value }
             .eachCount()
     }
-    val accountBoundSessionsMap = remember(sessionServingAccounts, activeSessionIds, sessions) {
+    val accountBoundSessionsMap = remember(sessionServingAccounts, activeSessionIds, sessions, parentSessionIds) {
         val sessionsMap = sessions.associateBy { it.id }
         val result = mutableMapOf<String, MutableList<Pair<String, String>>>()
 
@@ -273,13 +286,13 @@ fun AccountsScreen(
                 return@forEach
             }
             val isSessionActive = sid in activeSessionIds || activeSessionIds.any {
-                accountViewModel.resolveParentSessionId(it) == sid
+                parentSessionIds[it] == sid
             }
             if (!isSessionActive) return@forEach
 
             val summary = sessionsMap[sid]
             val isSubagent = (summary?.isSubagent == true) ||
-                    accountViewModel.resolveParentSessionId(sid) != null
+                    parentSessionIds[sid] != null
             if (isSubagent) return@forEach
 
             val title = when {
@@ -568,7 +581,7 @@ fun AccountsScreen(
                                             accountViewModel.refreshAccountTokens(acc.email)
                                         },
                                         onCopyToken = {
-                                            if (copyToClipboard(acc.tokens.refreshToken)) {
+                                            if (platform.copyToClipboard(acc.tokens.refreshToken)) {
                                                 UiEventBus.showNotice(s.accountsCopyToken, NoticeKind.SUCCESS)
                                             }
                                         },

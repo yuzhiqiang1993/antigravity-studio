@@ -47,7 +47,11 @@ import com.yuzhiqiang.antigravity.ui.presentation.PoolWindowQuota
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
 import com.yuzhiqiang.antigravity.ui.theme.statusColors
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
+import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 账号页调度状态栏：控制中枢、状态微胶囊、按需查看的微型双轨仪表。
@@ -441,33 +445,24 @@ internal data class AssignedSessionUiModel(
 )
 
 
-private fun isSubagentFast(sessionId: String): Boolean {
-    if (sessionId.isBlank()) return false
-    val userHome = System.getProperty("user.home") ?: ""
-    val brainDir = java.io.File(userHome, ".gemini/antigravity/brain/$sessionId")
-    if (brainDir.exists()) {
-        val transcript = java.io.File(brainDir, ".system_generated/logs/transcript.jsonl")
-        if (transcript.exists() && transcript.length() > 0L) {
-            try {
-                transcript.useLines { lines ->
-                    var count = 0
-                    for (line in lines) {
-                        if (line.contains("reply to your parent") ||
-                            line.contains("You are a specialized") ||
-                            line.contains("You are an agent") ||
-                            line.contains("pipeline coordinator") ||
-                            (line.contains("**Task**:") && line.contains("**Additional Context**:"))
-                        ) {
-                            return true
-                        }
-                        count++
-                        if (count >= 5) break
-                    }
-                }
-            } catch (_: Exception) {}
+private suspend fun isSubagentFast(sessionId: String, platform: DesktopPlatform): Boolean {
+    // sessionId 来自外部请求；不得让路径分隔符穿出会话目录。
+    if (sessionId.isBlank() || sessionId == "." || sessionId == ".." || sessionId.any { it == '/' || it == '\\' }) return false
+    val transcript = "${platform.environment.userHome}/.gemini/antigravity/brain/$sessionId/.system_generated/logs/transcript.jsonl"
+    return try {
+        platform.readFirstLines(transcript, 5).any { line ->
+            line.contains("reply to your parent") ||
+                line.contains("You are a specialized") ||
+                line.contains("You are an agent") ||
+                line.contains("pipeline coordinator") ||
+                (line.contains("**Task**:") && line.contains("**Additional Context**:"))
         }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppLog.w("AccountPoolDashboard", e) { "读取会话来源标记失败" }
+        false
     }
-    return false
 }
 
 /**
@@ -490,6 +485,7 @@ private fun PoolStatus(
     resolveParentSessionId: (String?) -> String? = { null },
     modifier: Modifier = Modifier
 ) {
+    val platform = LocalDesktopPlatform.current
     val s = strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val status = MaterialTheme.statusColors
@@ -631,51 +627,54 @@ private fun PoolStatus(
                 var showBindings by remember { mutableStateOf(false) }
 
                 // 解析已分配会话列表（仅保留活跃会话，过滤子代理）
-                val assignedSessions = remember(sessionServingAccounts, accounts, sessions, activeSessionIds) {
-                    if (sessionServingAccounts.isEmpty()) {
-                        emptyList()
-                    } else {
-                        val sessionToAccount = sessionServingAccounts.mapKeys { it.key.substringBeforeLast(':') }
-                        val sessionsMap = sessions.associateBy { it.id }
-                        sessionToAccount.mapNotNull { (sessionId, accId) ->
-                            if (sessionId.isBlank() ||
-                                sessionId.equals("default_session", ignoreCase = true) ||
-                                sessionId.equals("Antigravity 2.0", ignoreCase = true) ||
-                                sessionId.equals("VS Code", ignoreCase = true) ||
-                                sessionId.equals("VS Code Extension", ignoreCase = true) ||
-                                sessionId.equals("CLI", ignoreCase = true)
-                            ) {
-                                return@mapNotNull null
-                            }
-                            val summary = sessionsMap[sessionId]
-                            // 三层子代理检测（任一命中即过滤）：
-                            // 1.会话元数据标记 2.transcript特征匹配 3.父子关系数据库查表（终极兜底）
-                            val isSubagent = (summary?.isSubagent == true)
-                                || isSubagentFast(sessionId)
-                                || resolveParentSessionId(sessionId) != null
-                            // 与会话管理列表保持一致：子代理会话不独立展示
-                            if (isSubagent) return@mapNotNull null
-                            // 仅保留有活跃请求的会话（自身活跃，或其派生的子会话处于活跃状态）
-                            val isSessionActive = sessionId in activeSessionIds || activeSessionIds.any {
-                                resolveParentSessionId(it) == sessionId
-                            }
-                            if (!isSessionActive) return@mapNotNull null
-                            val clientSource = summary?.sourceType?.displayName(summary.hostDetail)
-                            val title = when {
-                                summary != null && summary.title.isNotBlank() && summary.title != sessionId -> summary.title
-                                else -> sessionId
-                            }
-                            val account = accounts.firstOrNull { it.id == accId }
-                            AssignedSessionUiModel(
-                                sessionId = sessionId,
-                                title = title,
-                                clientSource = clientSource,
-                                accountId = accId,
-                                accountEmail = account?.email,
-                                updatedAtEpochMillis = summary?.updatedAtEpochMillis ?: 0L,
-                                isSubagent = false
-                            )
-                        }.sortedByDescending { it.updatedAtEpochMillis }
+                var assignedSessions by remember { mutableStateOf<List<AssignedSessionUiModel>>(emptyList()) }
+                LaunchedEffect(sessionServingAccounts, accounts, sessions, activeSessionIds, platform) {
+                    assignedSessions = withContext(Dispatchers.IO) {
+                        if (sessionServingAccounts.isEmpty()) {
+                            emptyList()
+                        } else {
+                            val sessionToAccount = sessionServingAccounts.mapKeys { it.key.substringBeforeLast(':') }
+                            val sessionsMap = sessions.associateBy { it.id }
+                            sessionToAccount.mapNotNull { (sessionId, accId) ->
+                                if (sessionId.isBlank() ||
+                                    sessionId.equals("default_session", ignoreCase = true) ||
+                                    sessionId.equals("Antigravity 2.0", ignoreCase = true) ||
+                                    sessionId.equals("VS Code", ignoreCase = true) ||
+                                    sessionId.equals("VS Code Extension", ignoreCase = true) ||
+                                    sessionId.equals("CLI", ignoreCase = true)
+                                ) {
+                                    return@mapNotNull null
+                                }
+                                val summary = sessionsMap[sessionId]
+                                // 三层子代理检测（任一命中即过滤）：
+                                // 1.会话元数据标记 2.transcript特征匹配 3.父子关系数据库查表（终极兜底）
+                                val isSubagent = (summary?.isSubagent == true)
+                                    || isSubagentFast(sessionId, platform)
+                                    || resolveParentSessionId(sessionId) != null
+                                // 与会话管理列表保持一致：子代理会话不独立展示
+                                if (isSubagent) return@mapNotNull null
+                                // 仅保留有活跃请求的会话（自身活跃，或其派生的子会话处于活跃状态）
+                                val isSessionActive = sessionId in activeSessionIds || activeSessionIds.any {
+                                    resolveParentSessionId(it) == sessionId
+                                }
+                                if (!isSessionActive) return@mapNotNull null
+                                val clientSource = summary?.sourceType?.displayName(summary.hostDetail)
+                                val title = when {
+                                    summary != null && summary.title.isNotBlank() && summary.title != sessionId -> summary.title
+                                    else -> sessionId
+                                }
+                                val account = accounts.firstOrNull { it.id == accId }
+                                AssignedSessionUiModel(
+                                    sessionId = sessionId,
+                                    title = title,
+                                    clientSource = clientSource,
+                                    accountId = accId,
+                                    accountEmail = account?.email,
+                                    updatedAtEpochMillis = summary?.updatedAtEpochMillis ?: 0L,
+                                    isSubagent = false
+                                )
+                            }.sortedByDescending { it.updatedAtEpochMillis }
+                        }
                     }
                 }
 

@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -25,14 +26,10 @@ import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
 import com.yuzhiqiang.antigravity.ui.presentation.SettingsViewModel
 import com.yuzhiqiang.antigravity.ui.screens.settings.*
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
-import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
-import androidx.lifecycle.viewModelScope
 import org.koin.compose.viewmodel.koinViewModel
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
+import kotlinx.coroutines.CancellationException
+import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 
 @Composable
 fun SettingsScreen(
@@ -41,6 +38,7 @@ fun SettingsScreen(
     settingsViewModel: SettingsViewModel = koinViewModel(),
     modifier: Modifier = Modifier
 ) {
+    val platform = LocalDesktopPlatform.current
     val s = strings()
     val scope = rememberCoroutineScope()
     val tourManager = LocalSpotlightTourManager.current
@@ -158,7 +156,9 @@ fun SettingsScreen(
                 onTestOutboundProxy = settingsViewModel::testOutboundProxy,
                 onClearOutboundProxyTestResult = settingsViewModel::clearOutboundProxyTestResult,
                 onOpenDirectory = {
-                    openConfigDirectory(File(settingsViewModel.configDirectoryPath), scope) { openDirectoryError = it }
+                    scope.launch {
+                        openDirectoryError = openConfigDirectory(platform, settingsViewModel.configDirectoryPath, s)
+                    }
                 },
                 onUpdateCustomPricing = { settingsViewModel.updateCustomPricingPath(it) },
                 onUpdateCollectNonChatLogs = { settingsViewModel.updateCollectNonChatLogs(it) },
@@ -274,19 +274,13 @@ private fun SettingsContent(
     }
 }
 
-private fun openConfigDirectory(parentDir: File?, scope: CoroutineScope, onResult: (String?) -> Unit) {
-    val s = com.yuzhiqiang.antigravity.i18n.currentStrings()
-    scope.launch(Dispatchers.IO) {
-        val err = try {
-            val dir = parentDir ?: File(System.getProperty("user.home"))
-            if (!dir.exists()) dir.mkdirs()
-            val opened = DesktopPlatformService.openDirectory(dir)
-            if (opened) null else s.settingsUnsupportedPlatform
-        } catch (e: Exception) {
-            s.settingsOpenDirFailed(e.message ?: s.commonUnknown)
-        }
-        withContext(Dispatchers.Main) {
-            onResult(err)
-        }
+private suspend fun openConfigDirectory(platform: DesktopPlatform, directoryPath: String, s: Strings): String? {
+    return try {
+        val opened = platform.openDirectory(directoryPath, createIfMissing = true)
+        if (opened) null else s.settingsUnsupportedPlatform
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        s.settingsOpenDirFailed(e.message ?: s.commonUnknown)
     }
 }

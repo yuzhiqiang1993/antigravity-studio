@@ -6,6 +6,7 @@ import com.yuzhiqiang.antigravity.domain.model.host.HostDetailedStatus
 import com.yuzhiqiang.antigravity.domain.model.host.HostType
 import com.yuzhiqiang.antigravity.domain.model.host.HostProcessAction
 import com.yuzhiqiang.antigravity.contracts.app.host.HostService
+import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import kotlinx.coroutines.CancellationException
@@ -29,7 +30,7 @@ import kotlinx.coroutines.launch
 class HostLifecycleDelegate(
     private val scope: CoroutineScope,
     val service: HostService,
-    private val copyText: (String) -> Boolean = { com.yuzhiqiang.antigravity.ui.utils.copyToClipboard(it) }
+    private val platform: DesktopPlatform
 ) {
     private val _ideDetailedStatus = MutableStateFlow(
         HostDetailedStatus(
@@ -387,7 +388,7 @@ class HostLifecycleDelegate(
             command.fold(
                 onSuccess = { text ->
                     currentCoroutineContext().ensureActive()
-                    val copied = copyText(text)
+                    val copied = platform.copyToClipboard(text)
                     val updated = copied && service.markCliLaunchCommandCopied(actualPort)
                     currentCoroutineContext().ensureActive()
                     showNotice(if (updated) s.hostCliLaunchCommandCopied else s.hostCliEnableFailed, if (updated) NoticeKind.SUCCESS else NoticeKind.ERROR)

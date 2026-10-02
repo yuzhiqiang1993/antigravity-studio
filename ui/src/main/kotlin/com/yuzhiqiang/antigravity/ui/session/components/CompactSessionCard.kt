@@ -28,6 +28,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,9 +48,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.ui.graphics.vector.ImageVector
-import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import com.yuzhiqiang.antigravity.ui.i18n.LocalAppLanguage
 import com.yuzhiqiang.antigravity.ui.i18n.strings
+import kotlinx.coroutines.launch
 import com.yuzhiqiang.antigravity.domain.model.session.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSummary
@@ -62,8 +64,6 @@ import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
-import java.io.File
 
 /**
  * 桌面端紧凑会话卡片 (CompactSessionCard):
@@ -91,6 +91,8 @@ fun CompactSessionCard(
     modifier: Modifier = Modifier
 ) {
     val s = strings()
+    val platform = LocalDesktopPlatform.current
+    val scope = rememberCoroutineScope()
     val language = LocalAppLanguage.current
     val isDark = MaterialTheme.isDark
 
@@ -138,7 +140,7 @@ fun CompactSessionCard(
             if (onCopySessionId != null) {
                 onCopySessionId(session.id)
             } else {
-                copyToClipboard(session.copyText)
+                platform.copyToClipboard(session.copyText)
             }
         },
         modifier = modifier.fillMaxWidth()
@@ -269,13 +271,7 @@ fun CompactSessionCard(
                                         tooltip = s.sessionsOpenWorkspace,
                                         onClick = {
                                             val cleanPath = WorkspacePathUtils.sanitizeWorkspacePath(session.workspacePath)
-                                            val file = File(cleanPath)
-                                            val parent = file.parentFile
-                                            if (file.exists()) {
-                                                DesktopPlatformService.openDirectory(file)
-                                            } else if (parent?.exists() == true) {
-                                                DesktopPlatformService.openDirectory(parent)
-                                            }
+                                            scope.launch { platform.openDirectoryOrParent(cleanPath) }
                                         }
                                     )
                                 }
@@ -408,7 +404,7 @@ fun CompactSessionCard(
                                     if (onCopySessionId != null) {
                                         onCopySessionId(session.id)
                                     } else {
-                                        copyToClipboard(session.copyText)
+                                        platform.copyToClipboard(session.copyText)
                                     }
                                 }
                             )
@@ -546,6 +542,8 @@ private fun SessionIdBadge(
     modifier: Modifier = Modifier
 ) {
     val s = strings()
+    val platform = LocalDesktopPlatform.current
+    val scope = rememberCoroutineScope()
     val isDark = MaterialTheme.isDark
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()

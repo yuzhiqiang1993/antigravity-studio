@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -75,7 +76,6 @@ import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardItem
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostOnboardingPanel
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 
 @Composable
 fun OverviewScreen(
@@ -83,6 +83,7 @@ fun OverviewScreen(
     hostViewModel: HostViewModel = org.koin.compose.viewmodel.koinViewModel(),
     modifier: Modifier = Modifier
 ) {
+    val platform = LocalDesktopPlatform.current
     val s = strings()
     val tourManager = LocalSpotlightTourManager.current
     val isRunning by hostViewModel.isProxyRunning.collectAsState()
@@ -154,7 +155,7 @@ fun OverviewScreen(
             onStart = { hostViewModel.startProxy() },
             onStop = { hostViewModel.stopProxy() },
             onCopyAddress = {
-                if (copyToClipboard("http://$address")) {
+                if (platform.copyToClipboard("http://$address")) {
                     UiEventBus.showNotice(s.overviewCopiedProxyAddress)
                 }
             },
@@ -480,7 +481,7 @@ fun OverviewScreen(
                     HostGridState.ONBOARDING -> {
                         HostOnboardingPanel(
                             onDownloadOfficial = {
-                                com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService.openBrowser(
+                                platform.openBrowser(
                                     "https://antigravity.google"
                                 )
                             },
@@ -614,6 +615,7 @@ private fun EcosystemCockpitBanner(
     modifier: Modifier = Modifier,
     hostViewModel: HostViewModel = org.koin.compose.viewmodel.koinViewModel()
 ) {
+    val platform = LocalDesktopPlatform.current
     val s = strings()
     val isDark = MaterialTheme.isDark
     val isIdeInstalled by hostViewModel.isIdeInstalled.collectAsState()
@@ -738,7 +740,7 @@ private fun EcosystemCockpitBanner(
             ) {
                 OutlinedButton(
                     onClick = {
-                        com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService.openBrowser(
+                        platform.openBrowser(
                             "https://open-vsx.org/extension/yuzhiqiang/antigravity-ide-cockpit"
                         )
                     },
@@ -755,7 +757,7 @@ private fun EcosystemCockpitBanner(
 
                 Button(
                     onClick = {
-                        com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService.openBrowser(
+                        platform.openBrowser(
                             "https://agycockpit.com/"
                         )
                     },

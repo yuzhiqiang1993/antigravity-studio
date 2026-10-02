@@ -2,7 +2,7 @@ package com.yuzhiqiang.antigravity.ui.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
+import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.contracts.app.doctor.DoctorService
 import com.yuzhiqiang.antigravity.contracts.app.host.HostService
@@ -32,6 +32,7 @@ class AppShellViewModel(
     val hostService: HostService,
     val hostLifecycleDelegate: HostLifecycleDelegate,
     val updateDelegate: UpdateDelegate,
+    private val platform: DesktopPlatform,
     val sessionDelegate: SessionDelegate? = null,
     val accountDelegate: AccountDelegate? = null,
     val proxyPortProvider: () -> Int = { configStore.currentConfig.proxyPort },
@@ -158,13 +159,9 @@ class AppShellViewModel(
     fun showDownloadedFileInFolder(filePath: String) = updateDelegate.showDownloadedFileInFolder(filePath)
     fun dismissUpdateDialog() = updateDelegate.dismissUpdateDialog()
     fun ignoreUpdateVersion(version: String) = updateDelegate.ignoreUpdateVersion(version)
-    fun quitAppForInstallation(
-        shutdown: () -> Unit = { com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle.shutdown() },
-        exitProcess: (Int) -> Unit = { kotlin.system.exitProcess(it) },
-        forceHalt: (Int) -> Unit = { Runtime.getRuntime().halt(it) }
-    ) = updateDelegate.quitAppForInstallation(shutdown, exitProcess, forceHalt)
+    fun quitAppForInstallation() = updateDelegate.quitAppForInstallation()
     fun dismissUpdateRestrictedDialog() = updateDelegate.dismissUpdateRestrictedDialog()
 
-    fun openGithubRepo() = DesktopPlatformService.openBrowser(AppVersion.GITHUB_REPO_URL)
-    fun openGithubReleases() = DesktopPlatformService.openBrowser(AppVersion.RELEASES_PAGE_URL)
+    fun openGithubRepo() = platform.openBrowser(AppVersion.GITHUB_REPO_URL)
+    fun openGithubReleases() = platform.openBrowser(AppVersion.RELEASES_PAGE_URL)
 }

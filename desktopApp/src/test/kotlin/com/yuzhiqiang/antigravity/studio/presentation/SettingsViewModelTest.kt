@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.studio.presentation
 
+import com.yuzhiqiang.antigravity.contracts.testing.FakeDesktopPlatform
 import com.yuzhiqiang.antigravity.ui.presentation.*
 
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
@@ -58,8 +59,9 @@ class SettingsViewModelTest {
         viewModel = SettingsViewModel(
             notificationCenter = notificationCenter,
             updateDelegate = UpdateDelegate(
-                testScope,
-                DefaultUpdateService(
+                platform = FakeDesktopPlatform(),
+                scope = testScope,
+                service = DefaultUpdateService(
                     configStore = configStore,
                     downloader = com.yuzhiqiang.antigravity.data.update.AppUpdateDownloader,
                     installer = com.yuzhiqiang.antigravity.studio.update.AppUpdateInstaller

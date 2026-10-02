@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.dialogs
 
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,7 +55,6 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.DefaultSwitchTarget
@@ -90,6 +90,7 @@ fun AccountSwitchDialog(
     onConfirm: (applyToIde: Boolean, applyToAppCli: Boolean, restartIde: Boolean, restartApp: Boolean, rememberChoice: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val platform = LocalDesktopPlatform.current
     val s = strings()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val defaultTarget = DefaultSwitchTarget.fromValue(config.defaultSwitchTarget)
@@ -262,7 +263,7 @@ fun AccountSwitchDialog(
                                                 interactionSource = emailInteractionSource,
                                                 indication = null
                                             ) {
-                                                copyToClipboard(targetAccount.email)
+                                                platform.copyToClipboard(targetAccount.email)
                                             }
                                             .padding(horizontal = 4.dp, vertical = 2.dp)
                                     ) {

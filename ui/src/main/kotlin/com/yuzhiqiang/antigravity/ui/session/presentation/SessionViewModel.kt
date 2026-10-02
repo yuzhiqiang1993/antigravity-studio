@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.ui.session.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
+import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
@@ -20,6 +21,7 @@ import kotlinx.coroutines.launch
 class SessionViewModel(
     val sessionService: SessionService,
     dispatchers: AppDispatchers = DefaultAppDispatchers(),
+    platform: DesktopPlatform,
     delegate: SessionDelegate? = null,
     private val scope: CoroutineScope? = null
 ) : ViewModel() {
@@ -27,7 +29,8 @@ class SessionViewModel(
     private val delegate = delegate ?: SessionDelegate(
         scope = scope ?: viewModelScope,
         sessionService = sessionService,
-        dispatchers = dispatchers
+        dispatchers = dispatchers,
+        platform = platform
     )
 
     val uiState: StateFlow<SessionUiState> get() = delegate.uiState

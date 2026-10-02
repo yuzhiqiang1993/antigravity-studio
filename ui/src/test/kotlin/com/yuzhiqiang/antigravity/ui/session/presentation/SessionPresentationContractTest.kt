@@ -10,23 +10,44 @@ import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.domain.model.session.*
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
+import com.yuzhiqiang.antigravity.contracts.testing.FakeDesktopPlatform
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlin.test.*
 
 class SessionPresentationContractTest {
-    private suspend fun withPage(test: suspend (FakeSessionService, SessionViewModel, CoroutineScope) -> Unit) {
+    private suspend fun withPage(
+        platform: FakeDesktopPlatform = FakeDesktopPlatform(),
+        test: suspend (FakeSessionService, SessionViewModel, CoroutineScope) -> Unit
+    ) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val dispatchers = DefaultAppDispatchers(Dispatchers.Unconfined, Dispatchers.Unconfined, Dispatchers.Unconfined)
         val service = FakeSessionService()
         val originalLanguage = I18nManager.currentLanguage
         try {
-            test(service, SessionViewModel(service, dispatchers, scope = scope), scope)
+            test(service, SessionViewModel(service, dispatchers, platform, scope = scope), scope)
         } finally {
             scope.coroutineContext[Job]!!.cancelAndJoin()
             I18nManager.currentLanguage = originalLanguage
             UiEventBus.dismissNotice()
+        }
+    }
+
+    @Test
+    fun copyingSessionIdUsesInjectedPlatformAndOnlyReportsSuccessAfterCopying() = runBlocking {
+        val platform = FakeDesktopPlatform()
+        withPage(platform) { service, page, _ ->
+            service.sessionsFlow.value = service.sessionsFlow.value.map { it.copy(brainPath = "/brain/session") }
+            platform.clipboardSucceeds = false
+            page.onIntent(SessionIntent.CopySessionId("session"))
+            assertEquals(listOf("session (路径: /brain/session)"), platform.copiedTexts)
+            assertNull(UiEventBus.notice.value)
+
+            platform.clipboardSucceeds = true
+            page.onIntent(SessionIntent.CopySessionId("session"))
+            assertEquals("session (路径: /brain/session)", platform.clipboardText)
+            assertEquals(com.yuzhiqiang.antigravity.ui.components.NoticeKind.SUCCESS, UiEventBus.notice.value?.kind)
         }
     }
 

@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
 import com.yuzhiqiang.antigravity.ui.i18n.strings
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import com.yuzhiqiang.antigravity.domain.model.session.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.ui.components.StudioSearchField
 import androidx.compose.foundation.*
@@ -36,7 +37,6 @@ import androidx.compose.foundation.text.BasicTextField
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
-import java.io.File
 
 /**
  * 高级工作区筛选弹出层
@@ -52,6 +52,7 @@ internal fun WorkspaceFilterDropdown(
     onSelectWorkspace: (String?) -> Unit
 ) {
     val s = strings()
+    val platform = LocalDesktopPlatform.current
     val isDark = MaterialTheme.isDark
     val bg = if (isDark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow
     val borderClr = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.45f else 0.70f)
@@ -74,7 +75,7 @@ internal fun WorkspaceFilterDropdown(
             compareByDescending<String> { ws ->
                 workspaceSessionCounts[WorkspacePathUtils.sanitizeWorkspacePath(ws)] ?: 0
             }.thenBy { ws ->
-                File(WorkspacePathUtils.sanitizeWorkspacePath(ws)).name.lowercase()
+                WorkspacePathUtils.fileName(WorkspacePathUtils.sanitizeWorkspacePath(ws)).lowercase()
             }
         )
     }
@@ -84,7 +85,7 @@ internal fun WorkspaceFilterDropdown(
             sortedWorkspaces
         } else {
             sortedWorkspaces.filter { ws ->
-                val name = File(WorkspacePathUtils.sanitizeWorkspacePath(ws)).name.lowercase()
+                val name = WorkspacePathUtils.fileName(WorkspacePathUtils.sanitizeWorkspacePath(ws)).lowercase()
                 val path = ws.lowercase()
                 name.contains(debouncedQuery) || path.contains(debouncedQuery)
             }
@@ -210,8 +211,8 @@ internal fun WorkspaceFilterDropdown(
                 } else {
                     filteredWorkspaces.forEach { ws ->
                         val cleanWs = WorkspacePathUtils.sanitizeWorkspacePath(ws)
-                        val wsName = File(cleanWs).name.ifBlank { ws }
-                        val displayPath = formatDisplayPath(ws)
+                        val wsName = WorkspacePathUtils.fileName(cleanWs).ifBlank { ws }
+                        val displayPath = formatDisplayPath(ws, platform.environment.userHome)
                         val count = workspaceSessionCounts[cleanWs] ?: 0
                         val isSelected = cleanCurrentWs == cleanWs
 

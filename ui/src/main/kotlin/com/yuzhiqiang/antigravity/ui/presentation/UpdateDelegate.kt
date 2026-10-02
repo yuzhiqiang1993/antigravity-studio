@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
+import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 import com.yuzhiqiang.antigravity.contracts.app.update.UpdateService
 import com.yuzhiqiang.antigravity.domain.model.update.DownloadProgress
 import com.yuzhiqiang.antigravity.domain.model.update.AppUpdateDownloadState
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 class UpdateDelegate(
     private val scope: CoroutineScope,
     private val service: UpdateService,
+    private val platform: DesktopPlatform,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
@@ -137,7 +139,7 @@ class UpdateDelegate(
 
     private fun checkAndPreloadLocalArtifact(release: ReleaseInfo) {
         if (_downloadState.value is AppUpdateDownloadState.Downloading) return
-        val asset = release.currentPlatformAsset() ?: return
+        val asset = release.currentPlatformAsset(platform.environment) ?: return
         val completed = _downloadState.value as? AppUpdateDownloadState.Completed
         if (completed?.artifact?.filePath?.substringAfterLast('/')?.substringAfterLast('\\') == asset.name) return
         preloadJob?.cancel()
@@ -157,36 +159,13 @@ class UpdateDelegate(
         }
     }
 
-    fun quitAppForInstallation(
-        shutdown: () -> Unit = { com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle.shutdown() },
-        exitProcess: (Int) -> Unit = { kotlin.system.exitProcess(it) },
-        forceHalt: (Int) -> Unit = { Runtime.getRuntime().halt(it) }
-    ) {
+    fun quitAppForInstallation() {
         _showUpdateDialog.value = false
-        // 1. 启动看门狗强杀守护：若 1.5 秒后尚未退出（例如遭遇 ShutdownHook 挂死），底层强制 halt 彻底终结，立即释放文件占用
-        Thread({
-            try {
-                Thread.sleep(1500L)
-                forceHalt(0)
-            } catch (_: Throwable) {
-                forceHalt(0)
-            }
-        }, "update-quit-watchdog").apply {
-            isDaemon = true
-            start()
-        }
-
-        // 2. 切到独立后台线程触发优雅退出，切断 AWT EventQueue 阻塞死锁
-        Thread({
-            try {
-                shutdown()
-            } catch (_: Throwable) {}
-            exitProcess(0)
-        }, "update-quit-thread").start()
+        platform.quitAfterUpdate()
     }
 
     fun startDownloadUpdate(release: ReleaseInfo) {
-        val asset = release.currentPlatformAsset()
+        val asset = release.currentPlatformAsset(platform.environment)
         if (asset == null) {
             val message = "No update asset matches the current platform"
             _downloadState.value = AppUpdateDownloadState.Failed(message)

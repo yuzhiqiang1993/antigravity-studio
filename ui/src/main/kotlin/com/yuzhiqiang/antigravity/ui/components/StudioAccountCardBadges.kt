@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.components
 
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -82,12 +83,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountProxyConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import com.yuzhiqiang.antigravity.ui.i18n.strings
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.isCredentialExpired
 import com.yuzhiqiang.antigravity.domain.model.quota.isNetworkError
@@ -802,6 +801,7 @@ internal fun AccountAnomalyDialog(
     onRefresh: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val platform = LocalDesktopPlatform.current
     val s = strings()
     val coroutineScope = rememberCoroutineScope()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -932,7 +932,7 @@ internal fun AccountAnomalyDialog(
                                     modifier = Modifier
                                         .pointerHoverIcon(PointerIcon.Hand)
                                         .clickable {
-                                            if (copyToClipboard(url)) {
+                                            if (platform.copyToClipboard(url)) {
                                                 isUrlCopied = true
                                                 coroutineScope.launch {
                                                     delay(2000)
@@ -1016,7 +1016,7 @@ internal fun AccountAnomalyDialog(
                             modifier = Modifier
                                 .pointerHoverIcon(PointerIcon.Hand)
                                 .clickable {
-                                    if (copyToClipboard(anomaly.rawError)) {
+                                    if (platform.copyToClipboard(anomaly.rawError)) {
                                         isErrorCopied = true
                                         coroutineScope.launch {
                                             delay(2000)

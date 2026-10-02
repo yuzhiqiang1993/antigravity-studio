@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.contracts.fixtures.*
 
 import com.yuzhiqiang.antigravity.domain.model.host.*
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import com.yuzhiqiang.antigravity.contracts.testing.FakeDesktopPlatform
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlin.test.*
@@ -12,9 +13,8 @@ class HostPresentationContractTest {
     private class Fixture {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val service = FakeHostService()
-        var copied: String? = null
-        var copySucceeds = true
-        val delegate = HostLifecycleDelegate(scope, service) { copied = it; copySucceeds }
+        val platform = FakeDesktopPlatform()
+        val delegate = HostLifecycleDelegate(scope, service, platform)
     }
 
     private fun withFixture(test: suspend (Fixture) -> Unit) = runBlocking {
@@ -165,11 +165,11 @@ class HostPresentationContractTest {
         f.service.isProxyRunning.value = true
         var marks = 0
         f.service.markCopied = { port -> assertEquals(9000, port); marks++; true }
-        f.copySucceeds = false
+        f.platform.clipboardSucceeds = false
         f.delegate.copyCliLaunchCommand(9000)!!.join()
-        assertEquals("launch-test", f.copied)
+        assertEquals("launch-test", f.platform.copiedTexts.lastOrNull())
         assertEquals(0, marks)
-        f.copySucceeds = true
+        f.platform.clipboardSucceeds = true
         f.delegate.copyCliLaunchCommand(9000)!!.join()
         assertEquals(1, marks)
         assertEquals(NoticeKind.SUCCESS, UiEventBus.notice.value?.kind)
@@ -179,7 +179,7 @@ class HostPresentationContractTest {
     fun cliWithoutProxyNeverBuildsOrCopiesCommand() = withFixture { f ->
         f.service.command = { fail("Proxy is stopped") }
         assertNull(f.delegate.copyCliLaunchCommand(9000))
-        assertNull(f.copied)
+        assertNull(f.platform.copiedTexts.lastOrNull())
         assertEquals(NoticeKind.ERROR, UiEventBus.notice.value?.kind)
     }
 

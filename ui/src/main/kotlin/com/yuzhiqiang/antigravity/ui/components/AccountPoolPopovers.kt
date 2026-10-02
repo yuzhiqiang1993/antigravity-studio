@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.components
 
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.foundation.BorderStroke
 import com.yuzhiqiang.antigravity.domain.model.quota.effectiveFiveHourRatio
 import androidx.compose.foundation.background
@@ -39,7 +40,6 @@ import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.theme.StudioBadgeColors
 import com.yuzhiqiang.antigravity.ui.theme.statusColors
-import com.yuzhiqiang.antigravity.ui.utils.copyToClipboard
 
 /**
  * 账号池大盘浮层组件与子视图集合。
@@ -541,6 +541,7 @@ internal fun SessionIsolationPopoverContent(
     isPrivacyMode: Boolean,
     isDark: Boolean
 ) {
+    val platform = LocalDesktopPlatform.current
     val s = strings()
 
     Column(
@@ -709,7 +710,7 @@ internal fun SessionIsolationPopoverContent(
                                                 .size(22.dp)
                                                 .clip(RoundedCornerShape(4.dp))
                                                 .clickable {
-                                                    if (copyToClipboard(item.sessionId)) {
+                                                    if (platform.copyToClipboard(item.sessionId)) {
                                                         UiEventBus.showNotice(s.accountsPoolAssignedSessionIdCopied, NoticeKind.SUCCESS)
                                                     }
                                                 },

@@ -4,6 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.yuzhiqiang.antigravity.contracts.testing.FakeDesktopPlatform
+import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -45,7 +48,7 @@ class StudioAccountQuotaMatrixTest {
                 val strings = if (english) StringsEn else StringsZh
                 val heights = mutableMapOf<String, Int>()
                 val scene = ImageComposeScene(width = 1760, height = 2200, density = Density(2f)) {
-                    CompositionLocalProvider(LocalStrings provides strings) {
+                    CompositionLocalProvider(LocalDesktopPlatform provides remember { FakeDesktopPlatform() }, LocalStrings provides strings) {
                         AntigravityTheme(themeMode = theme) {
                             Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(16.dp)) {

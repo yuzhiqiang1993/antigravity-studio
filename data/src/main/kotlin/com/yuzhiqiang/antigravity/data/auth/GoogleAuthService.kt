@@ -40,7 +40,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
-import com.yuzhiqiang.antigravity.core.platform.DesktopPlatformService
 import java.net.ServerSocket
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -55,7 +54,8 @@ data class GoogleUserInfo(
 )
 
 class GoogleAuthService(
-    private val httpClient: HttpClient = com.yuzhiqiang.antigravity.network.StudioHttpClientFactory.apiClient
+    private val httpClient: HttpClient = com.yuzhiqiang.antigravity.network.StudioHttpClientFactory.apiClient,
+    private val openBrowser: (String) -> Unit
 ) : AutoCloseable, com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher {
 
     companion object {
@@ -485,10 +485,6 @@ class GoogleAuthService(
         val digest = MessageDigest.getInstance("SHA-256")
         val hash = digest.digest(verifier.toByteArray(Charsets.US_ASCII))
         return Base64.getUrlEncoder().withoutPadding().encodeToString(hash)
-    }
-
-    private fun openBrowser(url: String) {
-        DesktopPlatformService.openBrowser(url)
     }
 
     private fun buildCallbackHtml(success: Boolean, message: String): String {

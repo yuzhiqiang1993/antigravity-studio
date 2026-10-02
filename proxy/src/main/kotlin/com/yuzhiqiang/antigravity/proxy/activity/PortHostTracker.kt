@@ -1,12 +1,12 @@
 package com.yuzhiqiang.antigravity.proxy.activity
 
 import com.yuzhiqiang.antigravity.logging.AppLog
-import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
+import com.yuzhiqiang.antigravity.contracts.port.PortProcessProbe
+import com.yuzhiqiang.antigravity.domain.model.host.ProcessCommandInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
@@ -46,25 +46,16 @@ object PortHostTracker {
     private val scanPending = AtomicBoolean(false)
     private val portListeners = ConcurrentHashMap<Int, CopyOnWriteArrayList<PendingPortListener>>()
 
-    // 静态预编译正则，避免热路径重复编译
-    private val LSOF_TCP_ESTABLISHED_REGEX = Regex(
-        """^(\S+)\s+(\d+)\s+.*[:.](\d+)->.*[:.](\d+)\s+\(ESTABLISHED\)""",
-        RegexOption.IGNORE_CASE
-    )
-    private val NETSTAT_TCP_ESTABLISHED_REGEX = Regex(
-        """^\s*TCP\s+\S+:(\d+)\s+\S+:(\d+)\s+ESTABLISHED\s+(\d+)""",
-        RegexOption.IGNORE_CASE
-    )
     private val WORKSPACE_ARG_REGEX = Regex(
         """--(?:add-dir|add_dir|workspace|folder-uri)(?:=|\s+)\S+""",
         RegexOption.IGNORE_CASE
     )
 
-    /** 允许单元测试注入模拟命令执行器 */
+    /** 由桌面组合根注入宿主采集端口；未装配时不执行任何平台 IO。 */
     @Volatile
-    internal var commandRunner: ((List<String>) -> List<String>)? = null
+    var processProbe: PortProcessProbe = PortProcessProbe.NO_OP
 
-    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     /**
      * 极速内存快查（0ms），只读有效缓存，不触发任何形式的阻塞或系统进程调用。
@@ -85,7 +76,7 @@ object PortHostTracker {
     fun resolveClient(
         remotePort: Int,
         proxyPort: Int = currentProxyPort,
-        synchronous: Boolean = commandRunner != null
+        synchronous: Boolean = false
     ): String? {
         if (remotePort <= 0) return null
 
@@ -259,28 +250,8 @@ object PortHostTracker {
      */
     internal fun scanAndRefreshPorts(proxyPort: Int) {
         val now = System.currentTimeMillis()
-        val osName = System.getProperty("os.name", "").lowercase()
-        val lines = when {
-            osName.contains("mac") || osName.contains("linux") -> {
-                val lsofBin = listOf("/usr/sbin/lsof", "/usr/bin/lsof", "lsof").firstOrNull { File(it).exists() } ?: "lsof"
-                runCommand(listOf(lsofBin, "-nP", "-iTCP:$proxyPort", "-sTCP:ESTABLISHED"))
-            }
-            osName.contains("win") -> {
-                runCommand(listOf("cmd.exe", "/c", "netstat -ano -p tcp | findstr :$proxyPort"))
-            }
-            else -> emptyList()
-        }
-
-        if (lines.isEmpty()) {
-            cleanupStaleListenersAndCaches(now)
-            return
-        }
-
-        val parsedEntries = if (osName.contains("win")) {
-            parseWindowsNetstatOutput(lines, proxyPort)
-        } else {
-            parseLsofOutput(lines, proxyPort)
-        }
+        val probe = processProbe
+        val parsedEntries = probe.connections(proxyPort)
 
         if (parsedEntries.isEmpty()) {
             cleanupStaleListenersAndCaches(now)
@@ -288,18 +259,18 @@ object PortHostTracker {
         }
 
         // 批量收集需要反查命令行的 PID
-        val neededPids = parsedEntries.values.map { it.second }.distinct().filter { pid ->
+        val neededPids = parsedEntries.values.map { it.pid }.distinct().filter { pid ->
             val cached = pidInfoCache[pid]
             cached == null || (now - cached.second >= PID_CACHE_TTL_MS)
         }
 
         if (neededPids.isNotEmpty()) {
-            resolvePidsBatch(neededPids)
+            resolvePidsBatch(neededPids, probe)
         }
 
         // 将解析结果组装并写入 portCache
-        for ((clientPort, commAndPid) in parsedEntries) {
-            val (comm, pid) = commAndPid
+        for ((clientPort, owner) in parsedEntries) {
+            val (pid, comm) = owner
             val cachedName = pidInfoCache[pid]?.first
             val clientName = cachedName ?: classifyProcess(commandLine = comm, commandName = comm)
 
@@ -324,80 +295,32 @@ object PortHostTracker {
     /**
      * 批量查询 PID 对应的启动命令行与可执行路径并更新 pidInfoCache
      */
-    private fun resolvePidsBatch(pids: List<String>) {
+    private fun resolvePidsBatch(pids: List<String>, probe: PortProcessProbe) {
         if (pids.isEmpty()) return
         val now = System.currentTimeMillis()
         try {
-            // 1. 生产运行态（commandRunner == null）全平台优先通过 Java 9+ ProcessHandle 零子进程内存态解析
-            val unresolvedPids = if (commandRunner == null) {
-                val remaining = mutableListOf<String>()
-                for (pid in pids) {
-                    val resolvedClient = tryResolvePidViaProcessHandle(pid)
-                    if (resolvedClient != null) {
-                        pidInfoCache[pid] = resolvedClient to now
-                    } else {
-                        remaining.add(pid)
-                    }
-                }
-                remaining
-            } else {
-                pids
+            // 先利用不创建子进程的快照，只有未识别的 PID 才进入批量回退查询。
+            val unresolvedPids = pids.filter { pid ->
+                val resolvedClient = probe.processInfo(pid)?.let(::classifyProcessInfo)
+                if (resolvedClient != null) pidInfoCache[pid] = resolvedClient to now
+                resolvedClient == null
             }
             if (unresolvedPids.isEmpty()) return
-
-            val osName = System.getProperty("os.name", "").lowercase()
-            if (osName.contains("mac") || osName.contains("linux")) {
-                val lines = runCommand(listOf("ps", "-p", unresolvedPids.joinToString(","), "-o", "pid=,command="))
-                for (line in lines) {
-                    val trimmed = line.trim()
-                    val splitIdx = trimmed.indexOfFirst { it.isWhitespace() }
-                    if (splitIdx > 0) {
-                        val pid = trimmed.substring(0, splitIdx).trim()
-                        val cmdLine = trimmed.substring(splitIdx).trim()
-                        val clientName = classifyProcess(commandLine = cmdLine)
-                        pidInfoCache[pid] = clientName to now
-                    }
-                }
-            } else if (osName.contains("win")) {
-                // 2. 对于权限受限无法直接读取命令行的 Windows 进程，调用 tasklist 获取映像名称 (如 Code.exe, Antigravity.exe)
-                val pidSet = unresolvedPids.toSet()
-                val lines = if (unresolvedPids.size == 1) {
-                    runCommand(listOf("tasklist", "/FO", "CSV", "/NH", "/FI", "PID eq ${unresolvedPids.first()}"))
-                } else {
-                    runCommand(listOf("tasklist", "/FO", "CSV", "/NH"))
-                }
-                val resolvedFromTasklist = mutableSetOf<String>()
-                for (line in lines) {
-                    // 典型输出："Code.exe","96717","Console","1","100,000 K"
-                    val parts = line.split(",")
-                    if (parts.size >= 2) {
-                        val imageName = parts[0].trim().trim('"')
-                        val pid = parts[1].trim().trim('"')
-                        if (pid in pidSet) {
-                            val clientName = classifyProcess(commandLine = imageName, commandName = imageName)
-                            pidInfoCache[pid] = clientName to now
-                            resolvedFromTasklist.add(pid)
-                        }
-                    }
-                }
-                for (pid in unresolvedPids) {
-                    if (pid !in resolvedFromTasklist) {
-                        // 缓存为 UNKNOWN，防止同一未识别进程反复触发 tasklist
-                        pidInfoCache[pid] = ClientSourceDetector.CLIENT_UNKNOWN to now
-                    }
-                }
+            for ((pid, info) in probe.commandInfo(unresolvedPids)) {
+                pidInfoCache[pid] = classifyProcess(
+                    commandLine = info.commandLine.orEmpty(),
+                    commandName = info.commandName.orEmpty()
+                ) to now
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            AppLog.d(TAG) { "批量读取进程命令信息失败: ${e.message}" }
+        }
     }
 
-    private fun tryResolvePidViaProcessHandle(pid: String): String? {
-        val pidLong = pid.toLongOrNull() ?: return null
-        val handleOpt = runCatching { ProcessHandle.of(pidLong) }.getOrNull() ?: return null
-        if (!handleOpt.isPresent) return null
-        val info = handleOpt.get().info()
-        val cmdLine = info.commandLine().orElse(null)
-        val cmd = info.command().orElse(null)
-        val args = info.arguments().orElse(null)?.joinToString(" ")
+    private fun classifyProcessInfo(info: ProcessCommandInfo): String? {
+        val cmdLine = info.commandLine
+        val cmd = info.commandName
+        val args = info.arguments?.joinToString(" ")
         val fullCmd = when {
             !cmdLine.isNullOrBlank() -> cmdLine
             !cmd.isNullOrBlank() && !args.isNullOrBlank() -> "$cmd $args"
@@ -409,54 +332,8 @@ object PortHostTracker {
         if (isAgyBinary && cmdLine.isNullOrBlank() && args.isNullOrBlank()) {
             return null
         }
-        val clientName = classifyProcess(commandLine = fullCmd, commandName = cmd ?: "")
+        val clientName = classifyProcess(commandLine = fullCmd, commandName = cmd.orEmpty())
         return clientName.takeIf { it != ClientSourceDetector.CLIENT_UNKNOWN }
-    }
-
-    /**
-     * 解析 macOS / Linux lsof 输出，提取 (clientPort -> (commandName, pid))
-     *
-     * 典型格式：
-     * agy       96717 yuzhiqiang  216u  IPv4  0x...  0t0  TCP 127.0.0.1:63722->127.0.0.1:8331 (ESTABLISHED)
-     * language_ 96130 yuzhiqiang  197u  IPv4  0x...  0t0  TCP 127.0.0.1:63679->127.0.0.1:8331 (ESTABLISHED)
-     */
-    internal fun parseLsofOutput(lines: List<String>, proxyPort: Int): Map<Int, Pair<String, String>> {
-        val result = mutableMapOf<Int, Pair<String, String>>()
-        for (line in lines) {
-            val match = LSOF_TCP_ESTABLISHED_REGEX.find(line.trim())
-            if (match != null) {
-                val comm = match.groupValues[1]
-                val pid = match.groupValues[2]
-                val clientPort = match.groupValues[3].toIntOrNull()
-                val destPort = match.groupValues[4].toIntOrNull()
-                if (destPort == proxyPort && clientPort != null && clientPort != proxyPort) {
-                    result[clientPort] = comm to pid
-                }
-            }
-        }
-        return result
-    }
-
-    /**
-     * 解析 Windows netstat 输出
-     *
-     * 典型格式：
-     * TCP    127.0.0.1:63722        127.0.0.1:8331         ESTABLISHED     96717
-     */
-    internal fun parseWindowsNetstatOutput(lines: List<String>, proxyPort: Int): Map<Int, Pair<String, String>> {
-        val result = mutableMapOf<Int, Pair<String, String>>()
-        for (line in lines) {
-            val match = NETSTAT_TCP_ESTABLISHED_REGEX.find(line.trim())
-            if (match != null) {
-                val clientPort = match.groupValues[1].toIntOrNull()
-                val destPort = match.groupValues[2].toIntOrNull()
-                val pid = match.groupValues[3]
-                if (destPort == proxyPort && clientPort != null && clientPort != proxyPort) {
-                    result[clientPort] = "netstat" to pid
-                }
-            }
-        }
-        return result
     }
 
     /**
@@ -531,25 +408,4 @@ object PortHostTracker {
         }
     }
 
-    private fun runCommand(command: List<String>, timeoutMs: Long = 1500L): List<String> {
-        commandRunner?.let { runner ->
-            return runner.invoke(command)
-        }
-        return try {
-            val timeoutSeconds = ((timeoutMs + 999) / 1000).coerceAtLeast(1L)
-            val result = ProcessCommand.runCommand(
-                *command.toTypedArray(),
-                timeoutSeconds = timeoutSeconds,
-                mergeStderr = true
-            )
-            if (result.isSuccess || result.output.isNotBlank()) {
-                result.output.lineSequence().filter { it.isNotBlank() }.toList()
-            } else {
-                emptyList()
-            }
-        } catch (e: Throwable) {
-            AppLog.d(TAG) { "执行系统命令失败 [${command.firstOrNull()}]: ${e.message}" }
-            emptyList()
-        }
-    }
 }
