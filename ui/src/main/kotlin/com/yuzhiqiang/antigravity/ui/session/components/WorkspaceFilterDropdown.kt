@@ -23,8 +23,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,84 +33,10 @@ import com.yuzhiqiang.antigravity.domain.model.session.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.ui.components.StudioSearchField
 import androidx.compose.foundation.*
 import androidx.compose.foundation.text.BasicTextField
-import com.yuzhiqiang.antigravity.ui.components.StudioVerticalScrollbar
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
-import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
 import java.io.File
-
-/**
- * 常用工程快捷药丸 (QuickWorkspaceChip):
- * - 高度 26dp 舒适触控与视觉排版
- * - 字号提升至 11.5sp / 10.5sp，对比清晰
- * - 选中态科技蓝高光，未选中态干净容器底
- */
-@Composable
-internal fun QuickWorkspaceChip(
-    label: String,
-    count: Int? = null,
-    isSelected: Boolean = false,
-    trailingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-    onClick: () -> Unit
-) {
-    val isDark = MaterialTheme.isDark
-    val chipBg = if (isSelected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.45f else 0.85f)
-    } else {
-        StudioGlassTokens.cardBackgroundColor(isDark)
-    }
-    val contentColor = if (isSelected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-    Surface(
-        shape = RoundedCornerShape(AppTokens.Radius.pill),
-        color = chipBg,
-        border = BorderStroke(
-            if (isSelected) 1.dp else 0.8.dp,
-            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.60f)
-            else StudioGlassTokens.cleanBorderColor(isDark, false)
-        ),
-        modifier = Modifier
-            .clip(RoundedCornerShape(AppTokens.Radius.pill))
-            .clickable(onClick = onClick)
-            .pointerHoverIcon(PointerIcon.Hand)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                ),
-                color = contentColor
-            )
-            if (count != null) {
-                Text(
-                    text = "$count",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                    ),
-                    color = if (isSelected) contentColor else contentColor.copy(alpha = 0.80f)
-                )
-            }
-            if (trailingIcon != null) {
-                Icon(
-                    imageVector = trailingIcon,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = contentColor
-                )
-            }
-        }
-    }
-}
 
 /**
  * 高级工作区筛选弹出层

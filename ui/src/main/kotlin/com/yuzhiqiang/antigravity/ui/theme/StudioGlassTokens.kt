@@ -17,13 +17,10 @@ import androidx.compose.ui.unit.dp
 object StudioGlassTokens {
 
     // 1. 半透明度标准 (Alpha Scale - 纯净通透磨砂)
-    const val surfaceAlphaLight = 0.82f
     const val surfaceAlphaDark = 0.70f
 
-    const val topBarAlphaLight = 0.88f
     const val topBarAlphaDark = 0.76f
 
-    const val innerPanelAlphaLight = 0.65f
     const val innerPanelAlphaDark = 0.45f
 
     // 2. 卡片与浮岛规范
@@ -32,7 +29,6 @@ object StudioGlassTokens {
     val cardCornerRadius: Dp = 18.dp
     val cardElevation: Dp = 0.dp
     val cardElevationHovered: Dp = 0.dp
-    val topBarElevation: Dp = 0.dp
 
     // 3. 智能微轮廓 (未悬停使用主题专属 outlineVariant，悬停使用 Primary 主色高光)
     @Composable

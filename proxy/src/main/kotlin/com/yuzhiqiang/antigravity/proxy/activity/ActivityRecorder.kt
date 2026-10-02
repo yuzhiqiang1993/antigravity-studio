@@ -589,10 +589,6 @@ object ActivityRecorder : LiveActivityBuffer {
     }
 
 
-    fun preloadLogs(historicalLogs: List<ActivityLog>) {
-        preload(historicalLogs)
-    }
-
     override fun preload(historicalLogs: List<ActivityLog>) {
         if (historicalLogs.isEmpty()) return
         _logs.update { current ->

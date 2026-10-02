@@ -575,19 +575,6 @@ object ResponseEncoder {
             return "data: $formatted\n\n"
         }
 
-        private fun textPayload(index: Int, text: String): JsonObject = buildJsonObject {
-            put("candidates", buildJsonArray {
-                add(buildJsonObject {
-                    put("index", index)
-                    put("content", buildJsonObject {
-                        put("role", "model")
-                        put("parts", buildJsonArray { add(buildJsonObject { put("text", text) }) })
-                    })
-                })
-            })
-            modelVersion?.takeIf { it.isNotBlank() }?.let { put("modelVersion", it) }
-        }
-
         private fun thinkingPayload(index: Int, text: String, signature: String?): JsonObject = buildJsonObject {
             put("candidates", buildJsonArray {
                 add(buildJsonObject {

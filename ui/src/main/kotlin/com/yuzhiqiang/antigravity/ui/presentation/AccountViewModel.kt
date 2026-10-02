@@ -58,10 +58,6 @@ class AccountViewModel(
         accountWakeService?.toggleAccountSelection(accountId, isSelected)
     }
 
-    fun setAllWakeSelected(selected: Boolean) {
-        accountWakeService?.setAllSelected(selected)
-    }
-
     fun setAccountsWakeSelected(accountIds: Collection<String>, selected: Boolean) {
         accountWakeService?.setAccountsSelected(accountIds, selected)
     }
@@ -117,7 +113,6 @@ class AccountViewModel(
     val accounts = accountStore.accountsState
     val accountLoadError = accountStore.loadError
     val activeAccount = accountStore.activeAccountState
-    val cliActiveAccount = accountStore.activeAccountState
     val ideActiveAccount = hotSwitchCoordinator.ideActiveAccount
     val accountQuotas get() = quotaPoller.quotaSnapshots
     val isRefreshingQuotas get() = quotaPoller.isRefreshing
@@ -171,14 +166,7 @@ class AccountViewModel(
         _sortDirection.value = direction
     }
 
-    fun updatePinActive(pinActive: Boolean) {
-        _pinActive.value = pinActive
-    }
-
     private val s get() = com.yuzhiqiang.antigravity.i18n.I18nManager.strings
-
-    val isAccountPoolRelayEnabled: Boolean
-        get() = configStore.currentConfig.accountPoolRelayConfig.enabled
 
     // --- 账号操作方法 ---
 

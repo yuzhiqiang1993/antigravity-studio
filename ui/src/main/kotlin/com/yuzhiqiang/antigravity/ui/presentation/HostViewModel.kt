@@ -176,8 +176,6 @@ class HostViewModel(
     }
     fun killExtension() = hostDelegate.killExtension(actualProxyPort.value)
 
-    fun forceResetHost(hostKey: String) = hostDelegate.requestForceResetHost(hostKey, actualProxyPort.value)
-
     val hostPathDialogState get() = hostDelegate.hostPathDialogState
     fun openHostPathDialog(hostKey: String, hostTitle: String) = hostDelegate.openHostPathDialog(hostKey, hostTitle)
     fun closeHostPathDialog() = hostDelegate.closeHostPathDialog()

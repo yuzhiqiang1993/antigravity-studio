@@ -41,11 +41,6 @@ import kotlin.math.roundToLong
  * 2. 跨模块、跨组件高内聚复用，避免在各卡片/页面中重复造轮子
  */
 object StudioMotionDefaults {
-    val crossfadeSpec = tween<Float>(
-        durationMillis = AppTokens.Motion.durationMedium,
-        easing = AppTokens.Motion.fastOutSlowIn
-    )
-
     val gaugeSpringSpec = spring<Float>(
         dampingRatio = 0.8f,
         stiffness = Spring.StiffnessLow

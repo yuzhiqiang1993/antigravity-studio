@@ -362,20 +362,6 @@ data class AccountQuotaSnapshot(
         return list.sortedBy { if (it.family == "gemini") 0 else 1 }
     }
 
-    /**
-     * 获取当前账号全部配额中最低的健康度分值 (0~100)
-     */
-    fun lowestQuotaPct(): Int {
-        if (isError) return 0
-        val allBuckets = normalizedDisplayGroups().flatMap { it.buckets }
-        if (allBuckets.isNotEmpty()) {
-            return allBuckets.minOf { it.percentage }
-        }
-        if (models.isNotEmpty()) {
-            return models.minOf { it.percentage }
-        }
-        return 100
-    }
 }
 
 /**

@@ -196,11 +196,6 @@ object TranscriptMetadataReader {
         }
     }
 
-    private fun extractTokensFromLine(line: String): Long {
-        val jsonObj = parseLineJsonObject(line.removePrefix("\uFEFF").trim()) ?: return 0L
-        return extractTokensFromJsonObject(jsonObj)
-    }
-
     private fun readTailLines(file: File, maxBytesToRead: Long = 64 * 1024L): List<String> {
         if (!file.exists() || file.length() == 0L) return emptyList()
         val fileLength = file.length()
@@ -248,11 +243,6 @@ object TranscriptMetadataReader {
         }
     }
 
-    private fun extractTitleFromLine(line: String): String {
-        val jsonObj = parseLineJsonObject(line.removePrefix("\uFEFF").trim()) ?: return ""
-        return extractTitleFromJsonObject(jsonObj)
-    }
-
     private fun extractTimestampFromJsonObject(json: JsonObject): Long {
         return try {
             val created = json["created_at"]?.jsonPrimitive?.contentOrNull
@@ -273,10 +263,5 @@ object TranscriptMetadataReader {
         } catch (_: Throwable) {
             0L
         }
-    }
-
-    private fun extractTimestampFromLine(line: String): Long {
-        val jsonObj = parseLineJsonObject(line.removePrefix("\uFEFF").trim()) ?: return 0L
-        return extractTimestampFromJsonObject(jsonObj)
     }
 }

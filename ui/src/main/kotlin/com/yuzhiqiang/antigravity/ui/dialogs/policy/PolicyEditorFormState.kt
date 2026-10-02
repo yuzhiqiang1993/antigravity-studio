@@ -44,18 +44,6 @@ internal class PolicyEditorFormState(
         if (initialPolicy == null) "54" else seed.tokenThreshold.toString()
     )
 
-    var thresholdModeByPercent: Boolean
-        get() = thresholdMode == PolicyInputMode.PERCENT
-        set(value) {
-            setThresholdInputMode(if (value) PolicyInputMode.PERCENT else PolicyInputMode.TOKENS)
-        }
-
-    var limitModeByPercent: Boolean
-        get() = limitMode == PolicyInputMode.PERCENT
-        set(value) {
-            setLimitInputMode(if (value) PolicyInputMode.PERCENT else PolicyInputMode.TOKENS)
-        }
-
     val isDefaultMode: Boolean get() = selectedTab == PolicyPresetTab.DEFAULT
     val isCustomMode: Boolean get() = selectedTab == PolicyPresetTab.CUSTOM
 

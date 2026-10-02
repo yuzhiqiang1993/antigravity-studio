@@ -93,8 +93,6 @@ interface SessionStrings {
     val sessionsCleanupAbnormalSubtitle: String
     val sessionsQuickFilter: String
     val sessionsQuickFilterActiveBadge: String
-    val sessionsCleanupFilterOnly: String
-    fun sessionsCleanupBatchSelect(count: Int): String
 
     // 4. 会话主列表与筛选条
     fun sessionsSortTooltip(sort: String): String
@@ -238,8 +236,6 @@ object SessionStringsZh : SessionStrings {
     override val sessionsCleanupAbnormalSubtitle = "历史记录丢失、数据库无法读取或文件损坏的会话"
     override val sessionsQuickFilter = "快速筛选"
     override val sessionsQuickFilterActiveBadge = "已启用快速筛选"
-    override val sessionsCleanupFilterOnly = "仅筛选查看"
-    override fun sessionsCleanupBatchSelect(count: Int) = "一键批量清理 ($count)"
 
     // 4. 会话主列表与筛选条
     override fun sessionsSortTooltip(sort: String) = "排序：$sort"
@@ -383,8 +379,6 @@ object SessionStringsEn : SessionStrings {
     override val sessionsCleanupAbnormalSubtitle = "Lost transcripts, unreadable database, or corrupted files"
     override val sessionsQuickFilter = "Quick Filter"
     override val sessionsQuickFilterActiveBadge = "Quick Filter Active"
-    override val sessionsCleanupFilterOnly = "Filter Only"
-    override fun sessionsCleanupBatchSelect(count: Int) = "Batch Clean ($count)"
 
     // 4. 会话主列表与筛选条
     override fun sessionsSortTooltip(sort: String) = "Sort: $sort"

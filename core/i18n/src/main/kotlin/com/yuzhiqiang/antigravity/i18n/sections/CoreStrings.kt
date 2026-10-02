@@ -63,35 +63,11 @@ interface CoreStrings {
     val accountsRelayConfigSaved: String
     val accountsRelayAutomaticRestored: String
     fun accountsRelayNotice(from: String, to: String, reason: String): String
-    fun accountsRelayReasonThreshold(threshold: Int): String
     val accountsRelayReasonRateLimit: String
     val accountsRelayReasonAuth: String
     val accountsRelayReasonForbidden: String
-    val accountsRelayReasonClaudeRestricted: String
     val accountsRelayTokenRefreshed: String
     fun accountsAllExhaustedError(modelOrFamily: String): String
-    val accountsClaudeScreeningTitle: String
-    val accountsClaudeScreeningDesc: String
-    val accountsClaudeScreeningStart: String
-    val accountsClaudeScreeningStop: String
-    val accountsClaudeScreeningRounds: String
-    val accountsClaudeScreeningModels: String
-    val accountsClaudeScreeningSelectAtLeastOneModel: String
-    fun accountsClaudeScreeningSuccessCount(passed: Int, failed: Int): String
-    val accountsClaudeScreeningApply: String
-    fun accountsClaudeScreeningStatusTesting(current: Int, total: Int): String
-    val accountsClaudeScreeningStatusSuccess: String
-    val accountsClaudeScreeningStatusFailed: String
-    val accountsClaudeScreeningSyncingModels: String
-    val accountsClaudeScreeningNoModels: String
-    val accountsClaudeScreeningRefreshModels: String
-    fun accountsClaudeScreeningRoundOption(rounds: Int, recommended: Boolean): String
-    fun accountsClaudeScreeningSelectAccounts(selected: Int, total: Int): String
-    val accountsClaudeScreeningStatusPending: String
-    val accountsClaudeScreeningStatusOccasionalRateLimit: String
-    val accountsClaudeScreeningStatusFirstRateLimit: String
-    fun accountsClaudeScreeningResultsSaved(count: Int): String
-    val accountsClaudeScreeningRunInBackground: String
     val commonFetchFailed: String
     fun claudeModelFetchFailed(error: String): String
     fun claudeModelSyncSuccess(count: Int): String
@@ -101,14 +77,9 @@ interface CoreStrings {
     val claudeScreeningStopped: String
     val accountsWakeTitle: String
     val accountsWakeDesc: String
-    val accountsWakeTooltip: String
     val accountsWakeMenuLabel: String
-    val accountsWakeTargetsLabel: String
     val accountsWakeTargetGemini: String
     val accountsWakeTargetClaude: String
-    val accountsWakeGeminiSyncHint: String
-    val accountsWakeClaudeSyncHint: String
-    val accountsWakeSelectAtLeastOneTarget: String
     val accountsWakeConcurrencyLabel: String
     fun accountsWakeConcurrencyHint(recommended: Int, min: Int, max: Int): String
     val accountsWakeSelectAll: String
@@ -123,15 +94,12 @@ interface CoreStrings {
     val accountsWakeStatusPartial: String
     val accountsWakeStatusRateLimited: String
     val accountsWakeStatusFailed: String
-    val accountsWakeStatusPending: String
     val accountsWakePromptLabel: String
     val accountsWakePromptReset: String
     val accountsWakeDefaultPrompt: String
     val accountsWakePromptPlaceholder: String
-    val accountsWakeViewDetails: String
     val accountsWakeDetailsRequest: String
     val accountsWakeDetailsModel: String
-    val accountsWakeDetailsResponse: String
     val accountsWakeDetailsNoResponse: String
     val accountsWakeDetailsPendingCall: String
     val accountsWakeDetailsCalling: String
@@ -147,12 +115,8 @@ interface CoreStrings {
     val accountsWakeCompleteBtn: String
     val accountsWakeStep3RunningHint: String
     fun accountsWakeStep3FinishedSummary(success: Int, failed: Int, total: Int): String
-    fun accountsWakeStep2AccountSummary(count: Int): String
-    val accountsWakeStep2ModelSectionTitle: String
-    val accountsWakeStep2ParamSectionTitle: String
     val accountsWakeWindowInactive: String
     fun accountsWakeSuccessNotice(count: Int): String
-    val accountsWakeStoppedNotice: String
     val accountsProxyConfigTitle: String
     val accountsProxyConfigDesc: String
     val accountsProxyInheritGlobal: String
@@ -285,7 +249,6 @@ interface CoreStrings {
     val accountsCustomNoteLabel: String
     val accountsCustomNotePlaceholder: String
     val accountsTagSaveSuccess: String
-    val accountsTagQuickFilterTooltip: String
 
     // Overview & Proxy Card
     val overviewProxyCardTitle: String

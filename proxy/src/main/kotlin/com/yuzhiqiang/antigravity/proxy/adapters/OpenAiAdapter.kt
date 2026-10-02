@@ -181,10 +181,6 @@ class OpenAiAdapter : ProviderAdapter {
         }
     }
 
-    override suspend fun testConnection(provider: Provider): Boolean {
-        return fetchModels(provider).isNotEmpty()
-    }
-
     override suspend fun fetchModels(provider: Provider): List<String> {
         return fetchDiscoveredModels(provider).map { it.id }
     }

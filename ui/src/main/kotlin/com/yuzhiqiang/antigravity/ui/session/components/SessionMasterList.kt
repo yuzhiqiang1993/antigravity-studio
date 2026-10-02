@@ -66,7 +66,6 @@ import java.io.File
  * - 紧凑搜索框与工程快捷药丸栏（含更多工程下拉）
  * - 视图切换 (目录分组 vs 平铺列表)、排序规则、高级清理规则、批量管理
  * - 桌面原生键盘 ↑ / ↓ 方向键焦点导航与视口平滑滚动跟随
- * - 原生 StudioVerticalScrollbar 顺滑滚动条
  */
 @Composable
 fun SessionMasterList(

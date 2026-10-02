@@ -273,37 +273,14 @@ object StudioThemeColors {
         )
     }
 
-    // 兼容旧代码的便捷别名
-    val QuotaLevelFullLight = lightQuotaColors.full.main
-    val QuotaLevelGoodLight = lightQuotaColors.good.main
-    val QuotaLevelWarningLight = lightQuotaColors.warning.main
-    val QuotaLevelCriticalLight = lightQuotaColors.critical.main
-
-    val QuotaLevelFullDark = darkQuotaColors.full.main
-    val QuotaLevelGoodDark = darkQuotaColors.good.main
-    val QuotaLevelWarningDark = darkQuotaColors.warning.main
-    val QuotaLevelCriticalDark = darkQuotaColors.critical.main
-
-    val QuotaLevelFull = QuotaLevelFullLight
-    val QuotaLevelGood = QuotaLevelGoodLight
-    val QuotaLevelWarning = QuotaLevelWarningLight
-    val QuotaLevelCritical = QuotaLevelCriticalLight
-
-    val QuotaHealthy = QuotaLevelFullLight
-    val QuotaWarning = QuotaLevelWarningLight
-    val QuotaCritical = QuotaLevelCriticalLight
-
     // =========================================================================
     // 2. 底槽、面板与边框色
     // =========================================================================
     val TrackLight = Color(0xFFE2E8F0)
     val TrackDark = Color(0xFF334155)
 
-    val InnerCardLight = Color(0xFFF8FAFC)
     val InnerCardDark = Color(0xFF1E293B)
 
-    val BorderCardLight = Color(0xFFE2E8F0)
-    val BorderSubtleLight = Color(0xFFEEF2F6)
     val BorderOutlineLight = Color(0xFFCBD5E1) // Slate-300 通用浅色细微轮廓边框
 
     // 通用微容器与胶囊背景色
@@ -330,37 +307,10 @@ object StudioThemeColors {
     // 宿主扩展类型品牌色快捷别名 (对齐 AppTokens.Brand.extension)
     val HostExtension = AppTokens.Brand.extension
 
-    val ActiveBorder = Color(0xFF0284C7)
-    val ActiveBgLight = Color(0xFFFFFFFF)
-
-    val CardIdeActiveBorder = Color(0xFF1976D2)
-    val CardCliActiveBorder = Color(0xFF5E35B1)
-    val CardDualActiveBorder = Color(0xFF00796B)
-
-    // 徽章旧兼容色
-    val BadgeUltraBg = Color(0xFF6B21A8)
-    val BadgeUltraText = Color(0xFFFFFFFF)
-    val BadgeProBg = Color(0xFF1E40AF)
-    val BadgeProText = Color(0xFFFFFFFF)
-    val BadgeEnterpriseBg = Color(0xFF0369A1)
-    val BadgeEnterpriseText = Color(0xFFFFFFFF)
-    val BadgeActiveBg = Color(0xFF047857)
-    val BadgeActiveText = Color(0xFFFFFFFF)
-    val BadgeIdeBg = Color(0xFF0284C7)
-    val BadgeIdeText = Color(0xFFFFFFFF)
-    val BadgeCliBg = Color(0xFF7C3AED)
-    val BadgeCliText = Color(0xFFFFFFFF)
-    val BadgeFreeBg = Color(0xFF475569)
-    val BadgeFreeText = Color(0xFFFFFFFF)
-
     // 文字色彩 (方案 A 科技石板黑体系：全面达到 WCAG AAA/AA 级高对比度)
-    val TextPrimary = Color(0xFF0F172A)     // Slate-900 (16.5:1 超高对比度)
-    val TextSecondary = Color(0xFF334155)   // Slate-700 (9.5:1 饱满石板黑)
     val TextMuted = Color(0xFF475569)       // Slate-600 (7.1:1 扎实辅助文本，拒绝发灰发虚)
     val TextPlaceholder = Color(0xFF94A3B8) // Slate-400 (仅限占位提示)
 
-    val ActionIconDefault = Color(0xFF334155) // Slate-700 (高对比度操作图标，杜绝假禁用态)
-    val ActionIconDelete = Color(0xFFB91C1C)  // Red-700 (沉稳绯红删除图标)
     val IconMuted = Color(0xFF64748B)         // Slate-500 (次要/禁用状态图标与未选中态)
 
     /**

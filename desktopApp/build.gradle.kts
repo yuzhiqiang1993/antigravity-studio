@@ -1,4 +1,3 @@
-import org.gradle.language.jvm.tasks.ProcessResources
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
@@ -134,12 +133,4 @@ tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractProguardT
 tasks.withType<JavaExec>().configureEach {
     systemProperty("app.debug", "true")
     jvmArgs(studioJvmArgs)
-}
-
-// 确保 Compose Hot Reload (hotReloadMain) 也使用优化 JVM 参数，
-// 避免 Hot Reload 插件默认的 768m 堆上限覆盖精心调校的内存策略
-tasks.matching { it.name == "hotReloadMain" }.configureEach {
-    if (this is JavaExec) {
-        jvmArgs(studioJvmArgs)
-    }
 }

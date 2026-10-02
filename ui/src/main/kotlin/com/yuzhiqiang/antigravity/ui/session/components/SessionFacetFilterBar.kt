@@ -21,7 +21,6 @@ import com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType
 import com.yuzhiqiang.antigravity.domain.model.session.displayName
 import com.yuzhiqiang.antigravity.ui.session.presentation.SessionIntent
 import com.yuzhiqiang.antigravity.ui.session.presentation.SessionUiState
-import com.yuzhiqiang.antigravity.ui.components.StudioGlassSurface
 import com.yuzhiqiang.antigravity.ui.components.StudioSlidingTabLayout
 import com.yuzhiqiang.antigravity.ui.components.StudioTabItem
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
@@ -151,20 +150,5 @@ internal fun SessionFacetFilterBarRow(
             scrollable = true,
             modifier = Modifier.weight(1f)
         )
-    }
-}
-
-@Composable
-internal fun SessionFacetFilterBar(
-    state: SessionUiState,
-    onIntent: (SessionIntent) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    StudioGlassSurface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card),
-        elevation = 0.dp
-    ) {
-        SessionFacetFilterBarRow(state = state, onIntent = onIntent)
     }
 }

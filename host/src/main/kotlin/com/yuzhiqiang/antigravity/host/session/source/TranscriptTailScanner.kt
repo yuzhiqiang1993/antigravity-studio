@@ -24,9 +24,6 @@ object TranscriptTailScanner {
         return SessionActivityObservation(if (status == SessionTurnStatus.WORKING) status else SessionTurnStatus.UNKNOWN)
     }
 
-    internal fun scanStatusFromTextLines(text: String): SessionTurnStatus =
-        scanObservationFromTextLines(text)?.status ?: SessionTurnStatus.UNKNOWN
-
     private fun scanObservationFromTextLines(text: String): SessionActivityObservation? {
         val clean = text.lineSequence().lastOrNull { it.isNotBlank() }?.removePrefix("\uFEFF")?.trim() ?: return null
         if (!clean.startsWith("{") || !clean.endsWith("}")) return null

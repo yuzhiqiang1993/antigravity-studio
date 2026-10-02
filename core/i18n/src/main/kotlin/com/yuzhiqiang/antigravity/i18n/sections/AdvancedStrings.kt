@@ -112,7 +112,6 @@ interface AdvancedStrings {
     fun accountsAutoRefreshTooltip(activeSec: Int, bgMin: Int): String
     val accountsPrivacyHideTooltip: String
     val accountsPrivacyShowTooltip: String
-    val accountsExportTooltip: String
     val accountsExportCopyToClipboard: String
     val accountsExportSaveJson: String
     fun accountsExportCopiedNotice(count: Int): String
@@ -323,7 +322,6 @@ object AdvancedStringsZh : AdvancedStrings {
 
     override val accountsPrivacyHideTooltip = "开启隐私脱敏，隐藏邮箱敏感字符"
     override val accountsPrivacyShowTooltip = "关闭脱敏，显示完整邮箱地址"
-    override val accountsExportTooltip = "导出账号凭据 (支持复制到剪贴板或保存为 JSON 文件)"
     override val accountsExportCopyToClipboard = "复制到剪贴板"
     override val accountsExportSaveJson = "保存为 JSON 文件..."
     override fun accountsExportCopiedNotice(count: Int) = "已将 $count 个账号凭据复制到剪贴板"
@@ -550,7 +548,6 @@ object AdvancedStringsEn : AdvancedStrings {
 
     override val accountsPrivacyHideTooltip = "Enable privacy mode to mask email"
     override val accountsPrivacyShowTooltip = "Disable privacy mode to show full email"
-    override val accountsExportTooltip = "Export credentials (clipboard or JSON file)"
     override val accountsExportCopyToClipboard = "Copy to Clipboard"
     override val accountsExportSaveJson = "Save as JSON File..."
     override fun accountsExportCopiedNotice(count: Int) = "Copied $count account credentials to clipboard"

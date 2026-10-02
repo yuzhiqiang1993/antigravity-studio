@@ -41,7 +41,6 @@ interface ProviderAdapter {
         request: NeutralChatRequest,
         clockMs: () -> Long = ::monotonicTimeMs
     ): Flow<ObservedChunk>
-    suspend fun testConnection(provider: Provider): Boolean
     suspend fun fetchModels(provider: Provider): List<String>
     suspend fun fetchDiscoveredModels(provider: Provider): List<DiscoveredModelInfo> {
         return fetchModels(provider).map { DiscoveredModelInfo(id = it) }

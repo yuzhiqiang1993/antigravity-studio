@@ -381,46 +381,6 @@ internal object OfficialPassthroughUsage {
         return null
     }
 
-    internal fun extractTextParts(jsonElement: JsonElement): List<String> {
-        val roots = when (jsonElement) {
-            is JsonObject -> listOf(jsonElement)
-            is JsonArray -> jsonElement.filterIsInstance<JsonObject>()
-            else -> emptyList()
-        }
-        val result = mutableListOf<String>()
-        for (root in roots) {
-            val payload = (root["response"] as? JsonObject) ?: root
-            val candidates = payload["candidates"] as? JsonArray ?: continue
-            for (candidate in candidates.filterIsInstance<JsonObject>()) {
-                val content = candidate["content"] as? JsonObject ?: continue
-                val parts = content["parts"] as? JsonArray ?: continue
-                for (part in parts.filterIsInstance<JsonObject>()) {
-                    val text = (part["text"] as? JsonPrimitive)?.contentOrNull
-                    if (!text.isNullOrEmpty()) {
-                        result.add(text)
-                    }
-                    val fnCall = (part["functionCall"] as? JsonObject) ?: (part["function_call"] as? JsonObject)
-                    if (fnCall != null) {
-                        val name = (fnCall["name"] as? JsonPrimitive)?.contentOrNull
-                        val args = fnCall["args"]?.toString()
-                        val formatted = com.yuzhiqiang.antigravity.proxy.tokenizer.StandardPerformanceTokenizer.formatToolCallText(name, args)
-                        if (formatted.isNotEmpty()) {
-                            result.add(formatted)
-                        }
-                    }
-                    val codeExec = (part["codeExecutionResult"] as? JsonObject)
-                    if (codeExec != null) {
-                        val output = (codeExec["output"] as? JsonPrimitive)?.contentOrNull
-                        if (!output.isNullOrEmpty()) {
-                            result.add(output)
-                        }
-                    }
-                }
-            }
-        }
-        return result
-    }
-
     internal fun containsMeaningfulContent(jsonElement: JsonElement): Boolean {
         val roots = when (jsonElement) {
             is JsonObject -> listOf(jsonElement)
@@ -430,29 +390,6 @@ internal object OfficialPassthroughUsage {
         return roots.any { root ->
             val payload = (root["response"] as? JsonObject) ?: root
             containsMeaningfulCandidate(payload)
-        }
-    }
-
-    private fun containsUncountedContent(element: JsonElement): Boolean {
-        val roots = when (element) {
-            is JsonObject -> listOf(element)
-            is JsonArray -> element.filterIsInstance<JsonObject>()
-            else -> emptyList()
-        }
-        return roots.any { root ->
-            val payload = (root["response"] as? JsonObject) ?: root
-            val candidates = payload["candidates"] as? JsonArray ?: return@any false
-            candidates.any candidate@{ candidate ->
-                val content = (candidate as? JsonObject)?.get("content") as? JsonObject ?: return@candidate false
-                val parts = content["parts"] as? JsonArray ?: return@candidate false
-                parts.any part@{ value ->
-                    val part = value as? JsonObject ?: return@part false
-                    val inline = (part["inlineData"] ?: part["inline_data"]) as? JsonObject
-                    val code = part["executableCode"] as? JsonObject
-                    ((inline?.get("data") as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true) ||
-                        ((code?.get("code") as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true)
-                }
-            }
         }
     }
 

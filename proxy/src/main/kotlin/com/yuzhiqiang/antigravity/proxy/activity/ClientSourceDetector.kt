@@ -6,7 +6,6 @@ import io.ktor.server.request.*
 object ClientSourceDetector {
     const val CLIENT_IDE = "Antigravity IDE"
     const val CLIENT_APP = "Antigravity 2.0"
-    const val CLIENT_APP_LEGACY = "Antigravity App"
     const val CLIENT_CLI = "Antigravity CLI"
     const val CLIENT_VSCODE = "VS Code"
     const val CLIENT_PLUGIN = "Cockpit Plugin"
