@@ -279,16 +279,15 @@ fun StudioAccountCard(
         label = "activeBreathingAlpha"
     )
     val breathingColor = MaterialTheme.colorScheme.primary
+    val cardShape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card)
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .offset { IntOffset(0, hoverLift.roundToPx()) }
-            .then(if (isActivelyServing) servingBorder() else Modifier)
             .hoverable(cardInteractionSource),
-        shape = RoundedCornerShape(StudioDesignTokens.CornerRadius.card),
+        shape = cardShape,
         color = animatedCardBg,
-        border = BorderStroke(animatedBorderWidth, animatedBorderColor),
         shadowElevation = cardElevation,
         tonalElevation = 0.dp
     ) {
@@ -296,6 +295,8 @@ fun StudioAccountCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (isActivelyServing) servingBorder() else Modifier)
+                .border(BorderStroke(animatedBorderWidth, animatedBorderColor), cardShape)
                 .drawBehind {
                     val alpha = activeBreathingAlpha
                     if (alpha > 0.001f) {
