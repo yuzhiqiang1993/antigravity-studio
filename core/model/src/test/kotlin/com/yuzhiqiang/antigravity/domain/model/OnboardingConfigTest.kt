@@ -1,9 +1,7 @@
 package com.yuzhiqiang.antigravity.domain.model
 
-import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 

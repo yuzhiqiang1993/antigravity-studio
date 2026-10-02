@@ -1,9 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.screens.usage
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -18,7 +16,6 @@ import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.ui.animation.rememberStudioShimmerBrush
 import com.yuzhiqiang.antigravity.ui.animation.studioShimmer
 import com.yuzhiqiang.antigravity.ui.components.StudioGlassCard
-import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 
 import androidx.compose.ui.graphics.luminance
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens

@@ -19,7 +19,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -33,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.ui.animation.StudioDialog as Dialog
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
-import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 
 /**
  * 推理档位与思考预算详情弹窗 (Material Design 3 纯白毛玻璃规范)

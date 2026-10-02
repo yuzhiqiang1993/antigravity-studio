@@ -143,7 +143,7 @@ class ByokForwardHandler(
             collected = try {
                 collectProviderChunks(route, timing)
             } catch (error: Throwable) {
-                if (error is kotlinx.coroutines.CancellationException) throw error
+                if (error is CancellationException) throw error
                 listOf(
                     NeutralStreamChunk.Error(
                         error.message ?: "上游请求失败",
@@ -332,7 +332,7 @@ class ByokForwardHandler(
                             channel.cancel()
                         }
                     } catch (error: Throwable) {
-                        if (error is kotlinx.coroutines.CancellationException || error is DownstreamWriteException) {
+                        if (error is CancellationException || error is DownstreamWriteException) {
                             throw error
                         }
                         val failure = NeutralStreamChunk.Error(
@@ -436,7 +436,7 @@ class ByokForwardHandler(
                 ActivityRecorder.completePerformanceAsync(
                     logId,
                     text,
-                    finalResult?.firstChunkText,
+                    finalResult.firstChunkText,
                     snapshot.meaningfulEventCount
                 )
             }

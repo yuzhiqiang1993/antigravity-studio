@@ -1,11 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.session.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,9 +13,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
@@ -38,8 +31,6 @@ import com.yuzhiqiang.antigravity.ui.components.StudioDialogScaffold
 import com.yuzhiqiang.antigravity.ui.components.StudioOutlinedButton
 import com.yuzhiqiang.antigravity.ui.components.StudioTextField
 import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
-import com.yuzhiqiang.antigravity.ui.theme.AppTokens
-import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 
 
 /**

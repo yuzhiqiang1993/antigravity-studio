@@ -1,7 +1,6 @@
 package com.yuzhiqiang.antigravity.data.activity.db
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
-import com.yuzhiqiang.antigravity.data.activity.db.ActivityDatabaseManager
 import com.yuzhiqiang.antigravity.data.activity.db.ActivityDatabaseManager.WriteCommand
 import kotlinx.coroutines.*
 import kotlin.test.*

@@ -6,7 +6,6 @@ import com.yuzhiqiang.antigravity.contracts.port.FakeConfigRepository
 import com.yuzhiqiang.antigravity.contracts.port.FakeDoctorNetworkPort
 import com.yuzhiqiang.antigravity.contracts.port.FakeDoctorProxyPort
 import com.yuzhiqiang.antigravity.contracts.port.FakeHostOperations
-import com.yuzhiqiang.antigravity.services.doctor.DoctorEngine
 import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorFixAction
 import com.yuzhiqiang.antigravity.domain.model.*
 import kotlinx.coroutines.*
@@ -42,7 +41,7 @@ class DoctorServiceStorageTest {
     }
 
     @Test
-    fun contractRepairPrunesOnlyMatchingProviderBindingsAndTheirDependents() = runBlocking<Unit> {
+    fun contractRepairPrunesOnlyMatchingProviderBindingsAndTheirDependents() = runBlocking {
         withService { store, service ->
             seed(store)
             assertTrue(service.autoFix(DoctorFixAction.PruneInvalidModels("target", listOf(" gone "))))
@@ -54,7 +53,7 @@ class DoctorServiceStorageTest {
     }
 
     @Test
-    fun failedRepairDoesNotPublishConfigurationChanges() = runBlocking<Unit> {
+    fun failedRepairDoesNotPublishConfigurationChanges() = runBlocking {
         val store = object : FakeConfigRepository() {
             var fail = false
             override fun updateConfig(transform: (AppConfig) -> AppConfig) {
@@ -71,7 +70,7 @@ class DoctorServiceStorageTest {
     }
 
     @Test
-    fun cancelledCallerCannotEnterRepair() = runBlocking<Unit> {
+    fun cancelledCallerCannotEnterRepair() = runBlocking {
         withService { store, service ->
             seed(store)
             val before = store.currentConfig

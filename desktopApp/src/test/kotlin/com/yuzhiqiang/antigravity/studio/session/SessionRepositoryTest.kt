@@ -109,11 +109,11 @@ class SessionRepositoryTest {
     @Test
     fun testSessionTitleGenerator() {
         val rawPrompt1 = "<USER_REQUEST>\n/boost 优化网络连接超时与断线重试策略\n详细描述...\n</USER_REQUEST>"
-        val cleaned1 = com.yuzhiqiang.antigravity.host.session.source.SessionTitleGenerator.cleanRawPrompt(rawPrompt1)
+        val cleaned1 = SessionTitleGenerator.cleanRawPrompt(rawPrompt1)
         assertEquals("优化网络连接超时与断线重试策略", cleaned1)
 
         val rawPrompt2 = "<USER_REQUEST>\n/teamwork-preview 仔细分析cockpit 插件中关于会话管理模块的代码和实现\n</USER_REQUEST>"
-        val cleaned2 = com.yuzhiqiang.antigravity.host.session.source.SessionTitleGenerator.cleanRawPrompt(rawPrompt2)
+        val cleaned2 = SessionTitleGenerator.cleanRawPrompt(rawPrompt2)
         assertEquals("仔细分析cockpit 插件中关于会话管理模块的代码和实现", cleaned2)
 
         // 验证 trivial words 识别
@@ -125,7 +125,7 @@ class SessionRepositoryTest {
             {"type":"USER_INPUT","content":"<USER_REQUEST>\n/boost 深度重构会话管理架构并对齐插件能力\n</USER_REQUEST>"}
             """.trimIndent()
         )
-        val extracted = com.yuzhiqiang.antigravity.host.session.source.SessionTitleGenerator.generateTitle(
+        val extracted = SessionTitleGenerator.generateTitle(
             transcriptFile = testFile,
             taskFile = null,
             cliHistoryFile = null,
@@ -487,7 +487,7 @@ class SessionRepositoryTest {
 
     @Test
     fun testScanSessionsFiltersOutSubagents() {
-        kotlinx.coroutines.runBlocking {
+        runBlocking {
             val appDir = File(tempUserHome, ".gemini/antigravity")
             val convoDir = File(appDir, "conversations").apply { mkdirs() }
             val brainDir = File(appDir, "brain").apply { mkdirs() }
@@ -551,7 +551,7 @@ class SessionRepositoryTest {
 
     @Test
     fun testPhysicalDeleteSuccessWritesTombstoneAndCleansFiles() {
-        kotlinx.coroutines.runBlocking {
+        runBlocking {
             val ideDir = File(tempUserHome, ".gemini/antigravity-ide")
             val convoDir = File(ideDir, "conversations").apply { mkdirs() }
             val id = "session-physical-del-test"
@@ -604,10 +604,10 @@ class SessionRepositoryTest {
 
     @Test
     fun testConcurrentMetaUpdateConsistency() {
-        kotlinx.coroutines.runBlocking {
+        runBlocking {
             val ideDir = File(tempUserHome, ".gemini/antigravity-ide").apply { mkdirs() }
             val ds = com.yuzhiqiang.antigravity.host.session.source.SessionDataSource(
-                sourceType = com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType.IDE,
+                sourceType = SessionSourceType.IDE,
                 rootDir = ideDir
             )
             val sessionId = "concurrent-meta-test-id"
@@ -657,11 +657,11 @@ class SessionRepositoryTest {
             val flowField = SessionRepositoryImpl::class.java.getDeclaredField("_sessionsFlow").apply { isAccessible = true }
             @Suppress("UNCHECKED_CAST")
             val stateFlow = flowField.get(repository) as kotlinx.coroutines.flow.MutableStateFlow<List<com.yuzhiqiang.antigravity.domain.model.session.SessionSummary>>
-            stateFlow.value = stateFlow.value.map { it.copy(sourceType = com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType.VSCODE) }
+            stateFlow.value = stateFlow.value.map { it.copy(sourceType = SessionSourceType.VSCODE) }
 
             val session = repository.sessionsFlow.first().find { it.id == vsCodeSessionId }
             assertNotNull(session)
-            assertEquals(com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType.VSCODE, session.sourceType)
+            assertEquals(SessionSourceType.VSCODE, session.sourceType)
 
             // 1. 测试 VSCODE 来源重命名（不得抛出“未找到数据源”）
             val renameResult = repository.renameSession(vsCodeSessionId, "重命名后的 VS Code 会话")

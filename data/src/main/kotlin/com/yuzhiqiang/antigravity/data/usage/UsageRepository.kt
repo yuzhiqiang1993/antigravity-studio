@@ -98,7 +98,7 @@ class UsageRepository(
     private val _customDateRange = MutableStateFlow<CustomDateRange?>(null)
     override val customDateRange: StateFlow<CustomDateRange?> = _customDateRange.asStateFlow()
 
-    private val _selectedSources = MutableStateFlow<Set<String>>(setOf("all"))
+    private val _selectedSources = MutableStateFlow(setOf("all"))
     override val selectedSources: StateFlow<Set<String>> = _selectedSources.asStateFlow()
     private val aggregationRevision = java.util.concurrent.atomic.AtomicLong(0L)
     private val dataRevision = java.util.concurrent.atomic.AtomicLong(0L)

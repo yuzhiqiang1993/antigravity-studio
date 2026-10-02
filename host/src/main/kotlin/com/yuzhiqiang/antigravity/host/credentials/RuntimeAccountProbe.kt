@@ -14,9 +14,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
-import java.io.BufferedReader
 import java.io.IOException
-import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.Proxy
 import java.net.URI
@@ -24,7 +22,6 @@ import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.util.Base64
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection

@@ -22,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -63,7 +62,7 @@ fun UniversalModelCard(
         animationSpec = tween(AppTokens.Motion.durationMedium)
     )
 
-    val borderColor by androidx.compose.animation.animateColorAsState(
+    val borderColor by animateColorAsState(
         targetValue = when {
             !state.isEnabled -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
             isHovered -> state.brand.colors.accent.copy(alpha = 0.45f)

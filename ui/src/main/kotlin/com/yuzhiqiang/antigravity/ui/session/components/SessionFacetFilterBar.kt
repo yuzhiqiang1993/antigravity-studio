@@ -1,9 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.session.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -16,7 +14,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.ui.i18n.strings
-import com.yuzhiqiang.antigravity.domain.model.session.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType
 import com.yuzhiqiang.antigravity.domain.model.session.displayName
 import com.yuzhiqiang.antigravity.ui.session.presentation.SessionIntent
@@ -33,7 +30,7 @@ import com.yuzhiqiang.antigravity.ui.theme.isDark
  */
 @Composable
 private fun FacetDimensionLabel(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     text: String,
     modifier: Modifier = Modifier
 ) {

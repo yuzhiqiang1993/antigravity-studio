@@ -562,7 +562,7 @@ class AccountPoolDashboardSnapshotTest {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = MaterialTheme.colorScheme.surface,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                                 shadowElevation = 8.dp,
                                 modifier = Modifier.width(160.dp)
                             ) {

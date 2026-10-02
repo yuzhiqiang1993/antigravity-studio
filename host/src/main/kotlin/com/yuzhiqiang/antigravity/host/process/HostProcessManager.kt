@@ -3,7 +3,6 @@ package com.yuzhiqiang.antigravity.host.process
 import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
 import kotlinx.coroutines.delay
 import java.io.File
-import java.util.concurrent.TimeUnit
 
 /**
  * 跨平台宿主进程管理工具。
@@ -427,7 +426,7 @@ object HostProcessManager {
         waitForExit: Boolean,
         workingDir: File? = null
     ): Boolean {
-        val env = buildMap<String, String?> {
+        val env = buildMap {
             put("CLOUD_CODE_URL", null)
             environment?.forEach { (key, value) -> put(key, value) }
         }

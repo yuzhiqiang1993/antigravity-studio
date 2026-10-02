@@ -4,7 +4,6 @@ import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
 import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 import com.yuzhiqiang.antigravity.i18n.currentStrings
 import com.yuzhiqiang.antigravity.domain.model.session.WorkspacePathUtils
-import com.yuzhiqiang.antigravity.domain.model.session.SessionDetail
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSummary
 import com.yuzhiqiang.antigravity.domain.model.session.copyText
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionRepository

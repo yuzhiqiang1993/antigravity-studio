@@ -138,7 +138,7 @@ internal fun configureDesktopSystemProperties() {
     com.yuzhiqiang.antigravity.network.PlatformNetworkConfig.applySystemProperties()
 }
 
-private object DesktopAppController : org.koin.core.component.KoinComponent {
+private object DesktopAppController : KoinComponent {
     val windowStateStore: WindowStateStore by inject()
     val configStore: ConfigRepository by inject()
     val poolManager: AccountPoolService by inject()

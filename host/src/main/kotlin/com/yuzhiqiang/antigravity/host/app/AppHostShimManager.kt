@@ -163,7 +163,7 @@ internal object AppHostShimManager {
         if (!source.exists() || !source.isFile) return false
         // 1. 优先 APFS 快速克隆 / 原生 Files.copy
         try {
-            java.nio.file.Files.copy(
+            Files.copy(
                 source.toPath(),
                 target.toPath(),
                 java.nio.file.StandardCopyOption.REPLACE_EXISTING,
@@ -212,7 +212,7 @@ internal object AppHostShimManager {
         if (!source.exists()) return false
         return try {
             try {
-                java.nio.file.Files.move(
+                Files.move(
                     source.toPath(),
                     target.toPath(),
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING,
@@ -220,7 +220,7 @@ internal object AppHostShimManager {
                 )
                 true
             } catch (_: Exception) {
-                java.nio.file.Files.move(
+                Files.move(
                     source.toPath(),
                     target.toPath(),
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING
@@ -229,7 +229,7 @@ internal object AppHostShimManager {
             }
         } catch (_: Exception) {
             try {
-                java.nio.file.Files.copy(
+                Files.copy(
                     source.toPath(),
                     target.toPath(),
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING

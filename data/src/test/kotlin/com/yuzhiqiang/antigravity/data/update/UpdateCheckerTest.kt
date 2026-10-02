@@ -1,8 +1,6 @@
 package com.yuzhiqiang.antigravity.data.update
 
 import com.sun.net.httpserver.HttpServer
-import com.yuzhiqiang.antigravity.data.update.UpdateChecker
-import com.yuzhiqiang.antigravity.domain.model.update.AppVersion
 import kotlinx.coroutines.runBlocking
 import java.net.InetSocketAddress
 import kotlin.test.*

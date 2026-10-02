@@ -2,8 +2,6 @@ package com.yuzhiqiang.antigravity.host.credentials
 
 import com.yuzhiqiang.antigravity.domain.model.account.RefreshTokenParser
 
-import com.yuzhiqiang.antigravity.host.app.AppHostManager
-import com.yuzhiqiang.antigravity.host.ide.IdeHostManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json

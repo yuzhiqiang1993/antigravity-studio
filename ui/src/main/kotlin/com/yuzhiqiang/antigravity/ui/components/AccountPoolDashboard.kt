@@ -1,21 +1,14 @@
 package com.yuzhiqiang.antigravity.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import com.yuzhiqiang.antigravity.domain.model.quota.effectiveFiveHourRatio
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.AltRoute
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.outlined.AccountTree
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -32,15 +25,12 @@ import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
-import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
-import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSummary
 import com.yuzhiqiang.antigravity.domain.model.session.displayName
 import com.yuzhiqiang.antigravity.ui.animation.StudioCircularGauge
-import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.presentation.PoolFamilyQuotaSummary
 import com.yuzhiqiang.antigravity.ui.presentation.PoolQuotaAggregator
 import com.yuzhiqiang.antigravity.ui.presentation.PoolWindowQuota
@@ -572,7 +562,7 @@ private fun PoolStatus(
                         onDismissRequest = { showRelayDetails = false },
                         modifier = Modifier.width(480.dp)
                     ) {
-                        val threshold = if (relayConfig?.enablePreemptiveRelay == true && relayConfig.preemptiveThresholdPercent > 0) {
+                        val threshold = if (relayConfig.enablePreemptiveRelay == true && relayConfig.preemptiveThresholdPercent > 0) {
                             relayConfig.preemptiveThresholdPercent
                         } else {
                             0

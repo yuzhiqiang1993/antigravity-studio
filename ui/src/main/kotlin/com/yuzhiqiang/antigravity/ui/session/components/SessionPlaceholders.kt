@@ -1,6 +1,5 @@
 package com.yuzhiqiang.antigravity.ui.session.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,7 +18,6 @@ import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.StudioOutlinedButton
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
-import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 
 /**
  * 会话列表空状态 (SessionListEmptyState):

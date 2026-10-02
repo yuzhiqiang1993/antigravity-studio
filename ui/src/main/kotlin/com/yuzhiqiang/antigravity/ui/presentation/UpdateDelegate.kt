@@ -53,7 +53,7 @@ class UpdateDelegate(
     private var preloadJob: Job? = null
 
     private val _hasNewVersionBadge = MutableStateFlow(false)
-    val hasNewVersionBadge: kotlinx.coroutines.flow.StateFlow<Boolean> = _hasNewVersionBadge
+    val hasNewVersionBadge: StateFlow<Boolean> = _hasNewVersionBadge
 
     fun checkForUpdates(isManual: Boolean = true) {
         scope.launch(ioDispatcher) {

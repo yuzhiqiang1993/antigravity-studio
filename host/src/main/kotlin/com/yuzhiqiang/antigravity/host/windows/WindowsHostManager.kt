@@ -7,7 +7,6 @@ import com.sun.jna.WString
 import com.sun.jna.ptr.LongByReference
 import com.sun.jna.win32.W32APIOptions
 import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
-import java.util.concurrent.TimeUnit
 
 object WindowsHostManager {
 

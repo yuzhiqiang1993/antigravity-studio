@@ -24,7 +24,7 @@ object AppHostManager {
      * 宿主配置写入权限不足异常。
      */
     class HostPermissionDeniedException(
-        val hostType: com.yuzhiqiang.antigravity.domain.model.host.HostType,
+        val hostType: HostType,
         val targetPath: String,
         val isMacAppBundle: Boolean = false,
         cause: Throwable? = null
@@ -181,7 +181,7 @@ object AppHostManager {
         }
         val configured = inspect.configuredEndpoint ?: shimEndpoint ?: target.takeIf { shimReady }
         return com.yuzhiqiang.antigravity.domain.model.host.HostDetailedStatus(
-            type = com.yuzhiqiang.antigravity.domain.model.host.HostType.APP,
+            type = HostType.APP,
             isInstalled = installed,
             isRunning = running,
             integrationState = finalState,

@@ -109,7 +109,7 @@ class UpdateServiceIntegrationTest {
     }
 
     @Test
-    fun testCancelledCheckDoesNotUpdateTimestamp() = runBlocking<Unit> {
+    fun testCancelledCheckDoesNotUpdateTimestamp() = runBlocking {
         val initialConfig = store.currentConfig
         currentTime = 9999L
         remoteResult = Result.failure(CancellationException("用户取消检查"))

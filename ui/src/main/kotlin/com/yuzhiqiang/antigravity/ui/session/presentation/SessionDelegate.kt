@@ -60,7 +60,7 @@ class SessionDelegate(
                 _uiState.update { SessionFilterAndSorter.updateWithSessions(it, rawSessions) }
             }
         }
-        @OptIn(kotlinx.coroutines.FlowPreview::class)
+        @OptIn(FlowPreview::class)
         scope.launch(dispatchers.default) {
             searchQueryFlow.debounce(200L).collect { query ->
                 _uiState.update { SessionFilterAndSorter.updateFilter(it, it.currentFilter.copy(query = query), clearSelection = true) }

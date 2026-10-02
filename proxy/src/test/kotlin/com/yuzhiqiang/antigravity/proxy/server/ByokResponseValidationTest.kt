@@ -16,7 +16,6 @@ import io.ktor.client.engine.cio.CIO as ClientCIO
 import io.ktor.client.request.prepareGet
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.application.call
 import io.ktor.server.cio.CIO as ServerCIO
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.response.respondTextWriter

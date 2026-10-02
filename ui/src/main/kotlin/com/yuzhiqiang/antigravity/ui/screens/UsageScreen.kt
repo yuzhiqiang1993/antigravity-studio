@@ -1,11 +1,7 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,14 +12,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.yuzhiqiang.antigravity.domain.model.usage.CustomDateRange
 import com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange
 import com.yuzhiqiang.antigravity.ui.i18n.LocalAppLanguage
 import com.yuzhiqiang.antigravity.ui.i18n.strings
@@ -320,7 +312,7 @@ fun UsageScreen(
                         interactionSource = interactionSource,
                         modifier = Modifier
                             .size(34.dp)
-                            .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand)
+                            .pointerHoverIcon(PointerIcon.Hand)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             if (isRefreshing) {

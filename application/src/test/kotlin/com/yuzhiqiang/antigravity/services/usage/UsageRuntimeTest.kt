@@ -11,7 +11,7 @@ import kotlin.test.*
 
 class UsageRuntimeTest {
     @Test
-    fun noScanCanPassAnIncompletePreparation() = runBlocking<Unit> {
+    fun noScanCanPassAnIncompletePreparation() = runBlocking {
         val preparing = CompletableDeferred<Unit>()
         val prepared = CompletableDeferred<Unit>()
         var scans = 0
@@ -37,7 +37,7 @@ class UsageRuntimeTest {
     }
 
     @Test
-    fun backgroundFailureDoesNotTerminateFutureTicks() = runBlocking<Unit> {
+    fun backgroundFailureDoesNotTerminateFutureTicks() = runBlocking {
         val scheduled = Channel<Long>(Channel.UNLIMITED)
         val tick = Channel<Unit>()
         var scans = 0
@@ -58,7 +58,7 @@ class UsageRuntimeTest {
     }
 
     @Test
-    fun startsOnceAfterPreparationAndIntervalChangesDoNotCreateExtraLoops() = runBlocking<Unit> {
+    fun startsOnceAfterPreparationAndIntervalChangesDoNotCreateExtraLoops() = runBlocking {
         val events = mutableListOf<String>()
         val scheduled = Channel<Long>(Channel.UNLIMITED)
         val tick = Channel<Unit>()
@@ -97,7 +97,7 @@ class UsageRuntimeTest {
     }
 
     @Test
-    fun manualRefreshPreparesOnceWithoutStartingTimerAndRetriesFailedPreparation() = runBlocking<Unit> {
+    fun manualRefreshPreparesOnceWithoutStartingTimerAndRetriesFailedPreparation() = runBlocking {
         var preparations = 0
         val refreshes = mutableListOf<Boolean>()
         val runtime = UsageRuntime(
@@ -151,7 +151,7 @@ class UsageRuntimeTest {
     }
 
     @Test
-    fun callerCancellationCancelsTheOwnedScan() = runBlocking<Unit> {
+    fun callerCancellationCancelsTheOwnedScan() = runBlocking {
         val entered = CompletableDeferred<Unit>()
         val cancelled = CompletableDeferred<Unit>()
         val runtime = UsageRuntime({}, {
@@ -169,7 +169,7 @@ class UsageRuntimeTest {
     }
 
     @Test
-    fun serviceSharesRepositoryAndSavesPricingBeforeRecomputation() = runBlocking<Unit> {
+    fun serviceSharesRepositoryAndSavesPricingBeforeRecomputation() = runBlocking {
         val events = mutableListOf<String>()
         val repository = object : UsageRepository {
             override val usageStats = MutableStateFlow(DeepUsageStats())

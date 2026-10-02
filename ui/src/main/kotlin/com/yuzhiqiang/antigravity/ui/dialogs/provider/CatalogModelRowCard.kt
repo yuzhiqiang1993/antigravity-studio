@@ -31,16 +31,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuzhiqiang.antigravity.ui.animation.StudioDialog as Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.yuzhiqiang.antigravity.domain.model.TokenLimitSource
-import com.yuzhiqiang.antigravity.ui.components.StudioCheckbox
 import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenu
 import com.yuzhiqiang.antigravity.ui.components.StudioDropdownMenuItem
 import com.yuzhiqiang.antigravity.ui.components.StudioMenuDivider
 import com.yuzhiqiang.antigravity.ui.theme.AppFeatureColors
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
-import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 
 @Composable
 fun CatalogModelRowCard(
@@ -322,7 +318,7 @@ fun CatalogModelRowCard(
                                             .background(dotColor)
                                     )
                                     Text(
-                                        config.testStatusText ?: "",
+                                        config.testStatusText,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 11.sp
@@ -365,7 +361,7 @@ fun CatalogModelRowCard(
                                 contentColor = MaterialTheme.colorScheme.primary,
                                 disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
                             ),
-                            border = androidx.compose.foundation.BorderStroke(
+                            border = BorderStroke(
                                 1.dp,
                                 if (isChecked && !config.isUnavailable) MaterialTheme.colorScheme.outlineVariant.copy(
                                     alpha = 0.8f
@@ -673,7 +669,7 @@ fun CatalogModelRowCard(
                             s.modelsReasoningConfig
                         } else {
                             val draft = config.reasoningDraft
-                            val levels = draft?.levels.orEmpty()
+                            val levels = draft.levels.orEmpty()
                             val orderedLevels = listOf(
                                 com.yuzhiqiang.antigravity.domain.model.ReasoningLevel.LOW,
                                 com.yuzhiqiang.antigravity.domain.model.ReasoningLevel.MEDIUM,
@@ -684,7 +680,7 @@ fun CatalogModelRowCard(
                             ).filter { it in levels }
                             val levelsStr = when {
                                 orderedLevels.isNotEmpty() -> orderedLevels.joinToString("·") { it.label }
-                                !draft?.customValue.isNullOrBlank() -> draft?.customValue
+                                !draft.customValue.isNullOrBlank() -> draft.customValue
                                 else -> null
                             }
                             if (levelsStr != null) {

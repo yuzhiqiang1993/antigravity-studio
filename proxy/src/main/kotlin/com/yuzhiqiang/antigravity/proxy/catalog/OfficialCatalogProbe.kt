@@ -257,7 +257,7 @@ object OfficialCatalogProbe {
      * 获取格式化好的 Modified 解析后数据（1:1 对标 agy-byok 的 prepare_model_catalog_response 最终注入报文）
      */
     fun getFormattedModifiedJson(
-        config: com.yuzhiqiang.antigravity.domain.model.AppConfig? = null,
+        config: AppConfig? = null,
         proxyPort: Int = 8045,
         emptyPlaceholder: String = "(No raw data available, please click Refresh to fetch official models first)"
     ): String {
@@ -306,7 +306,7 @@ object OfficialCatalogProbe {
             val agentOrder = parseAgentModelOrder(response)
             val (roleByModel, hasRoleMetadata) = parseOfficialModelRoles(response, agentOrder)
             val tierGroups = parseTierGroups(response["tieredModelIds"])
-            val tierGroupsByModel = buildMap<String, MutableList<String>> {
+            val tierGroupsByModel = buildMap {
                 tierGroups.forEach { (groupId, modelIds) ->
                     modelIds.forEach { modelId -> getOrPut(modelId) { mutableListOf() }.add(groupId) }
                 }

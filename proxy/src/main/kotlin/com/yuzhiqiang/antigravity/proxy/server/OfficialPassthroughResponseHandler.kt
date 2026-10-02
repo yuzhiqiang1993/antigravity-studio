@@ -222,7 +222,7 @@ internal class OfficialPassthroughResponseHandler(
             ByteArrayPool.release(firstBuffer)
             firstBufferReleased = true
             return OfficialResponseHandlingResult(
-                status = failure.statusCode ?: 502,
+                status = failure.statusCode,
                 retryNeeded = true,
                 errorMessage = failure.message,
                 errorSource = failure.source
@@ -386,7 +386,7 @@ internal class OfficialPassthroughResponseHandler(
                         } catch (t: Throwable) {
                             observationLost.set(true)
                             observationChannel.cancel()
-                            if (t is kotlinx.coroutines.CancellationException && !isActive) throw t
+                            if (t is CancellationException && !isActive) throw t
                             AppLog.w(
                                 "Proxy/Passthrough",
                                 throwable = t
@@ -433,7 +433,7 @@ internal class OfficialPassthroughResponseHandler(
                             }
                         }
                     }
-                    observationJob?.invokeOnCompletion { cause ->
+                    observationJob.invokeOnCompletion { cause ->
                         if (logId != null) ActivityRecorder.completeObservation(
                             logId,
                             observationLost.get() || cause != null
@@ -505,7 +505,7 @@ internal class OfficialPassthroughResponseHandler(
                         handleStreamFailure(streamError)
                     } finally {
                         responseDurationMs = timing.elapsedMs()
-                        if (streamFailure != null || observationLost.get() || observationJob?.isActive != true) {
+                        if (streamFailure != null || observationLost.get() || observationJob.isActive != true) {
                             observationChannel.cancel()
                         } else {
                             observationChannel.close()
@@ -519,7 +519,7 @@ internal class OfficialPassthroughResponseHandler(
         } catch (error: Throwable) {
             val failure = streamFailure ?: logFailure(requestId, failureStage, error, failureSource)
             streamFailure = failure
-            finishStatistics(failure.statusCode ?: 502, failure)
+            finishStatistics(failure.statusCode, failure)
             if (error is CancellationException) throw error
         } finally {
             if (!firstBufferReleased) {

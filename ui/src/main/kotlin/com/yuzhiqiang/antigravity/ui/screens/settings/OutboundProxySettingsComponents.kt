@@ -1,6 +1,5 @@
 package com.yuzhiqiang.antigravity.ui.screens.settings
 
-import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,7 +27,6 @@ import com.yuzhiqiang.antigravity.domain.model.OutboundProxyMode
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyProtocol
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult
-import com.yuzhiqiang.antigravity.domain.model.NetworkProxyEndpoint
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyInspection
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens

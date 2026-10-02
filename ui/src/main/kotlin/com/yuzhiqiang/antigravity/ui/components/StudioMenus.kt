@@ -3,12 +3,10 @@ package com.yuzhiqiang.antigravity.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -197,8 +195,8 @@ fun StudioDropdownMenuItem(
                     contentAlignment = Alignment.Center
                 ) {
                     if (isSelected) {
-                        androidx.compose.material3.Icon(
-                            imageVector = androidx.compose.material.icons.Icons.Outlined.Check,
+                        Icon(
+                            imageVector = Icons.Outlined.Check,
                             contentDescription = null,
                             modifier = Modifier.size(14.dp),
                             tint = MaterialTheme.colorScheme.primary
@@ -250,8 +248,8 @@ fun StudioDropdownMenuItem(
             if (trailingIcon != null) {
                 trailingIcon.invoke()
             } else if (isSelected && !showCheckSlot) {
-                androidx.compose.material3.Icon(
-                    imageVector = androidx.compose.material.icons.Icons.Outlined.Check,
+                Icon(
+                    imageVector = Icons.Outlined.Check,
                     contentDescription = null,
                     modifier = Modifier.size(15.dp),
                     tint = MaterialTheme.colorScheme.primary
@@ -418,7 +416,7 @@ fun StudioDropdownTrigger(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (leadingIcon != null) {
-                androidx.compose.material3.Icon(
+                Icon(
                     imageVector = leadingIcon,
                     contentDescription = null,
                     modifier = Modifier.size(14.dp),
@@ -433,8 +431,8 @@ fun StudioDropdownTrigger(
                 ),
                 color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
             )
-            androidx.compose.material3.Icon(
-                imageVector = androidx.compose.material.icons.Icons.Outlined.KeyboardArrowDown,
+            Icon(
+                imageVector = Icons.Outlined.KeyboardArrowDown,
                 contentDescription = null,
                 modifier = Modifier.size(14.dp),
                 tint = if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)

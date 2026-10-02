@@ -15,7 +15,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.After
 import org.junit.Test
 import kotlin.test.*
 
@@ -108,7 +107,7 @@ class SettingsServiceBoundaryTest {
     }
 
     @Test
-    fun simpleSettingsPersistWithoutRuntimeEffects() = runBlocking<Unit> {
+    fun simpleSettingsPersistWithoutRuntimeEffects() = runBlocking {
         service.updateLanguage("en-US")
         service.updateThemeMode("dark")
         service.updateThemePalette("monochrome")
@@ -134,14 +133,14 @@ class SettingsServiceBoundaryTest {
     }
 
     @Test
-    fun proxyPortPersistsThenDelegatesAtomicRestartAndReturnsActualPort() = runBlocking<Unit> {
+    fun proxyPortPersistsThenDelegatesAtomicRestartAndReturnsActualPort() = runBlocking {
         assertEquals(9001, service.updateProxyPort(9000).getOrThrow())
         assertEquals(listOf("restart:9000"), effects)
         assertEquals(9000, service.config.value.proxyPort)
     }
 
     @Test
-    fun savingUnchangedPortStillDelegatesToRuntimeSoStoppedProxyCanStart() = runBlocking<Unit> {
+    fun savingUnchangedPortStillDelegatesToRuntimeSoStoppedProxyCanStart() = runBlocking {
         val port = store.currentConfig.proxyPort
         restartResult = Result.success(port)
         assertEquals(port, service.updateProxyPort(port).getOrThrow())
@@ -149,7 +148,7 @@ class SettingsServiceBoundaryTest {
     }
 
     @Test
-    fun concurrentPortSavesKeepPersistenceAndRuntimeChangesInOrder() = runBlocking<Unit> {
+    fun concurrentPortSavesKeepPersistenceAndRuntimeChangesInOrder() = runBlocking {
         withTimeout(5_000L) {
             val entered = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
@@ -174,7 +173,7 @@ class SettingsServiceBoundaryTest {
     }
 
     @Test
-    fun invalidProxyPortNeitherPersistsNorRestarts() = runBlocking<Unit> {
+    fun invalidProxyPortNeitherPersistsNorRestarts() = runBlocking {
         val initial = store.currentConfig
         for (port in listOf(80, 65536)) {
             assertFailsWith<IllegalArgumentException> { service.updateProxyPort(port) }
@@ -184,7 +183,7 @@ class SettingsServiceBoundaryTest {
     }
 
     @Test
-    fun restartFailureRemainsAResultAndKeepsDesiredPort() = runBlocking<Unit> {
+    fun restartFailureRemainsAResultAndKeepsDesiredPort() = runBlocking {
         val failure = IllegalStateException("start failed")
         restartResult = Result.failure(failure)
         assertSame(failure, service.updateProxyPort(9000).exceptionOrNull())
@@ -193,7 +192,7 @@ class SettingsServiceBoundaryTest {
     }
 
     @Test
-    fun runtimeStopFailurePropagates() = runBlocking<Unit> {
+    fun runtimeStopFailurePropagates() = runBlocking {
         val failure = IllegalStateException("stop failed")
         restartFailure = failure
         assertEquals(failure.message, assertFailsWith<IllegalStateException> { service.updateProxyPort(9000) }.message)
@@ -214,7 +213,7 @@ class SettingsServiceBoundaryTest {
     }
 
     @Test
-    fun failedWritesDoNotPublishOrApplyAnySideEffects() = runBlocking<Unit> {
+    fun failedWritesDoNotPublishOrApplyAnySideEffects() = runBlocking {
         val initial = store.currentConfig
         store.fail = true
         val updates: List<suspend () -> Unit> = listOf(
@@ -233,7 +232,7 @@ class SettingsServiceBoundaryTest {
     }
 
     @Test
-    fun persistenceAppliesSavedSettingsAndClampsRetention() = runBlocking<Unit> {
+    fun persistenceAppliesSavedSettingsAndClampsRetention() = runBlocking {
         service.updateActivityPersistenceEnabled(false)
         service.updateActivityRetentionDays(0)
         service.updateActivityRetentionDays(31)
@@ -242,7 +241,7 @@ class SettingsServiceBoundaryTest {
     }
 
     @Test
-    fun outboundAndPricingApplyOnlyAfterNormalizedValuesAreSaved() = runBlocking<Unit> {
+    fun outboundAndPricingApplyOnlyAfterNormalizedValuesAreSaved() = runBlocking {
         service.saveOutboundProxy(OutboundProxyConfig(mode = OutboundProxyMode.DIRECT))
         service.updateCustomPricingPath("  test.json  ")
         service.updateCustomPricingPath("  ")
@@ -251,7 +250,7 @@ class SettingsServiceBoundaryTest {
     }
 
     @Test
-    fun inspectionAndProbeUseDraftWithoutSavingIt() = runBlocking<Unit> {
+    fun inspectionAndProbeUseDraftWithoutSavingIt() = runBlocking {
         val initial = store.currentConfig
         val draft = OutboundProxyConfig(mode = OutboundProxyMode.DIRECT)
         assertSame(inspection, service.inspectOutboundProxy(draft))
@@ -263,7 +262,7 @@ class SettingsServiceBoundaryTest {
     }
 
     @Test
-    fun databaseOperationsDelegateAndPropagateFailures() = runBlocking<Unit> {
+    fun databaseOperationsDelegateAndPropagateFailures() = runBlocking {
         assertEquals("12 KB", service.getDatabaseFileSizeFormatted())
         service.clearActivityHistoryDatabase()
         assertEquals(listOf("clear"), effects)

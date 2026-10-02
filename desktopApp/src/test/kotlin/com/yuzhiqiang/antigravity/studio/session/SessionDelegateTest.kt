@@ -223,8 +223,8 @@ class SessionDelegateTest {
         )
         repository.syncSessions(force = true)
 
-        var noticeMessage: String? = null
-        var noticeKind: com.yuzhiqiang.antigravity.ui.components.NoticeKind? = null
+        val noticeMessage: String? = null
+        val noticeKind: com.yuzhiqiang.antigravity.ui.components.NoticeKind? = null
 
         val testScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + DefaultAppDispatchers().default)
         try {
@@ -248,7 +248,7 @@ class SessionDelegateTest {
             // 验证 notice 被成功唤起 (now through UiEventBus)
             val noticeState = com.yuzhiqiang.antigravity.ui.presentation.UiEventBus.notice.value
             assertNotNull(noticeState, "复制成功后必须弹出 Toast 提示")
-            assertEquals(com.yuzhiqiang.antigravity.ui.components.NoticeKind.SUCCESS, noticeState!!.kind)
+            assertEquals(com.yuzhiqiang.antigravity.ui.components.NoticeKind.SUCCESS, noticeState.kind)
         } finally {
             // 清理 UiEventBus 状态
             com.yuzhiqiang.antigravity.ui.presentation.UiEventBus.dismissNotice()

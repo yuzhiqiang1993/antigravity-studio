@@ -23,9 +23,7 @@ import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.ui.components.StudioSearchField
 import com.yuzhiqiang.antigravity.ui.presets.PresetCategory
 import com.yuzhiqiang.antigravity.ui.presets.PresetProviderTemplate
-import com.yuzhiqiang.antigravity.ui.presets.PresetTagType
 import com.yuzhiqiang.antigravity.ui.presets.ProviderPresets
-import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 
 @Composable
 fun ProviderPresetStep(

@@ -146,27 +146,27 @@ data class ModelCompressionPolicy(
             }
         }
 
-        private val json = kotlinx.serialization.json.Json {
+        private val json = Json {
             ignoreUnknownKeys = true
             isLenient = true
         }
 
-        fun parseFromCatalogJson(model: kotlinx.serialization.json.JsonObject): ModelCompressionPolicy? {
-            val raw = (model["modelExperiments"] as? kotlinx.serialization.json.JsonObject)
-                ?.get("experiments")?.let { it as? kotlinx.serialization.json.JsonObject }
-                ?.get("CASCADE_USE_EXPERIMENT_CHECKPOINTER")?.let { it as? kotlinx.serialization.json.JsonObject }
-                ?.get("stringValue")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull }
+        fun parseFromCatalogJson(model: JsonObject): ModelCompressionPolicy? {
+            val raw = (model["modelExperiments"] as? JsonObject)
+                ?.get("experiments")?.let { it as? JsonObject }
+                ?.get("CASCADE_USE_EXPERIMENT_CHECKPOINTER")?.let { it as? JsonObject }
+                ?.get("stringValue")?.let { (it as? JsonPrimitive)?.contentOrNull }
                 ?: return null
-            val payload = runCatching { json.parseToJsonElement(raw) as? kotlinx.serialization.json.JsonObject }.getOrNull() ?: return null
+            val payload = runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return null
             if (listOf("enabled", "token_threshold", "max_token_limit", "max_output_tokens")
                     .any { key -> payload[key] == null }
             ) return null
-            fun bool(key: String, fallback: Boolean) = (payload[key] as? kotlinx.serialization.json.JsonPrimitive)?.booleanOrNull ?: fallback
-            fun long(key: String, fallback: Long) = (payload[key] as? kotlinx.serialization.json.JsonPrimitive)?.longOrNull
-                ?: (payload[key] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.toLongOrNull()
+            fun bool(key: String, fallback: Boolean) = (payload[key] as? JsonPrimitive)?.booleanOrNull ?: fallback
+            fun long(key: String, fallback: Long) = (payload[key] as? JsonPrimitive)?.longOrNull
+                ?: (payload[key] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
                 ?: fallback
-            fun string(key: String, fallback: String) = (payload[key] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull ?: fallback
-            val retry = payload["retry_config"] as? kotlinx.serialization.json.JsonObject
+            fun string(key: String, fallback: String) = (payload[key] as? JsonPrimitive)?.contentOrNull ?: fallback
+            val retry = payload["retry_config"] as? JsonObject
             val policy = ModelCompressionPolicy(
                 enabled = bool("enabled", true),
                 checkpointModel = string("checkpoint_model", DEFAULT_CHECKPOINT_MODEL),
@@ -182,10 +182,10 @@ data class ModelCompressionPolicy(
                 includeSubagentSnapshots = bool("include_subagent_snapshots", true),
                 includeArtifactSnapshots = bool("include_artifact_snapshots", true),
                 retryConfig = CustomModelCheckpointRetryConfig(
-                    maxRetries = retry?.let { (it["max_retries"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.toIntOrNull() } ?: 0,
-                    initialSleepDurationMs = retry?.let { (it["initial_sleep_duration_ms"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.toIntOrNull() } ?: 1_000,
-                    exponentialMultiplier = retry?.let { (it["exponential_multiplier"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.toIntOrNull() } ?: 2,
-                    includeErrorFeedback = retry?.let { (it["include_error_feedback"] as? kotlinx.serialization.json.JsonPrimitive)?.booleanOrNull } ?: false
+                    maxRetries = retry?.let { (it["max_retries"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() } ?: 0,
+                    initialSleepDurationMs = retry?.let { (it["initial_sleep_duration_ms"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() } ?: 1_000,
+                    exponentialMultiplier = retry?.let { (it["exponential_multiplier"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() } ?: 2,
+                    includeErrorFeedback = retry?.let { (it["include_error_feedback"] as? JsonPrimitive)?.booleanOrNull } ?: false
                 ),
                 tokenThreshold = long("token_threshold", 50_000L),
                 maxTokenLimit = long("max_token_limit", 128_000L),

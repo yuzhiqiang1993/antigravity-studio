@@ -1,6 +1,5 @@
 package com.yuzhiqiang.antigravity.domain.model.update
 
-import com.yuzhiqiang.antigravity.domain.model.update.UpdateChangelogParser
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

@@ -7,7 +7,7 @@ import kotlin.test.*
 
 class SessionRefreshRuntimeTest {
     @Test
-    fun explicitStartIsIdempotentAndChangingIntervalReplacesTheLoop() = runBlocking<Unit> {
+    fun explicitStartIsIdempotentAndChangingIntervalReplacesTheLoop() = runBlocking {
         val ticks = Channel<Unit>()
         val waits = Channel<Long>(Channel.UNLIMITED)
         var scans = 0
@@ -48,7 +48,7 @@ class SessionRefreshRuntimeTest {
     }
 
     @Test
-    fun thrownAndReturnedFailuresPublishNewRevisionsAndLaterTicksRecover() = runBlocking<Unit> {
+    fun thrownAndReturnedFailuresPublishNewRevisionsAndLaterTicksRecover() = runBlocking {
         val ticks = Channel<Unit>()
         var scans = 0
         val runtime = SessionRefreshRuntime(
@@ -75,7 +75,7 @@ class SessionRefreshRuntimeTest {
     }
 
     @Test
-    fun closingWaitsForScanCleanupAndDoesNotPublishCancelledResults() = runBlocking<Unit> {
+    fun closingWaitsForScanCleanupAndDoesNotPublishCancelledResults() = runBlocking {
         val ticks = Channel<Unit>()
         val entered = CompletableDeferred<Unit>()
         val cleaning = CompletableDeferred<Unit>()
@@ -111,7 +111,7 @@ class SessionRefreshRuntimeTest {
     }
 
     @Test
-    fun intervalChangeCancelsInFlightScanWithoutPublishingFailure() = runBlocking<Unit> {
+    fun intervalChangeCancelsInFlightScanWithoutPublishingFailure() = runBlocking {
         val ticks = Channel<Unit>()
         val cleaned = CompletableDeferred<Unit>()
         val runtime = SessionRefreshRuntime(

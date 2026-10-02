@@ -1,9 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.dialogs
 
 import com.yuzhiqiang.antigravity.ui.components.StudioSwitch
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,9 +39,7 @@ import com.yuzhiqiang.antigravity.ui.animation.StudioDialog as Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.yuzhiqiang.antigravity.domain.model.ProviderProtocol
 import com.yuzhiqiang.antigravity.domain.model.ReasoningMappingSupport
-import com.yuzhiqiang.antigravity.domain.model.ReasoningLevel
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
-import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 
 /** 配置单个上游模型 reasoning 档位、custom mapping 与 Gemini 思考预算（Material Design 3 规范）。 */
 @Composable

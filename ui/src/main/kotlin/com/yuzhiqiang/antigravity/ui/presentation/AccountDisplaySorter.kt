@@ -96,19 +96,19 @@ object AccountDisplaySorter {
             list.associate { it.id to hasUsableGeminiQuota(quotas[it.id], nowEpochSeconds) }
         } else emptyMap()
 
-        val ascendingFieldOrder = when (sortMode) {
+        val ascendingFieldOrder: Comparator<AccountInfo> = when (sortMode) {
             AccountsSortMode.DEFAULT,
-            AccountsSortMode.CLAUDE_PRIORITY -> Comparator<AccountInfo> { a, b ->
+            AccountsSortMode.CLAUDE_PRIORITY -> Comparator { a, b ->
                 if (usableForDefault[a.id] != true || usableForDefault[b.id] != true) 0
                 else utilityComparator!!.compare(b, a) // 反转为升序（分低在前），外层 DESC 时再 reversed 回分高在前
             }
             AccountsSortMode.GEMINI_FIVE_HOUR_RESET_ASC,
             AccountsSortMode.GEMINI_WEEKLY_RESET_ASC ->
-                compareBy<AccountInfo> { values[it.id]?.resetTimeEpochSeconds }
+                compareBy { values[it.id]?.resetTimeEpochSeconds }
             AccountsSortMode.GEMINI_FIVE_HOUR_QUOTA_DESC,
             AccountsSortMode.GEMINI_WEEKLY_QUOTA_DESC ->
-                compareBy<AccountInfo> { values[it.id]?.remainingFraction }
-            AccountsSortMode.CLAUDE_AVAILABILITY -> compareBy<AccountInfo> {
+                compareBy { values[it.id]?.remainingFraction }
+            AccountsSortMode.CLAUDE_AVAILABILITY -> compareBy {
                 when (it.claudeStatus) {
                     ClaudeStatus.AVAILABLE -> 0
                     ClaudeStatus.RATE_LIMITED -> 1
@@ -116,7 +116,7 @@ object AccountDisplaySorter {
                     ClaudeStatus.RESTRICTED -> 3
                 }
             }
-            AccountsSortMode.EMAIL_ASC -> compareBy<AccountInfo> { it.email.lowercase() }
+            AccountsSortMode.EMAIL_ASC -> compareBy { it.email.lowercase() }
         }
         val usesQuota = sortMode != AccountsSortMode.CLAUDE_AVAILABILITY && sortMode != AccountsSortMode.EMAIL_ASC
         // 仅反转已知有效字段；未知/不可用、活动分层与稳定兜底均不受方向影响。

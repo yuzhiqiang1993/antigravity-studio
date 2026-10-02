@@ -112,14 +112,14 @@ internal object UsageTimeUtils {
         }
     }
 
-    fun parseLocalTime(str: String): java.time.LocalTime? {
+    fun parseLocalTime(str: String): LocalTime? {
         val trimmed = str.trim()
         if (trimmed.isBlank()) return null
         return try {
-            java.time.LocalTime.parse(trimmed, DateTimeFormatter.ofPattern("HH:mm"))
+            LocalTime.parse(trimmed, DateTimeFormatter.ofPattern("HH:mm"))
         } catch (_: Exception) {
             try {
-                java.time.LocalTime.parse(trimmed, DateTimeFormatter.ISO_LOCAL_TIME)
+                LocalTime.parse(trimmed, DateTimeFormatter.ISO_LOCAL_TIME)
             } catch (_: Exception) {
                 null
             }

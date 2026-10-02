@@ -1,6 +1,5 @@
 package com.yuzhiqiang.antigravity.studio.di
 
-import com.yuzhiqiang.antigravity.data.auth.GoogleAuthService
 import com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore

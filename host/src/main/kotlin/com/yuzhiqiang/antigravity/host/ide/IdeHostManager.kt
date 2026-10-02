@@ -1,6 +1,5 @@
 package com.yuzhiqiang.antigravity.host.ide
 
-import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
 import com.yuzhiqiang.antigravity.host.app.AppHostLocator
 import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore
 import com.yuzhiqiang.antigravity.host.process.HostProcessManager

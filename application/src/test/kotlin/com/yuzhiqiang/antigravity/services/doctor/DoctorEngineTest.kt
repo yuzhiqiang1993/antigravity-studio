@@ -6,7 +6,6 @@ import com.yuzhiqiang.antigravity.contracts.port.FakeDoctorProxyPort
 import com.yuzhiqiang.antigravity.contracts.port.FakeHostOperations
 import com.yuzhiqiang.antigravity.contracts.port.DoctorNetworkPort
 import com.yuzhiqiang.antigravity.contracts.port.DoctorProxyPort
-import com.yuzhiqiang.antigravity.services.doctor.DoctorEngine
 import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorCheckCategory
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.Provider
@@ -118,7 +117,7 @@ class DoctorEngineTest {
         val noModelsItem = report.items.find { it.id == "provider.custom_openai.no_models" }
         assertNotNull(noModelsItem, "Report should contain empty models item for provider")
         assertEquals(DoctorCheckCategory.PROVIDER, noModelsItem.category)
-        assertEquals(com.yuzhiqiang.antigravity.domain.model.doctor.DoctorCheckStatus.WARNING, noModelsItem.status)
+        assertEquals(DoctorCheckStatus.WARNING, noModelsItem.status)
         assertTrue(noModelsItem.autoFixable, "Empty models check should be autoFixable")
         assertEquals(com.yuzhiqiang.antigravity.domain.model.doctor.DoctorFixAction.OpenAddProvider, noModelsItem.fixAction, "fixAction should be OpenAddProvider")
     }

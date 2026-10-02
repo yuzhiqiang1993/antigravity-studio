@@ -13,15 +13,11 @@ import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
-import java.io.ByteArrayOutputStream
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Base64
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.util.concurrent.TimeUnit
-import kotlin.concurrent.thread
 
 enum class SystemCredentialBackend {
     MACOS_KEYCHAIN,

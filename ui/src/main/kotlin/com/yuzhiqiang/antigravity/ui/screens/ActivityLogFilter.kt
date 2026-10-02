@@ -1,11 +1,9 @@
 package com.yuzhiqiang.antigravity.ui.screens
 
-import com.yuzhiqiang.antigravity.domain.util.toggle
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.AgentActionClassifier
 import com.yuzhiqiang.antigravity.domain.model.AgentActionType
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
-import com.yuzhiqiang.antigravity.domain.model.resolveEffectiveClientSource
 
 internal const val OFFICIAL_ROUTE_KEY = "__official_passthrough__"
 internal const val UNKNOWN_ROUTE_KEY = "__unknown_provider__"

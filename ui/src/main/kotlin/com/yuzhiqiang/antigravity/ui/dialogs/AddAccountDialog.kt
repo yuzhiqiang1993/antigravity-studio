@@ -33,12 +33,10 @@ import androidx.compose.ui.window.DialogProperties
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.domain.model.account.RefreshTokenParser
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
-import com.yuzhiqiang.antigravity.ui.components.StudioCard
 import com.yuzhiqiang.antigravity.ui.components.StudioDialogSurface
 import com.yuzhiqiang.antigravity.ui.components.StudioTextField
 import com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
-import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.CancellationException

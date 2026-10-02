@@ -21,7 +21,6 @@ import org.junit.Before
 import org.junit.Test
 import java.io.File
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class AccountRelayPriorityAndRefreshTest {
 

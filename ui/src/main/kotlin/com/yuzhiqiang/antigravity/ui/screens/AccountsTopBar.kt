@@ -11,7 +11,6 @@ import com.yuzhiqiang.antigravity.ui.dialogs.ManageAccountTagsDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.CreateOrRenameTagDialog
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Sort
-import androidx.compose.material.icons.automirrored.outlined.TrendingDown
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,7 +24,6 @@ import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 import com.yuzhiqiang.antigravity.domain.model.session.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
-import com.yuzhiqiang.antigravity.i18n.currentStrings
 import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.animation.studioRotating
 import androidx.compose.ui.input.pointer.PointerIcon

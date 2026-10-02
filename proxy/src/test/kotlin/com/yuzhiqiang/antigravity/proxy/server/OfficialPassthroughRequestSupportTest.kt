@@ -69,7 +69,7 @@ class OfficialPassthroughRequestSupportTest {
     @Test
     fun debugBodyTruncatesLargePayloadsWithoutFullDecoding() {
         val largeBytes = ByteArray(128 * 1024) { 'a'.code.toByte() }
-        kotlin.test.assertEquals(null, OfficialPassthroughRequestSupport.debugBody(largeBytes, isDebug = false))
+        assertEquals(null, OfficialPassthroughRequestSupport.debugBody(largeBytes, isDebug = false))
 
         val truncated = OfficialPassthroughRequestSupport.debugBody(largeBytes, isDebug = true)!!
         kotlin.test.assertTrue(truncated.contains("Truncated: 65536 bytes omitted for performance"))

@@ -260,7 +260,7 @@ class ClaudeScreeningServiceTest {
 
     @Test
     fun testStartScreeningSingleModelThreeRoundsAllSuccess() = runBlocking {
-        val testExecutor = ClaudeTestExecutor { account, model, round, totalRounds, _, _ ->
+        val testExecutor = ClaudeTestExecutor { _, _, _, _, _, _ ->
             Result.success(Unit)
         }
         val customService = createService(accountStore, testExecutor = testExecutor)
@@ -299,7 +299,7 @@ class ClaudeScreeningServiceTest {
     @Test
     fun testStartScreeningMultipleModelsAllSuccess() = runBlocking {
         val testedModels = mutableListOf<String>()
-        val testExecutor = ClaudeTestExecutor { account, model, round, totalRounds, _, _ ->
+        val testExecutor = ClaudeTestExecutor { _, model, round, _, _, _ ->
             testedModels.add("${model.id}:$round")
             Result.success(Unit)
         }
@@ -338,7 +338,7 @@ class ClaudeScreeningServiceTest {
     @Test
     fun testStartScreeningFailsIfOneModelFails() = runBlocking {
         // 模拟第 1 个模型通过，但第 2 个模型在第 2 轮失败
-        val testExecutor = ClaudeTestExecutor { account, model, round, _, _, _ ->
+        val testExecutor = ClaudeTestExecutor { _, model, round, _, _, _ ->
             if (model.id == "claude-3-5-sonnet") {
                 Result.success(Unit)
             } else {

@@ -25,7 +25,7 @@ class ModelPresentationContractTest {
     }
 
     @Test
-    fun pageBorrowsApplicationStateAndObservesCatalogUpdates() = runBlocking<Unit> {
+    fun pageBorrowsApplicationStateAndObservesCatalogUpdates() = runBlocking {
         withPage { service, page, _ ->
             assertSame(service.config, page.config)
             assertSame(service.accounts, page.accounts)
@@ -39,7 +39,7 @@ class ModelPresentationContractTest {
     }
 
     @Test
-    fun saveWaitsForPersistenceBeforePublishingSuccess() = runBlocking<Unit> {
+    fun saveWaitsForPersistenceBeforePublishingSuccess() = runBlocking {
         withPage { service, page, _ ->
             val entered = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
@@ -62,7 +62,7 @@ class ModelPresentationContractTest {
     }
 
     @Test
-    fun cancelledSavePropagatesWithoutNotice() = runBlocking<Unit> {
+    fun cancelledSavePropagatesWithoutNotice() = runBlocking {
         withPage { service, page, _ ->
             service.save = { throw CancellationException() }
             assertFailsWith<CancellationException> { page.saveProvider(provider, listOf(binding)) }
@@ -72,7 +72,7 @@ class ModelPresentationContractTest {
     }
 
     @Test
-    fun catalogFailureAndCancellationClearBusyStateWithoutLosingExistingModels() = runBlocking<Unit> {
+    fun catalogFailureAndCancellationClearBusyStateWithoutLosingExistingModels() = runBlocking {
         withPage { service, page, _ ->
             val models = listOf(OfficialCatalogModel("official", displayName = "Official"))
             service.catalogUpdates.value = models
@@ -92,7 +92,7 @@ class ModelPresentationContractTest {
     }
 
     @Test
-    fun olderProbeCannotOverwriteNewerProbeForTheSameBinding() = runBlocking<Unit> {
+    fun olderProbeCannotOverwriteNewerProbeForTheSameBinding() = runBlocking {
         withPage { service, page, _ ->
             val entered = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
@@ -117,7 +117,7 @@ class ModelPresentationContractTest {
     }
 
     @Test
-    fun thrownProbeFailureBecomesErrorAndBatchStillCompletes() = runBlocking<Unit> {
+    fun thrownProbeFailureBecomesErrorAndBatchStillCompletes() = runBlocking {
         withPage { service, page, _ ->
             service.probe = { _, _, _ -> error("probe failed") }
             page.testSingleModel(binding, provider).join()
@@ -138,7 +138,7 @@ class ModelPresentationContractTest {
     }
 
     @Test
-    fun batchLimitsConcurrencyAndRejectsDuplicateProviderRequests() = runBlocking<Unit> {
+    fun batchLimitsConcurrencyAndRejectsDuplicateProviderRequests() = runBlocking {
         withPage { service, page, _ ->
             val bindings = (1..5).map { binding.copy(bindingId = "b-$it", providerModelId = "upstream-$it") }
             service.config.value = service.config.value.copy(providers = listOf(provider), providerModelBindings = bindings)
@@ -174,7 +174,7 @@ class ModelPresentationContractTest {
     }
 
     @Test
-    fun cancelledBatchChildPropagatesWithoutFailureNotice() = runBlocking<Unit> {
+    fun cancelledBatchChildPropagatesWithoutFailureNotice() = runBlocking {
         withPage { service, page, _ ->
             service.config.value = service.config.value.copy(providers = listOf(provider), providerModelBindings = listOf(binding))
             service.probe = { _, _, _ -> throw CancellationException() }
@@ -188,7 +188,7 @@ class ModelPresentationContractTest {
     }
 
     @Test
-    fun cancelledProbeClearsPendingWithoutPublishingAnError() = runBlocking<Unit> {
+    fun cancelledProbeClearsPendingWithoutPublishingAnError() = runBlocking {
         withPage { service, page, scope ->
             val entered = CompletableDeferred<Unit>()
             service.probe = { _, _, _ -> entered.complete(Unit); awaitCancellation() }
@@ -201,7 +201,7 @@ class ModelPresentationContractTest {
     }
 
     @Test
-    fun cancelledBatchClearsProviderBusyAndPendingModels() = runBlocking<Unit> {
+    fun cancelledBatchClearsProviderBusyAndPendingModels() = runBlocking {
         withPage { service, page, scope ->
             service.config.value = service.config.value.copy(providers = listOf(provider), providerModelBindings = listOf(binding))
             val entered = CompletableDeferred<Unit>()
@@ -217,7 +217,7 @@ class ModelPresentationContractTest {
     }
 
     @Test
-    fun singleModelProbeUsesUpstreamIdAndImageCapability() = runBlocking<Unit> {
+    fun singleModelProbeUsesUpstreamIdAndImageCapability() = runBlocking {
         withPage { service, page, _ ->
             val request = CompletableDeferred<Triple<Provider, String, Boolean>>()
             val release = CompletableDeferred<Unit>()

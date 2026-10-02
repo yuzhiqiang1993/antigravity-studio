@@ -210,7 +210,7 @@ class AccountCircuitBreakerTest {
 
     @Test
     fun testRecordFailureWhileOpenDoesNotIncrementTripCountOrExtendBackoff() {
-        var simulatedTime = 10_000L
+        val simulatedTime = 10_000L
         val breaker = AccountCircuitBreaker(
             failureThreshold = 1,
             baseBackoffMs = 5000L,

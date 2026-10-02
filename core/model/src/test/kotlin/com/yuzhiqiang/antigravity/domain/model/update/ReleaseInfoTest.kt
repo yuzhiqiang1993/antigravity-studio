@@ -1,7 +1,5 @@
 package com.yuzhiqiang.antigravity.domain.model.update
 
-import com.yuzhiqiang.antigravity.domain.model.update.ReleaseAsset
-import com.yuzhiqiang.antigravity.domain.model.update.ReleaseInfo
 import kotlin.test.*
 
 class ReleaseInfoTest {

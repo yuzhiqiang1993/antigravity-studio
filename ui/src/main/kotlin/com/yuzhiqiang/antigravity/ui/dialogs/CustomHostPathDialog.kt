@@ -3,7 +3,6 @@ package com.yuzhiqiang.antigravity.ui.dialogs
 import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -13,7 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -27,7 +25,6 @@ import com.yuzhiqiang.antigravity.ui.theme.statusColors
 import com.yuzhiqiang.antigravity.contracts.app.host.HostService
 import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 import kotlinx.coroutines.launch
-import com.yuzhiqiang.antigravity.domain.model.host.HostPathCandidate
 
 /**
  * 自定义宿主安装路径配置对话框。
@@ -53,7 +50,7 @@ fun CustomHostPathDialog(
     var pathInput by remember(initialPath) { mutableStateOf(initialPath) }
     val trimmedPath = pathInput.trim()
 
-    val candidatePaths by produceState<List<HostPathCandidate>>(emptyList(), hostKey, service) {
+    val candidatePaths by produceState(emptyList(), hostKey, service) {
         value = service.discoverCandidatePaths(hostKey)
     }
     val pathStatus by produceState<PathStatus?>(null, trimmedPath, service) {

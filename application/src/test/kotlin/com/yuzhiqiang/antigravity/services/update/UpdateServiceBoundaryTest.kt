@@ -71,7 +71,7 @@ class UpdateServiceBoundaryTest {
     }
 
     @Test
-    fun cancelledChecksDoNotPersistTimestamp() = runBlocking<Unit> {
+    fun cancelledChecksDoNotPersistTimestamp() = runBlocking {
         remoteResult = Result.failure(CancellationException("cancel"))
         val original = store.currentConfig
         assertFailsWith<CancellationException> { service.checkUpdate("1.0.0") }

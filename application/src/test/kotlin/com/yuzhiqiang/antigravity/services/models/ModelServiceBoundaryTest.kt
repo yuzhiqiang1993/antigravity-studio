@@ -6,12 +6,11 @@ import com.yuzhiqiang.antigravity.domain.model.account.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
-import java.nio.file.Files
 import kotlin.test.*
 
 class ModelServiceBoundaryTest {
     @Test
-    fun catalogUsesCurrentAccountAndBindingExclusionsWithoutMutatingConfiguration() = runBlocking<Unit> {
+    fun catalogUsesCurrentAccountAndBindingExclusionsWithoutMutatingConfiguration() = runBlocking {
         val store = FakeConfigRepository()
         val first = AccountInfo("first", AccountProfile("first@example.invalid"), OAuthTokens("", "", 0))
         val second = first.copy(id = "second")
@@ -42,7 +41,7 @@ class ModelServiceBoundaryTest {
     }
 
     @Test
-    fun discoveryAndProbePreserveDraftParametersResultsAndCancellation() = runBlocking<Unit> {
+    fun discoveryAndProbePreserveDraftParametersResultsAndCancellation() = runBlocking {
         val store = FakeConfigRepository()
         val provider = Provider("draft", "Draft", ProviderProtocol.OPENAI_CHAT_COMPLETIONS, "https://example.invalid")
         val catalog = ProviderCatalogResult(listOf(DiscoveredModelInfo("image", isImageGeneration = true)), "raw catalog")

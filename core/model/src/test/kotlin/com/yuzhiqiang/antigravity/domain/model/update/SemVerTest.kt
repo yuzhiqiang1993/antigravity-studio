@@ -1,8 +1,5 @@
 package com.yuzhiqiang.antigravity.domain.model.update
 
-import com.yuzhiqiang.antigravity.domain.model.update.SemVer
-import com.yuzhiqiang.antigravity.domain.model.update.ReleaseAsset
-import com.yuzhiqiang.antigravity.domain.model.update.ReleaseInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

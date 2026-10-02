@@ -46,7 +46,7 @@ class ExchangeRateService(
     private var usdToCnyRate: Double = DEFAULT_USD_TO_CNY
     private var lastFetchedAt: Long = 0L
     private var lastFailureAt: Long = 0L
-    private val refreshMutex = kotlinx.coroutines.sync.Mutex()
+    private val refreshMutex = Mutex()
 
     init {
         loadFromLocalCache()

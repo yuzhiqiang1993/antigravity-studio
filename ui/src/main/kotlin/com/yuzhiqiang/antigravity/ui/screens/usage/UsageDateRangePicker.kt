@@ -1,21 +1,15 @@
 package com.yuzhiqiang.antigravity.ui.screens.usage
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBackIos
 import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -63,7 +57,7 @@ fun UsageDateRangePickerDialog(
 
     // 初始化选中的快捷预设（若为 CUSTOM 则为 null）
     var selectedPreset by remember {
-        mutableStateOf<UsageTimeRange?>(
+        mutableStateOf(
             if (initialTimeRange == UsageTimeRange.CUSTOM) null else initialTimeRange
         )
     }
@@ -459,7 +453,7 @@ fun UsageDateRangePickerDialog(
                                             }
                                         }
 
-                                        val cellInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                                        val cellInteraction = remember { MutableInteractionSource() }
                                         val isCellHovered by cellInteraction.collectIsHoveredAsState()
 
                                         val effectiveCellBg = if ((isStart || isEnd || inRange)) {
@@ -476,7 +470,7 @@ fun UsageDateRangePickerDialog(
                                                 .clip(RoundedCornerShape(6.dp))
                                                 .background(effectiveCellBg)
                                                 .hoverable(cellInteraction)
-                                                .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand)
+                                                .pointerHoverIcon(PointerIcon.Hand)
                                                 .clickable(
                                                     interactionSource = cellInteraction,
                                                     indication = null
@@ -529,7 +523,7 @@ private fun PresetCapsule(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -551,7 +545,7 @@ private fun PresetCapsule(
         modifier = Modifier
             .height(30.dp)
             .hoverable(interactionSource)
-            .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand)
+            .pointerHoverIcon(PointerIcon.Hand)
     ) {
         Box(
             modifier = Modifier.padding(horizontal = 12.dp),
@@ -582,7 +576,7 @@ private fun DateTimeInputCard(
     onClick: () -> Unit,
     onTimeChange: (String) -> Unit
 ) {
-    val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
@@ -609,7 +603,7 @@ private fun DateTimeInputCard(
         modifier = Modifier
             .fillMaxWidth()
             .hoverable(interactionSource)
-            .pointerHoverIcon(if (enabled) androidx.compose.ui.input.pointer.PointerIcon.Hand else androidx.compose.ui.input.pointer.PointerIcon.Default)
+            .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),

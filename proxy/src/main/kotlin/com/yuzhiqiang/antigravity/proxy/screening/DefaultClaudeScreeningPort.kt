@@ -4,7 +4,6 @@ import com.yuzhiqiang.antigravity.contracts.port.ClaudeScreeningPort
 import com.yuzhiqiang.antigravity.contracts.port.ClaudeTestExecutor
 import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
-import com.yuzhiqiang.antigravity.domain.model.account.ClaudeModelOption
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.proxy.catalog.OfficialCatalogProbe
 import io.ktor.client.HttpClient
@@ -93,7 +92,7 @@ class DefaultClaudeScreeningPort(
         }
     }
 
-    override val testExecutor: ClaudeTestExecutor = ClaudeTestExecutor { account, model, round, totalRounds, token, projectId ->
+    override val testExecutor: ClaudeTestExecutor = ClaudeTestExecutor { account, model, round, _, token, projectId ->
         val client = clientProvider(account)
         var roundSuccess = false
         var lastCandidateError: String? = null

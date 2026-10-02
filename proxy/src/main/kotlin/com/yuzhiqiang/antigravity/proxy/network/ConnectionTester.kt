@@ -6,8 +6,6 @@ import kotlinx.serialization.json.Json
 import com.yuzhiqiang.antigravity.domain.model.NetworkProxyEndpoint
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyConfig
-import com.yuzhiqiang.antigravity.domain.model.ReasoningLevel
-import com.yuzhiqiang.antigravity.domain.model.ReasoningMappingSupport
 import java.net.HttpURLConnection
 import java.net.Proxy
 import java.net.URI
@@ -249,7 +247,6 @@ object ConnectionTester {
             }
 
             val responseConnection = connection
-                ?: throw IllegalStateException("未创建 Provider 连接")
             val responseCode = responseConnection.responseCode
             val latency = System.currentTimeMillis() - startTime
             val isSuccess = responseCode in 200..299
@@ -397,10 +394,10 @@ object ConnectionTester {
             ?: return appendProtocolPath(provider.effectiveBaseUrl, "/images/generations")
         val expanded = endpoint.replace("{model}", "model")
         return runCatching {
-            val uri = java.net.URI(expanded)
+            val uri = URI(expanded)
             val path = uri.path.trimEnd('/')
             val basePath = path.removeSuffix("/chat/completions").removeSuffix("/responses")
-            java.net.URI(
+            URI(
                 uri.scheme,
                 uri.userInfo,
                 uri.host,

@@ -3,14 +3,11 @@ package com.yuzhiqiang.antigravity.ui.components
 import com.yuzhiqiang.antigravity.ui.platform.LocalDesktopPlatform
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.Icons
@@ -20,35 +17,16 @@ import com.yuzhiqiang.antigravity.ui.theme.statusColors
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.painter.Painter
 import antigravity_studio.shared.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.shadow
 
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,16 +38,11 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
-import com.yuzhiqiang.antigravity.domain.model.account.AccountStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
-import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
-import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
-import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import com.yuzhiqiang.antigravity.ui.animation.*
 import androidx.compose.foundation.BorderStroke
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
-import com.yuzhiqiang.antigravity.ui.theme.LocalAppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.StudioBadgeColors
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
@@ -99,7 +72,7 @@ fun StudioAccountCard(
 ) {
     val platform = LocalDesktopPlatform.current
     val s = strings()
-    val motion = com.yuzhiqiang.antigravity.ui.animation.LocalStudioMotion.current
+    val motion = LocalStudioMotion.current
     val initialRefreshResult = remember(account.id) { state.refreshFeedback?.takeUnless { it.running }?.id }
     val initialSwitchResult = remember(account.id) { state.switchFeedback?.takeUnless { it.running }?.id }
     val refreshFeedback = state.refreshFeedback?.takeUnless { it.id == initialRefreshResult }
@@ -176,7 +149,7 @@ fun StudioAccountCard(
 
     val animatedCardBg by androidx.compose.animation.animateColorAsState(
         targetValue = targetCardBg,
-        animationSpec = androidx.compose.animation.core.tween(durationMillis = 200)
+        animationSpec = tween(durationMillis = 200)
     )
 
     val cardInteractionSource = remember { MutableInteractionSource() }
@@ -197,9 +170,9 @@ fun StudioAccountCard(
         StudioGlassTokens.borderWidth
     }
 
-    val animatedBorderWidth by androidx.compose.animation.core.animateDpAsState(
+    val animatedBorderWidth by animateDpAsState(
         targetValue = targetBorderWidth,
-        animationSpec = androidx.compose.animation.core.tween(150)
+        animationSpec = tween(150)
     )
 
     val status = MaterialTheme.statusColors
@@ -250,18 +223,18 @@ fun StudioAccountCard(
 
     val animatedBorderColor by androidx.compose.animation.animateColorAsState(
         targetValue = targetBorderColor,
-        animationSpec = androidx.compose.animation.core.tween(150)
+        animationSpec = tween(150)
     )
 
-    val hoverLift = androidx.compose.animation.core.animateDpAsState(
+    val hoverLift = animateDpAsState(
         targetValue = if (isCardHovered && motion.animate) (-2).dp else 0.dp,
-        animationSpec = androidx.compose.animation.core.tween(150),
+        animationSpec = tween(150),
         label = "AccountCardHoverLift"
     )
 
-    val cardElevation by androidx.compose.animation.core.animateDpAsState(
+    val cardElevation by animateDpAsState(
         targetValue = if (isCardHovered) 3.dp else 0.dp,
-        animationSpec = androidx.compose.animation.core.tween(150),
+        animationSpec = tween(150),
         label = "AccountCardElevation"
     )
 
@@ -285,9 +258,9 @@ fun StudioAccountCard(
     }
 
     // 活跃状态变化只控制透明度包络，循环值在绘制阶段读取。
-    val activeBreathingAlpha = androidx.compose.animation.core.animateFloatAsState(
+    val activeBreathingAlpha = animateFloatAsState(
         targetValue = if (shouldBreathe) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(durationMillis = motion.duration(180)),
+        animationSpec = tween(durationMillis = motion.duration(180)),
         label = "activeBreathingAlpha"
     )
     val breathingColor = MaterialTheme.colorScheme.primary
@@ -585,7 +558,7 @@ fun StudioAccountCard(
                 }
 
                 Box(Modifier.weight(1f)) {
-                    androidx.compose.animation.Crossfade(
+                    Crossfade(
                         targetState = operationFeedback,
                         animationSpec = tween(motion.duration(AppTokens.Motion.interaction)),
                         label = "accountOperationFeedback"
@@ -764,7 +737,7 @@ fun StudioAccountCard(
         }
     }
 
-    com.yuzhiqiang.antigravity.ui.animation.StudioDialogHost(value = anomaly?.takeIf { showAnomalyDialog }) { displayedAnomaly ->
+    StudioDialogHost(value = anomaly?.takeIf { showAnomalyDialog }) { displayedAnomaly ->
         AccountAnomalyDialog(
             anomaly = displayedAnomaly,
             accountEmail = account.email,

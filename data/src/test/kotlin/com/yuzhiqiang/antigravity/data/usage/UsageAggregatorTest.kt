@@ -238,7 +238,7 @@ class UsageAggregatorTest {
             pricingService = pricing,
             timeRange = UsageTimeRange.CUSTOM,
             customDateRange = CustomDateRange(
-                startDate = java.time.LocalDate.now().minusDays(1).toString(),
+                startDate = LocalDate.now().minusDays(1).toString(),
                 endDate = "",
                 followNow = true
             ),

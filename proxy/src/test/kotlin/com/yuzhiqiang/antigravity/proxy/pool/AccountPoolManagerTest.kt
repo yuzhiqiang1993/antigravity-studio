@@ -2,7 +2,6 @@ package com.yuzhiqiang.antigravity.proxy.pool
 
 import com.yuzhiqiang.antigravity.contracts.port.FakeConfigRepository
 import com.yuzhiqiang.antigravity.contracts.port.FakePoolAccountOperations
-import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayConfig
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
@@ -17,9 +16,7 @@ import com.yuzhiqiang.antigravity.domain.model.proxy.RelayReason
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.FlowCollector
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -403,15 +400,15 @@ class AccountPoolManagerTest {
             )
         )
 
-        val mockQuotas = mutableMapOf<String, com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot>()
+        val mockQuotas = mutableMapOf<String, AccountQuotaSnapshot>()
         poolManager.quotasProvider = { mockQuotas }
 
         // 账号 A 配额剩余 4% (低于默认 5% 临界值)
-        mockQuotas["acc_a"] = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+        mockQuotas["acc_a"] = AccountQuotaSnapshot(
             accountId = "acc_a",
             email = "alice@example.com",
             models = listOf(
-                com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
+                ModelQuotaInfo(
                     id = "gemini-2.5-pro",
                     displayName = "Gemini 2.5 Pro",
                     family = "gemini",
@@ -420,11 +417,11 @@ class AccountPoolManagerTest {
             )
         )
         // 账号 B 配额充足 90%
-        mockQuotas["acc_b"] = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+        mockQuotas["acc_b"] = AccountQuotaSnapshot(
             accountId = "acc_b",
             email = "bob@example.com",
             models = listOf(
-                com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
+                ModelQuotaInfo(
                     id = "gemini-2.5-pro",
                     displayName = "Gemini 2.5 Pro",
                     family = "gemini",
@@ -507,15 +504,15 @@ class AccountPoolManagerTest {
             )
         )
 
-        val mockQuotas = mutableMapOf<String, com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot>()
+        val mockQuotas = mutableMapOf<String, AccountQuotaSnapshot>()
         poolManager.quotasProvider = { mockQuotas }
 
         // 1. 主账号 A 配额健康 (80%)，备用号 B 配额充足 (90%)
-        mockQuotas["acc_a"] = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+        mockQuotas["acc_a"] = AccountQuotaSnapshot(
             accountId = "acc_a",
             email = "alice@example.com",
             models = listOf(
-                com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
+                ModelQuotaInfo(
                     id = "gemini-2.5-pro",
                     displayName = "Gemini 2.5 Pro",
                     family = "gemini",
@@ -524,11 +521,11 @@ class AccountPoolManagerTest {
                 )
             )
         )
-        mockQuotas["acc_b"] = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+        mockQuotas["acc_b"] = AccountQuotaSnapshot(
             accountId = "acc_b",
             email = "bob@example.com",
             models = listOf(
-                com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
+                ModelQuotaInfo(
                     id = "gemini-2.5-pro",
                     displayName = "Gemini 2.5 Pro",
                     family = "gemini",
@@ -590,14 +587,14 @@ class AccountPoolManagerTest {
         poolManager.ideActiveEmailProvider = { accountA.email }
         poolManager.appCliActiveEmailProvider = { accountB.email }
 
-        val mockQuotas = mutableMapOf<String, com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot>()
+        val mockQuotas = mutableMapOf<String, AccountQuotaSnapshot>()
         poolManager.quotasProvider = { mockQuotas }
 
-        mockQuotas["acc_a"] = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+        mockQuotas["acc_a"] = AccountQuotaSnapshot(
             accountId = "acc_a",
             email = accountA.email,
             models = listOf(
-                com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
+                ModelQuotaInfo(
                     id = "gemini-2.5-pro",
                     displayName = "Gemini 2.5 Pro",
                     family = "gemini",
@@ -606,11 +603,11 @@ class AccountPoolManagerTest {
                 )
             )
         )
-        mockQuotas["acc_b"] = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+        mockQuotas["acc_b"] = AccountQuotaSnapshot(
             accountId = "acc_b",
             email = accountB.email,
             models = listOf(
-                com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
+                ModelQuotaInfo(
                     id = "gemini-2.5-pro",
                     displayName = "Gemini 2.5 Pro",
                     family = "gemini",
@@ -619,11 +616,11 @@ class AccountPoolManagerTest {
                 )
             )
         )
-        mockQuotas["acc_c"] = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot(
+        mockQuotas["acc_c"] = AccountQuotaSnapshot(
             accountId = "acc_c",
             email = accountC.email,
             models = listOf(
-                com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo(
+                ModelQuotaInfo(
                     id = "gemini-2.5-pro",
                     displayName = "Gemini 2.5 Pro",
                     family = "gemini",
@@ -1232,16 +1229,16 @@ class AccountPoolManagerTest {
         // 1. 验证默认配置下 candidateMinPercent 为 5
         val defaultConfig = AccountPoolRelayConfig()
         assertEquals(5, defaultConfig.candidateMinPercent, "默认配置下候选最低额度门槛应当为 5%")
-        assertEquals(com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.FAILOVER_RELAY, defaultConfig.strategy)
+        assertEquals(AccountPoolRelayStrategy.FAILOVER_RELAY, defaultConfig.strategy)
 
         // 2. 验证配置持久化与策略变更
         val newConfig = defaultConfig.copy(
-            strategy = com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN,
+            strategy = AccountPoolRelayStrategy.ROUND_ROBIN,
             candidateMinPercent = 10
         )
         configStore.saveConfig(configStore.currentConfig.copy(accountPoolRelayConfig = newConfig))
         val persisted = configStore.currentConfig.accountPoolRelayConfig
-        assertEquals(com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN, persisted.strategy)
+        assertEquals(AccountPoolRelayStrategy.ROUND_ROBIN, persisted.strategy)
         assertEquals(10, persisted.candidateMinPercent)
         assertEquals(10, persisted.preemptiveThresholdPercent)
 

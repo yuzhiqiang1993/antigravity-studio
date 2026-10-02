@@ -94,7 +94,7 @@ class AppRuntimeTest {
             claudeScreeningService = FakeClaudeScreening(),
             usageService = FakeUsageService(),
             usageRuntime = usageRuntime,
-            sessionService = com.yuzhiqiang.antigravity.contracts.fixtures.SessionServiceStub(
+            sessionService = SessionServiceStub(
                 SessionRepositoryImpl(DefaultAppDispatchers(), customUserHome = root)
             ),
             configureNetwork = { fail("UI wiring tests must not configure network") },

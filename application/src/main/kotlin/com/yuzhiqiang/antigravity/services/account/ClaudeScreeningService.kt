@@ -4,7 +4,6 @@ import com.yuzhiqiang.antigravity.contracts.app.account.ClaudeScreening
 import com.yuzhiqiang.antigravity.contracts.port.AccountPersistence
 import com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher
 import com.yuzhiqiang.antigravity.contracts.port.ClaudeScreeningPort
-import com.yuzhiqiang.antigravity.contracts.port.ClaudeTestExecutor
 import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
 import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeModelCatalog.extractClaudeModels

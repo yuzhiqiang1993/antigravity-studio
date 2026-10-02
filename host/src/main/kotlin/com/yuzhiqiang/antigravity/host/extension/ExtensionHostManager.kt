@@ -9,7 +9,6 @@ import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
 import com.yuzhiqiang.antigravity.host.ipc.LanguageServerRpcNotifier
 import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
 import java.io.File
-import java.util.concurrent.TimeUnit
 
 /**
  * 官方 IDE 扩展插件（当前纳管 VS Code 扩展）宿主管理器。

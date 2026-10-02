@@ -450,19 +450,19 @@ class ClientSourceDetectorTest {
         ClientSourceDetector.clearSessionCache()
 
         // 1. 明确身份的客户端无需触发后台 lsof 端口扫描
-        kotlin.test.assertFalse(
+        assertFalse(
             ClientSourceDetector.needsAsyncPortResolution(null, ClientSourceDetector.CLIENT_IDE, "sess-1")
         )
-        kotlin.test.assertFalse(
+        assertFalse(
             ClientSourceDetector.needsAsyncPortResolution(null, ClientSourceDetector.CLIENT_CLI, "sess-1")
         )
-        kotlin.test.assertFalse(
+        assertFalse(
             ClientSourceDetector.needsAsyncPortResolution(null, ClientSourceDetector.CLIENT_PLUGIN, "sess-1")
         )
-        kotlin.test.assertFalse(
+        assertFalse(
             ClientSourceDetector.needsAsyncPortResolution(null, ClientSourceDetector.CLIENT_VSCODE, "sess-1")
         )
-        kotlin.test.assertFalse(
+        assertFalse(
             ClientSourceDetector.needsAsyncPortResolution("Antigravity App", ClientSourceDetector.CLIENT_APP, "sess-1")
         )
 
@@ -473,7 +473,7 @@ class ClientSourceDetectorTest {
 
         // 3. 一旦会话缓存已确认真实来源，后续同会话请求不再触发端口扫描
         ClientSourceDetector.rememberSessionSource("sess-ambiguous", ClientSourceDetector.CLIENT_APP)
-        kotlin.test.assertFalse(
+        assertFalse(
             ClientSourceDetector.needsAsyncPortResolution(null, ClientSourceDetector.CLIENT_APP, "sess-ambiguous")
         )
     }

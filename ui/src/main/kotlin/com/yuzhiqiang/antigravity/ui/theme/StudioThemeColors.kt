@@ -5,11 +5,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.account.AccountTier
-import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 
 /**
  * 独立的配额进度条暗色调色彩体系 (Independent Dark-Toned Quota Palette)
@@ -37,7 +35,7 @@ data class QuotaLevelColors(
     val critical: QuotaLevelStyle  // 告警 (<20%)
 )
 
-val LocalAppQuotaColors = compositionLocalOf<QuotaLevelColors> { StudioThemeColors.lightQuotaColors }
+val LocalAppQuotaColors = compositionLocalOf { StudioThemeColors.lightQuotaColors }
 
 /**
  * 暗色系强调色徽章样式 (Dark-Toned Accent Badge Style)

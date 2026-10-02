@@ -175,7 +175,7 @@ class UsageTrendChartTest {
         scene.render()
 
         // 动态切到今天（24 桶）
-        currentDaily = emptyList<DailyUsageBucket>()
+        currentDaily = emptyList()
         currentHourly = twentyFourHourBuckets
         currentRange = UsageTimeRange.CALENDAR_TODAY
         androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
@@ -188,7 +188,7 @@ class UsageTrendChartTest {
 
         // 再次切回 7 天
         currentDaily = sevenDaysBuckets
-        currentHourly = emptyList<HourlyUsageBucket>()
+        currentHourly = emptyList()
         currentRange = UsageTimeRange.ROLLING_7D
         androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
 

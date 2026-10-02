@@ -53,10 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import com.yuzhiqiang.antigravity.ui.animation.rememberStudioShimmerBrush
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardSkeleton

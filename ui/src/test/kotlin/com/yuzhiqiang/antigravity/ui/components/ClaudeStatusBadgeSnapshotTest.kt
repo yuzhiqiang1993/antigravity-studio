@@ -14,7 +14,6 @@ import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import com.yuzhiqiang.antigravity.ui.theme.AntigravityTheme
 import org.jetbrains.skia.EncodedImageFormat
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertTrue
 

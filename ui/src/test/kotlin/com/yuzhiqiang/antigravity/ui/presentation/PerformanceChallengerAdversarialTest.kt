@@ -1,11 +1,8 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,11 +20,9 @@ import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorCheckCategory
 import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorCheckItem
 import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorCheckStatus
-import com.yuzhiqiang.antigravity.domain.model.doctor.DoctorReport
 import com.yuzhiqiang.antigravity.ui.dialogs.activity.toJsonString
 import com.yuzhiqiang.antigravity.contracts.testing.FakeDesktopPlatform
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
@@ -38,8 +33,6 @@ import kotlinx.serialization.json.jsonObject
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalComposeUiApi::class)

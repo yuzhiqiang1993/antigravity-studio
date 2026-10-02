@@ -1,12 +1,9 @@
 package com.yuzhiqiang.antigravity.proxy.pool
 
 import org.junit.Test
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.assertEquals
@@ -307,7 +304,7 @@ class AccountCircuitBreakerStressTest {
      */
     @Test
     fun testAdversarialConcurrentInFlightFailuresWhileOpenTripInflation() {
-        var currentTime = 10_000L
+        val currentTime = 10_000L
         val breaker = AccountCircuitBreaker(
             failureThreshold = 3,
             baseBackoffMs = 5000L,
@@ -351,7 +348,7 @@ class AccountCircuitBreakerStressTest {
      */
     @Test
     fun testAdversarialStaleInFlightSuccessOverwritingOpenState() {
-        var currentTime = 10_000L
+        val currentTime = 10_000L
         val breaker = AccountCircuitBreaker(
             failureThreshold = 3,
             baseBackoffMs = 5000L,

@@ -115,7 +115,7 @@ object SessionTitleRules {
     }
 
     fun formatCleanTitle(text: String, maxLength: Int): String {
-        var clean = text.trim()
+        val clean = text.trim()
             .replace(TRAILING_SLASH_COMMAND_REGEX, "") // 去除尾部 /hur 等残余命令
             .trimEnd('。', '！', '!', '？', '?', '\n', ' ', '，', ',', ':', '：', ';', '；')
 

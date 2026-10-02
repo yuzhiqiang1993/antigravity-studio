@@ -6,7 +6,6 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountWakeProgress
 import com.yuzhiqiang.antigravity.domain.model.account.AccountWakeTarget
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 
 class FakeAccountWakeService : AccountWakeServiceContract {
     override val progress = MutableStateFlow(AccountWakeProgress())

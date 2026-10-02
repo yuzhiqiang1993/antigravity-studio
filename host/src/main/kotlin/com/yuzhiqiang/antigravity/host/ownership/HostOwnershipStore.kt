@@ -369,7 +369,7 @@ object HostOwnershipStore {
                 !original.contains("127.0.0.1") &&
                 !original.contains("localhost")
         val restoreResult = if (shouldRestoreOriginal) {
-            original?.let(::setEnvironmentEndpoint) ?: false
+            original.let(::setEnvironmentEndpoint)
         } else {
             unsetEnvironmentEndpoint()
         }

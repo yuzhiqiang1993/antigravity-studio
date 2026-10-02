@@ -9,7 +9,6 @@ import com.yuzhiqiang.antigravity.domain.service.resolveActivityIdentity
 import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.activity.ContextCompressionDetector
-import com.yuzhiqiang.antigravity.proxy.adapters.ProviderAdapter
 import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
 import com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource
@@ -74,7 +73,7 @@ internal class OfficialPassthroughForwarder(
             ?: accountPoolManager?.getEffectiveHostAccount(clientSource = clientSource)
 
         val isAiChat = isAiChatOrCompletion(path, resolvedModelId)
-        val family = com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot.resolveModelFamily(resolvedModelId)
+        val family = AccountQuotaSnapshot.resolveModelFamily(resolvedModelId)
         val isPoolEnabled = accountPoolManager?.isRelayEnabled == true
         val isAuxiliaryTask = compressionDetection.state == com.yuzhiqiang.antigravity.domain.model.ContextCompressionState.TITLE_GENERATION ||
                 compressionDetection.state == com.yuzhiqiang.antigravity.domain.model.ContextCompressionState.WEB_SEARCH ||
@@ -127,7 +126,7 @@ internal class OfficialPassthroughForwarder(
                 (call.request.headers[HttpHeaders.Accept]?.contains("text/event-stream") == true)
 
         val hasUsableQuota = currentAccount?.let { accountPoolManager?.hasFiveHourQuotaRemaining(it.id, family, resolvedModelId) } ?: false
-        if (isAiChat && isPoolEnabled && !hasUsableQuota && (accountPoolManager?.hasAnyAccountWithFiveHourQuota(family, resolvedModelId, clientSource) == false)) {
+        if (isAiChat && isPoolEnabled && !hasUsableQuota && (accountPoolManager.hasAnyAccountWithFiveHourQuota(family, resolvedModelId, clientSource) == false)) {
             val familyName = (family ?: "Gemini/Claude").replaceFirstChar { it.uppercase() }
             val errorMessage = messageFormatter.accountsAllExhaustedError(familyName)
             AppLog.w("Proxy/Forwarder") {
@@ -225,7 +224,7 @@ internal class OfficialPassthroughForwarder(
             } catch (error: Throwable) {
                 deliveryFailure = requestFailure(error, StreamErrorSource.DOWNSTREAM_TRANSPORT)
                 AppLog.w("Proxy/Forwarder", throwable = error) {
-                    "官方路由错误响应交付失败 requestId=$requestId stage=downstream-routing-error status=${deliveryFailure?.statusCode} source=${deliveryFailure?.source}"
+                    "官方路由错误响应交付失败 requestId=$requestId stage=downstream-routing-error status=${deliveryFailure.statusCode} source=${deliveryFailure.source}"
                 }
                 throw error
             } finally {
@@ -561,7 +560,7 @@ internal class OfficialPassthroughForwarder(
                     if (responseStarted) throw error
                     if (error is kotlinx.coroutines.CancellationException) throw error
                     val failure = requestFailure(error, StreamErrorSource.UPSTREAM_TRANSPORT)
-                    lastStatus = failure.statusCode ?: 502
+                    lastStatus = failure.statusCode
                     lastErrorMessage = failure.message
                     lastErrorSource = failure.source
                     AppLog.w("Proxy/Forwarder", throwable = error) {
@@ -578,7 +577,7 @@ internal class OfficialPassthroughForwarder(
                         val nextAccount = accountPoolManager.handle429AndSelectNext(
                             failedAccountId = failedId,
                             hostAccountId = hostAccount?.id,
-                            reason = RelayReason.Custom(lastErrorMessage ?: "上游连接异常"),
+                            reason = RelayReason.Custom(lastErrorMessage),
                             modelId = resolvedModelId,
                             sessionId = sessionId
                         )
@@ -636,7 +635,7 @@ internal class OfficialPassthroughForwarder(
             if (!responseStarted && logId != null) {
                 ActivityRecorder.finishActivity(
                     id = logId,
-                    statusCode = failure.statusCode ?: 499,
+                    statusCode = failure.statusCode,
                     durationMs = timing.elapsedMs(),
                     errorMessage = failure.message,
                     errorSource = failure.source.name,
@@ -752,7 +751,7 @@ internal class OfficialPassthroughForwarder(
         } catch (error: Throwable) {
             deliveryFailure = requestFailure(error, StreamErrorSource.DOWNSTREAM_TRANSPORT)
             AppLog.w("Proxy/Forwarder", throwable = error) {
-                "官方额度错误响应交付失败 requestId=$requestId stage=downstream-quota-error status=${deliveryFailure?.statusCode} source=${deliveryFailure?.source}"
+                "官方额度错误响应交付失败 requestId=$requestId stage=downstream-quota-error status=${deliveryFailure.statusCode} source=${deliveryFailure.source}"
             }
             throw error
         } finally {

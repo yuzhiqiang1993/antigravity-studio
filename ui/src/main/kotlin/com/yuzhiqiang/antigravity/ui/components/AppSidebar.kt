@@ -220,7 +220,7 @@ fun AppSidebar(
                 Column(
                     modifier = Modifier.fillMaxWidth().drawBehind {
                         drawRoundRect(indicatorColor.copy(alpha = indicatorColor.alpha * indicatorAlpha.value),
-                            topLeft = androidx.compose.ui.geometry.Offset(0f, indicatorY.value),
+                            topLeft = Offset(0f, indicatorY.value),
                             size = androidx.compose.ui.geometry.Size(size.width, indicatorHeight.value),
                             cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()))
                     },

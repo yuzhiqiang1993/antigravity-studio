@@ -21,7 +21,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 internal class OfficialPassthroughCatalogHandler(
     private val configRepository: ConfigRepository,
@@ -163,7 +162,7 @@ internal class OfficialPassthroughCatalogHandler(
                     path,
                     null,
                     timing,
-                    failure.statusCode ?: 499,
+                    failure.statusCode,
                     failure.message,
                     errorSource = failure.source
                 )

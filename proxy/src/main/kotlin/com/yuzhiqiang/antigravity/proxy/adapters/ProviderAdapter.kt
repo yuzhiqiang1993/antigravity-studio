@@ -10,13 +10,11 @@ import com.yuzhiqiang.antigravity.domain.model.proxy.ObservedChunk
 import com.yuzhiqiang.antigravity.proxy.server.monotonicTimeMs
 import io.ktor.client.*
 import io.ktor.client.call.body
-import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.statement.HttpResponse
-import io.ktor.serialization.kotlinx.json.*
 import io.ktor.http.HttpHeaders
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
@@ -25,7 +23,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import java.io.ByteArrayOutputStream
-import java.net.URI
 import java.net.SocketTimeoutException
 
 interface ProviderAdapter {

@@ -225,7 +225,7 @@ class DefaultHostAccountService(
                         refreshActiveAccounts()
                     }
                 } catch (e: Throwable) {
-                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    if (e is CancellationException) throw e
                 }
             }
         }

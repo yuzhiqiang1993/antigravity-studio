@@ -39,14 +39,14 @@ class MainSystemPropertiesTest {
     }
 
     @Test
-    fun `testDefaultGpuResourceCacheLimitWhenUnset`() {
+    fun testDefaultGpuResourceCacheLimitWhenUnset() {
         System.clearProperty("skiko.gpu.resourceCacheLimit")
         configureDesktopSystemProperties()
         assertEquals("16777216", System.getProperty("skiko.gpu.resourceCacheLimit"))
     }
 
     @Test
-    fun `testPreserveExternalGpuResourceCacheLimitWhenSpecified`() {
+    fun testPreserveExternalGpuResourceCacheLimitWhenSpecified() {
         System.setProperty("skiko.gpu.resourceCacheLimit", "33554432")
         configureDesktopSystemProperties()
         assertEquals("33554432", System.getProperty("skiko.gpu.resourceCacheLimit"))
@@ -57,21 +57,21 @@ class MainSystemPropertiesTest {
     }
 
     @Test
-    fun `testDefaultBufferingWhenUnset`() {
+    fun testDefaultBufferingWhenUnset() {
         System.clearProperty("skiko.buffering")
         configureDesktopSystemProperties()
         assertEquals("DOUBLE", System.getProperty("skiko.buffering"))
     }
 
     @Test
-    fun `testPreserveExternalBufferingWhenSpecified`() {
+    fun testPreserveExternalBufferingWhenSpecified() {
         System.setProperty("skiko.buffering", "TRIPLE")
         configureDesktopSystemProperties()
         assertEquals("TRIPLE", System.getProperty("skiko.buffering"))
     }
 
     @Test
-    fun `testBlankPropertyFallbacks`() {
+    fun testBlankPropertyFallbacks() {
         System.setProperty("skiko.gpu.resourceCacheLimit", "   ")
         System.setProperty("skiko.buffering", "")
         configureDesktopSystemProperties()
@@ -80,7 +80,7 @@ class MainSystemPropertiesTest {
     }
 
     @Test
-    fun `testCommonGraphicsPropertiesConfigured`() {
+    fun testCommonGraphicsPropertiesConfigured() {
         configureDesktopSystemProperties()
         assertEquals("true", System.getProperty("skiko.vsync"))
         assertEquals("integrated", System.getProperty("skiko.metal.gpu.priority"))

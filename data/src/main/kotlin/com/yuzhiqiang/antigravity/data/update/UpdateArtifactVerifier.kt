@@ -9,7 +9,6 @@ import java.security.MessageDigest
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /** 校验发布方签名以及安装包与 manifest 的完整绑定。 */

@@ -34,7 +34,7 @@ class DoctorDelegateTest {
     }
 
     @Test
-    fun navigationFixesNeverInvokeEngineAndCloseDialog() = runBlocking<Unit> {
+    fun navigationFixesNeverInvokeEngineAndCloseDialog() = runBlocking {
         withFixture { f ->
             f.service.fix = { error("Navigation must not invoke a repair") }
             f.service.diagnosis = { error("Navigation must not diagnose") }
@@ -50,7 +50,7 @@ class DoctorDelegateTest {
     }
 
     @Test
-    fun repairFailureStillRefreshesHostAndReportAndReleasesBusy() = runBlocking<Unit> {
+    fun repairFailureStillRefreshesHostAndReportAndReleasesBusy() = runBlocking {
         withFixture { f ->
             val expected = DoctorReport(emptyList(), DoctorCheckStatus.WARNING)
             f.service.fix = { f.events += "fix"; error("repair failed") }
@@ -64,7 +64,7 @@ class DoctorDelegateTest {
     }
 
     @Test
-    fun successfulRepairReportsSuccessBeforeRediagnosis() = runBlocking<Unit> {
+    fun successfulRepairReportsSuccessBeforeRediagnosis() = runBlocking {
         withFixture { f ->
             f.service.fix = { true }
             f.service.diagnosis = {
@@ -79,7 +79,7 @@ class DoctorDelegateTest {
     }
 
     @Test
-    fun cancelledRepairDoesNotRefreshNotifyOrDiagnose() = runBlocking<Unit> {
+    fun cancelledRepairDoesNotRefreshNotifyOrDiagnose() = runBlocking {
         withFixture { f ->
             f.service.fix = { throw CancellationException() }
             f.service.diagnosis = { error("Cancelled repairs must not diagnose") }
@@ -92,7 +92,7 @@ class DoctorDelegateTest {
     }
 
     @Test
-    fun failedDiagnosisKeepsPreviousReportAndReleasesBusy() = runBlocking<Unit> {
+    fun failedDiagnosisKeepsPreviousReportAndReleasesBusy() = runBlocking {
         withFixture { f ->
             val previous = DoctorReport(emptyList(), DoctorCheckStatus.WARNING)
             f.report.value = previous
@@ -105,7 +105,7 @@ class DoctorDelegateTest {
     }
 
     @Test
-    fun cancelledDiagnosisCannotPublishLateReport() = runBlocking<Unit> {
+    fun cancelledDiagnosisCannotPublishLateReport() = runBlocking {
         withFixture { f ->
             val entered = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
@@ -125,7 +125,7 @@ class DoctorDelegateTest {
     }
 
     @Test
-    fun diagnosisAndRepairAreSerializedAndQueuedCancellationDoesNotResetBusy() = runBlocking<Unit> {
+    fun diagnosisAndRepairAreSerializedAndQueuedCancellationDoesNotResetBusy() = runBlocking {
         withFixture { f ->
             val release = CompletableDeferred<Unit>()
             f.service.diagnosis = { release.await(); DoctorReport(emptyList(), DoctorCheckStatus.PASSED) }

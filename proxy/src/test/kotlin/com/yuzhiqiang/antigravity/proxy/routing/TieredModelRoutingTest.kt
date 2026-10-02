@@ -17,7 +17,6 @@ import com.yuzhiqiang.antigravity.proxy.server.CatalogInjector
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

@@ -2,10 +2,8 @@ package com.yuzhiqiang.antigravity.proxy.pool
 
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
-import com.yuzhiqiang.antigravity.domain.model.account.ClaudeStatus
 import com.yuzhiqiang.antigravity.domain.model.proxy.RelayReason
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
-import com.yuzhiqiang.antigravity.domain.model.quota.AccountUrgencyDiagnosis
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import com.yuzhiqiang.antigravity.logging.AppLog
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -327,7 +325,7 @@ class FailoverRelayAccountSelector(
             )
             val detailMsg = if (lowQuota != null) {
                 val windowName = if (lowQuota.window == QuotaWindow.WEEKLY) "周额度" else "5小时额度"
-                " [${lowQuota.displayName ?: windowName} 剩余 ${lowQuota.percentage}%]"
+                " [${lowQuota.displayName} 剩余 ${lowQuota.percentage}%]"
             } else ""
             val modelMsg = if (context.modelId != null) " [模型: ${context.modelId}, 模型族: ${family ?: "未指定"}]" else ""
             AppLog.i(LOG_TAG) {

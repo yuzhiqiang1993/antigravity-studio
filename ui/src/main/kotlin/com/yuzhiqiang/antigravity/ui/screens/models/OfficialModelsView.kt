@@ -20,7 +20,6 @@ import com.yuzhiqiang.antigravity.domain.model.ModelCompressionPolicyAssignment
 import com.yuzhiqiang.antigravity.ui.animation.studioPulse
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
-import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
 import androidx.compose.ui.graphics.luminance
 
 @Composable

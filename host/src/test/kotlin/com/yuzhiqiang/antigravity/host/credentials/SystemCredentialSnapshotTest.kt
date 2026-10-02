@@ -2,7 +2,6 @@ package com.yuzhiqiang.antigravity.host.credentials
 
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
-import com.yuzhiqiang.antigravity.host.credentials.OfficialCredentialsStore
 import kotlin.test.assertFalse
 
 class SystemCredentialSnapshotTest {

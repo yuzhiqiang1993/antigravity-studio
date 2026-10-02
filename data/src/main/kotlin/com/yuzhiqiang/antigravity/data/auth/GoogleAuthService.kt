@@ -16,7 +16,6 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
-import io.ktor.server.application.call
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
@@ -366,7 +365,7 @@ class GoogleAuthService(
     /**
      * 使用 Refresh Token 刷新获取新的 Access Token
      */
-    override suspend fun refreshAccessToken(refreshToken: String, account: com.yuzhiqiang.antigravity.domain.model.account.AccountInfo?): Result<OAuthTokens> = withContext(Dispatchers.IO) {
+    override suspend fun refreshAccessToken(refreshToken: String, account: AccountInfo?): Result<OAuthTokens> = withContext(Dispatchers.IO) {
         val mutexKey = account?.email ?: refreshToken
         val mutex = refreshMutexes.getOrPut(mutexKey) { Mutex() }
         mutex.withLock {
@@ -426,7 +425,7 @@ class GoogleAuthService(
     /**
      * 获取 Google 用户信息 (Email, Name, Picture)
      */
-    suspend fun fetchUserInfo(accessToken: String, account: com.yuzhiqiang.antigravity.domain.model.account.AccountInfo? = null): Result<GoogleUserInfo> = withContext(Dispatchers.IO) {
+    suspend fun fetchUserInfo(accessToken: String, account: AccountInfo? = null): Result<GoogleUserInfo> = withContext(Dispatchers.IO) {
         try {
             val client = if (account != null) {
                 com.yuzhiqiang.antigravity.data.network.AccountHttpClientRegistry.getApiClient(account)

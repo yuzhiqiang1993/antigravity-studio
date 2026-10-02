@@ -27,21 +27,21 @@ class SharedLogicDesktopTest {
 
         val blocks = parseMarkdownBlocks(rawMarkdown)
         assertNotNull(blocks)
-        kotlin.test.assertTrue(blocks.isNotEmpty())
+        assertTrue(blocks.isNotEmpty())
 
         val hasHeader = blocks.any { it is MarkdownBlock.Header }
-        kotlin.test.assertTrue(hasHeader)
+        assertTrue(hasHeader)
 
         val listItems = blocks.filterIsInstance<MarkdownBlock.ListItem>()
-        kotlin.test.assertEquals(2, listItems.size)
+        assertEquals(2, listItems.size)
 
         val hasDivider = blocks.any { it is MarkdownBlock.Divider }
-        kotlin.test.assertTrue(hasDivider)
+        assertTrue(hasDivider)
 
         val hasQuote = blocks.any { it is MarkdownBlock.Quote }
-        kotlin.test.assertTrue(hasQuote)
+        assertTrue(hasQuote)
 
         val hasCodeBlock = blocks.any { it is MarkdownBlock.CodeBlock }
-        kotlin.test.assertTrue(hasCodeBlock)
+        assertTrue(hasCodeBlock)
     }
 }

@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.ui.animation.StudioDialog as Dialog
 import com.yuzhiqiang.antigravity.domain.model.ModelModality
 import com.yuzhiqiang.antigravity.domain.model.Provider
-import com.yuzhiqiang.antigravity.domain.model.ReasoningLevel
 import com.yuzhiqiang.antigravity.domain.model.TokenLimitSource
 import com.yuzhiqiang.antigravity.domain.model.ModelConnectionResult
 import com.yuzhiqiang.antigravity.ui.components.StudioSearchField
@@ -213,7 +212,7 @@ fun ProviderModelSelectionStep(
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MaterialTheme.colorScheme.onSurface
                         ),
-                        border = androidx.compose.foundation.BorderStroke(
+                        border = BorderStroke(
                             1.dp,
                             MaterialTheme.colorScheme.outlineVariant
                         )
@@ -239,7 +238,7 @@ fun ProviderModelSelectionStep(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                imageVector = androidx.compose.material.icons.Icons.Outlined.Add,
+                                imageVector = Icons.Outlined.Add,
                                 contentDescription = null,
                                 modifier = Modifier.size(14.dp)
                             )
@@ -593,7 +592,7 @@ fun ProviderModelSelectionStep(
                     isReasoning = false,
                     reasoningDraft = ReasoningConfigDraft(
                         enabled = false,
-                        levels = emptySet<ReasoningLevel>(),
+                        levels = emptySet(),
                         customValue = null,
                         thinkingBudget = null,
                         minThinkingBudget = null,

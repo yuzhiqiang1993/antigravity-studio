@@ -47,7 +47,6 @@ import com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.ModelViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.presentation.formattedCountdown
-import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
 
@@ -597,7 +596,7 @@ fun AccountWakeDialog(
 private fun StepSelectAccountsView(
     modifier: Modifier = Modifier,
     filteredAccounts: List<AccountInfo>,
-    progress: com.yuzhiqiang.antigravity.domain.model.account.AccountWakeProgress,
+    progress: AccountWakeProgress,
     quotas: Map<String, AccountQuotaSnapshot>,
     isPrivacyMode: Boolean,
     allAvailableTags: List<String>,
@@ -1123,7 +1122,7 @@ private fun StepConfigureModelsView(
 private fun StepExecutionResultsView(
     modifier: Modifier = Modifier,
     selectedAccounts: List<AccountInfo>,
-    progress: com.yuzhiqiang.antigravity.domain.model.account.AccountWakeProgress,
+    progress: AccountWakeProgress,
     quotas: Map<String, AccountQuotaSnapshot>,
     isPrivacyMode: Boolean,
     expandedAccountIds: Set<String>,
@@ -1674,8 +1673,8 @@ private fun AccountAuditCard(
                         }
                         AccountWakeStatus.SUCCESS -> {
                             val availableBadges = buildList {
-                                if (itemState.geminiAssignedStatus == com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.AVAILABLE) add("Gemini 可用")
-                                if (itemState.claudeAssignedStatus == com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.AVAILABLE) add("Claude 可用")
+                                if (itemState.geminiAssignedStatus == ModelAvailabilityStatus.AVAILABLE) add("Gemini 可用")
+                                if (itemState.claudeAssignedStatus == ModelAvailabilityStatus.AVAILABLE) add("Claude 可用")
                             }
                             val successLabel = if (availableBadges.isNotEmpty()) {
                                 "${s.accountsWakeStatusSuccess} · ${availableBadges.joinToString(" & ")} ●"
@@ -1802,25 +1801,25 @@ private fun AccountAuditCard(
                                         Surface(
                                             shape = RoundedCornerShape(4.dp),
                                             color = when (itemState.geminiAssignedStatus) {
-                                                com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.AVAILABLE -> Color(0xFF1B873F).copy(alpha = 0.15f)
-                                                com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.RESTRICTED -> MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
-                                                com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.RATE_LIMITED -> Color(0xFFD97706).copy(alpha = 0.15f)
+                                                ModelAvailabilityStatus.AVAILABLE -> Color(0xFF1B873F).copy(alpha = 0.15f)
+                                                ModelAvailabilityStatus.RESTRICTED -> MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
+                                                ModelAvailabilityStatus.RATE_LIMITED -> Color(0xFFD97706).copy(alpha = 0.15f)
                                                 else -> MaterialTheme.colorScheme.surfaceVariant
                                             },
                                             modifier = Modifier.padding(top = 2.dp)
                                         ) {
                                             Text(
                                                 text = when (itemState.geminiAssignedStatus) {
-                                                    com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.AVAILABLE -> "Gemini 可用性状态已同步：可用 ●"
-                                                    com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.RESTRICTED -> "Gemini 可用性状态已同步：受限 (403)"
-                                                    com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.RATE_LIMITED -> "Gemini 可用性状态已同步：限流 (429)"
+                                                    ModelAvailabilityStatus.AVAILABLE -> "Gemini 可用性状态已同步：可用 ●"
+                                                    ModelAvailabilityStatus.RESTRICTED -> "Gemini 可用性状态已同步：受限 (403)"
+                                                    ModelAvailabilityStatus.RATE_LIMITED -> "Gemini 可用性状态已同步：限流 (429)"
                                                     else -> ""
                                                 },
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                                                 color = when (itemState.geminiAssignedStatus) {
-                                                    com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.AVAILABLE -> Color(0xFF1B873F)
-                                                    com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.RESTRICTED -> MaterialTheme.colorScheme.error
-                                                    com.yuzhiqiang.antigravity.domain.model.account.ModelAvailabilityStatus.RATE_LIMITED -> Color(0xFFD97706)
+                                                    ModelAvailabilityStatus.AVAILABLE -> Color(0xFF1B873F)
+                                                    ModelAvailabilityStatus.RESTRICTED -> MaterialTheme.colorScheme.error
+                                                    ModelAvailabilityStatus.RATE_LIMITED -> Color(0xFFD97706)
                                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                                 },
                                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)

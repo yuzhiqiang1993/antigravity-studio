@@ -11,7 +11,6 @@ import com.yuzhiqiang.antigravity.i18n.Strings
 import com.yuzhiqiang.antigravity.ui.utils.calculateCacheHitRate
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 internal val ACTIVITY_INSPECTOR_BREAKPOINT = 1160.dp
@@ -181,7 +180,7 @@ internal fun calculateActivityStatistics(logs: List<ActivityLog>): ActivityStati
 @Composable
 internal fun rememberModelLatencyStats(logs: List<ActivityLog>): List<ModelLatencyStat> {
     if (logs.isEmpty()) return emptyList()
-    return produceState(initialValue = emptyList<ModelLatencyStat>(), key1 = logs) {
+    return produceState(initialValue = emptyList(), key1 = logs) {
         val result = withContext(Dispatchers.Default) {
             calculateModelLatencyStats(logs)
         }

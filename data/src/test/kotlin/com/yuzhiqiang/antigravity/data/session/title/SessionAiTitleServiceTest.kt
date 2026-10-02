@@ -348,7 +348,7 @@ class SessionAiTitleServiceTest {
             val titleService = SessionAiTitleService()
 
             // 并发发起 3 次同一 sessionId 的建议请求
-            val results = kotlinx.coroutines.coroutineScope {
+            val results = coroutineScope {
                 listOf(
                     async { titleService.suggestTitle("test-session-dedup", null, transcript, null, null, null, isZh = true) },
                     async { titleService.suggestTitle("test-session-dedup", null, transcript, null, null, null, isZh = true) },

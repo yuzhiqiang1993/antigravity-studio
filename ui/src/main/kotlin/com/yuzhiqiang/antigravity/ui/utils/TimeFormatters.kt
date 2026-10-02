@@ -119,7 +119,7 @@ fun calculateCacheHitRate(
  */
 fun formatHitRate(rate: Double?): String {
     if (rate == null) return "—"
-    val rounded = kotlin.math.round(rate * 10) / 10.0
+    val rounded = round(rate * 10) / 10.0
     return if (rounded == rounded.toLong().toDouble()) {
         "${rounded.toLong()}%"
     } else {

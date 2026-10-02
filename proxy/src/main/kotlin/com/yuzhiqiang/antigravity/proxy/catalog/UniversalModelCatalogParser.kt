@@ -4,7 +4,6 @@ import com.yuzhiqiang.antigravity.domain.model.DiscoveredModelInfo
 import com.yuzhiqiang.antigravity.domain.model.ModelModality
 import com.yuzhiqiang.antigravity.domain.model.ModelRole
 import com.yuzhiqiang.antigravity.domain.model.ModelCompressionPolicy
-import com.yuzhiqiang.antigravity.domain.model.CustomModelCheckpointRetryConfig
 import com.yuzhiqiang.antigravity.domain.model.ReasoningLevel
 import com.yuzhiqiang.antigravity.domain.model.ReasoningMapping
 import com.yuzhiqiang.antigravity.domain.model.TokenLimitSource

@@ -83,7 +83,7 @@ class AccountRelayIntegrationEmpiricalTest {
      */
     @Test
     fun testFailingOpenAccountsExcludedFromSelectionWithoutDelay() {
-        var simulatedClock = 100_000L
+        val simulatedClock = 100_000L
         val breaker = AccountCircuitBreaker(
             failureThreshold = 3,
             baseBackoffMs = 5_000L,
@@ -308,7 +308,7 @@ class AccountRelayIntegrationEmpiricalTest {
         val poolManager = AccountPoolManager(
             accountOperations = accountStore,
             configRepository = configStore,
-            quotaSnapshots = MutableStateFlow<Map<String, AccountQuotaSnapshot>>(emptyMap())
+            quotaSnapshots = MutableStateFlow(emptyMap())
         )
         poolManager.testCooldownMsOverride = 10_000L // 10s cooldown
 

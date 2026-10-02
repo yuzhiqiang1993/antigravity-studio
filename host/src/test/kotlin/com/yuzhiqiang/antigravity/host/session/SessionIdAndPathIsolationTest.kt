@@ -1,6 +1,5 @@
 package com.yuzhiqiang.antigravity.host.session
 
-import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType
 import com.yuzhiqiang.antigravity.host.session.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.host.session.source.CliHistoryReader

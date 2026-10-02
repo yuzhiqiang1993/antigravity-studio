@@ -33,8 +33,12 @@ class WindowStateStore(
     val stateFile: File
         get() = AppDataPaths.windowStateFile(customRootDir)
 
-    private val _windowState = MutableStateFlow(loadWindowState())
+    private val _windowState = MutableStateFlow(fallbackInitialState ?: WindowStateConfig())
     val windowState: StateFlow<WindowStateConfig> = _windowState.asStateFlow()
+
+    init {
+        loadWindowState()
+    }
 
     val currentWindowState: WindowStateConfig
         get() = _windowState.value
@@ -46,14 +50,14 @@ class WindowStateStore(
             if (targetFile.exists() && !Files.isSymbolicLink(targetFile.toPath())) {
                 val content = targetFile.readText(Charsets.UTF_8)
                 val loaded = json.decodeFromString(WindowStateConfig.serializer(), content)
-                _windowState?.value = loaded
+                _windowState.value = loaded
                 return loaded
             }
         } catch (e: Exception) {
             AppLog.w(TAG, e) { "窗口状态反序列化或读取失败，使用默认值或回退配置" }
         }
         val fallback = fallbackInitialState ?: WindowStateConfig()
-        _windowState?.value = fallback
+        _windowState.value = fallback
         return fallback
     }
 

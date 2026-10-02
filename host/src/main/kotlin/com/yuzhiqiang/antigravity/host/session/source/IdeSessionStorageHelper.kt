@@ -164,7 +164,7 @@ object IdeSessionStorageHelper {
 
     fun replaceField7InBlob(data: ByteArray, newUri: String): ByteArray? {
         return try {
-            val out = java.io.ByteArrayOutputStream()
+            val out = ByteArrayOutputStream()
             val uriBytes = newUri.toByteArray(Charsets.UTF_8)
             var pos = 0
             var replaced = false
@@ -219,7 +219,7 @@ object IdeSessionStorageHelper {
         }
     }
 
-    fun writeVarintToStream(out: java.io.ByteArrayOutputStream, value: Long) {
+    fun writeVarintToStream(out: ByteArrayOutputStream, value: Long) {
         var v = value
         while (true) {
             if ((v and 0x7FL.inv()) == 0L) {

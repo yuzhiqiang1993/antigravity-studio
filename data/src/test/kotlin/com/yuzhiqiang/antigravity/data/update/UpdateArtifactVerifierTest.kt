@@ -1,6 +1,5 @@
 package com.yuzhiqiang.antigravity.data.update
 
-import com.yuzhiqiang.antigravity.data.update.UpdateArtifactVerifier
 import com.yuzhiqiang.antigravity.domain.model.update.UpdateManifest
 import com.yuzhiqiang.antigravity.domain.model.update.DownloadedUpdateArtifact
 import com.yuzhiqiang.antigravity.domain.model.update.ReleaseAsset

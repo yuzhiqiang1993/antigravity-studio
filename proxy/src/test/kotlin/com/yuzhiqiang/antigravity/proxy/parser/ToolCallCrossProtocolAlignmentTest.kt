@@ -5,10 +5,8 @@ import com.yuzhiqiang.antigravity.proxy.adapters.OpenAiResponsesCodec
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralContent
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralMessage
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralRole
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals

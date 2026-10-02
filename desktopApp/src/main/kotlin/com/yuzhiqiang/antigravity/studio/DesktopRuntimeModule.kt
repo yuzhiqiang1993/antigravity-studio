@@ -5,9 +5,7 @@ import com.yuzhiqiang.antigravity.studio.platform.JvmDesktopPlatform
 import com.yuzhiqiang.antigravity.core.lifecycle.AppCloseable
 import com.yuzhiqiang.antigravity.core.lifecycle.AppLifecycle
 import com.yuzhiqiang.antigravity.services.session.SessionRefreshRuntime
-import com.yuzhiqiang.antigravity.ui.presentation.AccountViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.ActivityViewModel
-import com.yuzhiqiang.antigravity.ui.presentation.AppShellViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.HostViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.ModelViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.SettingsViewModel

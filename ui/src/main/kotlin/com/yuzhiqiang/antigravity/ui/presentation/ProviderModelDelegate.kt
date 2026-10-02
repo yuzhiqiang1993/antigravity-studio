@@ -93,7 +93,7 @@ class ProviderModelDelegate(
                             officialModelsErrorFlow.value = error.message ?: s.modelsOfficialSyncFailed(s.commonUnknown)
                         }
                     )
-                } catch (error: kotlinx.coroutines.CancellationException) {
+                } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
                     officialModelsErrorFlow.value = error.message ?: s.modelsOfficialSyncFailed(s.commonUnknown)

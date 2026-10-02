@@ -9,7 +9,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.After
-import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.*
@@ -19,7 +18,7 @@ class AccountWakeServiceTest {
     private val services = mutableListOf<AccountWakeService>()
 
     @After
-    fun tearDown() = kotlinx.coroutines.runBlocking {
+    fun tearDown() = runBlocking {
         services.forEach { it.closeAndJoin() }
         services.clear()
     }
@@ -204,7 +203,7 @@ class AccountWakeServiceTest {
         val maxObservedConcurrent = AtomicInteger(0)
 
         val service = createService(
-            wakeHandler = { _, target, _ ->
+            wakeHandler = { _, _, _ ->
                 val cur = currentConcurrent.incrementAndGet()
                 maxObservedConcurrent.updateAndGet { maxOf(it, cur) }
                 delay(50)

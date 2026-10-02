@@ -1,7 +1,6 @@
 package com.yuzhiqiang.antigravity.data.activity
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
-import com.yuzhiqiang.antigravity.domain.model.ProxySummaryMetrics
 import com.yuzhiqiang.antigravity.contracts.port.FakeLiveActivityBuffer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -167,7 +166,7 @@ class ActivityRepositoryTest {
         // 等待 300ms 防抖更新
         var waited = 0
         while (repository.proxySummaryMetrics.value.totalRequests != 1 && waited < 2000) {
-            kotlinx.coroutines.delay(50)
+            delay(50)
             waited += 50
         }
         val metrics = repository.proxySummaryMetrics.value
@@ -179,7 +178,7 @@ class ActivityRepositoryTest {
         repository.clearAll()
         waited = 0
         while (repository.proxySummaryMetrics.value.totalRequests != 0 && waited < 2000) {
-            kotlinx.coroutines.delay(50)
+            delay(50)
             waited += 50
         }
         assertEquals(0, repository.proxySummaryMetrics.value.totalRequests)

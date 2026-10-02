@@ -291,7 +291,7 @@ class SessionDataSource(
 
         // 最终防御性清洗：绝不允许裸 XML 标签作为标题输出
         if (resolvedTitle?.contains("<") == true || resolvedTitle?.contains(">") == true) {
-            val nonNullTitle = resolvedTitle ?: ""
+            val nonNullTitle = resolvedTitle
             val cleaned = SessionTitleGenerator.cleanRawPrompt(nonNullTitle).ifBlank {
                 nonNullTitle.replace(XML_TAG_STRIP_REGEX, "").trim()
             }
@@ -643,7 +643,7 @@ class SessionDataSource(
         // 同步物理持久化至目标宿主环境（App pb / IDE state.vscdb / CLI history）
         val hostOk = com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable {
             val home = rootDir.parentFile?.parentFile ?: File(System.getProperty("user.home") ?: "")
-            com.yuzhiqiang.antigravity.host.session.sync.SessionHostSyncService.syncRename(
+            SessionHostSyncService.syncRename(
                 sourceType = targetSourceType,
                 sessionId = sessionId,
                 newTitle = newTitle,

@@ -2,7 +2,6 @@ package com.yuzhiqiang.antigravity.ui.dialogs
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,7 +57,6 @@ import com.yuzhiqiang.antigravity.ui.dialogs.policy.PolicyPresetTab
 import com.yuzhiqiang.antigravity.ui.dialogs.policy.rememberPolicyEditorFormState
 import com.yuzhiqiang.antigravity.ui.dialogs.provider.formatTokenDisplay
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
-import com.yuzhiqiang.antigravity.ui.theme.statusColors
 import kotlinx.coroutines.launch
 
 /**

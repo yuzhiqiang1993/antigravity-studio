@@ -2,7 +2,6 @@ package com.yuzhiqiang.antigravity.domain.model
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class ModelCompressionPolicyTest {
 

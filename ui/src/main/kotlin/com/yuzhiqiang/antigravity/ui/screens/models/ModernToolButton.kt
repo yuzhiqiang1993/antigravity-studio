@@ -1,7 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.screens.models
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.yuzhiqiang.antigravity.ui.components.StudioOutlinedButton
 import com.yuzhiqiang.antigravity.ui.components.StudioTonalButton

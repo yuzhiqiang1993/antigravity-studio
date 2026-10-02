@@ -126,7 +126,7 @@ class PricingCatalogService(
 
     private var lastFetchedAt: Long = 0L
     private var lastFailureAt: Long = 0L
-    private val refreshMutex = kotlinx.coroutines.sync.Mutex()
+    private val refreshMutex = Mutex()
 
     init {
         loadFromLocalCache()
@@ -302,7 +302,7 @@ class PricingCatalogService(
         val longContextRate = rate.above272k
         val useLongContextPricing = longContextRate != null && promptTokens > longContextRate.thresholdTokens
         val effectiveRate = if (useLongContextPricing) {
-            longContextRate?.toModelRate() ?: rate
+            longContextRate.toModelRate()
         } else {
             rate
         }

@@ -104,9 +104,9 @@ class AccountMarqueeHoverRenderingTest {
             }
             kotlin.test.assertFalse(frame("active-1").contentEquals(frame("active-2")))
             policy = policy.copy(reduceMotion = true)
-            kotlin.test.assertTrue(frame("reduced-1").contentEquals(frame("reduced-2")))
+            assertTrue(frame("reduced-1").contentEquals(frame("reduced-2")))
             policy = policy.copy(reduceMotion = false, windowVisible = false)
-            kotlin.test.assertTrue(frame("hidden-1").contentEquals(frame("hidden-2")))
+            assertTrue(frame("hidden-1").contentEquals(frame("hidden-2")))
             policy = policy.copy(windowVisible = true)
             kotlin.test.assertFalse(frame("resumed-1").contentEquals(frame("resumed-2")))
         }

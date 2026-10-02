@@ -80,16 +80,16 @@ class PoolQuotaAggregatorTest {
 
         assertNotNull(gemini)
         assertNotNull(gemini.fiveHour)
-        assertEquals(1600, gemini.fiveHour?.maxPercentSum)
-        assertEquals(1600, gemini.fiveHour?.remainingPercentSum)
-        assertEquals(100, gemini.fiveHour?.overallPercentage)
-        assertEquals(16, gemini.fiveHour?.validAccountCount)
+        assertEquals(1600, gemini.fiveHour.maxPercentSum)
+        assertEquals(1600, gemini.fiveHour.remainingPercentSum)
+        assertEquals(100, gemini.fiveHour.overallPercentage)
+        assertEquals(16, gemini.fiveHour.validAccountCount)
 
         assertNotNull(claude)
         assertNotNull(claude.weekly)
-        assertEquals(1600, claude.weekly?.maxPercentSum)
-        assertEquals(1600, claude.weekly?.remainingPercentSum)
-        assertEquals(100, claude.weekly?.overallPercentage)
+        assertEquals(1600, claude.weekly.maxPercentSum)
+        assertEquals(1600, claude.weekly.remainingPercentSum)
+        assertEquals(100, claude.weekly.overallPercentage)
     }
 
     @Test
@@ -147,15 +147,15 @@ class PoolQuotaAggregatorTest {
 
         // Claude 分母只计算 2 个支持的账号 => 200%，而不是 400%！
         assertNotNull(claude.fiveHour)
-        assertEquals(200, claude.fiveHour?.maxPercentSum)
-        assertEquals(180, claude.fiveHour?.remainingPercentSum) // 100 + 80
-        assertEquals(90, claude.fiveHour?.overallPercentage)
-        assertEquals(2, claude.fiveHour?.validAccountCount)
+        assertEquals(200, claude.fiveHour.maxPercentSum)
+        assertEquals(180, claude.fiveHour.remainingPercentSum) // 100 + 80
+        assertEquals(90, claude.fiveHour.overallPercentage)
+        assertEquals(2, claude.fiveHour.validAccountCount)
 
         assertNotNull(claude.weekly)
-        assertEquals(200, claude.weekly?.maxPercentSum)
-        assertEquals(100, claude.weekly?.remainingPercentSum) // 50 + 50
-        assertEquals(50, claude.weekly?.overallPercentage)
+        assertEquals(200, claude.weekly.maxPercentSum)
+        assertEquals(100, claude.weekly.remainingPercentSum) // 50 + 50
+        assertEquals(50, claude.weekly.overallPercentage)
     }
 
     @Test

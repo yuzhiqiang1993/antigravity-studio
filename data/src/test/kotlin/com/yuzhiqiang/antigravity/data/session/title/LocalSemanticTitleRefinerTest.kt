@@ -1,6 +1,5 @@
 package com.yuzhiqiang.antigravity.data.session.title
 
-import com.yuzhiqiang.antigravity.data.session.title.LocalSemanticTitleRefiner
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -75,7 +74,7 @@ class LocalSemanticTitleRefinerTest {
     fun spokenMetricCorrectionKeepsTheRecentRequestMeaning() {
         val title = refiner.distillVerbObject("这里的文案需要调整一下，不是总请求量，而是最近多少条请求 /hur", true, "CompactSessionCard.kt")
         assertTrue(title != null && title.contains("最近请求数"), title)
-        assertTrue(title!!.contains("会话卡片"))
+        assertTrue(title.contains("会话卡片"))
     }
 
     @Test

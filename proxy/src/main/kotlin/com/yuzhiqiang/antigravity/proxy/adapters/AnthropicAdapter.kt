@@ -14,7 +14,6 @@ import com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralUsage
 import com.yuzhiqiang.antigravity.domain.model.proxy.normalizedNeutralUsage
 import io.ktor.client.call.body
-import io.ktor.client.request.get
 import io.ktor.client.request.prepareGet
 import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
@@ -35,9 +34,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 internal data class AnthropicStreamEventResult(
@@ -682,7 +678,7 @@ class AnthropicAdapter : ProviderAdapter {
     }
 
     private fun parseJsonObject(value: JsonElement, label: String): Result<JsonObject> {
-        val parsed = if (value is kotlinx.serialization.json.JsonPrimitive && value.isString) {
+        val parsed = if (value is JsonPrimitive && value.isString) {
             try {
                 json.parseToJsonElement(value.content)
             } catch (error: Exception) {

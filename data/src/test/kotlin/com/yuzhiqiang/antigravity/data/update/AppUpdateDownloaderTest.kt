@@ -1,9 +1,7 @@
 package com.yuzhiqiang.antigravity.data.update
 
-import com.yuzhiqiang.antigravity.data.update.AppUpdateDownloader
 import com.yuzhiqiang.antigravity.domain.model.update.DownloadProgress
 import com.yuzhiqiang.antigravity.domain.model.update.DownloadedUpdateArtifact
-import com.yuzhiqiang.antigravity.data.update.UpdateArtifactVerifier
 import com.yuzhiqiang.antigravity.domain.model.update.UpdateManifest
 import com.yuzhiqiang.antigravity.domain.model.update.ReleaseAsset
 import java.io.File
