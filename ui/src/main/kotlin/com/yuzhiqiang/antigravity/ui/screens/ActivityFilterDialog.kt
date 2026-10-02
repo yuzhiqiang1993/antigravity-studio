@@ -199,7 +199,7 @@ internal fun ActivityFilterDialog(
                                 onSelectAll = { onFilterChange(filter.copy(clients = emptySet())) },
                                 s = s
                             )
-                            ActivityClientKind.values().toList().chunked(2).forEach { rowKinds ->
+                            ActivityClientKind.entries.chunked(2).forEach { rowKinds ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.xs)
@@ -229,7 +229,7 @@ internal fun ActivityFilterDialog(
                                 onSelectAll = { onFilterChange(filter.copy(statuses = emptySet())) },
                                 s = s
                             )
-                            ActivityStatusKind.values().toList().chunked(2).forEach { rowStatuses ->
+                            ActivityStatusKind.entries.chunked(2).forEach { rowStatuses ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(AppTokens.Spacing.xs)

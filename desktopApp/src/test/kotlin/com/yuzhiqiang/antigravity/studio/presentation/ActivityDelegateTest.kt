@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.studio.presentation
 import com.yuzhiqiang.antigravity.ui.presentation.*
 
 import com.yuzhiqiang.antigravity.services.activity.DefaultActivityService
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.yuzhiqiang.antigravity.data.activity.DefaultActivityRepository
 import com.yuzhiqiang.antigravity.data.storage.ConfigStore
@@ -134,7 +135,7 @@ class ActivityDelegateTest {
             assertEquals(100, delegate.pageSize.value)
 
             // 等待 activityLogs 收集到来自数据库的 100 条数据
-            val page1Logs = withTimeout(3000L) {
+            val page1Logs = withTimeout(3.seconds) {
                 delegate.activityLogs.filter { it.size == 100 }.first()
             }
             assertEquals(100, page1Logs.size, "第 1 页在 pageSize=100 时必须返回完整 100 条日志，不能被截断为 50 条")
@@ -146,7 +147,7 @@ class ActivityDelegateTest {
             delegate.setPage(2)
             assertEquals(2, delegate.currentPage.value)
 
-            val page2Logs = withTimeout(3000L) {
+            val page2Logs = withTimeout(3.seconds) {
                 delegate.activityLogs.filter { it.size == 20 }.first()
             }
             assertEquals(20, page2Logs.size, "第 2 页应返回剩余 20 条日志 (offset=100)")
@@ -163,7 +164,7 @@ class ActivityDelegateTest {
             delegate.jumpToLatestPage()
             assertEquals(1, delegate.currentPage.value)
 
-            val reloadedPage1 = withTimeout(3000L) {
+            val reloadedPage1 = withTimeout(3.seconds) {
                 delegate.activityLogs.filter { it.size == 100 }.first()
             }
             assertEquals(100, reloadedPage1.size, "回到第 1 页应重新从数据库加载完整的 100 条日志")
@@ -175,7 +176,7 @@ class ActivityDelegateTest {
                 providerName = "test-provider",
                 isOfficialPassthrough = true
             )
-            val page1WithLive = withTimeout(3000L) {
+            val page1WithLive = withTimeout(3.seconds) {
                 delegate.activityLogs.filter { it.firstOrNull()?.id == liveLogId }.first()
             }
             assertEquals(100, page1WithLive.size, "页面总条数仍应受限于 pageSize=100")
@@ -184,7 +185,7 @@ class ActivityDelegateTest {
 
             // 实时更新工具调用名称
             ActivityRecorder.updateToolCallName(liveLogId, "code_search")
-            val page1WithTool = withTimeout(3000L) {
+            val page1WithTool = withTimeout(3.seconds) {
                 delegate.activityLogs.filter { it.firstOrNull()?.toolCallName == "code_search" }.first()
             }
             assertEquals("code_search", page1WithTool.first().toolCallName, "流式途中的工具调用更新必须实时反映在列表中")
@@ -201,7 +202,7 @@ class ActivityDelegateTest {
 
             // 6. 清空日志行为
             delegate.clearLogs()
-            val clearedLogs = withTimeout(3000L) {
+            val clearedLogs = withTimeout(3.seconds) {
                 delegate.activityLogs.filter { it.isEmpty() }.first()
             }
             assertTrue(clearedLogs.isEmpty(), "clearLogs 后 activityLogs 必须为空列表")

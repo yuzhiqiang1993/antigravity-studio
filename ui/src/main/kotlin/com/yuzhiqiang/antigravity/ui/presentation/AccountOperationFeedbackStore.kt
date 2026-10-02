@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.ui.presentation
 import com.yuzhiqiang.antigravity.ui.components.AccountOperation
 import com.yuzhiqiang.antigravity.ui.components.AccountOperationFeedback
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +28,7 @@ class AccountOperationFeedbackStore(private val scope: CoroutineScope) {
         val key = accountId to operation
         entries.update { if (it[key]?.id == id) it + (key to AccountOperationFeedback(id, message, kind)) else it }
         scope.launch {
-            delay(2400)
+            delay(2400.milliseconds)
             entries.update { if (it[key]?.id == id) it - key else it }
         }
     }

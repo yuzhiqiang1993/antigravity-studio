@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.contracts.port.SessionActivityProbe
 import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
 import com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus
 import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 import java.io.File
 import java.nio.file.Files
@@ -84,7 +85,7 @@ class DefaultSessionActivityProbe(
                                 publish(sid, entry, SessionTurnStatus.UNKNOWN)
                             }
                         }
-                        delay(pollIntervalMs)
+                        delay(pollIntervalMs.milliseconds)
                     }
                 }
             }

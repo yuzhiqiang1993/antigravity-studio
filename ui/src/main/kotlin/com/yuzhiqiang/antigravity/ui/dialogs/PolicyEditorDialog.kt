@@ -204,7 +204,7 @@ fun PolicyEditorDialog(
                                     .padding(4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                PolicyPresetTab.values().forEach { tab ->
+                                PolicyPresetTab.entries.forEach { tab ->
                                     val isSelected = state.selectedTab == tab
                                     val isExceeded = !state.isPresetAvailable(tab)
                                     val isEnabled = !isExceeded

@@ -10,6 +10,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.*
@@ -57,7 +59,7 @@ class DefaultClaudeScreeningPort(
     override suspend fun resolveProjectId(account: AccountInfo, token: String): String {
         cachedProjectIds[account.email]?.let { return it }
         return try {
-            withTimeoutOrNull(3000L) {
+            withTimeoutOrNull(3.seconds) {
                 val client = clientProvider(account)
                 for (endpoint in getEndpoints()) {
                     val host = endpoint.substringBefore("/v1internal")
@@ -152,7 +154,7 @@ class DefaultClaudeScreeningPort(
                                 if (rateLimitRetryCount < 3) {
                                     rateLimitRetryCount++
                                     val backoffSec = rateLimitRetryCount * 3
-                                    delay(backoffSec * 1000L)
+                                    delay((backoffSec * 1000L).milliseconds)
                                     attemptCount--
                                     continue
                                 }

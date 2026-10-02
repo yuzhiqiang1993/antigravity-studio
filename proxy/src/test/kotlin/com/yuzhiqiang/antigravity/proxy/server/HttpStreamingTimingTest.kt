@@ -24,6 +24,7 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readUTF8Line
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.flow
@@ -53,7 +54,7 @@ class HttpStreamingTimingTest {
             listOf("valid-prefix", "invalid-json"),
             """{"usageMetadata":{"promptTokenCount":7,"candidatesTokenCount":3,"totalTokenCount":10}}""",
             decode = null, logId = id)
-        withTimeout(10_000L) { ActivityStatisticsWorker.flush() }
+        withTimeout(10.seconds) { ActivityStatisticsWorker.flush() }
         val log = ActivityRecorder.logs.value.first { it.id == id }
         assertEquals(SpeedUnmeasurableReason.OBSERVATION_LOST, log.speedUnmeasurableReason)
         assertTrue(requireNotNull(log.firstTokenMs) in 0..log.durationMs)
@@ -72,7 +73,7 @@ class HttpStreamingTimingTest {
             entered.complete(Unit)
             check(release.await(30, java.util.concurrent.TimeUnit.SECONDS))
         }
-        withTimeout(5_000L) { entered.await() }
+        withTimeout(5.seconds) { entered.await() }
         val id = ActivityRecorder.startActivity("POST", "/observation-gap", providerName = "test", isOfficialPassthrough = true)
         try {
             val prefixes = (0..135).map { """{"modelVersion":"prefix-$it"}""" }
@@ -81,7 +82,7 @@ class HttpStreamingTimingTest {
                 decode = null, logId = id)
             assertFalse(ActivityRecorder.logs.value.first { it.id == id }.isPending)
             release.countDown()
-            withTimeout(10_000L) { blocker.join(); ActivityStatisticsWorker.flush() }
+            withTimeout(10.seconds) { blocker.join(); ActivityStatisticsWorker.flush() }
             val log = ActivityRecorder.logs.value.first { it.id == id }
             assertEquals(SpeedUnmeasurableReason.OBSERVATION_LOST, log.speedUnmeasurableReason)
             assertNull(log.firstTokenMs)
@@ -102,7 +103,7 @@ class HttpStreamingTimingTest {
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         assertTrue(ActivityStatisticsWorker.submit { entered.complete(Unit); release.await() })
-        withTimeout(5_000L) { entered.await() }
+        withTimeout(5.seconds) { entered.await() }
         val logId = ActivityRecorder.startActivity("POST", "/http-statistics-test",
             providerName = "test", isOfficialPassthrough = true)
         try {
@@ -119,7 +120,7 @@ class HttpStreamingTimingTest {
             // 后台统计被闸门暂停时，真实 HTTP 已经读到 EOF 且转发 handler 已返回。
             assertFalse(ActivityRecorder.logs.value.first { it.id == logId }.isPending)
             release.complete(Unit)
-            withTimeout(10_000L) { ActivityStatisticsWorker.flush() }
+            withTimeout(10.seconds) { ActivityStatisticsWorker.flush() }
             val log = ActivityRecorder.logs.value.first { it.id == logId }
             assertEquals(10L, log.totalTokens)
             assertEquals(log.firstTokenMs, log.firstTextMs)
@@ -227,7 +228,7 @@ class HttpStreamingTimingTest {
             try {
                 server.start(wait = false)
                 port = server.engine.resolvedConnectors().single().port
-                withTimeout(30_000L) {
+                withTimeout(30.seconds) {
                     client.prepareGet("http://127.0.0.1:$port/studio").execute { response ->
                         if (failDelivery) {
                             assertEquals(HttpStatusCode.BadGateway, response.status)
@@ -239,7 +240,7 @@ class HttpStreamingTimingTest {
                         }
                     }
                 }
-                withTimeout(10_000L) { ActivityStatisticsWorker.flush() }
+                withTimeout(10.seconds) { ActivityStatisticsWorker.flush() }
                 val log = ActivityRecorder.logs.value.first { it.id == logId }
                 assertEquals(if (failDelivery) 502 else 200, log.statusCode)
                 assertEquals(80L, log.durationMs)
@@ -352,7 +353,7 @@ class HttpStreamingTimingTest {
             try {
                 studio.start(wait = false)
                 val studioPort = studio.engine.resolvedConnectors().single().port
-                withTimeout(30_000L) {
+                withTimeout(30.seconds) {
                     client.prepareGet("http://127.0.0.1:$studioPort/studio").execute { response ->
                         assertEquals(HttpStatusCode.OK, response.status)
                         val source: ByteReadChannel = response.body()

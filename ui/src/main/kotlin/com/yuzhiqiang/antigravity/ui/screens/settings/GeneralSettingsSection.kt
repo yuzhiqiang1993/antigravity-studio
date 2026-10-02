@@ -75,7 +75,7 @@ fun GeneralSettingsSection(
                     modifier = Modifier.padding(vertical = 4.dp)
                 ) {
                     val languageItems = remember {
-                        AppLanguage.values().map { lang ->
+                        AppLanguage.entries.map { lang ->
                             StudioTabItem(lang, lang.displayName)
                         }
                     }

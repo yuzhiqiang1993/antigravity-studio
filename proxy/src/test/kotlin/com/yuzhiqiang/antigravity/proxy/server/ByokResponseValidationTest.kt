@@ -22,6 +22,7 @@ import io.ktor.server.response.respondTextWriter
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import io.ktor.utils.io.ByteReadChannel
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.flow
@@ -438,7 +439,7 @@ class ByokResponseValidationTest {
             try {
                 studio.start(wait = false)
                 val studioPort = studio.engine.resolvedConnectors().single().port
-                return withTimeout(10_000L) {
+                return withTimeout(10.seconds) {
                     val received = mutableListOf<String>()
                     client.prepareGet("http://127.0.0.1:$studioPort/studio").execute { response ->
                         assertEquals(HttpStatusCode.OK, response.status)

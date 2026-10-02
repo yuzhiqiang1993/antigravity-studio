@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.data.storage
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -101,7 +102,7 @@ object StorageHealthGovernor {
                 AppLog.w(TAG, t) { "WAL Checkpoint attempt $attempt failed for mode $mode: ${t.message}" }
                 if (attempt < MAX_RETRY_COUNT) {
                     val jitter = (Math.random() * 20).toLong()
-                    delay(INITIAL_BACKOFF_MS * (1L shl (attempt - 1)) + jitter)
+                    delay((INITIAL_BACKOFF_MS * (1L shl (attempt - 1)) + jitter).milliseconds)
                 }
             }
         }

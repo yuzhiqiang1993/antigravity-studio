@@ -22,6 +22,8 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -207,7 +209,7 @@ class GoogleAuthService(
                 openBrowser(authUrl)
             }
 
-            val code = withTimeoutOrNull(180_000L) {
+            val code = withTimeoutOrNull(180.seconds) {
                 codeDeferred.await()
             } ?: return@withContext Result.failure(IllegalStateException("等待浏览器授权超时（3分钟）"))
 
@@ -371,7 +373,7 @@ class GoogleAuthService(
         mutex.withLock {
             try {
                 val jitter = kotlin.random.Random.nextLong(200L, 800L)
-                kotlinx.coroutines.delay(jitter)
+                kotlinx.coroutines.delay(jitter.milliseconds)
                 val client = if (account != null) {
                     com.yuzhiqiang.antigravity.data.network.AccountHttpClientRegistry.getApiClient(account)
                 } else {

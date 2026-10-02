@@ -16,6 +16,7 @@ import com.yuzhiqiang.antigravity.data.quota.QuotaFetchService
 import com.yuzhiqiang.antigravity.host.session.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.ui.session.presentation.SessionViewModel
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import com.yuzhiqiang.antigravity.services.auth.HostActiveStateHolder
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
@@ -131,7 +132,7 @@ class AppRuntimeTest {
         withRuntime { runtime ->
             val page = AccountViewModel(runtime)
             page.updateAccountProxyConfig("missing-account", null)
-            withTimeout(5000) {
+            withTimeout(5.seconds) {
                 while (UiEventBus.notice.value == null) yield()
             }
             assertEquals(NoticeKind.ERROR, UiEventBus.notice.value?.kind)
@@ -149,7 +150,7 @@ class AppRuntimeTest {
             service.importResult = Result.failure(IllegalStateException("storage failure"))
             val finished = CompletableDeferred<Boolean>()
             page.importAccountViaRefreshToken("test-token") { finished.complete(it) }
-            assertFalse(withTimeout(5000) { finished.await() })
+            assertFalse(withTimeout(5.seconds) { finished.await() })
             assertEquals("test-token", service.importedToken)
             assertTrue(page.submitManualOAuthCallback("test-callback"))
             assertEquals("test-callback", service.manualCallback)
@@ -165,7 +166,7 @@ class AppRuntimeTest {
             val page = AccountViewModel(runtime)
             assertSame(service, page.tokenRenewalManager)
             page.refreshAccountTokens("test@example.com")
-            assertEquals("test@example.com", withTimeout(5000) { service.requestedEmail.await() })
+            assertEquals("test@example.com", withTimeout(5.seconds) { service.requestedEmail.await() })
         }
     }
 
@@ -180,8 +181,8 @@ class AppRuntimeTest {
             assertSame(switching.ideActiveAccount, page.ideActiveAccount)
             page.switchAccount(account, applyToIde = false, applyToAppCli = true,
                 restartIde = false, restartApp = false)
-            assertEquals(listOf(account, false, true, false, false), withTimeout(5000) { switching.request.await() })
-            withTimeout(5000) {
+            assertEquals(listOf(account, false, true, false, false), withTimeout(5.seconds) { switching.request.await() })
+            withTimeout(5.seconds) {
                 while (page.isAccountSwitching.value) yield()
             }
             assertFalse(page.isAccountSwitching.value)

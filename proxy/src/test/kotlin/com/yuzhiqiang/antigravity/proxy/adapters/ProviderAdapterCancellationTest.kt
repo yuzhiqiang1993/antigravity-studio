@@ -15,6 +15,7 @@ import io.ktor.http.headersOf
 import io.ktor.util.date.GMTDate
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.InternalAPI
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -45,7 +46,7 @@ class ProviderAdapterCancellationTest {
             val cancellation = CancellationException("cancel suspended response read")
             var returnedResult = false
             var caught: Throwable? = null
-            withTimeout(5_000L) {
+            withTimeout(5.seconds) {
                 val reading = launch {
                     try {
                         ProviderAdapter.readResponseBodyBytes(response)
@@ -132,7 +133,7 @@ class ProviderAdapterCancellationTest {
                     callContext = responseJob
                 )
             ).response
-            withTimeout(5_000L) { block(response) }
+            withTimeout(5.seconds) { block(response) }
         } finally {
             try {
                 responseJob.cancel()

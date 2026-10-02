@@ -13,6 +13,7 @@ import com.yuzhiqiang.antigravity.domain.model.quota.ModelQuotaInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaGroup
 import com.yuzhiqiang.antigravity.domain.model.quota.QuotaWindow
 import com.yuzhiqiang.antigravity.domain.model.proxy.RelayReason
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.FlowCollector
@@ -1677,7 +1678,7 @@ class AccountPoolManagerTest {
         )
 
         // 等待协程写入
-        kotlinx.coroutines.delay(100L)
+        kotlinx.coroutines.delay(100.milliseconds)
 
         val updated = accountStore.currentAccounts().first { it.id == accountB.id }
         assertEquals(ClaudeStatus.RESTRICTED, updated.claudeStatus, "403 reason 应成功将账号标记为受限")

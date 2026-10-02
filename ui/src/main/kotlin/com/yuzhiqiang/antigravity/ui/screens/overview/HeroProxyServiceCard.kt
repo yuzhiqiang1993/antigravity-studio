@@ -32,6 +32,7 @@ import com.yuzhiqiang.antigravity.ui.components.StudioButton
 import com.yuzhiqiang.antigravity.ui.components.StudioTonalButton
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -163,7 +164,7 @@ fun HeroProxyServiceCard(
                                     onCopyAddress()
                                     isRecentlyCopied = true
                                     scope.launch {
-                                        delay(2000)
+                                        delay(2.seconds)
                                         isRecentlyCopied = false
                                     }
                                 }

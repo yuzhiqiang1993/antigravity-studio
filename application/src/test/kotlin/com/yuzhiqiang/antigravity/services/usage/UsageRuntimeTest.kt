@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.contracts.app.usage.UsageRepository
 import com.yuzhiqiang.antigravity.domain.model.usage.CustomDateRange
 import com.yuzhiqiang.antigravity.domain.model.usage.DeepUsageStats
 import com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,12 +24,12 @@ class UsageRuntimeTest {
         try {
             runtime.setAutoRefreshInterval(0)
             runtime.start()
-            withTimeout(3000) { preparing.await() }
+            withTimeout(3.seconds) { preparing.await() }
             val manual = async { runtime.refresh(true) }
             yield()
             assertEquals(0, scans)
             prepared.complete(Unit)
-            withTimeout(3000) { manual.await() }
+            withTimeout(3.seconds) { manual.await() }
             assertEquals(2, scans)
         } finally {
             prepared.complete(Unit)
@@ -47,10 +48,10 @@ class UsageRuntimeTest {
         }, Dispatchers.Unconfined, { scheduled.send(it); tick.receive() })
         try {
             runtime.start()
-            withTimeout(3000) { scheduled.receive() }
+            withTimeout(3.seconds) { scheduled.receive() }
             assertEquals(1, scans)
             tick.send(Unit)
-            withTimeout(3000) { scheduled.receive() }
+            withTimeout(3.seconds) { scheduled.receive() }
             assertEquals(2, scans)
         } finally {
             runtime.closeAndJoin()
@@ -73,13 +74,13 @@ class UsageRuntimeTest {
             assertEquals(60, runtime.autoRefreshInterval.value)
             runtime.start()
             runtime.start()
-            assertEquals(60000L, withTimeout(3000) { scheduled.receive() })
+            assertEquals(60000L, withTimeout(3.seconds) { scheduled.receive() })
             assertEquals(listOf("prepare", "scan:false"), events)
             tick.send(Unit)
-            assertEquals(60000L, withTimeout(3000) { scheduled.receive() })
+            assertEquals(60000L, withTimeout(3.seconds) { scheduled.receive() })
             assertEquals(listOf("prepare", "scan:false", "scan:false"), events)
             runtime.setAutoRefreshInterval(30)
-            assertEquals(30000L, withTimeout(3000) { scheduled.receive() })
+            assertEquals(30000L, withTimeout(3.seconds) { scheduled.receive() })
             runtime.setAutoRefreshInterval(0)
             assertTrue(tick.trySend(Unit).isFailure)
             assertTrue(scheduled.tryReceive().isFailure)
@@ -136,12 +137,12 @@ class UsageRuntimeTest {
         }, Dispatchers.Unconfined)
         val refresh = async { runtime.refresh(true) }
         try {
-            withTimeout(3000) { entered.await() }
+            withTimeout(3.seconds) { entered.await() }
             val closing = async { runtime.closeAndJoin() }
-            withTimeout(3000) { cleaning.await() }
+            withTimeout(3.seconds) { cleaning.await() }
             assertFalse(closing.isCompleted)
             releaseCleanup.complete(Unit)
-            withTimeout(3000) { closing.await() }
+            withTimeout(3.seconds) { closing.await() }
             assertFailsWith<CancellationException> { refresh.await() }
             assertFailsWith<CancellationException> { runtime.refresh(true) }
         } finally {
@@ -160,9 +161,9 @@ class UsageRuntimeTest {
         }, Dispatchers.Unconfined)
         try {
             val caller = launch { runtime.refresh(true) }
-            withTimeout(3000) { entered.await() }
+            withTimeout(3.seconds) { entered.await() }
             caller.cancelAndJoin()
-            withTimeout(3000) { cancelled.await() }
+            withTimeout(3.seconds) { cancelled.await() }
         } finally {
             runtime.closeAndJoin()
         }

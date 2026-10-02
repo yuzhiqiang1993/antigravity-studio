@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.contracts.fixtures.*
 
 import com.yuzhiqiang.antigravity.contracts.app.usage.UsageService
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlin.test.*
 
@@ -65,11 +66,11 @@ class UsageDelegateTest {
                 }
             }
             val first = page.updateCustomPricingPath("first.json")
-            withTimeout(3000) { entered.await() }
+            withTimeout(3.seconds) { entered.await() }
             val second = page.updateCustomPricingPath(null)
             assertTrue(service.prices.isEmpty())
             resume.complete(Unit)
-            withTimeout(3000) { joinAll(first, second) }
+            withTimeout(3.seconds) { joinAll(first, second) }
             assertEquals(listOf("first.json", null), service.prices)
             service.beforeSave = { error("save failed") }
             page.updateCustomPricingPath("failed.json").join()

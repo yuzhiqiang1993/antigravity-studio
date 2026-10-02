@@ -3,6 +3,8 @@ package com.yuzhiqiang.antigravity.host.session.source
 import com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus
 import java.io.File
 import java.time.Instant
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.*
 import kotlin.test.*
@@ -87,10 +89,10 @@ class DefaultSessionActivityProbeTest {
         runCurrent()
         assertTrue(states.isEmpty())
         write(file, 2)
-        advanceTimeBy(601)
+        advanceTimeBy(601.milliseconds)
         assertEquals(listOf(SessionTurnStatus.WORKING), states)
         write(file, 3, "DONE", 2000)
-        advanceTimeBy(601)
+        advanceTimeBy(601.milliseconds)
         assertEquals(SessionTurnStatus.COMPLETED, states.last())
 
         val late = DefaultSessionActivityProbe({ tempDir }, backgroundScope)
@@ -113,11 +115,11 @@ class DefaultSessionActivityProbeTest {
         assertTrue(states.isEmpty())
         file.appendText("""{"step_index":11,"created_at":"${Instant.ofEpochMilli(900)}","type":"USER_INPUT","status":"DONE"}""" + "\n")
         file.setLastModified(++fileVersion * 1000)
-        advanceTimeBy(601)
+        advanceTimeBy(601.milliseconds)
         assertEquals(SessionTurnStatus.WORKING, states.lastOrNull())
         file.appendText("""{"step_index":12,"created_at":"${Instant.ofEpochMilli(950)}","type":"PLANNER_RESPONSE","status":"DONE","content":"sample"}""" + "\n")
         file.setLastModified(++fileVersion * 1000)
-        advanceTimeBy(601)
+        advanceTimeBy(601.milliseconds)
         assertEquals(SessionTurnStatus.COMPLETED, states.last())
         probe.close()
     }
@@ -132,16 +134,16 @@ class DefaultSessionActivityProbeTest {
         runCurrent()
         assertEquals(SessionTurnStatus.WORKING, states.last())
         file.delete()
-        advanceTimeBy(601)
+        advanceTimeBy(601.milliseconds)
         assertEquals(SessionTurnStatus.UNKNOWN, states.last())
         val output = "x".repeat(400 * 1024)
         file.writeText("""{"step_index":2,"created_at":"1970-01-01T00:00:02Z","type":"RUN_COMMAND","status":"DONE","content":"$output"}""" + "\n")
         file.setLastModified(++fileVersion * 1000)
         assertEquals(SessionTurnStatus.WORKING, probe.probeSessionStatus("s"))
-        advanceTimeBy(601)
+        advanceTimeBy(601.milliseconds)
         assertEquals(SessionTurnStatus.WORKING, states.last())
         write(file, 3, "DONE", 2000)
-        advanceTimeBy(601)
+        advanceTimeBy(601.milliseconds)
         assertEquals(SessionTurnStatus.COMPLETED, states.last())
         probe.close()
     }
@@ -153,7 +155,7 @@ class DefaultSessionActivityProbeTest {
         write(transcript(), 1)
         probe.watchSession("s", 1000, states::add)
         runCurrent()
-        advanceTimeBy(15 * 60_000L)
+        advanceTimeBy((15 * 60_000L).milliseconds)
         assertEquals(listOf(SessionTurnStatus.WORKING), states)
         probe.close()
     }
@@ -164,17 +166,17 @@ class DefaultSessionActivityProbeTest {
         val states = mutableListOf<SessionTurnStatus>()
         probe.watchSession("s", 1000, states::add)
         runCurrent()
-        advanceTimeBy(5000)
+        advanceTimeBy(5.seconds)
         assertTrue(states.isEmpty())
         val file = transcript()
         write(file, 1)
-        advanceTimeBy(601)
+        advanceTimeBy(601.milliseconds)
         assertEquals(SessionTurnStatus.WORKING, states.last())
         file.delete()
-        advanceTimeBy(601)
+        advanceTimeBy(601.milliseconds)
         assertEquals(SessionTurnStatus.UNKNOWN, states.last())
         write(file, 2, time = 2000)
-        advanceTimeBy(601)
+        advanceTimeBy(601.milliseconds)
         assertEquals(SessionTurnStatus.WORKING, states.last())
         probe.close()
     }
@@ -189,15 +191,15 @@ class DefaultSessionActivityProbeTest {
         runCurrent()
         file.appendText("""{"step_index":11,"type":"PLANNER_RESPONSE","status":"DONE"""")
         file.setLastModified(++fileVersion * 1000)
-        advanceTimeBy(601)
+        advanceTimeBy(601.milliseconds)
         assertEquals(listOf(SessionTurnStatus.WORKING), states)
         file.delete()
         write(file, 1, "DONE", 500)
-        advanceTimeBy(601)
+        advanceTimeBy(601.milliseconds)
         assertEquals(SessionTurnStatus.UNKNOWN, states.last())
         assertFalse(SessionTurnStatus.COMPLETED in states)
         write(file, 2, time = 2000)
-        advanceTimeBy(601)
+        advanceTimeBy(601.milliseconds)
         assertEquals(SessionTurnStatus.WORKING, states.last())
         probe.close()
     }
@@ -212,13 +214,13 @@ class DefaultSessionActivityProbeTest {
         runCurrent()
         assertTrue(states.isEmpty())
         write(file, 11, time = null)
-        advanceTimeBy(601)
+        advanceTimeBy(601.milliseconds)
         assertEquals(SessionTurnStatus.WORKING, states.last())
         write(file, 1, "DONE", null)
-        advanceTimeBy(601)
+        advanceTimeBy(601.milliseconds)
         assertEquals(SessionTurnStatus.UNKNOWN, states.last())
         write(file, 2, "DONE", null)
-        advanceTimeBy(601)
+        advanceTimeBy(601.milliseconds)
         assertEquals(SessionTurnStatus.COMPLETED, states.last())
         probe.close()
     }
@@ -238,7 +240,7 @@ class DefaultSessionActivityProbeTest {
         assertEquals(SessionTurnStatus.UNKNOWN, newStates.last())
         replacement.close()
         probe.watchSession("s", 1000, newStates::add)
-        advanceTimeBy(601)
+        advanceTimeBy(601.milliseconds)
         assertEquals(SessionTurnStatus.WORKING, newStates.last())
         probe.close()
         assertFailsWith<IllegalStateException> { probe.watchSession("s", 1000) {} }
@@ -257,11 +259,11 @@ class DefaultSessionActivityProbeTest {
         try {
             org.junit.Assume.assumeTrue(file.setReadable(false, false))
             org.junit.Assume.assumeFalse("文件系统未撤销读取权限", file.canRead())
-            advanceTimeBy(601)
+            advanceTimeBy(601.milliseconds)
             assertEquals(SessionTurnStatus.UNKNOWN, states.last())
             assertTrue(file.setReadable(true, true))
             assertEquals(modified, file.lastModified())
-            advanceTimeBy(601)
+            advanceTimeBy(601.milliseconds)
             assertEquals(SessionTurnStatus.WORKING, states.last())
         } finally {
             file.setReadable(true, true)
@@ -302,7 +304,7 @@ class DefaultSessionActivityProbeTest {
         runCurrent()
         assertEquals(listOf(SessionTurnStatus.WORKING), states)
         write(transcript("healthy"), 2, "DONE", 2000)
-        advanceTimeBy(601)
+        advanceTimeBy(601.milliseconds)
         assertEquals(SessionTurnStatus.COMPLETED, states.last())
         probe.close()
     }
@@ -318,7 +320,7 @@ class DefaultSessionActivityProbeTest {
         assertEquals(listOf(SessionTurnStatus.WORKING), states)
         handle.close()
         write(transcript("healthy"), 2, "DONE", 2000)
-        advanceTimeBy(601)
+        advanceTimeBy(601.milliseconds)
         assertEquals(listOf(SessionTurnStatus.WORKING), states)
         probe.close()
     }

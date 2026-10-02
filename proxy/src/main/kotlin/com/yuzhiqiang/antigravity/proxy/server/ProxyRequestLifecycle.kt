@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.server
 
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -43,7 +44,7 @@ internal class ProxyRequestLifecycle {
             accepting = false
             drained
         }
-        val completed = withTimeoutOrNull(timeoutMs) { completion.await(); true } ?: false
+        val completed = withTimeoutOrNull(timeoutMs.milliseconds) { completion.await(); true } ?: false
         if (!completed) cancelRemaining()
         return completed
     }

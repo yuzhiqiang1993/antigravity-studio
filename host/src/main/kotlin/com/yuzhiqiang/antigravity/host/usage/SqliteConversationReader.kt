@@ -429,7 +429,7 @@ object SqliteConversationReader {
 
     private fun hasValidTokenField(fields: List<ProtobufLite.Field>, fieldNumber: Int): Boolean =
         fields.any {
-            it.number == fieldNumber && it.wireType == 0 && it.varint.let { value -> value >= 0L } == true
+            it.number == fieldNumber && it.wireType == 0 && it.varint >= 0L
         }
 
     private fun tokenCount(fields: List<ProtobufLite.Field>, fieldNumber: Int): Long {

@@ -5,6 +5,7 @@ import com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher
 import com.yuzhiqiang.antigravity.contracts.port.AccountWakePort
 import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -206,7 +207,7 @@ class AccountWakeServiceTest {
             wakeHandler = { _, _, _ ->
                 val cur = currentConcurrent.incrementAndGet()
                 maxObservedConcurrent.updateAndGet { maxOf(it, cur) }
-                delay(50)
+                delay(50.milliseconds)
                 currentConcurrent.decrementAndGet()
                 Result.success(
                     com.yuzhiqiang.antigravity.contracts.port.AccountWakeCallResult("model", "ok")
@@ -236,7 +237,7 @@ class AccountWakeServiceTest {
         val service = createService(
             wakeHandler = { _, _, _ ->
                 startedCount.incrementAndGet()
-                delay(300)
+                delay(300.milliseconds)
                 Result.success(
                     com.yuzhiqiang.antigravity.contracts.port.AccountWakeCallResult("model", "ok")
                 )
@@ -252,7 +253,7 @@ class AccountWakeServiceTest {
             concurrency = 1
         )
 
-        delay(50)
+        delay(50.milliseconds)
         service.stopWakeup()
         job?.join()
 

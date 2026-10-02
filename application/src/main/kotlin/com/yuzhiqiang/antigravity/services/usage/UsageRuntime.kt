@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.services.usage
 import com.yuzhiqiang.antigravity.contracts.app.usage.UsageService
 import com.yuzhiqiang.antigravity.domain.model.usage.DeepUsageStats
 import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,7 +16,7 @@ class UsageRuntime(
     private val prepareUsage: suspend () -> Unit,
     private val refreshUsage: suspend (Boolean) -> Result<DeepUsageStats>,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val waitForNext: suspend (Long) -> Unit = { delay(it) }
+    private val waitForNext: suspend (Long) -> Unit = { delay(it.milliseconds) }
 ) {
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + dispatcher)

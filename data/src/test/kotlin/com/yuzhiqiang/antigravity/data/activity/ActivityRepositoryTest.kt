@@ -2,6 +2,8 @@ package com.yuzhiqiang.antigravity.data.activity
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.contracts.port.FakeLiveActivityBuffer
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -82,8 +84,8 @@ class ActivityRepositoryTest {
         repository.recordLog(ActivityLog(id = "expired", method = "GET", path = "/test",
             timestamp = System.currentTimeMillis() - 2 * 86_400_000L))
         repository.flush()
-        withTimeout(3000) {
-            while (repository.getLogsPage(1, 10).isNotEmpty()) delay(25)
+        withTimeout(3.seconds) {
+            while (repository.getLogsPage(1, 10).isNotEmpty()) delay(25.milliseconds)
         }
         assertTrue(scope.coroutineContext[Job]!!.children.any())
         repository.close()
@@ -166,7 +168,7 @@ class ActivityRepositoryTest {
         // 等待 300ms 防抖更新
         var waited = 0
         while (repository.proxySummaryMetrics.value.totalRequests != 1 && waited < 2000) {
-            delay(50)
+            delay(50.milliseconds)
             waited += 50
         }
         val metrics = repository.proxySummaryMetrics.value
@@ -178,7 +180,7 @@ class ActivityRepositoryTest {
         repository.clearAll()
         waited = 0
         while (repository.proxySummaryMetrics.value.totalRequests != 0 && waited < 2000) {
-            delay(50)
+            delay(50.milliseconds)
             waited += 50
         }
         assertEquals(0, repository.proxySummaryMetrics.value.totalRequests)

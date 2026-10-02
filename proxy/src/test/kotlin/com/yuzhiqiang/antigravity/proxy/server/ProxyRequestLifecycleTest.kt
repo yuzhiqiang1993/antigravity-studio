@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.proxy.server
 
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -61,11 +62,11 @@ class ProxyRequestLifecycleTest {
         runCurrent()
         val drain = async { lifecycle.drain() }
         runCurrent()
-        advanceTimeBy(1_999L)
+        advanceTimeBy(1_999.milliseconds)
         runCurrent()
         assertFalse(request.isCancelled)
         assertFalse(drain.isCompleted)
-        advanceTimeBy(1L)
+        advanceTimeBy(1.milliseconds)
         runCurrent()
         assertFalse(drain.await())
         request.join()

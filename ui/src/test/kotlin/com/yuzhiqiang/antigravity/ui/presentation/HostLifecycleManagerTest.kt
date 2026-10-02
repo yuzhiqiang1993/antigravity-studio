@@ -6,6 +6,7 @@ import com.yuzhiqiang.antigravity.domain.model.host.HostDetailedStatus
 import com.yuzhiqiang.antigravity.domain.model.host.HostType
 import com.yuzhiqiang.antigravity.domain.model.host.HostProcessResult
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import javax.swing.SwingUtilities
@@ -35,7 +36,7 @@ class HostLifecycleManagerTest {
         UiEventBus.dismissNotice()
         UiEventBus.dismissConfirmDialog()
         try {
-            withTimeout(5_000) { test(manager, operatingKeys, refreshedPorts) }
+            withTimeout(5.seconds) { test(manager, operatingKeys, refreshedPorts) }
         } finally {
             scope.coroutineContext[Job]!!.cancelAndJoin()
             UiEventBus.dismissNotice()

@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.services.host
 
 import com.yuzhiqiang.antigravity.contracts.app.host.HostObservationService
 import com.yuzhiqiang.antigravity.domain.model.host.HostEvent
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,7 +17,7 @@ class HostObservationRuntime(
     private val syncAccounts: suspend () -> Unit,
     private val refreshActiveAccounts: () -> Unit,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val waitForNext: suspend (Long) -> Unit = { delay(it) }
+    private val waitForNext: suspend (Long) -> Unit = { delay(it.milliseconds) }
 ) : HostObservationService {
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + dispatcher)

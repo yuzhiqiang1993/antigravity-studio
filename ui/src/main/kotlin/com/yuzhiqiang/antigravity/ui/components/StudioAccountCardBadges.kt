@@ -90,6 +90,7 @@ import com.yuzhiqiang.antigravity.ui.animation.studioRotating
 import com.yuzhiqiang.antigravity.ui.theme.StudioBadgeColors
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.statusColors
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -931,7 +932,7 @@ internal fun AccountAnomalyDialog(
                                             if (platform.copyToClipboard(url)) {
                                                 isUrlCopied = true
                                                 coroutineScope.launch {
-                                                    delay(2000)
+                                                    delay(2.seconds)
                                                     isUrlCopied = false
                                                 }
                                             }
@@ -1015,7 +1016,7 @@ internal fun AccountAnomalyDialog(
                                     if (platform.copyToClipboard(anomaly.rawError)) {
                                         isErrorCopied = true
                                         coroutineScope.launch {
-                                            delay(2000)
+                                            delay(2.seconds)
                                             isErrorCopied = false
                                         }
                                     }

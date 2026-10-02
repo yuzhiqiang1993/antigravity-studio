@@ -5,6 +5,7 @@ import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityStatisticsWorker
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralUsage
 import com.yuzhiqiang.antigravity.proxy.tokenizer.PerformanceTextBuffer
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -21,7 +22,7 @@ class ActivityStatisticsWorkerTest {
             speedUnmeasurableReason = SpeedUnmeasurableReason.STATISTICS_PENDING)
         ActivityRecorder.completePerformanceAsync(id,
             PerformanceTextBuffer().apply { append("Hello, world!") }, null)
-        withTimeout(10_000L) { ActivityStatisticsWorker.flush() }
+        withTimeout(10.seconds) { ActivityStatisticsWorker.flush() }
         val log = ActivityRecorder.logs.value.first { it.id == id }
         assertEquals(99L, log.outputTokens)
         assertNotNull(log.performanceOutputTokens)
@@ -36,7 +37,7 @@ class ActivityStatisticsWorkerTest {
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         assertTrue(ActivityStatisticsWorker.submit { entered.complete(Unit); release.await() })
-        withTimeout(5_000L) { entered.await() }
+        withTimeout(5.seconds) { entered.await() }
         try {
             val id = ActivityRecorder.startActivity("POST", "/async-speed",
                 providerName = "test", isOfficialPassthrough = false)
@@ -52,7 +53,7 @@ class ActivityStatisticsWorkerTest {
             assertNull(initial.tokensPerSecond)
             assertEquals(99L, initial.outputTokens)
             release.complete(Unit)
-            withTimeout(10_000L) { ActivityStatisticsWorker.flush() }
+            withTimeout(10.seconds) { ActivityStatisticsWorker.flush() }
             val final = ActivityRecorder.logs.value.first { it.id == id }
             assertEquals(buffer.countTokens(), final.performanceOutputTokens)
             val remainingTokens = requireNotNull(buffer.countTokens()) - requireNotNull(firstBatch.countTokens())
@@ -75,7 +76,7 @@ class ActivityStatisticsWorkerTest {
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         assertTrue(ActivityStatisticsWorker.submit { entered.complete(Unit); release.await() })
-        withTimeout(5_000L) { entered.await() }
+        withTimeout(5.seconds) { entered.await() }
         try {
             repeat(4) { assertTrue(ActivityStatisticsWorker.submit {}) }
             assertFalse(ActivityStatisticsWorker.submit {})

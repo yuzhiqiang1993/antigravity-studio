@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.proxy.activity
 
 import com.yuzhiqiang.antigravity.contracts.port.SessionActivityProbe
 import com.yuzhiqiang.antigravity.domain.model.session.SessionTurnStatus
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
@@ -65,7 +66,7 @@ class SessionActivityTrackerTest {
         assertEquals(setOf("a"), tracker.activeAccounts.value)
         tracker.tool("r")
         end("r")
-        advanceTimeBy(30 * 60_000L)
+        advanceTimeBy((30 * 60_000L).milliseconds)
         assertEquals(setOf("a"), tracker.activeAccounts.value)
         assertEquals(starts, tracker.activeStartTimes.value)
         probe.emit("s", SessionTurnStatus.COMPLETED)

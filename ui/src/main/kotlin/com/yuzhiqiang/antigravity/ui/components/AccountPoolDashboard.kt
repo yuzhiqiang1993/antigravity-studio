@@ -292,7 +292,7 @@ private fun PoolControls(
                     expanded = showStrategyMenu,
                     onDismissRequest = { showStrategyMenu = false }
                 ) {
-                    AccountPoolRelayStrategy.values().forEach { strategy ->
+                    AccountPoolRelayStrategy.entries.forEach { strategy ->
                         val label = when (strategy) {
                             AccountPoolRelayStrategy.FAILOVER_RELAY -> s.accountsPoolStrategyRelay
                             AccountPoolRelayStrategy.ROUND_ROBIN -> s.accountsPoolStrategyRoundRobin
@@ -562,7 +562,7 @@ private fun PoolStatus(
                         onDismissRequest = { showRelayDetails = false },
                         modifier = Modifier.width(480.dp)
                     ) {
-                        val threshold = if (relayConfig.enablePreemptiveRelay == true && relayConfig.preemptiveThresholdPercent > 0) {
+                        val threshold = if (relayConfig.enablePreemptiveRelay && relayConfig.preemptiveThresholdPercent > 0) {
                             relayConfig.preemptiveThresholdPercent
                         } else {
                             0

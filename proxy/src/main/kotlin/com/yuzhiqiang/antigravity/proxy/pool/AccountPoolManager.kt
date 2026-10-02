@@ -12,6 +12,7 @@ import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.isNetworkError
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.domain.model.proxy.RelayReason
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -111,7 +112,7 @@ class AccountPoolManager(
                 return@withLock
             }
             try {
-                val completedCleanly = withTimeoutOrNull(drainTimeoutMs) {
+                val completedCleanly = withTimeoutOrNull(drainTimeoutMs.milliseconds) {
                     poolJob.join()
                     true
                 }
@@ -586,7 +587,7 @@ class AccountPoolManager(
 
         if (cooldownMs > 0L) {
             submitBackgroundTask {
-                delay(cooldownMs + 500L)
+                delay((cooldownMs + 500L).milliseconds)
                 checkAndRestoreHostRelay()
             }
         }

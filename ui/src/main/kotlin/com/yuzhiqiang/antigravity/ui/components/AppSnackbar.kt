@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 
 enum class NoticeKind {
@@ -66,7 +67,7 @@ fun AppSnackbarHost(
         ) {
             notice?.let { current ->
                 LaunchedEffect(current.id) {
-                    delay(4000)
+                    delay(4.seconds)
                     onDismiss()
                 }
 

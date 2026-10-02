@@ -32,6 +32,7 @@ import com.yuzhiqiang.antigravity.ui.presentation.ActivityViewModel
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -59,7 +60,7 @@ fun ActivityScreen(
     var searchQuery by remember { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
     LaunchedEffect(searchQuery) {
-        delay(200)
+        delay(200.milliseconds)
         debouncedQuery = searchQuery.trim()
     }
     var activityFilter by remember { mutableStateOf(ActivityLogFilter()) }

@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.contracts.port.FakeAccountPersistence
 import com.yuzhiqiang.antigravity.contracts.port.FakeConfigRepository
 import com.yuzhiqiang.antigravity.contracts.port.HostAccountProbePort
 import com.yuzhiqiang.antigravity.domain.model.account.*
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlin.test.*
 
@@ -61,7 +62,7 @@ class HostAccountServiceTest {
 
     private fun withFixture(test: suspend CoroutineScope.(Fixture) -> Unit) = runBlocking {
         val fixture = Fixture()
-        try { withTimeout(5_000) { test(fixture) } }
+        try { withTimeout(5.seconds) { test(fixture) } }
         finally { fixture.service.closeAndJoin() }
     }
 

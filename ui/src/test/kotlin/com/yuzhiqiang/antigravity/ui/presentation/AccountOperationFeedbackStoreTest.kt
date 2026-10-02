@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.ui.presentation
 
 import com.yuzhiqiang.antigravity.ui.components.AccountOperation
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 import kotlin.test.*
 
@@ -16,7 +17,7 @@ class AccountOperationFeedbackStoreTest {
             store.finish(key.first, key.second, first, "done", NoticeKind.SUCCESS)
             val next = store.begin(key.first, key.second, "refreshing again")
             store.finish(key.first, key.second, first, "late failure", NoticeKind.ERROR)
-            delay(2500)
+            delay(2500.milliseconds)
             assertEquals(next, store.state.value[key]?.id)
             assertTrue(store.state.value[key]?.running == true)
             store.finish(key.first, key.second, next, "restricted", NoticeKind.WARNING)

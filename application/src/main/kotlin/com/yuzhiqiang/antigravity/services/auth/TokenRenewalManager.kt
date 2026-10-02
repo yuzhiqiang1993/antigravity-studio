@@ -5,6 +5,7 @@ import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.contracts.app.account.TokenRenewalService
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -18,7 +19,7 @@ class TokenRenewalManager(
     private val refreshTokens: suspend (String) -> Result<OAuthTokens>,
     private val readExternalAccount: () -> AccountInfo?,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val waitForNext: suspend (Long) -> Unit = { delay(it) }
+    private val waitForNext: suspend (Long) -> Unit = { delay(it.milliseconds) }
 ) : TokenRenewalService {
     private val runtimeJob = SupervisorJob()
     private val coroutineScope = CoroutineScope(runtimeJob + dispatcher)

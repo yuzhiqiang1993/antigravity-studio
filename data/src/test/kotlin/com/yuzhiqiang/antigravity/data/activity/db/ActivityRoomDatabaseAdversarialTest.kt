@@ -8,6 +8,7 @@ import androidx.sqlite.execSQL
 import com.yuzhiqiang.antigravity.data.storage.StorageHealthGovernor
 import com.yuzhiqiang.antigravity.data.storage.WalCheckpointMode
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -144,7 +145,7 @@ class ActivityRoomDatabaseAdversarialTest {
                             assertTrue(count >= 0)
                             val recent = dao.getRecentLogs(limit = 10, offset = 0)
                             assertTrue(recent.size <= 10)
-                            delay(5)
+                            delay(5.milliseconds)
                         }
                         readSuccessCounter.incrementAndGet()
                     } catch (t: Throwable) {
@@ -264,7 +265,7 @@ class ActivityRoomDatabaseAdversarialTest {
                     }
                     dao.insertLogBatch(batch, emptyList())
                     totalWritten.addAndGet(10)
-                    delay(2)
+                    delay(2.milliseconds)
                 } catch (t: Throwable) {
                     writeExceptions.add(t)
                 }

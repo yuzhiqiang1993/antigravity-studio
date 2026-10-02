@@ -5,6 +5,7 @@ import com.yuzhiqiang.antigravity.contracts.fixtures.*
 import com.yuzhiqiang.antigravity.domain.model.host.*
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
 import com.yuzhiqiang.antigravity.contracts.testing.FakeDesktopPlatform
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlin.test.*
@@ -21,7 +22,7 @@ class HostPresentationContractTest {
         val f = Fixture()
         UiEventBus.dismissNotice()
         UiEventBus.dismissConfirmDialog()
-        try { withTimeout(5_000) { test(f) } }
+        try { withTimeout(5.seconds) { test(f) } }
         finally {
             f.scope.coroutineContext[Job]!!.cancelAndJoin()
             UiEventBus.dismissNotice()

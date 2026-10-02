@@ -11,6 +11,7 @@ import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.domain.model.session.*
 import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.contracts.testing.FakeDesktopPlatform
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -59,7 +60,7 @@ class SessionPresentationContractTest {
             assertSame(service.officialModels, page.officialModels)
             assertEquals(service.sessionsFlow.value, page.uiState.value.sessions)
             page.updateAiTitleModel("chosen-model")
-            withTimeout(3000) { page.config.first { it.aiTitleModel == "chosen-model" } }
+            withTimeout(3.seconds) { page.config.first { it.aiTitleModel == "chosen-model" } }
             page.onIntent(SessionIntent.Refresh(force = true))
             assertEquals(true, service.lastForce)
         }
@@ -71,7 +72,7 @@ class SessionPresentationContractTest {
             for (language in listOf(AppLanguage.EN_US, AppLanguage.ZH_CN)) {
                 I18nManager.currentLanguage = language
                 page.onIntent(SessionIntent.SuggestAiTitle("session", language.code))
-                val state = withTimeout(3000) {
+                val state = withTimeout(3.seconds) {
                     page.uiState.first { it.suggestedTitles["session"] == "title-${language.code}" }
                 }
                 assertEquals(language.code, service.titleLanguages.last())
@@ -93,7 +94,7 @@ class SessionPresentationContractTest {
             page.onIntent(SessionIntent.RenameSession("session", "Pending"))
             assertEquals("Pending", page.uiState.value.sessions.single().title)
             release.complete(Unit)
-            withTimeout(3000) { page.uiState.first { it.sessions.single().title == "Original" } }
+            withTimeout(3.seconds) { page.uiState.first { it.sessions.single().title == "Original" } }
         }
     }
 
@@ -155,7 +156,7 @@ class SessionPresentationContractTest {
             }
             service.movedPath = "/new"
             service.backgroundRefresh.value = SessionRefreshState(1)
-            val state = withTimeout(3000) {
+            val state = withTimeout(3.seconds) {
                 page.uiState.first { it.activeSessionDetail?.summary?.stepCount == 2 && it.availableWorkspaces == listOf("/new") }
             }
             assertFalse(state.isScanning)
@@ -174,10 +175,10 @@ class SessionPresentationContractTest {
             assertTrue(page.uiState.value.isScanning)
             assertNull(page.uiState.value.errorMessage)
             release.complete(Unit)
-            val failed = withTimeout(3000) { page.uiState.first { !it.isScanning } }
+            val failed = withTimeout(3.seconds) { page.uiState.first { !it.isScanning } }
             assertEquals("manual failed", failed.errorMessage)
             service.backgroundRefresh.value = SessionRefreshState(2)
-            withTimeout(3000) { page.uiState.first { it.errorMessage == null } }
+            withTimeout(3.seconds) { page.uiState.first { it.errorMessage == null } }
         }
     }
 
@@ -188,10 +189,10 @@ class SessionPresentationContractTest {
             val release = CompletableDeferred<Unit>()
             service.workspaces = { entered.complete(Unit); release.await(); listOf("/old") }
             service.backgroundRefresh.value = SessionRefreshState(1, "old failure")
-            withTimeout(3000) { entered.await() }
+            withTimeout(3.seconds) { entered.await() }
             service.workspaces = { listOf("/new") }
             page.onIntent(SessionIntent.Refresh())
-            withTimeout(3000) { page.uiState.first { it.availableWorkspaces == listOf("/new") } }
+            withTimeout(3.seconds) { page.uiState.first { it.availableWorkspaces == listOf("/new") } }
             release.complete(Unit)
             yield()
             assertEquals(listOf("/new"), page.uiState.value.availableWorkspaces)
@@ -205,10 +206,10 @@ class SessionPresentationContractTest {
         withPage { service, page, _ ->
             service.workspaces = { error("read failed") }
             service.backgroundRefresh.value = SessionRefreshState(1)
-            withTimeout(3000) { page.uiState.first { it.errorMessage == "read failed" } }
+            withTimeout(3.seconds) { page.uiState.first { it.errorMessage == "read failed" } }
             service.workspaces = { listOf("/recovered") }
             service.backgroundRefresh.value = SessionRefreshState(2)
-            val state = withTimeout(3000) { page.uiState.first { it.availableWorkspaces == listOf("/recovered") } }
+            val state = withTimeout(3.seconds) { page.uiState.first { it.availableWorkspaces == listOf("/recovered") } }
             assertNull(state.errorMessage)
             assertNull(service.lastForce)
         }

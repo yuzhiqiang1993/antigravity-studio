@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.data.usage
 
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -174,7 +175,7 @@ class PricingCatalogService(
                 val client = httpClient
 
                 try {
-                    kotlinx.coroutines.withTimeout(5000L) {
+                    kotlinx.coroutines.withTimeout(5.seconds) {
                         val response = client.get(remoteUrl)
                         if (response.status.value !in 200..299) {
                             throw IllegalStateException("Pricing catalog HTTP ${response.status.value}")

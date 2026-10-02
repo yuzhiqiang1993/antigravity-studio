@@ -18,6 +18,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
@@ -87,7 +88,7 @@ class CloudCodeAiTitleClient(
         contextText: String,
         currentTitle: String?,
         isZh: Boolean = (java.util.Locale.getDefault().language == "zh")
-    ): String? = withTimeoutOrNull(TOTAL_TIMEOUT_MS) {
+    ): String? = withTimeoutOrNull(TOTAL_TIMEOUT_MS.milliseconds) {
         generateWithLlm(contextText, currentTitle, isZh)
     }
 
@@ -161,7 +162,7 @@ class CloudCodeAiTitleClient(
             for (endpoint in STREAM_GENERATE_ENDPOINTS) {
                 while (true) {
                     val result = try {
-                        withTimeoutOrNull(ATTEMPT_TIMEOUT_MS) {
+                        withTimeoutOrNull(ATTEMPT_TIMEOUT_MS.milliseconds) {
                             client.preparePost(endpoint) {
                                 contentType(ContentType.Application.Json)
                                 header(HttpHeaders.Authorization, "Bearer $token")
@@ -211,7 +212,7 @@ class CloudCodeAiTitleClient(
     private suspend fun resolveProjectId(account: AccountInfo, token: String): String {
         cachedProjectIds[account.email]?.let { return it }
         return try {
-            withTimeoutOrNull(2500L) {
+            withTimeoutOrNull(2500.milliseconds) {
                 val client = if (account.proxyConfig?.isValid() == true && accountClientProvider != null) {
                     accountClientProvider.invoke(account)
                 } else {
@@ -220,7 +221,7 @@ class CloudCodeAiTitleClient(
                 for (endpoint in STREAM_GENERATE_ENDPOINTS) {
                     val host = endpoint.substringBefore("/v1internal")
                     try {
-                        val project = withTimeoutOrNull(1_250L) {
+                        val project = withTimeoutOrNull(1_250.milliseconds) {
                             val response = client.post("$host/v1internal:loadCodeAssist") {
                                 header(HttpHeaders.Authorization, "Bearer $token")
                                 header(HttpHeaders.UserAgent, USER_AGENT)

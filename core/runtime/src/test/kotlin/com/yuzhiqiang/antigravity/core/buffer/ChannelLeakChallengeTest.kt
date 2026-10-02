@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.core.buffer
 
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -78,7 +79,7 @@ class ChannelLeakChallengeTest {
         // Send 1 chunk, consumer processes it
         val firstChunk = PooledChunk(ByteArrayPool.acquire(8192), 10)
         observationChannel.trySend(firstChunk)
-        delay(30)
+        delay(30.milliseconds)
 
         // Now cancel the consumer coroutine while the stream is still going!
         observationJob.cancel()

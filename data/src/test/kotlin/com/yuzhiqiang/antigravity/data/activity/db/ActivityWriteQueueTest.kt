@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.data.activity.db
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.data.activity.db.ActivityDatabaseManager.WriteCommand
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlin.test.*
 
@@ -17,7 +18,7 @@ class ActivityWriteQueueTest {
         repeat(5000) { assertTrue(queue.trySend(log).isFailure) }
         assertSame(barrier, queue.receive())
         completion.complete(Unit)
-        withTimeout(1000) { completion.await() }
+        withTimeout(1.seconds) { completion.await() }
         queue.cancel()
     }
 
@@ -30,10 +31,10 @@ class ActivityWriteQueueTest {
         val sender = launch(start = CoroutineStart.UNDISPATCHED) { queue.send(WriteCommand.Flush(completion)) }
         assertFalse(sender.isCompleted)
         queue.receive()
-        withTimeout(1000) { sender.join() }
+        withTimeout(1.seconds) { sender.join() }
         repeat(1999) { assertIs<WriteCommand.Log>(queue.receive()) }
         assertIs<WriteCommand.Flush>(queue.receive()).completion.complete(Unit)
-        withTimeout(1000) { completion.await() }
+        withTimeout(1.seconds) { completion.await() }
         queue.cancel()
     }
 
@@ -43,7 +44,7 @@ class ActivityWriteQueueTest {
         val completion = CompletableDeferred<Unit>()
         queue.send(WriteCommand.Flush(completion))
         queue.cancel()
-        withTimeout(1000) {
+        withTimeout(1.seconds) {
             assertFailsWith<IllegalStateException> { completion.await() }
         }
         Unit

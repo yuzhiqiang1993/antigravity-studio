@@ -5,6 +5,8 @@ import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
 import com.yuzhiqiang.antigravity.domain.model.proxy.ObservedChunk
 import com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource
 import com.yuzhiqiang.antigravity.proxy.tokenizer.StandardPerformanceTokenizer
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -181,7 +183,7 @@ class ByokStreamAttemptTest {
         }
 
         channel.send(ObservedChunk(NeutralStreamChunk.TextDelta("first token"), 1000L))
-        val firstFrames = withTimeout(1_000L) { emitted.receive() }
+        val firstFrames = withTimeout(1.seconds) { emitted.receive() }
 
         assertTrue(firstFrames.any { it.contains("first token") })
         assertFalse(attempt.isCompleted)
@@ -208,7 +210,7 @@ class ByokStreamAttemptTest {
 
         channel.send(ObservedChunk(NeutralStreamChunk.TextDelta("first", choiceIndex = 0), 1000L))
         channel.send(ObservedChunk(NeutralStreamChunk.Completed(choiceIndex = 0), 1000L))
-        delay(60L)
+        delay(60.milliseconds)
 
         assertFalse(attempt.isCompleted)
 
@@ -336,17 +338,17 @@ class ByokStreamAttemptTest {
         // Chunk 1 at 1200ms (TTFT = 200ms)
         simulatedTime = 1200L
         channel.send(ObservedChunk(NeutralStreamChunk.TextDelta("hello "), 1200L))
-        delay(50L)
+        delay(50.milliseconds)
 
         // Chunk 2 at 1500ms (Gap = 300ms)
         simulatedTime = 1500L
         channel.send(ObservedChunk(NeutralStreamChunk.TextDelta("world "), 1500L))
-        delay(50L)
+        delay(50.milliseconds)
 
         // Chunk 3 at 3600ms (Gap = 2100ms >= 2000ms -> stallCount = 1)
         simulatedTime = 3600L
         channel.send(ObservedChunk(NeutralStreamChunk.TextDelta("done"), 3600L))
-        delay(50L)
+        delay(50.milliseconds)
 
         simulatedTime = 3700L
         channel.send(ObservedChunk(NeutralStreamChunk.Completed(), 1000L))
@@ -504,12 +506,12 @@ class ByokStreamAttemptTest {
             channel.send(ObservedChunk(NeutralStreamChunk.ToolCallDelta(0, "id", "search", "{}"), 1000L))
             channel.send(ObservedChunk(if (completeCandidate) NeutralStreamChunk.Completed("tool_calls") else
                 NeutralStreamChunk.ToolCallDelta(0, null, null, "", isComplete = true), 1000L))
-            val first = withTimeout(2_000L) { emitted.receive() }
+            val first = withTimeout(2.seconds) { emitted.receive() }
             assertTrue(first.single().contains("functionCall"))
             assertFalse(attempt.isCompleted)
             channel.send(ObservedChunk(NeutralStreamChunk.Error("late failure", 502), 1000L))
             channel.close()
-            val result = withTimeout(2_000L) { attempt.await() }
+            val result = withTimeout(2.seconds) { attempt.await() }
             assertTrue(result.committed)
             assertFalse(result.isSuccessful)
             assertEquals(1000L, result.firstTokenMs)

@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.core.concurrency.DefaultAppDispatchers
 import com.yuzhiqiang.antigravity.host.session.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSummary
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import java.io.File
@@ -41,11 +42,11 @@ class SessionRepositoryConcurrencyTest {
             repository.syncSessions().getOrThrow()
             blockScan = true
             val scanning = async(Dispatchers.IO) { repository.syncSessions().getOrThrow() }
-            withTimeout(3000) { scanned.await() }
+            withTimeout(3.seconds) { scanned.await() }
             val pin = async(start = CoroutineStart.UNDISPATCHED) { repository.togglePin("session").getOrThrow() }
             assertFalse(pin.isCompleted, "Pin must wait for the active scan")
             release.countDown()
-            withTimeout(3000) { scanning.await(); pin.await() }
+            withTimeout(3.seconds) { scanning.await(); pin.await() }
             assertTrue(repository.sessionsFlow.first().single().isPinned)
         } finally {
             release.countDown()
@@ -71,10 +72,10 @@ class SessionRepositoryConcurrencyTest {
             repository.syncSessions().getOrThrow()
             blockScan = true
             val scanning = launch(Dispatchers.IO) { repository.syncSessions() }
-            withTimeout(3000) { scanned.await() }
+            withTimeout(3.seconds) { scanned.await() }
             scanning.cancel()
             release.countDown()
-            withTimeout(3000) { scanning.join() }
+            withTimeout(3.seconds) { scanning.join() }
             assertEquals("initial", repository.sessionsFlow.first().single().title)
         } finally {
             release.countDown()

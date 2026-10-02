@@ -16,6 +16,7 @@ import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.readUTF8Line
 import io.ktor.utils.io.writeFully
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -94,7 +95,7 @@ class OfficialPassthroughDirectZeroCopyEmpiricalTest {
                 studio.start(wait = false)
                 val studioPort = studio.engine.resolvedConnectors().single().port
 
-                withTimeout(15_000L) {
+                withTimeout(15.seconds) {
                     client.prepareGet("http://127.0.0.1:$studioPort/studio").execute { response ->
                         assertEquals(HttpStatusCode.OK, response.status)
                         val source: ByteReadChannel = response.body()
@@ -117,7 +118,7 @@ class OfficialPassthroughDirectZeroCopyEmpiricalTest {
                     }
                 }
 
-                withTimeout(5_000L) {
+                withTimeout(5.seconds) {
                     upstreamFinished.await()
                     forwardingFinished.await()
                 }
@@ -191,7 +192,7 @@ class OfficialPassthroughDirectZeroCopyEmpiricalTest {
                 studio.start(wait = false)
                 val studioPort = studio.engine.resolvedConnectors().single().port
 
-                withTimeout(15_000L) {
+                withTimeout(15.seconds) {
                     client.prepareGet("http://127.0.0.1:$studioPort/studio-large").execute { response ->
                         assertEquals(HttpStatusCode.OK, response.status)
                         val source: ByteReadChannel = response.body()
@@ -206,7 +207,7 @@ class OfficialPassthroughDirectZeroCopyEmpiricalTest {
                     }
                 }
 
-                withTimeout(5_000L) {
+                withTimeout(5.seconds) {
                     upstreamFinished.await()
                     forwardingFinished.await()
                 }

@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.host.ide
 import com.yuzhiqiang.antigravity.host.app.AppHostLocator
 import com.yuzhiqiang.antigravity.host.ownership.HostOwnershipStore
 import com.yuzhiqiang.antigravity.host.process.HostProcessManager
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import java.io.File
 
@@ -298,7 +299,7 @@ object IdeHostManager {
         if (!terminate(customInstallation, force = true)) return false
         HostProcessManager.invalidateSnapshotCache()
         // 等待单例锁（SingletonLock）与本地 socket/端口释放
-        delay(400)
+        delay(400.milliseconds)
         if (!launch(customInstallation)) return false
         return waitUntilRunning(customInstallation)
     }
@@ -336,7 +337,7 @@ object IdeHostManager {
         HostProcessManager.invalidateSnapshotCache()
         repeat(30) {
             if (isRunning(customInstallation, forceRefresh = true)) return true
-            delay(200)
+            delay(200.milliseconds)
         }
         return false
     }

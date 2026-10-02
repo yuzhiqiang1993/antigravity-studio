@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.services.quota
 import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.domain.model.quota.isNetworkError
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -58,7 +59,7 @@ class QuotaPoller(
         loadCachedSnapshots()
         coroutineScope.launch(Dispatchers.IO) {
             for (req in persistChannel) {
-                delay(100) // 汇聚 100ms 内突发并发刷新，批量单次落盘
+                delay(100.milliseconds) // 汇聚 100ms 内突发并发刷新，批量单次落盘
                 doPersist()
             }
         }
@@ -201,7 +202,7 @@ class QuotaPoller(
                     !isEnabled || (!canRefreshActive && !canRefreshBg) -> 30_000L
                     else -> minOf(nextActiveDelay, nextBgDelay).coerceIn(1_000L, 30_000L)
                 }
-                delay(sleepMs)
+                delay(sleepMs.milliseconds)
             }
         }
     }

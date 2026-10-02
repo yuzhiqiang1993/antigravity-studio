@@ -11,6 +11,7 @@ import io.ktor.server.cio.*
 import io.ktor.server.engine.*
 import io.ktor.server.routing.*
 import io.ktor.server.response.respond
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -231,7 +232,7 @@ class LocalProxyServer(
         server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>,
         requests: ProxyRequestLifecycle
     ) = withContext(NonCancellable) {
-        withTimeoutOrNull(3_000L) {
+        withTimeoutOrNull(3.seconds) {
             requests.stopAccepting()
             requests.cancelRemaining()
             stopEngine(server)

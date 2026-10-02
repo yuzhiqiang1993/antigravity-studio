@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.services.auth
 
 import com.yuzhiqiang.antigravity.domain.model.account.*
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlin.test.*
 
@@ -25,7 +26,7 @@ class AccountAuthenticationServiceTest {
     }
     private fun withFixture(test: suspend CoroutineScope.(Fixture) -> Unit) = runBlocking {
         val f = Fixture()
-        try { withTimeout(5000) { test(f) } } finally { f.service.closeAndJoin() }
+        try { withTimeout(5.seconds) { test(f) } } finally { f.service.closeAndJoin() }
     }
 
     @Test

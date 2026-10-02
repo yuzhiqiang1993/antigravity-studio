@@ -9,6 +9,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.ui.components.*
 import com.yuzhiqiang.antigravity.ui.presentation.*
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -55,14 +56,14 @@ class AccountOperationFeedbackContractTest {
             )) {
                 status = target
                 delegate.switchAccount(account)
-                val result = withTimeout(3000) { delegate.operationFeedback.state.first { it[account.id to AccountOperation.SWITCH]?.running == false } }
+                val result = withTimeout(3.seconds) { delegate.operationFeedback.state.first { it[account.id to AccountOperation.SWITCH]?.running == false } }
                 assertEquals(expected, result[account.id to AccountOperation.SWITCH]?.kind)
-                withTimeout(3000) { switching.first { !it } }
+                withTimeout(3.seconds) { switching.first { !it } }
             }
             // Background polling has no local celebratory feedback.
             val backgroundFinished = CompletableDeferred<Unit>()
             delegate.refreshSingleAccountQuota(account.id, false) { backgroundFinished.complete(Unit) }
-            withTimeout(3000) { backgroundFinished.await() }
+            withTimeout(3.seconds) { backgroundFinished.await() }
             assertNull(delegate.operationFeedback.state.value[account.id to AccountOperation.REFRESH])
             for ((result, expected) in listOf(
                 Result.success(AccountQuotaSnapshot(account.id, account.email)) to NoticeKind.SUCCESS,
@@ -73,7 +74,7 @@ class AccountOperationFeedbackContractTest {
                 quotaResult = result
                 val completed = CompletableDeferred<Unit>()
                 delegate.refreshSingleAccountQuota(account.id, true) { completed.complete(Unit) }
-                withTimeout(3000) { completed.await() }
+                withTimeout(3.seconds) { completed.await() }
                 assertEquals(expected, delegate.operationFeedback.state.value[account.id to AccountOperation.REFRESH]?.kind)
             }
         } finally {

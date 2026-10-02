@@ -9,6 +9,7 @@ import com.yuzhiqiang.antigravity.domain.model.HostToolExecution
 import com.yuzhiqiang.antigravity.domain.model.HostToolStatus
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.utils.formatDuration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -45,7 +46,7 @@ internal fun ActivityToolProgress(
             }.map { it.callId }.toSet()
             if (completed.containsAll(deliveredIds)) break
             // 只刷新当前可见详情；离开即取消。时间间隔不参与工具完成判断。
-            delay(2_000L)
+            delay(2.seconds)
         }
     }
     DetailSectionCard(s.activityToolProgressTitle) {

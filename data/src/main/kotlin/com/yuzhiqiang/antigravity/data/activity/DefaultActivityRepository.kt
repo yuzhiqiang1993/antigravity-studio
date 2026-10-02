@@ -6,6 +6,7 @@ import com.yuzhiqiang.antigravity.domain.model.ProxySummaryMetrics
 import com.yuzhiqiang.antigravity.domain.model.calculateProxySummaryMetrics
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.data.activity.db.ActivityDatabaseManager
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -53,7 +54,7 @@ class DefaultActivityRepository(
         repositoryScope.launch {
             @OptIn(FlowPreview::class)
             liveActivityBuffer.logs
-                .debounce(300L)
+                .debounce(300.milliseconds)
                 .collect { logs ->
                     _proxySummaryMetrics.value = calculateProxySummaryMetrics(logs)
                 }
@@ -109,7 +110,7 @@ class DefaultActivityRepository(
         liveActivityBuffer.setPersistenceSink(persistenceSink)
         repositoryScope.launch(Dispatchers.IO) {
             while (isActive) {
-                delay(pruneIntervalMs)
+                delay(pruneIntervalMs.milliseconds)
                 persistenceMutex.withLock {
                     try {
                         databaseManager.pruneExpiredLogs(this@DefaultActivityRepository.retentionDays)

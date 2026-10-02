@@ -5,6 +5,7 @@ import com.yuzhiqiang.antigravity.domain.model.ActivityModelIdentity
 import com.yuzhiqiang.antigravity.domain.model.ActivityToolCall
 import com.yuzhiqiang.antigravity.domain.model.ContextCompressionState
 import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -307,7 +308,7 @@ object ActivityDatabaseManager {
                     AppLog.w(TAG, error) { "启动时清理日志失败" }
                 }
                 while (isActive) {
-                    val result = withTimeoutOrNull(BATCH_FLUSH_INTERVAL_MS) {
+                    val result = withTimeoutOrNull(BATCH_FLUSH_INTERVAL_MS.milliseconds) {
                         writeChannel.receiveCatching()
                     }
 

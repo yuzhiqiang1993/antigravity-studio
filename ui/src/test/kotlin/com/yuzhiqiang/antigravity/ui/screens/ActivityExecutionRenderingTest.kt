@@ -20,6 +20,8 @@ import com.yuzhiqiang.antigravity.ui.i18n.LocalStrings
 import com.yuzhiqiang.antigravity.ui.dialogs.activity.ActivityToolProgress
 import com.yuzhiqiang.antigravity.ui.theme.AntigravityTheme
 import com.yuzhiqiang.antigravity.ui.utils.formatDuration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import java.io.File
 import kotlin.test.Test
@@ -67,10 +69,10 @@ class ActivityExecutionRenderingTest {
                     }
                 }
             }.use { scene ->
-                withTimeout(2_000L) {
+                withTimeout(2.seconds) {
                     do {
                         scene.render().close()
-                        delay(10L)
+                        delay(10.milliseconds)
                     } while (strings.activityHostToolStatus(HostToolStatus.COMPLETED) !in
                         scene.semanticsOwners.flatMap { texts(it.rootSemanticsNode) })
                 }
@@ -106,9 +108,9 @@ class ActivityExecutionRenderingTest {
             }
         }.use { scene ->
             scene.render().close()
-            withTimeout(2_000L) { started.await() }
+            withTimeout(2.seconds) { started.await() }
         }
-        withTimeout(2_000L) { cancelled.await() }
+        withTimeout(2.seconds) { cancelled.await() }
     }
 
     @Test

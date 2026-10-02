@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.core.lifecycle
 
 import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -67,7 +68,7 @@ object AppLifecycle {
                 val thread = Thread({
                     try {
                         runBlocking(Dispatchers.IO) {
-                            withTimeoutOrNull(timeoutMs) {
+                            withTimeoutOrNull(timeoutMs.milliseconds) {
                                 closeable.close()
                             }
                         }

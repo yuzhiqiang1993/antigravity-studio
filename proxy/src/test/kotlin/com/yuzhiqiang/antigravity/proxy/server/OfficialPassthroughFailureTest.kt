@@ -34,6 +34,8 @@ import io.ktor.util.date.GMTDate
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.InternalAPI
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -64,7 +66,7 @@ import kotlin.test.assertTrue
 class OfficialPassthroughFailureTest {
     @BeforeTest
     fun prepare() = runBlocking {
-        withTimeout(10_000L) { ActivityStatisticsWorker.flush() }
+        withTimeout(10.seconds) { ActivityStatisticsWorker.flush() }
         ByteArrayPool.clear()
         repeat(8) {
             ByteArrayPool.release(ByteArray(ByteArrayPool.BUCKET_8K))
@@ -74,7 +76,7 @@ class OfficialPassthroughFailureTest {
 
     @AfterTest
     fun cleanup() = runBlocking {
-        withTimeout(10_000L) { ActivityStatisticsWorker.flush() }
+        withTimeout(10.seconds) { ActivityStatisticsWorker.flush() }
         ByteArrayPool.clear()
     }
 
@@ -266,7 +268,7 @@ class OfficialPassthroughFailureTest {
         try {
             server.start(wait = false)
             val port = server.engine.resolvedConnectors().single().port
-            withTimeout(10_000L) {
+            withTimeout(10.seconds) {
                 client.prepareGet("http://127.0.0.1:$port/studio").execute { it.bodyAsText() }
                 assertFailurePreserved(cancellation, completed.await())
             }
@@ -304,7 +306,7 @@ class OfficialPassthroughFailureTest {
         }
 
         suspend fun assertBackfilledFailure(status: Int, source: StreamErrorSource) {
-            withTimeout(10_000L) { ActivityStatisticsWorker.flush() }
+            withTimeout(10.seconds) { ActivityStatisticsWorker.flush() }
             if (logId == null) return
             val log = ActivityRecorder.logs.value.first { it.id == logId }
             assertEquals(status, log.statusCode)
@@ -321,11 +323,11 @@ class OfficialPassthroughFailureTest {
             check(release.await(30, TimeUnit.SECONDS))
         }
         try {
-            withTimeout(5_000L) { entered.await() }
+            withTimeout(5.seconds) { entered.await() }
             return block()
         } finally {
             release.countDown()
-            withTimeout(10_000L) { blocker.join() }
+            withTimeout(10.seconds) { blocker.join() }
         }
     }
 
@@ -393,7 +395,7 @@ class OfficialPassthroughFailureTest {
                     )
 
                     val result = runCatching {
-                        if (externalTimeoutMs != null) withTimeout(externalTimeoutMs) { handle() } else handle()
+                        if (externalTimeoutMs != null) withTimeout(externalTimeoutMs.milliseconds) { handle() } else handle()
                     }
                     completed.complete(result)
                     if (!started) call.respondText("read interrupted")
@@ -403,7 +405,7 @@ class OfficialPassthroughFailureTest {
         try {
             server.start(wait = false)
             val port = server.engine.resolvedConnectors().single().port
-            return withTimeout(10_000L) {
+            return withTimeout(10.seconds) {
                 val body = runCatching {
                     client.prepareGet("http://127.0.0.1:$port/studio").execute { it.bodyAsText() }
                 }

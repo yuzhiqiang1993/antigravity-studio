@@ -424,7 +424,7 @@ object ActivityRecorder : LiveActivityBuffer {
             pendingPerformanceLogs[id] = finishedLog
         }
         if ((params.persistToDatabase || observationAlreadyEnded) && (finishedLog != previousLog || inFlight != null)) {
-            finishedLog?.let { persist(if (observationAlreadyEnded && result.observationLost == true)
+            finishedLog?.let { persist(if (observationAlreadyEnded && result.observationLost)
                 it.copy(speedUnmeasurableReason = SpeedUnmeasurableReason.OBSERVATION_LOST) else it) }
         }
     }

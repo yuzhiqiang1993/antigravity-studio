@@ -8,6 +8,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountInfo
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchOverallStatus
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchReport
 import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
@@ -159,7 +160,7 @@ internal class AccountSwitchSession(
                 requireStep(terminated, "Antigravity App 退出失败，已取消切号")
                 changes.appTerminated = true
                 log("停止App完成", "Antigravity App 已安全退出")
-                delay(100)
+                delay(100.milliseconds)
             }
 
             if (vsCodeWasRunning) {
@@ -172,7 +173,7 @@ internal class AccountSwitchSession(
                 } else {
                     log("停止VSCode警告", "VS Code 退出超时或未完全停止，继续执行切号")
                 }
-                delay(100)
+                delay(100.milliseconds)
             }
         }
     }
@@ -235,7 +236,7 @@ internal class AccountSwitchSession(
             if (isRunning()) {
                 return true
             }
-            delay(HOST_START_INTERVAL_MS)
+            delay(HOST_START_INTERVAL_MS.milliseconds)
             waitedMillis += HOST_START_INTERVAL_MS
         }
         return isRunning()

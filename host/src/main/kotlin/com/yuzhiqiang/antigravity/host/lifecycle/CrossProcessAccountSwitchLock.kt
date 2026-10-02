@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchLock
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchLockException
 import com.yuzhiqiang.antigravity.core.file.AtomicFileWriter
 import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -56,7 +57,7 @@ class CrossProcessAccountSwitchLock(
         val heartbeatScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         val heartbeatJob = heartbeatScope.launch {
             while (isActive) {
-                delay(heartbeatIntervalMs)
+                delay(heartbeatIntervalMs.milliseconds)
                 updateHeartbeat(owner, sessionId, currentPid)
             }
         }

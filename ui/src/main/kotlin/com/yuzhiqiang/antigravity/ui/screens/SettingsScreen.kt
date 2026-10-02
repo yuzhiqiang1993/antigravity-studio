@@ -62,7 +62,7 @@ fun SettingsScreen(
     }
 
     val hasUpdateBadge by settingsViewModel.hasNewVersionBadge.collectAsState()
-    val sections = remember { SettingsSection.values() }
+    val sections = remember { SettingsSection.entries }
     val tabItems = remember(s, hasUpdateBadge) {
         sections.map { section ->
             StudioTabItem(

@@ -23,6 +23,7 @@ import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.writeFully
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -99,7 +100,7 @@ internal class OfficialPassthroughResponseHandler(
 
         val requestId = logId ?: java.util.UUID.randomUUID().toString()
         val bodyBytes = try {
-            withTimeoutOrNull(nonStreamingReadTimeoutMs) {
+            withTimeoutOrNull(nonStreamingReadTimeoutMs.milliseconds) {
                 ProviderAdapter.readResponseBodyBytes(response).getOrThrow()
             } ?: throw SocketTimeoutException("Official response body read timed out")
         } catch (error: Throwable) {
@@ -505,7 +506,7 @@ internal class OfficialPassthroughResponseHandler(
                         handleStreamFailure(streamError)
                     } finally {
                         responseDurationMs = timing.elapsedMs()
-                        if (streamFailure != null || observationLost.get() || observationJob.isActive != true) {
+                        if (streamFailure != null || observationLost.get() || !observationJob.isActive) {
                             observationChannel.cancel()
                         } else {
                             observationChannel.close()

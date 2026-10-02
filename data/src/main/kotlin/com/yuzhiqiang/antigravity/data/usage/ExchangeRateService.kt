@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -72,7 +73,7 @@ class ExchangeRateService(
 
             for (url in urls) {
                 try {
-                    kotlinx.coroutines.withTimeout(5000L) {
+                    kotlinx.coroutines.withTimeout(5.seconds) {
                         val response = client.get(url)
                         if (response.status.value in 200..299) {
                             val body = response.bodyAsText()

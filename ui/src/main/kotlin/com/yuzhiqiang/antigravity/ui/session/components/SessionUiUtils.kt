@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import com.yuzhiqiang.antigravity.domain.model.session.SessionTitleRules
 import com.yuzhiqiang.antigravity.domain.model.session.WorkspacePathUtils
 import com.yuzhiqiang.antigravity.ui.utils.formatLastRefreshedText
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
@@ -22,7 +23,7 @@ object TimeTickerProvider {
     val tickerFlow: SharedFlow<Long> = flow {
         while (true) {
             emit(System.currentTimeMillis())
-            delay(30_000L)
+            delay(30.seconds)
         }
     }.shareIn(
         scope = tickerScope,

@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.proxy.encoder.ResponseEncoder
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralStreamChunk
 import com.yuzhiqiang.antigravity.domain.model.proxy.ObservedChunk
 import com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
@@ -30,7 +31,7 @@ class StreamingProgressPulseTest {
                 onFirstToken = { firstTokens += it }
             )
         }
-        withTimeout(2_000L) {
+        withTimeout(2.seconds) {
             now = 6_000L
             source.send(ObservedChunk(NeutralStreamChunk.ResponseMetadata("test-model"), 1000L))
             now = 9_000L
@@ -49,7 +50,7 @@ class StreamingProgressPulseTest {
 
     @Test
     fun idleTimeoutFailsWithUpstreamTransportError() = runBlocking {
-        withTimeout(5_000L) {
+        withTimeout(5.seconds) {
             val source = Channel<ObservedChunk>()
             var now = 1_000L
             val attempt = async {
@@ -72,7 +73,7 @@ class StreamingProgressPulseTest {
 
     @Test
     fun metadataDoesNotTriggerFirstToken() = runBlocking {
-        withTimeout(5_000L) {
+        withTimeout(5.seconds) {
             val source = Channel<ObservedChunk>()
             val output = Channel<List<String>>(Channel.UNLIMITED)
             val firstTokens = mutableListOf<Long>()

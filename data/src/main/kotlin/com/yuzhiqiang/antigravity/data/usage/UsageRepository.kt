@@ -12,6 +12,7 @@ import com.yuzhiqiang.antigravity.domain.model.usage.DeepUsageStats
 import com.yuzhiqiang.antigravity.domain.model.usage.UsageTimeRange
 import com.yuzhiqiang.antigravity.domain.service.ModelIdentityRegistry
 import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -211,14 +212,14 @@ class UsageRepository(
                     val (priceResult, _) = coroutineScope {
                         val priceDeferred = async {
                             runCatching {
-                                kotlinx.coroutines.withTimeoutOrNull(5000L) {
+                                kotlinx.coroutines.withTimeoutOrNull(5.seconds) {
                                     pricingService.refreshCatalog(force = force)
                                 }
                             }
                         }
                         val rateDeferred = async {
                             runCatching {
-                                kotlinx.coroutines.withTimeoutOrNull(5000L) {
+                                kotlinx.coroutines.withTimeoutOrNull(5.seconds) {
                                     exchangeRateService.refreshRate(force = force)
                                 }
                             }

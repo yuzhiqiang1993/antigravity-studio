@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.services.host
 import com.yuzhiqiang.antigravity.contracts.port.FakeConfigRepository
 import com.yuzhiqiang.antigravity.contracts.port.HostOperations
 import com.yuzhiqiang.antigravity.domain.model.host.*
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.Collections
@@ -55,7 +56,7 @@ class HostServiceBoundaryTest {
     }
 
     private fun withFixture(test: suspend (Fixture) -> Unit) = runBlocking {
-        withTimeout(5_000) { test(Fixture(FakeConfigRepository())) }
+        withTimeout(5.seconds) { test(Fixture(FakeConfigRepository())) }
     }
 
     @Test

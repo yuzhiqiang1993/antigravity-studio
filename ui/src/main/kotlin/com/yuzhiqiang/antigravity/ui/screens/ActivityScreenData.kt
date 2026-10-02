@@ -36,7 +36,7 @@ internal data class ActivityFilterCounts(
 )
 
 internal fun calculateFilterCounts(logs: List<ActivityLog>): ActivityFilterCounts {
-    val clientCounts = ActivityClientKind.values().associateWith { kind -> logs.count { it.clientKind() == kind } }
+    val clientCounts = ActivityClientKind.entries.associateWith { kind -> logs.count { it.clientKind() == kind } }
     val endpointCounts = logs.groupingBy(ActivityLog::path)
         .eachCount()
         .toList()
@@ -45,7 +45,7 @@ internal fun calculateFilterCounts(logs: List<ActivityLog>): ActivityFilterCount
         .eachCount()
         .toList()
         .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
-    val statusCounts = ActivityStatusKind.values().associateWith { status -> logs.count(status::matches) }
+    val statusCounts = ActivityStatusKind.entries.associateWith { status -> logs.count(status::matches) }
 
     return ActivityFilterCounts(
         clientCounts = clientCounts,

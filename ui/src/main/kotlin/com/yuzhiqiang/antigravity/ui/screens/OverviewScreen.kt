@@ -75,6 +75,7 @@ import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardItem
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostOnboardingPanel
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
+import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 fun OverviewScreen(
@@ -416,7 +417,7 @@ fun OverviewScreen(
             installedHostTitles.forEach { key ->
                 if (key !in revealedCardKeys) {
                     revealedCardKeys.add(key)
-                    kotlinx.coroutines.delay(110L)
+                    kotlinx.coroutines.delay(110.milliseconds)
                 }
             }
         }

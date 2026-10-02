@@ -18,7 +18,7 @@ import java.nio.file.StandardCopyOption
 import java.util.Base64
 import java.util.UUID
 import com.yuzhiqiang.antigravity.logging.AppLog
-import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -49,7 +49,7 @@ object AppUpdateDownloader : UpdateDownloaderPort {
         val target = resolveTarget(asset.name)
         if (target.exists()) {
             val cached = validateCache(asset, version, target)
-            coroutineContext.ensureActive()
+            currentCoroutineContext().ensureActive()
             if (cached != null) {
                 emit(DownloadProgress.Completed(cached, fromCache = true))
                 return@flow
@@ -114,7 +114,7 @@ object AppUpdateDownloader : UpdateDownloaderPort {
         try {
             var remoteLength = -1L
             transfer(asset.downloadUrl, partFile) { downloaded, remoteContentLength, speed ->
-                coroutineContext.ensureActive()
+                currentCoroutineContext().ensureActive()
                 remoteLength = remoteContentLength
                 val expectedTotal = manifest?.size ?: asset.sizeBytes.takeIf { it > 0L } ?: remoteLength
                 emit(
@@ -126,7 +126,7 @@ object AppUpdateDownloader : UpdateDownloaderPort {
                     )
                 )
             }
-            coroutineContext.ensureActive()
+            currentCoroutineContext().ensureActive()
             require(partFile.isFile && partFile.length() > 0L) { "Downloaded update file is empty" }
             if (asset.sizeBytes > 0L) require(partFile.length() == asset.sizeBytes) { "Downloaded asset size mismatch" }
             if (remoteLength >= 0L) require(partFile.length() == remoteLength) { "Downloaded content length mismatch" }
@@ -147,9 +147,9 @@ object AppUpdateDownloader : UpdateDownloaderPort {
     ): SignedManifest? {
         // 仅获取失败可降级；拿到的无效内容、签名或版本绑定错误必须向上传播。
         suspend fun fetch(suffix: String): ByteArray? {
-            coroutineContext.ensureActive()
+            currentCoroutineContext().ensureActive()
             return try {
-                readSidecar(siblingUrl(asset.downloadUrl, asset.name + suffix)).also { coroutineContext.ensureActive() }
+                readSidecar(siblingUrl(asset.downloadUrl, asset.name + suffix)).also { currentCoroutineContext().ensureActive() }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: IOException) {
@@ -201,7 +201,7 @@ object AppUpdateDownloader : UpdateDownloaderPort {
             var intervalBytes = 0L
             var lastTime = System.currentTimeMillis()
             while (true) {
-                if (!coroutineContext.isActive) throw CancellationException("Download cancelled")
+                if (!currentCoroutineContext().isActive) throw CancellationException("Download cancelled")
                 val read = input.read(buffer)
                 if (read < 0) break
                 output.write(buffer, 0, read)

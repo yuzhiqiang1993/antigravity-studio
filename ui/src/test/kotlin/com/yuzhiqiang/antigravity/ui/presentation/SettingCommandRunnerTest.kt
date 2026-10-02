@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.ui.presentation
 
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlin.test.*
 
@@ -16,7 +17,7 @@ class SettingCommandRunnerTest {
             var nextExecuted = false
             val next = runner.submit { nextExecuted = true }
             cancelled.cancelAndJoin()
-            withTimeout(1000) { next.join() }
+            withTimeout(1.seconds) { next.join() }
             assertTrue(nextExecuted)
             assertTrue(errors.isEmpty())
         } finally {

@@ -8,6 +8,8 @@ import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
 import com.yuzhiqiang.antigravity.domain.model.ProxySummaryMetrics
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -79,7 +81,7 @@ class PerformanceAuditAdversarialTest {
             assertTrue(immediateValue.isEmpty(), "Initial value at t=0 is empty because sample(100L) has not emitted yet")
 
             // Wait 150ms for sample window to tick
-            val sampledValue = withTimeout(2000) {
+            val sampledValue = withTimeout(2.seconds) {
                 delegate.activityLogs.first { it.isNotEmpty() }
             }
             assertEquals(5, sampledValue.size, "After sample(100L) ticks, activityLogs emits the 5 logs")
@@ -99,7 +101,7 @@ class PerformanceAuditAdversarialTest {
             for (i in 1..20) {
                 service.liveLogs.value = (1..i).reversed().map { log(it) }
                 service.totalCount.value = i
-                delay(2) // 2ms interval (simulating high throughput burst)
+                delay(2.milliseconds) // 2ms interval (simulating high throughput burst)
             }
 
             // Upstream now stops (e.g., request ended, 20th log is the final completion)
@@ -107,7 +109,7 @@ class PerformanceAuditAdversarialTest {
             assertEquals("20", lastEmittedId)
 
             // Verify that sample(100L) does NOT drop the 20th log completion
-            val finalEmitted = withTimeout(2000) {
+            val finalEmitted = withTimeout(2.seconds) {
                 delegate.activityLogs.first { it.firstOrNull()?.id == "20" }
             }
             assertEquals("20", finalEmitted.first().id)
@@ -137,11 +139,11 @@ class PerformanceAuditAdversarialTest {
             val startTime = System.currentTimeMillis()
             for (i in 1..50) {
                 service.liveLogs.value = listOf(log(i))
-                delay(6)
+                delay(6.milliseconds)
             }
 
             // Wait for sample buffer to drain
-            delay(150)
+            delay(150.milliseconds)
             collectJob.cancel()
 
             // 50 upstream emissions over ~300ms with sample(100L) should result in ~3 to 5 downstream emissions,
@@ -164,29 +166,29 @@ class PerformanceAuditAdversarialTest {
         fun onSearchQueryChanged(newQuery: String) {
             currentJob?.cancel()
             currentJob = launch {
-                delay(200)
+                delay(200.milliseconds)
                 debouncedQuery = newQuery.trim()
             }
         }
 
         // Simulate typing "e", "er", "err", "error" with 50ms gaps (<200ms debounce)
         onSearchQueryChanged("e")
-        delay(50)
+        delay(50.milliseconds)
         assertEquals("", debouncedQuery, "Should not emit before 200ms")
 
         onSearchQueryChanged("er")
-        delay(50)
+        delay(50.milliseconds)
         assertEquals("", debouncedQuery, "Should not emit before 200ms")
 
         onSearchQueryChanged("err")
-        delay(50)
+        delay(50.milliseconds)
         assertEquals("", debouncedQuery, "Should not emit before 200ms")
 
         onSearchQueryChanged("error")
-        delay(100)
+        delay(100.milliseconds)
         assertEquals("", debouncedQuery, "At t=100 after 'error', should still be empty")
 
-        delay(150) // Now t=250 after 'error'
+        delay(150.milliseconds) // Now t=250 after 'error'
         assertEquals("error", debouncedQuery, "Final query should be settled to 'error'")
     }
 
@@ -200,7 +202,7 @@ class PerformanceAuditAdversarialTest {
             searchQuery = newQuery
             currentJob?.cancel()
             currentJob = launch {
-                delay(200)
+                delay(200.milliseconds)
                 debouncedQuery = searchQuery.trim()
             }
         }
@@ -210,20 +212,20 @@ class PerformanceAuditAdversarialTest {
             debouncedQuery = ""
             currentJob?.cancel()
             currentJob = launch {
-                delay(200)
+                delay(200.milliseconds)
                 debouncedQuery = searchQuery.trim()
             }
         }
 
         // User types "test"
         updateSearch("test")
-        delay(60)
+        delay(60.milliseconds)
         // User clicks reset at t=60ms (before debounce finishes)
         resetFilters()
         assertEquals("", debouncedQuery)
 
         // Wait 300ms
-        delay(300)
+        delay(300.milliseconds)
         // Ensure "test" never overwrites debouncedQuery
         assertEquals("", debouncedQuery, "debouncedQuery must remain empty after reset")
     }

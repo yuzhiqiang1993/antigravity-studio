@@ -7,6 +7,8 @@ import com.yuzhiqiang.antigravity.contracts.port.ClaudeTestExecutor
 import com.yuzhiqiang.antigravity.contracts.port.FakeAccountPersistence
 import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
 import com.yuzhiqiang.antigravity.domain.model.account.*
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
@@ -150,11 +152,11 @@ class ClaudeScreeningServiceTest {
         val screening = custom.startScreening(listOf(account1), testClaudeModels.take(1), rounds = 1,
             onComplete = { _, _ -> completed = true })!!
         try {
-            withTimeout(5_000) { entered.await() }
+            withTimeout(5.seconds) { entered.await() }
             val close = launch(start = CoroutineStart.UNDISPATCHED) { custom.closeAndJoin() }
             assertFalse(close.isCompleted)
             release.complete(Unit)
-            withTimeout(5_000) { close.join() }
+            withTimeout(5.seconds) { close.join() }
             assertTrue(screening.isCancelled)
             assertFalse(completed)
             assertFalse(custom.progress.value.isRunning)
@@ -176,16 +178,16 @@ class ClaudeScreeningServiceTest {
         custom.prepareScreening(listOf(account1))
         val first = custom.startScreening(listOf(account1), testClaudeModels.take(1), rounds = 1)!!
         try {
-            withTimeout(5_000) { entered[0].await() }
+            withTimeout(5.seconds) { entered[0].await() }
             assertNull(custom.startScreening(listOf(account1), testClaudeModels.take(1), rounds = 1))
             custom.stopScreening()
             val second = custom.startScreening(listOf(account1), testClaudeModels.take(1), rounds = 1)!!
-            withTimeout(5_000) { entered[1].await() }
+            withTimeout(5.seconds) { entered[1].await() }
             release[0].complete(Unit)
-            withTimeout(5_000) { first.join() }
+            withTimeout(5.seconds) { first.join() }
             assertTrue(custom.progress.value.isRunning)
             release[1].complete(Unit)
-            withTimeout(5_000) { second.join() }
+            withTimeout(5.seconds) { second.join() }
             assertFalse(custom.progress.value.isRunning)
             assertEquals(ClaudeScreeningStatus.SUCCESS, custom.progress.value.states.getValue(account1.id).status)
         } finally { release.forEach { it.complete(Unit) } }
@@ -200,7 +202,7 @@ class ClaudeScreeningServiceTest {
         var completed = false
         val screening = custom.startScreening(listOf(account1), testClaudeModels.take(1), rounds = 1,
             onComplete = { _, _ -> completed = true })!!
-        withTimeout(5_000) { screening.join() }
+        withTimeout(5.seconds) { screening.join() }
         assertTrue(screening.isCancelled)
         assertFalse(completed)
         assertEquals(ClaudeScreeningStatus.PENDING, custom.progress.value.states.getValue(account1.id).status)
@@ -511,7 +513,7 @@ class ClaudeScreeningServiceTest {
     @Test
     fun testStopScreening() = runBlocking {
         val testExecutor = ClaudeTestExecutor { _, _, _, _, _, _ ->
-            delay(500)
+            delay(500.milliseconds)
             Result.success(Unit)
         }
         val customService = createService(accountStore, testExecutor = testExecutor)
@@ -523,7 +525,7 @@ class ClaudeScreeningServiceTest {
             concurrency = 1
         )
 
-        delay(50)
+        delay(50.milliseconds)
         customService.stopScreening()
 
         assertFalse(customService.progress.value.isRunning)
@@ -580,7 +582,7 @@ class ClaudeScreeningServiceTest {
     @Test
     fun testPrepareScreeningGuardsAgainstRunningReset() = runBlocking {
         val testExecutor = ClaudeTestExecutor { _, _, _, _, _, _ ->
-            delay(500)
+            delay(500.milliseconds)
             Result.success(Unit)
         }
         val customService = createService(accountStore, testExecutor = testExecutor)
@@ -593,7 +595,7 @@ class ClaudeScreeningServiceTest {
             concurrency = 1
         )
 
-        delay(50)
+        delay(50.milliseconds)
         assertTrue(customService.progress.value.isRunning, "筛查应该正在运行中")
 
         // 模拟外部 Flow 再次发出模型或 UI 重组，调用 prepareScreening

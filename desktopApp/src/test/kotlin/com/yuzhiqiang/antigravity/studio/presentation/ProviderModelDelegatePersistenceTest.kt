@@ -9,6 +9,7 @@ import com.yuzhiqiang.antigravity.domain.model.ModelCompressionPolicy
 import com.yuzhiqiang.antigravity.domain.model.Provider
 import com.yuzhiqiang.antigravity.domain.model.ProviderModelBinding
 import com.yuzhiqiang.antigravity.domain.model.ProviderProtocol
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -86,7 +87,7 @@ class ProviderModelDelegatePersistenceTest {
             // 存储锁被占用时调用方仍可继续执行，成功结果必须等待 IO 完成。
             assertFalse(save.isCompleted)
             release.countDown()
-            assertTrue(withTimeout(5_000) { save.await() })
+            assertTrue(withTimeout(5.seconds) { save.await() })
             assertTrue(ConfigStore(root).currentConfig.providers.any { it.id == "one" })
         } finally {
             release.countDown()

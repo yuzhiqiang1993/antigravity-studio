@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.ui.animation.StudioDialog as Dialog
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.theme.AppStatusColors
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -244,7 +245,7 @@ fun ModelTestFailureDetailDialog(
                             if (platform.copyToClipboard(copyPayload)) {
                                 isCopied = true
                                 coroutineScope.launch {
-                                    delay(2000)
+                                    delay(2.seconds)
                                     isCopied = false
                                 }
                             }

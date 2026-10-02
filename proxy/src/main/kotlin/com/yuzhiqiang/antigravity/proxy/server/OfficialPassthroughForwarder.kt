@@ -21,6 +21,7 @@ import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.httpMethod
 import io.ktor.server.request.queryString
 import io.ktor.server.response.respondTextWriter
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.domain.model.proxy.RelayReason
@@ -126,7 +127,7 @@ internal class OfficialPassthroughForwarder(
                 (call.request.headers[HttpHeaders.Accept]?.contains("text/event-stream") == true)
 
         val hasUsableQuota = currentAccount?.let { accountPoolManager?.hasFiveHourQuotaRemaining(it.id, family, resolvedModelId) } ?: false
-        if (isAiChat && isPoolEnabled && !hasUsableQuota && (accountPoolManager.hasAnyAccountWithFiveHourQuota(family, resolvedModelId, clientSource) == false)) {
+        if (isAiChat && isPoolEnabled && !hasUsableQuota && !accountPoolManager.hasAnyAccountWithFiveHourQuota(family, resolvedModelId, clientSource)) {
             val familyName = (family ?: "Gemini/Claude").replaceFirstChar { it.uppercase() }
             val errorMessage = messageFormatter.accountsAllExhaustedError(familyName)
             AppLog.w("Proxy/Forwarder") {
@@ -604,7 +605,7 @@ internal class OfficialPassthroughForwarder(
                             baseDelayMs
                         )
                         failureStage = "retry-backoff"
-                        delay(backoffMs)
+                        delay(backoffMs.milliseconds)
                         continue
                     }
                     break
@@ -622,7 +623,7 @@ internal class OfficialPassthroughForwarder(
                         else -> com.yuzhiqiang.antigravity.core.concurrency.calculateExponentialBackoff(attempt, baseDelayMs)
                     }
                     failureStage = "retry-backoff"
-                    delay(backoffMs)
+                    delay(backoffMs.milliseconds)
                     continue
                 }
             }

@@ -1,5 +1,6 @@
 package com.yuzhiqiang.antigravity.core.lifecycle
 
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -114,7 +115,7 @@ class AppLifecycleTest {
 
         AppLifecycle.register(
             AppCloseable.of("HangingComponent", priority = 100, timeoutMs = 150L) {
-                delay(2000L) // 远大于 timeoutMs
+                delay(2.seconds) // 远大于 timeoutMs
             }
         )
         AppLifecycle.register(

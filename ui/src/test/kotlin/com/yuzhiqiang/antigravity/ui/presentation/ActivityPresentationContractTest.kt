@@ -6,6 +6,7 @@ import com.yuzhiqiang.antigravity.domain.model.AppConfig
 import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
 import com.yuzhiqiang.antigravity.domain.model.ProxySummaryMetrics
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -47,17 +48,17 @@ class ActivityPresentationContractTest {
             service.liveLogs.value = service.history.take(service.liveLogCapacity)
             service.totalCount.value = 6
             page.setPageSize(4)
-            val first = withTimeout(3000) { page.activityLogs.first { it.size == 4 } }
+            val first = withTimeout(3.seconds) { page.activityLogs.first { it.size == 4 } }
             assertEquals(listOf("6", "5", "4", "3"), first.map { it.id })
             service.liveLogs.value = listOf(log(7), log(6))
-            val updated = withTimeout(3000) { page.activityLogs.first { it.firstOrNull()?.id == "7" } }
+            val updated = withTimeout(3.seconds) { page.activityLogs.first { it.firstOrNull()?.id == "7" } }
             assertEquals(listOf("7", "6", "5", "4"), updated.map { it.id })
             page.setPage(2)
-            val second = withTimeout(3000) { page.activityLogs.first { it.map(ActivityLog::id) == listOf("2", "1") } }
+            val second = withTimeout(3.seconds) { page.activityLogs.first { it.map(ActivityLog::id) == listOf("2", "1") } }
             assertEquals(2, second.size)
             page.clearLogs()
-            withTimeout(3000) { service.totalCount.first { it == 0 } }
-            withTimeout(3000) { page.activityLogs.first { it.isEmpty() } }
+            withTimeout(3.seconds) { service.totalCount.first { it == 0 } }
+            withTimeout(3.seconds) { page.activityLogs.first { it.isEmpty() } }
         }
     }
 
@@ -73,11 +74,11 @@ class ActivityPresentationContractTest {
                 }
             }
             val first = page.setAutoScroll(true)
-            withTimeout(3000) { entered.await() }
+            withTimeout(3.seconds) { entered.await() }
             val second = page.setAutoScroll(false)
             assertTrue(service.writes.isEmpty())
             release.complete(Unit)
-            withTimeout(3000) { joinAll(first, second) }
+            withTimeout(3.seconds) { joinAll(first, second) }
             assertEquals(listOf(true, false), service.writes)
             assertFalse(page.config.value.activityAutoScroll)
         }
@@ -106,13 +107,13 @@ class ActivityPresentationContractTest {
     fun costsRefreshWhenPricesChangeWithoutANewRequest() = runBlocking {
         withPage { service, page ->
             service.liveLogs.value = listOf(log(1))
-            val old = withTimeout(3000) { page.activityCosts.first { it["1"]?.costUsd == 1.0 } }
+            val old = withTimeout(3.seconds) { page.activityCosts.first { it["1"]?.costUsd == 1.0 } }
             assertEquals(1.0, old["1"]?.costUsd)
             service.pricingRevisions.value = 2L
-            val updated = withTimeout(3000) { page.activityCosts.first { it["1"]?.costUsd == 2.0 } }
+            val updated = withTimeout(3.seconds) { page.activityCosts.first { it["1"]?.costUsd == 2.0 } }
             assertEquals(2.0, updated["1"]?.costUsd)
             service.liveLogs.value = emptyList()
-            withTimeout(3000) { page.activityCosts.first { it.isEmpty() } }
+            withTimeout(3.seconds) { page.activityCosts.first { it.isEmpty() } }
         }
     }
 

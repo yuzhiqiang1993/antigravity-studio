@@ -9,6 +9,7 @@ import com.yuzhiqiang.antigravity.contracts.app.host.HostService
 import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -153,7 +154,7 @@ class HostLifecycleDelegate(
             if (hostKey in current) return@launch
             if (_refreshingHostKeys.compareAndSet(current, current + hostKey)) break
         }
-        val minDelayJob = launch { kotlinx.coroutines.delay(400L) }
+        val minDelayJob = launch { kotlinx.coroutines.delay(400.milliseconds) }
         try {
             val status = service.inspectHost(hostKey, actualPort)
             currentCoroutineContext().ensureActive()

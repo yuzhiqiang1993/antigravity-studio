@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchTargetResult
 import com.yuzhiqiang.antigravity.domain.model.account.AccountSwitchReport
 import com.yuzhiqiang.antigravity.domain.model.account.HostAccountObservation
 import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 
 /**
@@ -77,7 +78,7 @@ internal class AccountSwitchVerifier(
             if (ideDone && appDone) {
                 break
             }
-            delay(VERIFY_INTERVAL_MS)
+            delay(VERIFY_INTERVAL_MS.milliseconds)
         } while (System.currentTimeMillis() < deadline)
 
         val finalReport = requireNotNull(report)

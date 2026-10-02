@@ -8,6 +8,7 @@ import com.yuzhiqiang.antigravity.host.session.repository.SessionRepositoryImpl
 import com.yuzhiqiang.antigravity.domain.model.session.SessionSourceType
 import com.yuzhiqiang.antigravity.ui.session.presentation.SessionDelegate
 import com.yuzhiqiang.antigravity.ui.session.presentation.SessionIntent
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -278,7 +279,7 @@ class SessionDelegateTest {
             assertEquals("", delegate.uiState.value.currentFilter.query)
 
             // 等待超过 200ms 防抖周期，断言旧词绝不会被防抖收集器复活
-            delay(300)
+            delay(300.milliseconds)
             assertEquals("", delegate.uiState.value.currentFilter.query)
         } finally {
             testScope.cancel()

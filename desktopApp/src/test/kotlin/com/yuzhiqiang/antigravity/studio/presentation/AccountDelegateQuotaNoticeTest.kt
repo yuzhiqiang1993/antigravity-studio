@@ -12,6 +12,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.services.quota.QuotaPoller
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
@@ -77,7 +78,7 @@ class AccountDelegateQuotaNoticeTest {
         // 1. 自动/定时/静默调用 (isManual = false)
         UiEventBus.dismissNotice()
         delegate.refreshSingleAccountQuota("acc_test", isManual = false)
-        delay(600)
+        delay(600.milliseconds)
         assertTrue(UiEventBus.notice.value == null, "自动或定时刷新配额时，绝对不能弹出任何通知")
 
         // 2. 手动调用 (isManual = true)
@@ -85,7 +86,7 @@ class AccountDelegateQuotaNoticeTest {
         delegate.refreshSingleAccountQuota("acc_test", isManual = true)
         var waited = 0
         while (UiEventBus.notice.value == null && waited < 6000) {
-            delay(50)
+            delay(50.milliseconds)
             waited += 50
         }
         assertTrue(UiEventBus.notice.value != null, "手动刷新配额时，必须弹出对应通知")
@@ -120,7 +121,7 @@ class AccountDelegateQuotaNoticeTest {
         // 1. 自动调用 (isManual = false)
         UiEventBus.dismissNotice()
         delegate.refreshAllQuotas(isManual = false)
-        delay(600)
+        delay(600.milliseconds)
         assertTrue(UiEventBus.notice.value == null, "自动刷新全部配额时，绝对不能弹出通知")
 
         // 2. 手动调用 (isManual = true)
@@ -128,7 +129,7 @@ class AccountDelegateQuotaNoticeTest {
         delegate.refreshAllQuotas(isManual = true)
         var waited = 0
         while (UiEventBus.notice.value == null && waited < 6000) {
-            delay(50)
+            delay(50.milliseconds)
             waited += 50
         }
         assertTrue(UiEventBus.notice.value != null, "手动刷新全部配额时，必须弹出通知")

@@ -3,6 +3,7 @@ package com.yuzhiqiang.antigravity.ui.presentation
 import com.yuzhiqiang.antigravity.contracts.app.activity.ActivityService
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.ProxySummaryMetrics
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +44,7 @@ class ActivityDelegate(
 
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     val activityLogs: StateFlow<List<ActivityLog>> = combine(
-        service.liveLogs.sample(100L),
+        service.liveLogs.sample(100.milliseconds),
         _currentPage,
         _pageSize,
         _historicalLogs
@@ -90,7 +91,7 @@ class ActivityDelegate(
         }
         scope.launch {
             @OptIn(kotlinx.coroutines.FlowPreview::class)
-            totalCount.drop(1).debounce(300L).collect { count ->
+            totalCount.drop(1).debounce(300.milliseconds).collect { count ->
                 if (count == 0) {
                     _historicalLogs.value = null
                     _currentPage.value = 1

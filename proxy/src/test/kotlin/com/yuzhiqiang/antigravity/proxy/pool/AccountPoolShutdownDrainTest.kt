@@ -3,6 +3,8 @@ package com.yuzhiqiang.antigravity.proxy.pool
 import com.yuzhiqiang.antigravity.contracts.port.FakeConfigRepository
 import com.yuzhiqiang.antigravity.contracts.port.FakePoolAccountOperations
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -63,7 +65,7 @@ class AccountPoolShutdownDrainTest {
         }
         assertTrue(submitted, "关闭前应成功接收后台任务")
 
-        withTimeout(2000L) {
+        withTimeout(2.seconds) {
             taskStarted.await()
         }
 
@@ -72,9 +74,9 @@ class AccountPoolShutdownDrainTest {
         }
 
         // 等待关闭门进入已封闭状态
-        withTimeout(2000L) {
+        withTimeout(2.seconds) {
             while (!manager.isClosedForTesting) {
-                kotlinx.coroutines.delay(5)
+                kotlinx.coroutines.delay(5.milliseconds)
             }
         }
 
@@ -132,7 +134,7 @@ class AccountPoolShutdownDrainTest {
             finishedCount.incrementAndGet()
         }
 
-        withTimeout(2000L) {
+        withTimeout(2.seconds) {
             taskStarted.await()
         }
 
@@ -165,7 +167,7 @@ class AccountPoolShutdownDrainTest {
             }
         }
 
-        withTimeout(2000L) {
+        withTimeout(2.seconds) {
             taskStarted.await()
         }
 
@@ -173,7 +175,7 @@ class AccountPoolShutdownDrainTest {
         manager.closeAndJoin(drainTimeoutMs = 100L)
 
         // 超时后应触发取消
-        withTimeout(2000L) {
+        withTimeout(2.seconds) {
             taskCancelled.await()
         }
         assertTrue(taskCancelled.isCompleted, "超时后剩余任务必须收到取消请求")
@@ -194,7 +196,7 @@ class AccountPoolShutdownDrainTest {
             }
         }
 
-        withTimeout(2000L) {
+        withTimeout(2.seconds) {
             taskStarted.await()
         }
 
@@ -211,7 +213,7 @@ class AccountPoolShutdownDrainTest {
             closeJob.join()
 
             // 验证任务被取消
-            withTimeout(2000L) {
+            withTimeout(2.seconds) {
                 taskCancelled.await()
             }
             assertTrue(taskCancelled.isCompleted, "调用方取消排空后，必须取消未完成任务")
@@ -229,7 +231,7 @@ class AccountPoolShutdownDrainTest {
             error("模拟磁盘写入异常")
         }
 
-        withTimeout(2000L) {
+        withTimeout(2.seconds) {
             taskStarted.await()
         }
 

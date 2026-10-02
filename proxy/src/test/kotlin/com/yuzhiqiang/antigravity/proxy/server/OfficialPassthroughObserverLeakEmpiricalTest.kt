@@ -16,6 +16,8 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readUTF8Line
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -51,7 +53,7 @@ class OfficialPassthroughObserverLeakEmpiricalTest {
                         for (i in 0 until totalChunks) {
                             write("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"chunk-$i\"}]}}]}\n\n")
                             flush()
-                            delay(20)
+                            delay(20.milliseconds)
                         }
                         write("data: [DONE]\n\n")
                         flush()
@@ -98,7 +100,7 @@ class OfficialPassthroughObserverLeakEmpiricalTest {
                 studio.start(wait = false)
                 val studioPort = studio.engine.resolvedConnectors().single().port
 
-                withTimeout(15_000L) {
+                withTimeout(15.seconds) {
                     client.prepareGet("http://127.0.0.1:$studioPort/studio").execute { response ->
                         assertEquals(HttpStatusCode.OK, response.status)
                         val source: ByteReadChannel = response.body()
@@ -126,14 +128,14 @@ class OfficialPassthroughObserverLeakEmpiricalTest {
                     }
                 }
 
-                withTimeout(5_000L) {
+                withTimeout(5.seconds) {
                     upstreamFinished.await()
                     forwardingFinished.await()
                 }
 
                 // Give background tasks a moment to flush
                 try {
-                    withTimeout(2_000L) { ActivityStatisticsWorker.flush() }
+                    withTimeout(2.seconds) { ActivityStatisticsWorker.flush() }
                 } catch (e: Throwable) {
                     println("Flush timed out or failed as expected: ${e.message}")
                 }

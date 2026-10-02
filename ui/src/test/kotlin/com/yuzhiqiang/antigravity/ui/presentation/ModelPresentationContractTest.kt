@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.contracts.fixtures.*
 
 import com.yuzhiqiang.antigravity.domain.model.*
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlin.test.*
@@ -45,12 +46,12 @@ class ModelPresentationContractTest {
             val release = CompletableDeferred<Unit>()
             service.save = { entered.complete(Unit); release.await() }
             val save = async { page.saveProvider(provider, listOf(binding)) }
-            withTimeout(3000) { entered.await() }
+            withTimeout(3.seconds) { entered.await() }
             assertFalse(save.isCompleted)
             assertNull(service.savedProvider)
             assertNull(UiEventBus.notice.value)
             release.complete(Unit)
-            assertTrue(withTimeout(3000) { save.await() })
+            assertTrue(withTimeout(3.seconds) { save.await() })
             assertEquals(provider, service.savedProvider)
             assertEquals(listOf(binding), service.savedBindings)
             assertEquals(NoticeKind.SUCCESS, UiEventBus.notice.value?.kind)
@@ -104,13 +105,13 @@ class ModelPresentationContractTest {
                 } else ModelConnectionResult(true, 12)
             }
             val old = page.testSingleModel(binding, provider.copy(name = "Old"))
-            withTimeout(3000) { entered.await() }
+            withTimeout(3.seconds) { entered.await() }
             val newer = page.testSingleModel(binding, provider.copy(name = "New"))
-            withTimeout(3000) { newer.join() }
+            withTimeout(3.seconds) { newer.join() }
             assertEquals(ModelTestStatusKind.SUCCESS, page.modelTestStatuses.value["b"]?.status)
             val notice = UiEventBus.notice.value
             release.complete(Unit)
-            withTimeout(3000) { old.join() }
+            withTimeout(3.seconds) { old.join() }
             assertEquals(12L, page.modelTestStatuses.value["b"]?.latencyMs)
             assertSame(notice, UiEventBus.notice.value)
         }
@@ -130,8 +131,8 @@ class ModelPresentationContractTest {
             val entered = CompletableDeferred<Unit>()
             service.probe = { _, _, _ -> entered.complete(Unit); error("batch failed") }
             page.testProviderModels(provider.id)
-            withTimeout(3000) { entered.await() }
-            withTimeout(3000) { page.providerTestingIds.first { it.isEmpty() } }
+            withTimeout(3.seconds) { entered.await() }
+            withTimeout(3.seconds) { page.providerTestingIds.first { it.isEmpty() } }
             assertEquals(ModelTestStatusKind.ERROR, page.modelTestStatuses.value["batch"]?.status)
             assertEquals("batch failed", page.modelTestStatuses.value["batch"]?.error)
         }
@@ -160,12 +161,12 @@ class ModelPresentationContractTest {
                 }
             }
             val batch = page.testProviderModels(provider.id)!!
-            repeat(3) { withTimeout(3000) { entered.receive() } }
+            repeat(3) { withTimeout(3.seconds) { entered.receive() } }
             assertTrue(entered.tryReceive().isFailure)
             page.testProviderModels(provider.id)!!.join()
             assertEquals(3, calls.get())
             release.complete(Unit)
-            withTimeout(3000) { batch.join() }
+            withTimeout(3.seconds) { batch.join() }
             assertEquals(5, calls.get())
             assertEquals(3, maximum.get())
             assertTrue(page.providerTestingIds.value.isEmpty())
@@ -179,7 +180,7 @@ class ModelPresentationContractTest {
             service.config.value = service.config.value.copy(providers = listOf(provider), providerModelBindings = listOf(binding))
             service.probe = { _, _, _ -> throw CancellationException() }
             val batch = page.testProviderModels(provider.id)!!
-            withTimeout(3000) { batch.join() }
+            withTimeout(3.seconds) { batch.join() }
             assertTrue(batch.isCancelled)
             assertTrue(page.providerTestingIds.value.isEmpty())
             assertTrue(page.modelTestStatuses.value.isEmpty())
@@ -193,7 +194,7 @@ class ModelPresentationContractTest {
             val entered = CompletableDeferred<Unit>()
             service.probe = { _, _, _ -> entered.complete(Unit); awaitCancellation() }
             page.testSingleModel(binding, provider)
-            withTimeout(3000) { entered.await() }
+            withTimeout(3.seconds) { entered.await() }
             scope.coroutineContext[Job]!!.cancelAndJoin()
             assertTrue(page.modelTestStatuses.value.isEmpty())
             assertNull(UiEventBus.notice.value)
@@ -207,7 +208,7 @@ class ModelPresentationContractTest {
             val entered = CompletableDeferred<Unit>()
             service.probe = { _, _, _ -> entered.complete(Unit); awaitCancellation() }
             page.testProviderModels(provider.id)
-            withTimeout(3000) { entered.await() }
+            withTimeout(3.seconds) { entered.await() }
             assertEquals(setOf(provider.id), page.providerTestingIds.value)
             scope.coroutineContext[Job]!!.cancelAndJoin()
             assertTrue(page.providerTestingIds.value.isEmpty())
@@ -228,10 +229,10 @@ class ModelPresentationContractTest {
             }
             val imageBinding = binding.copy(capabilities = binding.capabilities.copy(roles = listOf(ModelRole.IMAGE_GENERATION)))
             page.testSingleModel(imageBinding, provider)
-            assertEquals(Triple(provider, "upstream", true), withTimeout(3000) { request.await() })
+            assertEquals(Triple(provider, "upstream", true), withTimeout(3.seconds) { request.await() })
             assertEquals(ModelTestStatusKind.PENDING, page.modelTestStatuses.value["b"]?.status)
             release.complete(Unit)
-            val statuses = withTimeout(3000) { page.modelTestStatuses.first { it["b"]?.status == ModelTestStatusKind.SUCCESS } }
+            val statuses = withTimeout(3.seconds) { page.modelTestStatuses.first { it["b"]?.status == ModelTestStatusKind.SUCCESS } }
             assertEquals(42L, statuses["b"]?.latencyMs)
         }
     }

@@ -8,6 +8,7 @@ import com.yuzhiqiang.antigravity.domain.model.ActivityRequestPhase
 import com.yuzhiqiang.antigravity.domain.model.ActivityToolCall
 import com.yuzhiqiang.antigravity.domain.model.SpeedUnmeasurableReason
 import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import com.yuzhiqiang.antigravity.proxy.activity.ActivityRecorder
 import com.yuzhiqiang.antigravity.proxy.activity.ContextCompressionDetector
@@ -168,7 +169,7 @@ class ByokForwardHandler(
             val failure = errorChunk ?: break
             if (!canRetryAttempt(failure, false, attempt, maxRetries, emptyResponseRetries)) break
             if (isEmptyResponse(failure)) emptyResponseRetries++
-            delay(calculateBackoff(attempt, baseDelayMs))
+            delay((calculateBackoff(attempt, baseDelayMs)).milliseconds)
         }
 
         val retryCount = attempt - 1
@@ -371,7 +372,7 @@ class ByokForwardHandler(
                     if (isEmptyResponse(retryError)) emptyResponseRetries++
 
                     ActivityRecorder.updateRequestPhase(logId, ActivityRequestPhase.RETRYING)
-                    delay(calculateBackoff(attempt, baseDelayMs))
+                    delay((calculateBackoff(attempt, baseDelayMs)).milliseconds)
                     writeHeartbeat()
                 }
 

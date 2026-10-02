@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.data.activity.db
 
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import java.io.File
 import java.nio.file.Files
@@ -15,7 +16,7 @@ class ActivityWriteFailureTest {
             File(broken, "activity_logs.db").mkdir()
             ActivityDatabaseManager.initialize(broken)
             ActivityDatabaseManager.enqueue(ActivityLog(id = "failed", method = "GET", path = "/test"))
-            withTimeout(3000) {
+            withTimeout(3.seconds) {
                 val failure = runCatching { ActivityDatabaseManager.flush() }.exceptionOrNull()
                 assertNotNull(failure)
                 assertFalse(failure is CancellationException)
@@ -29,7 +30,7 @@ class ActivityWriteFailureTest {
             ActivityDatabaseManager.initialize(File(root, "reopened"))
             ActivityDatabaseManager.enqueue(ActivityLog(id = "ok", method = "GET", path = "/test",
                 timestamp = System.currentTimeMillis()))
-            withTimeout(3000) { ActivityDatabaseManager.flush() }
+            withTimeout(3.seconds) { ActivityDatabaseManager.flush() }
             assertEquals(1, ActivityDatabaseManager.getTotalLogCount())
         } finally {
             runCatching { ActivityDatabaseManager.close() }

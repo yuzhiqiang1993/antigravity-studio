@@ -14,6 +14,7 @@ import com.yuzhiqiang.antigravity.services.update.DefaultUpdateService
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyInspection
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult
 import com.yuzhiqiang.antigravity.ui.components.NoticeKind
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -201,7 +202,7 @@ class SettingsViewModelTest {
     @Test
     fun portNoticeUsesActualPortReturnedByService() = runBlocking {
         viewModel.updateProxyPort(9000)
-        val notice = withTimeout(5000) { notificationCenter.notice.filterNotNull().first() }
+        val notice = withTimeout(5.seconds) { notificationCenter.notice.filterNotNull().first() }
         assertEquals(NoticeKind.SUCCESS, notice.kind)
         assertEquals(I18nManager.strings.settingsPortUpdated(9001), notice.message)
         assertEquals(listOf("stop", "start:9000"), proxyActions)
@@ -211,13 +212,13 @@ class SettingsViewModelTest {
     fun restartAndStopFailuresKeepDistinctNotices() = runBlocking {
         restartResult = Result.failure(IllegalStateException("start failed"))
         viewModel.updateProxyPort(9000)
-        val restartNotice = withTimeout(5000) { notificationCenter.notice.filterNotNull().first() }
+        val restartNotice = withTimeout(5.seconds) { notificationCenter.notice.filterNotNull().first() }
         assertEquals(I18nManager.strings.settingsPortRestartFailed("start failed"), restartNotice.message)
         assertEquals(NoticeKind.ERROR, restartNotice.kind)
         notificationCenter.reset()
         stopFailure = IllegalStateException("stop failed")
         viewModel.updateProxyPort(9002)
-        val stopNotice = withTimeout(5000) { notificationCenter.notice.filterNotNull().first() }
+        val stopNotice = withTimeout(5.seconds) { notificationCenter.notice.filterNotNull().first() }
         assertEquals(I18nManager.strings.settingsPortUpdateFailed("stop failed"), stopNotice.message)
         assertEquals(NoticeKind.ERROR, stopNotice.kind)
         assertEquals(listOf("stop", "start:9000", "stop"), proxyActions)
@@ -227,9 +228,9 @@ class SettingsViewModelTest {
     fun probeResultIsDisplayedAndClearedAfterSave() = runBlocking {
         val draft = OutboundProxyConfig(mode = OutboundProxyMode.DIRECT)
         viewModel.testOutboundProxy(draft)
-        val result = withTimeout(5000) { viewModel.outboundProxyTestResult.filterNotNull().first() }
+        val result = withTimeout(5.seconds) { viewModel.outboundProxyTestResult.filterNotNull().first() }
         assertTrue(result.success)
-        withTimeout(5000) { viewModel.isTestingOutboundProxy.first { !it } }
+        withTimeout(5.seconds) { viewModel.isTestingOutboundProxy.first { !it } }
         assertTrue(viewModel.inspectOutboundProxy(draft).directEnabled)
         viewModel.saveOutboundProxy(draft).join()
         assertNull(viewModel.outboundProxyTestResult.value)

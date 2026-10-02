@@ -8,6 +8,7 @@ import com.yuzhiqiang.antigravity.domain.model.OfficialCatalogModel
 import com.yuzhiqiang.antigravity.domain.model.account.*
 import com.yuzhiqiang.antigravity.domain.model.account.ClaudeModelCatalog.extractClaudeModels
 import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -397,7 +398,7 @@ class ClaudeScreeningService(
                     return Result.failure(originalErr ?: IllegalStateException("测试失败"))
                 }
                 if (currentStep < totalSteps) {
-                    delay(50L)
+                    delay(50.milliseconds)
                 }
             }
         }

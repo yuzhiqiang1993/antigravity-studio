@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.core.concurrency.AppDispatchers
 import com.yuzhiqiang.antigravity.contracts.app.platform.DesktopPlatform
 import com.yuzhiqiang.antigravity.domain.model.session.*
 import com.yuzhiqiang.antigravity.contracts.app.session.SessionService
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.util.concurrent.atomic.AtomicInteger
@@ -62,7 +63,7 @@ class SessionDelegate(
         }
         @OptIn(FlowPreview::class)
         scope.launch(dispatchers.default) {
-            searchQueryFlow.debounce(200L).collect { query ->
+            searchQueryFlow.debounce(200.milliseconds).collect { query ->
                 _uiState.update { SessionFilterAndSorter.updateFilter(it, it.currentFilter.copy(query = query), clearSelection = true) }
             }
         }

@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.services.auth
 
 import com.yuzhiqiang.antigravity.contracts.port.FakeAccountPersistence
 import com.yuzhiqiang.antigravity.domain.model.account.*
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlin.test.*
@@ -34,7 +35,7 @@ class TokenRenewalManagerTest {
 
     private fun withFixture(test: suspend CoroutineScope.(Fixture) -> Unit) = runBlocking {
         val fixture = Fixture()
-        try { withTimeout(5000) { test(fixture) } }
+        try { withTimeout(5.seconds) { test(fixture) } }
         finally {
             fixture.service.closeAndJoin()
         }

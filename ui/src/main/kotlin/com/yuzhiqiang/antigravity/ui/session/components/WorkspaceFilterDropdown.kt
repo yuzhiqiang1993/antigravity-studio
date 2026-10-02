@@ -30,6 +30,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.text.BasicTextField
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * 高级工作区筛选弹出层
@@ -56,7 +57,7 @@ internal fun WorkspaceFilterDropdown(
         if (searchQuery.isBlank()) {
             debouncedQuery = ""
         } else {
-            kotlinx.coroutines.delay(120L)
+            kotlinx.coroutines.delay(120.milliseconds)
             debouncedQuery = searchQuery.trim().lowercase()
         }
     }

@@ -9,6 +9,7 @@ import com.yuzhiqiang.antigravity.domain.model.OutboundProxyInspection
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyMode
 import com.yuzhiqiang.antigravity.domain.model.OutboundProxyTestResult
 import com.yuzhiqiang.antigravity.domain.model.ProxySummaryMetrics
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -149,7 +150,7 @@ class SettingsServiceBoundaryTest {
 
     @Test
     fun concurrentPortSavesKeepPersistenceAndRuntimeChangesInOrder() = runBlocking {
-        withTimeout(5_000L) {
+        withTimeout(5.seconds) {
             val entered = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
             restartAction = { port ->

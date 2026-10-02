@@ -22,6 +22,7 @@ import com.yuzhiqiang.antigravity.studio.di.applicationModule
 import com.yuzhiqiang.antigravity.ui.di.uiModule
 import com.yuzhiqiang.antigravity.ui.app.App
 import com.yuzhiqiang.antigravity.ui.presentation.AppShellViewModel
+import kotlin.time.Duration.Companion.milliseconds
 import org.koin.compose.viewmodel.koinViewModel
 import com.yuzhiqiang.antigravity.data.activity.db.coreDatabaseModule
 import com.yuzhiqiang.antigravity.studio.tray.AppTray
@@ -269,7 +270,7 @@ fun main() {
                 Triple(windowState.size, posX to posY, windowState.placement)
             }
                 .drop(1)
-                .debounce(300L)
+                .debounce(300.milliseconds)
                 .collect {
                     persistWindowState()
                 }

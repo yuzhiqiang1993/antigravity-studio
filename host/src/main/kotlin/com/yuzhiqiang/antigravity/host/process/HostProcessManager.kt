@@ -1,6 +1,7 @@
 package com.yuzhiqiang.antigravity.host.process
 
 import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import java.io.File
 
@@ -115,7 +116,7 @@ object HostProcessManager {
         val allStopped = stopped && areProcessesStopped(matchPatterns + scopedServerPatterns, excludePatterns)
         if (!allStopped) {
             // 给系统内核极短时间（200ms）完成僵尸进程回收与文件锁释放，并再次确认
-            delay(200)
+            delay(200.milliseconds)
             invalidateSnapshotCache()
             return areProcessesStopped(matchPatterns + scopedServerPatterns, excludePatterns)
         }
@@ -188,7 +189,7 @@ object HostProcessManager {
         var waitedMillis = 0L
         while (waitedMillis < timeoutMillis) {
             if (pids.none(::isPidAlive)) return true
-            delay(POLL_INTERVAL_MILLIS)
+            delay(POLL_INTERVAL_MILLIS.milliseconds)
             waitedMillis += POLL_INTERVAL_MILLIS
         }
         return pids.none(::isPidAlive)

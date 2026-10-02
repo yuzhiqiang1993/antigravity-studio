@@ -5,6 +5,7 @@ import com.yuzhiqiang.antigravity.ui.presentation.*
 import com.yuzhiqiang.antigravity.data.storage.AccountStore
 import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.domain.model.AppConfig
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.yuzhiqiang.antigravity.domain.model.Provider
 import com.yuzhiqiang.antigravity.domain.model.ProviderProtocol
@@ -57,7 +58,7 @@ class AppBootstrapperTest {
                 onCheckForUpdates = { events += "update" },
                 onShowOnboarding = { onboarding = true }
             ).bootstrap()
-            withTimeout(5_000) { job.join() }
+            withTimeout(5.seconds) { job.join() }
             verify(events.toList(), onboarding, job)
         } finally {
             scope.cancel()

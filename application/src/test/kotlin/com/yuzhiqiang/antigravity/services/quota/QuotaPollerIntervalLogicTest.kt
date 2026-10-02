@@ -7,6 +7,7 @@ import com.yuzhiqiang.antigravity.domain.model.account.AccountProfile
 import com.yuzhiqiang.antigravity.domain.model.account.OAuthTokens
 import com.yuzhiqiang.antigravity.domain.model.quota.AccountQuotaSnapshot
 import com.yuzhiqiang.antigravity.contracts.port.InMemoryQuotaSnapshotStore
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
@@ -58,7 +59,7 @@ class QuotaPollerIntervalLogicTest {
                 activeAccountsProvider = { listOf(activeAccount) },
                 configProvider = { config }
             )
-            delay(200)
+            delay(200.milliseconds)
             assertEquals(0, quotaSource.activeFetchCount.get(), "自动刷新关闭时，不应轮询活跃账号")
             assertEquals(0, quotaSource.remoteFetchCount.get(), "自动刷新关闭时，不应轮询后台账号")
         } finally {
@@ -88,7 +89,7 @@ class QuotaPollerIntervalLogicTest {
                 activeAccountsProvider = { listOf(activeAccount) },
                 configProvider = { config }
             )
-            delay(300)
+            delay(300.milliseconds)
             assertEquals(0, quotaSource.activeFetchCount.get(), "活跃账号配置为不刷新时，不得自动轮询")
             assertEquals(1, quotaSource.remoteFetchCount.get(), "后台账号配置为有效间隔时，应正常轮询")
         } finally {
@@ -118,7 +119,7 @@ class QuotaPollerIntervalLogicTest {
                 activeAccountsProvider = { listOf(activeAccount) },
                 configProvider = { config }
             )
-            delay(300)
+            delay(300.milliseconds)
             assertEquals(1, quotaSource.activeFetchCount.get(), "活跃账号配置为有效间隔时，应正常轮询")
             assertEquals(0, quotaSource.remoteFetchCount.get(), "后台账号配置为不刷新时，不得自动轮询")
         } finally {

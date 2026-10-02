@@ -2,6 +2,7 @@ package com.yuzhiqiang.antigravity.services.auth
 
 import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchCredentialOperations
 import com.yuzhiqiang.antigravity.contracts.port.AccountSwitchHostOperations
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -129,7 +130,7 @@ internal class AccountSwitchRollbackHandler(
             if (isRunning()) {
                 return true
             }
-            delay(HOST_START_INTERVAL_MS)
+            delay(HOST_START_INTERVAL_MS.milliseconds)
             waitedMillis += HOST_START_INTERVAL_MS
         }
         return isRunning()

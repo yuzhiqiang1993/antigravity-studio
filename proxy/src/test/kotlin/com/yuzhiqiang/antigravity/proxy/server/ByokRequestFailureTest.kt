@@ -32,6 +32,7 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.InternalAPI
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
@@ -265,7 +266,7 @@ class ByokRequestFailureTest {
             }
         }
         try {
-            return withTimeout(10_000L) {
+            return withTimeout(10.seconds) {
                 server.startSuspend(wait = false)
                 val port = server.engine.resolvedConnectors().single().port
                 val body = client.preparePost("http://127.0.0.1:$port/studio") {

@@ -9,6 +9,8 @@ import com.yuzhiqiang.antigravity.core.concurrency.runCatchingCancellable
 import com.yuzhiqiang.antigravity.host.ipc.LanguageServerRpcNotifier
 import com.yuzhiqiang.antigravity.core.platform.ProcessCommand
 import java.io.File
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * 官方 IDE 扩展插件（当前纳管 VS Code 扩展）宿主管理器。
@@ -377,7 +379,7 @@ object ExtensionHostManager {
                     ProcessCommand.runCommand("taskkill", "/PID", pid.toString(), "/F", timeoutSeconds = 5)
                 } else {
                     ProcessCommand.runCommand("kill", "-15", pid.toString(), timeoutSeconds = 3)
-                    kotlinx.coroutines.delay(3000)
+                    kotlinx.coroutines.delay(3.seconds)
                     val checkResult = ProcessCommand.runCommand("kill", "-0", pid.toString(), timeoutSeconds = 2)
                     if (checkResult.exitCode == 0) {
                         ProcessCommand.runCommand("kill", "-9", pid.toString(), timeoutSeconds = 3)
@@ -602,7 +604,7 @@ object ExtensionHostManager {
         resetOfficialPids.clear()
         if (!terminateVsCode(customInstallation, force = true)) return false
         com.yuzhiqiang.antigravity.host.process.HostProcessManager.invalidateSnapshotCache()
-        kotlinx.coroutines.delay(500)
+        kotlinx.coroutines.delay(500.milliseconds)
         return launchVsCode(customInstallation, proxyPort)
     }
 

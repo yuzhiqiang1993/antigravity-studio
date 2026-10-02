@@ -16,6 +16,7 @@ import io.ktor.http.content.TextContent
 import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.writeStringUtf8
 import io.ktor.http.headersOf
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -103,7 +104,7 @@ class CloudCodeAiTitleClientTest {
     @Test
     fun slowProjectLookupStillTriesTheFallbackEndpoint() = runTest {
         fixture(loadHandler = { request ->
-            if (!request.url.host.startsWith("daily-")) delay(10_000)
+            if (!request.url.host.startsWith("daily-")) delay(10.seconds)
             respond("""{"cloudaicompanionProject":"fallback-project"}""")
         }) { request ->
             if (request.payload()["project"]!!.jsonPrimitive.content == "fallback-project") respond(titleResponse(title))
@@ -134,7 +135,7 @@ class CloudCodeAiTitleClientTest {
         fixture { request ->
             if (!request.url.host.startsWith("daily-")) {
                 try {
-                    delay(10_000)
+                    delay(10.seconds)
                 } catch (error: CancellationException) {
                     cancelled = true
                     throw error
@@ -166,10 +167,10 @@ class CloudCodeAiTitleClientTest {
     @Test
     fun totalBudgetAppliesEvenWhenTheClientIsCalledDirectly() = runTest {
         fixture {
-            delay(1_000)
+            delay(1.seconds)
             respond("unavailable", HttpStatusCode.ServiceUnavailable)
         }.use { fixture ->
-            val result = withTimeout(16_000) { fixture.cloud.tryGenerateWithLlm("修复代理连接池", null, true) }
+            val result = withTimeout(16.seconds) { fixture.cloud.tryGenerateWithLlm("修复代理连接池", null, true) }
             assertNull(result)
             assertTrue(testScheduler.currentTime <= 15_000)
         }
@@ -311,7 +312,7 @@ class CloudCodeAiTitleClientTest {
             if (generations == 1) {
                 entered.complete(Unit)
                 try {
-                    delay(30_000)
+                    delay(30.seconds)
                 } catch (error: CancellationException) {
                     cancelled = true
                     throw error

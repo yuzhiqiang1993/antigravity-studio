@@ -4,6 +4,7 @@ import com.yuzhiqiang.antigravity.contracts.app.account.AccountRepository
 import com.yuzhiqiang.antigravity.domain.model.account.*
 import java.io.File
 import java.nio.file.Files
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlin.test.*
 
@@ -12,7 +13,7 @@ class AccountRepositoryBoundaryTest {
         val root = Files.createTempDirectory("account-repository-").toFile()
         try {
             val store = AccountStore(root)
-            withTimeout(5000) { test(root, store, store) }
+            withTimeout(5.seconds) { test(root, store, store) }
         } finally { root.deleteRecursively() }
     }
 

@@ -9,6 +9,7 @@ import com.yuzhiqiang.antigravity.domain.model.proxy.ObservedChunk
 import com.yuzhiqiang.antigravity.domain.model.proxy.NeutralUsage
 import com.yuzhiqiang.antigravity.domain.model.proxy.StreamErrorSource
 import com.yuzhiqiang.antigravity.proxy.tokenizer.PerformanceTextBuffer
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.ensureActive
@@ -235,7 +236,7 @@ internal suspend fun streamProviderAttempt(
         // 原子选择接收或超时，避免超时取消恰好吞掉已出队的首个业务事件。
         val received = pendingReceived ?: select<ChannelResult<ObservedChunk>?> {
             channel.onReceiveCatching { it }
-            onTimeout(receiveTimeoutMs) { null }
+            onTimeout(receiveTimeoutMs.milliseconds) { null }
         }
         pendingReceived = null
 

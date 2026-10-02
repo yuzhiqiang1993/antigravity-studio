@@ -19,6 +19,7 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
@@ -81,7 +82,7 @@ class ProxyRouteRegistry(
                     }
 
                     isGenerationPath(normalizedPath) -> {
-                        val acquired = withTimeoutOrNull(120_000L) {
+                        val acquired = withTimeoutOrNull(120.seconds) {
                             generationSemaphore.acquire()
                             true
                         } ?: false

@@ -9,6 +9,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
@@ -50,7 +51,7 @@ class DefaultAccountWakePort(
     override suspend fun resolveProjectId(account: AccountInfo, token: String): String {
         cachedProjectIds[account.email]?.let { return it }
         return try {
-            withTimeoutOrNull(4000L) {
+            withTimeoutOrNull(4.seconds) {
                 val client = clientProvider(account)
                 for (endpoint in getEndpoints()) {
                     val host = endpoint.substringBefore("/v1internal")
@@ -150,7 +151,7 @@ class DefaultAccountWakePort(
 
             for (endpoint in getEndpoints()) {
                 try {
-                    val response = withTimeoutOrNull(15000L) {
+                    val response = withTimeoutOrNull(15.seconds) {
                         client.post(endpoint) {
                             contentType(ContentType.Application.Json)
                             header(HttpHeaders.Authorization, "Bearer $token")

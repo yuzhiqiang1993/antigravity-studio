@@ -8,6 +8,8 @@ import com.yuzhiqiang.antigravity.domain.model.ModelRouteVariant
 import com.yuzhiqiang.antigravity.domain.model.Provider
 import com.yuzhiqiang.antigravity.domain.model.ProviderModelBinding
 import com.yuzhiqiang.antigravity.domain.model.ProviderProtocol
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -193,10 +195,10 @@ class LocalProxyServerTest {
         }
         val stop = async { server.stop() }
         runCurrent()
-        advanceTimeBy(1_999L)
+        advanceTimeBy(1_999.milliseconds)
         runCurrent()
         assertFalse(engineStopped)
-        advanceTimeBy(1L)
+        advanceTimeBy(1.milliseconds)
         runCurrent()
         stop.await()
         request.join()
@@ -222,7 +224,7 @@ class LocalProxyServerTest {
         var cleaned = false
         server.stopEngine = {
             assertTrue(currentCoroutineContext().isActive)
-            delay(1L)
+            delay(1.milliseconds)
             cleaned = true
         }
         val restart = async { server.restart(9001) }
@@ -246,7 +248,7 @@ class LocalProxyServerTest {
         server.startEngine = { entered.complete(Unit); awaitCancellation() }
         server.stopEngine = {
             assertTrue(currentCoroutineContext().isActive)
-            delay(1L)
+            delay(1.milliseconds)
             cleanups++
         }
         val start = async { server.start(9000) }
@@ -350,7 +352,7 @@ class LocalProxyServerTest {
         server.stopEngine = { awaitCancellation() }
         val stop = async { runCatching { server.stop() } }
         runCurrent()
-        advanceTimeBy(3_000L)
+        advanceTimeBy(3.seconds)
         runCurrent()
         val failure = assertIs<IllegalStateException>(stop.await().exceptionOrNull())
         assertEquals("代理停止超时，请稍后重试停止或重启", failure.message)
