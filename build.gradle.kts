@@ -162,8 +162,9 @@ abstract class CheckUnusedTask : DefaultTask() {
             println("   - 孤立废弃代码文件: ${orphanFiles.size} 个")
             println("   - 私有死代码/废弃函数: ${deadFunctions.size} 处")
             println("==================================================")
+            throw GradleException("checkUnused 检测到 $totalIssues 处违反资源、临时文件或废弃代码规则的问题")
         } else {
-            println(" ✅ 检测完成：工程非常整洁，未发现任何冗余代码或资源！")
+            println(" ✅ 检测完成：未发现违反已配置规则的资源、临时文件或废弃代码！")
             println("==================================================")
         }
     }

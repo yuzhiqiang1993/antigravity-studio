@@ -638,5 +638,37 @@ gradle.projectsEvaluated {
                             for item in self.classpaths[":desktopApp:runtimeClasspath"]))
 
 
+class UnusedRulesTest(unittest.TestCase):
+    def test_unused_gate_rejects_each_rule_and_accepts_clean_sources(self):
+        cases = (
+            (None, "", None),
+            ("ui/src/main/composeResources/drawable/unused.svg", "<svg/>", "未使用的 Compose 资源"),
+            (".DS_Store", "fixture", "临时垃圾文件"),
+            ("ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/components/CompactDualQuotaBar.kt", "", "废弃文件死灰复燃"),
+            ("data/src/main/kotlin/com/yuzhiqiang/antigravity/data/network/AccountHttpClientRegistry.kt", "fun invalidate() {}", "死代码/废弃函数"),
+        )
+        for path, content, diagnostic in cases:
+            with self.subTest(path=path), tempfile.TemporaryDirectory(prefix="unused-rules-") as tmp:
+                fixture = pathlib.Path(tmp) / "fixture"
+                fixture.mkdir()
+                if path:
+                    target = fixture / path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(content, encoding="utf-8")
+                script = pathlib.Path(tmp) / "unused.init.gradle"
+                script.write_text("gradle.projectsEvaluated { rootProject.tasks.named('checkUnused') { "
+                                  f"rootDirProp.set(new File({json.dumps(str(fixture))})) }} }}\n", encoding="utf-8")
+                result = subprocess.run(
+                    [str(ROOT / "gradlew"), "checkUnused", "--offline", "--no-configuration-cache",
+                     "--console=plain", "-I", str(script)],
+                    cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120,
+                )
+                if diagnostic:
+                    self.assertIn(diagnostic, result.stdout)
+                    self.assertNotEqual(0, result.returncode, result.stdout)
+                else:
+                    self.assertEqual(0, result.returncode, result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
