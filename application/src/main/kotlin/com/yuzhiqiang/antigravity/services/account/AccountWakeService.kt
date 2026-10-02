@@ -279,9 +279,12 @@ class AccountWakeService(
         AppLog.i(TAG) { "已主动停止账号唤醒任务" }
     }
 
-    fun closeAndJoin() {
-        stopWakeup()
-        runtimeJob.cancel()
+    suspend fun closeAndJoin() {
+        synchronized(this) {
+            stopWakeup()
+            runtimeJob.cancel()
+        }
+        runtimeJob.join()
     }
 
     private data class AccountWakeResult(

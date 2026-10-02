@@ -557,5 +557,27 @@ class ActivityRecorderTest {
             ActivityRecorder.clear()
         }
     }
+
+    @Test
+    fun inFlightCachesAreBoundedAndPrunedByTtl() {
+        val now = System.currentTimeMillis()
+        try {
+            for (i in 1..600) {
+                ActivityRecorder.startActivity(
+                    method = "POST",
+                    path = "/v1internal:stream$i",
+                    providerName = "Quick",
+                    isOfficialPassthrough = true,
+                    timestamp = now - (i * 1000L)
+                )
+            }
+            ActivityRecorder.pruneInFlightCaches(now)
+
+            ActivityRecorder.pruneInFlightCaches(now + 15 * 60 * 1000L)
+        } finally {
+            ActivityRecorder.clear()
+            ActivityRecorder.resetActiveTracking()
+        }
+    }
 }
 

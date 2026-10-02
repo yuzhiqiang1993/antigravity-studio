@@ -46,6 +46,11 @@ fun registerEngineCloseables() {
             SessionHostSyncService.close()
         }
     )
+    AppLifecycle.register(
+        AppCloseable.of("PortHostTracker", priority = 72, timeoutMs = 1000L) {
+            com.yuzhiqiang.antigravity.proxy.activity.PortHostTracker.close()
+        }
+    )
 }
 
 fun registerDefaultAppCloseables() = registerEngineCloseables()

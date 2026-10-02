@@ -58,8 +58,50 @@ object ActivityRecorder : LiveActivityBuffer {
     private val _accountLastActiveTime = MutableStateFlow<Map<String, Long>>(emptyMap())
     override val accountLastActiveTime: StateFlow<Map<String, Long>> = _accountLastActiveTime.asStateFlow()
 
+    private const val MAX_IN_FLIGHT_LOGS = 500
+    private const val IN_FLIGHT_TTL_MS = 600_000L // 10 分钟超时，防止孤儿连接永久滞留
+
+    internal fun pruneInFlightCaches(now: Long = System.currentTimeMillis()) {
+        val cutoff = now - IN_FLIGHT_TTL_MS
+        val iterator = inFlightLogs.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (entry.value.timestamp < cutoff) {
+                iterator.remove()
+            }
+        }
+        if (inFlightLogs.size > MAX_IN_FLIGHT_LOGS) {
+            val toRemove = inFlightLogs.entries
+                .sortedBy { it.value.timestamp }
+                .take(inFlightLogs.size - MAX_IN_FLIGHT_LOGS)
+            for (e in toRemove) {
+                inFlightLogs.remove(e.key)
+            }
+        }
+
+        val perfIterator = pendingPerformanceLogs.entries.iterator()
+        while (perfIterator.hasNext()) {
+            val entry = perfIterator.next()
+            if (entry.value.timestamp < cutoff) {
+                perfIterator.remove()
+            }
+        }
+        if (pendingPerformanceLogs.size > MAX_IN_FLIGHT_LOGS) {
+            val toRemove = pendingPerformanceLogs.entries
+                .sortedBy { it.value.timestamp }
+                .take(pendingPerformanceLogs.size - MAX_IN_FLIGHT_LOGS)
+            for (e in toRemove) {
+                pendingPerformanceLogs.remove(e.key)
+            }
+        }
+    }
+
     /** 普通代理停止可 reset 后重用；应用永久退出由 probe.close 释放 scope。 */
-    fun resetActiveTracking() = sessionTracker.reset()
+    fun resetActiveTracking() {
+        sessionTracker.reset()
+        inFlightLogs.clear()
+        pendingPerformanceLogs.clear()
+    }
 
     private const val MAX_PAYLOAD_CHARS = 16_000 // 约 16KB 字符限制，历史完整数据由 Room DB 持久层保留
     private const val IGNORED_LOG_ID = "__ignored_probe__"
@@ -143,6 +185,9 @@ object ActivityRecorder : LiveActivityBuffer {
             requestBody = sanitizePayload(requestBody)
         )
         inFlightLogs[id] = newLog
+        if (inFlightLogs.size > MAX_IN_FLIGHT_LOGS) {
+            pruneInFlightCaches()
+        }
         _logs.update { current ->
             val next = ArrayList<ActivityLog>(minOf(current.size + 1, MAX_LOGS))
             next.add(newLog)

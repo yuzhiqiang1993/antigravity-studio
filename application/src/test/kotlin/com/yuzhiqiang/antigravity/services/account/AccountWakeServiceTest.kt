@@ -19,7 +19,7 @@ class AccountWakeServiceTest {
     private val services = mutableListOf<AccountWakeService>()
 
     @After
-    fun tearDown() {
+    fun tearDown() = kotlinx.coroutines.runBlocking {
         services.forEach { it.closeAndJoin() }
         services.clear()
     }

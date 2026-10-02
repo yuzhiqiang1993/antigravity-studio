@@ -103,6 +103,7 @@ class AccountPoolManager(
             synchronized(closeLock) {
                 if (!isClosed) {
                     isClosed = true
+                    jwtEmailCache.clear()
                     poolJob.complete()
                 }
             }

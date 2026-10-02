@@ -3,6 +3,8 @@ package com.yuzhiqiang.antigravity.proxy.activity
 import com.yuzhiqiang.antigravity.logging.AppLog
 import com.yuzhiqiang.antigravity.contracts.port.PortProcessProbe
 import com.yuzhiqiang.antigravity.domain.model.host.ProcessCommandInfo
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -201,6 +203,17 @@ object PortHostTracker {
         portCache.clear()
         pidInfoCache.clear()
         portListeners.clear()
+    }
+
+    /**
+     * 优雅停止后台扫描、取消活动协程并清空缓存与平台探针引用。
+     */
+    fun close() {
+        isScanning.set(false)
+        scanPending.set(false)
+        clearCache()
+        processProbe = PortProcessProbe.NO_OP
+        scope.coroutineContext[Job]?.cancelChildren()
     }
 
     /**

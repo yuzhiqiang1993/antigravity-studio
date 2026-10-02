@@ -263,4 +263,15 @@ class PortHostTrackerTest {
         }
         assertEquals(0, remainingCount)
     }
+
+    @Test
+    fun closeResetsCacheAndProbeAndCancelsJobs() {
+        PortHostTracker.registerPort(port = 8080, clientName = "VS Code")
+        assertEquals("VS Code", PortHostTracker.getClientFast(8080))
+
+        PortHostTracker.close()
+
+        assertNull(PortHostTracker.getClientFast(8080))
+        assertEquals(PortProcessProbe.NO_OP, PortHostTracker.processProbe)
+    }
 }
