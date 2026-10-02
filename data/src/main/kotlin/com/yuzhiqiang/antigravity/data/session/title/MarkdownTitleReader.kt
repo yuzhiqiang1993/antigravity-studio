@@ -7,7 +7,9 @@ internal object MarkdownTitleReader {
     fun extract(file: File?, isZh: Boolean): String? {
         if (file == null || !file.exists() || file.length() <= 0L) return null
         return try {
-            file.useLines { lines -> SessionTitleRules.extractTitleFromMarkdown(lines, isZh) }
+            file.useLines { lines ->
+                SessionTitleRules.extractTitleFromMarkdown(lines, isZh, Int.MAX_VALUE)
+            }
         } catch (_: Throwable) {
             null
         }

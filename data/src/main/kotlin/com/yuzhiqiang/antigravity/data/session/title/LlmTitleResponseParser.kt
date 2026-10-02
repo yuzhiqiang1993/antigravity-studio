@@ -1,6 +1,8 @@
 package com.yuzhiqiang.antigravity.data.session.title
 
 import com.yuzhiqiang.antigravity.domain.model.session.SessionTitleRules
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.readUTF8Line
 import kotlinx.serialization.json.*
 
 /**
@@ -10,12 +12,13 @@ class LlmTitleResponseParser(
     private val json: Json = DEFAULT_JSON
 ) {
     companion object {
+        private const val MAX_STREAM_CHARS = 64 * 1024
         private val DEFAULT_JSON = Json {
             ignoreUnknownKeys = true
             isLenient = true
         }
         private val THOUGHT_BLOCK_REGEX = Regex("""<(?:thought|thinking)\b[^>]*>[\s\S]*?<\/(?:thought|thinking)>""", RegexOption.IGNORE_CASE)
-        private val MD_PREFIX_REGEX = Regex("""^[#*\->\d.\s]+""")
+        private val MD_PREFIX_REGEX = Regex("""^(?:[#*\->\s]+|\d+[.)]\s+)""")
         private val TITLE_LABEL_PREFIX_REGEX = Regex("""^(?:最终标题|最终答案|建议标题|推荐标题|会话标题|新标题|标题|Title|Suggested Title|Session Title|Final Title|Recommended Title|Proposed Title)[：:]\s*""", RegexOption.IGNORE_CASE)
         private val BRACKET_PREFIX_REGEX = Regex("""^[【\[].*?[】\]][:：]?\s*""")
         private val SYMBOL_CLEAN_REGEX = Regex("""[#*"'“'”`]""")
@@ -23,6 +26,29 @@ class LlmTitleResponseParser(
             "建议标题", "最终标题", "推荐标题", "会话标题", "新标题", "最终答案", "参考标题", "标题",
             "Title", "Suggested Title", "Session Title", "Final Title", "Recommended Title", "Proposed Title"
         )
+    }
+
+    internal suspend fun parseLlmTitleStream(channel: ByteReadChannel, isZh: Boolean): String? {
+        val body = StringBuilder()
+        while (true) {
+            val line = channel.readUTF8Line(MAX_STREAM_CHARS) ?: break
+            if (!line.startsWith("data:")) continue
+            if (body.length + line.length + 1 > MAX_STREAM_CHARS) return null
+            body.append(line).append('\n')
+            val data = line.removePrefix("data:").trim()
+            if (data == "[DONE]") break
+            val event = runCatching { json.parseToJsonElement(data) }.getOrNull()
+            val events = if (event is JsonArray) event else listOfNotNull(event)
+            val finished = events.any { element ->
+                val root = element as? JsonObject ?: return@any false
+                val response = root["response"] as? JsonObject ?: root
+                val candidate = (response["candidates"] as? JsonArray)?.firstOrNull() as? JsonObject
+                val reason = (candidate?.get("finishReason") as? JsonPrimitive)?.contentOrNull
+                !reason.isNullOrBlank() && reason != "FINISH_REASON_UNSPECIFIED"
+            }
+            if (finished) break
+        }
+        return parseLlmTitleResponse(body.toString(), isZh)
     }
 
     /**
@@ -61,7 +87,10 @@ class LlmTitleResponseParser(
             val response = (obj["response"] as? JsonObject) ?: obj
             val candidates = response["candidates"] as? JsonArray ?: continue
             // 仅使用第一候选，避免多个候选的标题被拼接。
-            val content = (candidates.firstOrNull() as? JsonObject)?.get("content") as? JsonObject ?: continue
+            val candidate = candidates.firstOrNull() as? JsonObject ?: continue
+            val finishReason = (candidate["finishReason"] as? JsonPrimitive)?.contentOrNull
+            if (!finishReason.isNullOrBlank() && finishReason != "STOP" && finishReason != "FINISH_REASON_UNSPECIFIED") return null
+            val content = candidate["content"] as? JsonObject ?: continue
             val parts = content["parts"] as? JsonArray ?: continue
             for (part in parts) {
                 val partObj = part as? JsonObject ?: continue
@@ -77,12 +106,19 @@ class LlmTitleResponseParser(
         val rawText = collectedText.toString()
         if (rawText.isBlank()) return null
 
+        val unfenced = rawText.replace(THOUGHT_BLOCK_REGEX, "").trim()
+            .removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+        val structured = runCatching { json.parseToJsonElement(unfenced) }.getOrNull() as? JsonObject
+        val titleText = if (structured != null) {
+            (structured["title"] as? JsonPrimitive)?.contentOrNull ?: return null
+        } else unfenced
+
         // 剥离思考块与说明前缀
-        val cleanLines = rawText
-            .replace(THOUGHT_BLOCK_REGEX, "")
+        val cleanLines = titleText
             .lines()
             .map { it.trim() }
             .filter { it.isNotBlank() }
+            .sortedByDescending { TITLE_LABEL_PREFIX_REGEX.containsMatchIn(it.replace(MD_PREFIX_REGEX, "")) }
 
         for (line in cleanLines) {
             // 过滤明显的说明性前缀
@@ -95,10 +131,12 @@ class LlmTitleResponseParser(
                 .replace(SYMBOL_CLEAN_REGEX, "")
                 .trim()
 
-            if (candidate in GENERIC_LABELS || candidate.isBlank()) continue
+            if (candidate in GENERIC_LABELS || candidate.isBlank() || SessionTitleRules.isTrivialPrompt(candidate)) continue
 
             candidate = SessionTitleRules.cleanRawPrompt(candidate)
-            val formatted = SessionTitleRules.formatCleanTitle(candidate, isZh)
+            val formatted = SessionTitleRules.formatCleanTitle(candidate, Int.MAX_VALUE)
+            // 超限的模型输出不硬截断，以免把完整标题截成半句话。
+            if (!SessionTitleRules.isWithinAiTitleLimit(formatted, isZh)) continue
 
             val cleanLabel = formatted.trimEnd('：', ':', ' ')
             if (cleanLabel in GENERIC_LABELS || cleanLabel.startsWith("【初始诉求") || cleanLabel.startsWith("【用户指令")) continue
@@ -109,17 +147,16 @@ class LlmTitleResponseParser(
             if (isSpokenEcho) continue
 
             // 校验合法性：
-            // 中文环境：必须包含中文字符，长度在 4 到 25 字符之间（中文字数 2..16，允许包含专有名词），且不含 XML 标签；若纯英文技术标题，长度在 4 到 45 字符
-            // 英文环境：必须包含英文字母，长度在 3 到 45 字符之间，不包含 XML 标签
+            // 长度已按中文字符、英文单词分别校验。
             val isValid = if (isZh) {
                 val chineseCount = formatted.count { it.code in 0x4E00..0x9FFF }
                 val hasChinese = chineseCount > 0
                 val hasLetter = formatted.any { it.isLetter() }
-                (hasChinese && formatted.length in 4..35 && chineseCount in 2..20 && !formatted.startsWith("<")) ||
-                        (!hasChinese && hasLetter && formatted.length in 4..45 && !formatted.startsWith("<"))
+                (hasChinese && formatted.length >= 4 && chineseCount >= 2 && !formatted.startsWith("<")) ||
+                        (!hasChinese && hasLetter && formatted.length >= 4 && !formatted.startsWith("<"))
             } else {
                 val hasLetter = formatted.any { it.isLetter() }
-                hasLetter && formatted.length in 3..45 && !formatted.startsWith("<")
+                hasLetter && formatted.length >= 3 && !formatted.startsWith("<")
             }
             if (isValid) {
                 return formatted

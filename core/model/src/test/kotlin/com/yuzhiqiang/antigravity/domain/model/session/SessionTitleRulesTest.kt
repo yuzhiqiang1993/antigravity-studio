@@ -7,12 +7,42 @@ import kotlin.test.assertTrue
 
 class SessionTitleRulesTest {
     @Test
+    fun aiTitleLimitsCountChineseCharactersAndEnglishWords() {
+        val chinese = "会".repeat(20)
+        val english = (List(27) { "compatibility" } + listOf("HTTP/2", "three-step", "client's")).joinToString("  ")
+        assertTrue(SessionTitleRules.isWithinAiTitleLimit(chinese, true))
+        assertFalse(SessionTitleRules.isWithinAiTitleLimit(chinese + "话", true))
+        assertTrue(english.length > 96)
+        assertTrue(SessionTitleRules.isWithinAiTitleLimit(english, false))
+        assertFalse(SessionTitleRules.isWithinAiTitleLimit(english + " extra", false))
+        assertEquals(english, SessionTitleRules.formatAiTitle(english + " extra", false))
+        assertEquals(chinese, SessionTitleRules.formatAiTitle(chinese + "话", true))
+        assertEquals("", SessionTitleRules.formatAiTitle("", false))
+    }
+
+    @Test
+    fun markdownTitleLimitCanPreserveDetailsWithoutChangingTheDefault() {
+        val title = "Refactor Session Title Prompts and Context Extraction Without Losing Key Constraints"
+        assertEquals(title.take(60) + "...", SessionTitleRules.extractTitleFromMarkdown(sequenceOf("# $title"), isZh = false))
+        assertEquals(title, SessionTitleRules.extractTitleFromMarkdown(sequenceOf("# $title"), isZh = false, maxLength = Int.MAX_VALUE))
+    }
+
+    @Test
+    fun cleaningCanRetainMultipleLinesWithoutChangingFirstLineCallers() {
+        val raw = "<metadata>private</metadata><USER_REQUEST>\n/boost 优化会话标题\n保留关键约束 /hur\n</USER_REQUEST>"
+        assertEquals(listOf("优化会话标题", "保留关键约束"), SessionTitleRules.cleanPromptLines(raw).toList())
+        assertEquals("优化会话标题", SessionTitleRules.cleanRawPrompt(raw))
+    }
+
+    @Test
     fun trivialPromptsIgnoreCaseAndPunctuation() {
-        for (prompt in listOf("", "  ", "好的！", "Hi, 你是什么模型", "who are you?", "OK", "commit", "continue")) {
+        for (prompt in listOf("", "  ", "好的！", "Hi, 你是什么模型", "who are you?", "OK", "commit", "continue", "开始实现吧", "提交一版代码", "很好。提交一版代码", "功能没问题 提交一版")) {
             assertTrue(SessionTitleRules.isTrivialPrompt(prompt), prompt)
         }
         assertFalse(SessionTitleRules.isTrivialPrompt("修复登录态并发问题"))
         assertFalse(SessionTitleRules.isTrivialPrompt("Commit signing fails on macOS"))
+        assertFalse(SessionTitleRules.isTrivialPrompt("提交失败时保留待提交内容"))
+        assertFalse(SessionTitleRules.isTrivialPrompt("继续优化账号路由"))
     }
 
     @Test

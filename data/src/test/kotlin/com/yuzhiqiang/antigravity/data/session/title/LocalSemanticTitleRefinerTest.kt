@@ -11,8 +11,82 @@ class LocalSemanticTitleRefinerTest {
     private val refiner = LocalSemanticTitleRefiner()
 
     @Test
+    fun requestAndDocumentFallbacksUseTheSameLanguageLimits() {
+        val root = java.nio.file.Files.createTempDirectory("title-length-limits-").toFile()
+        try {
+            val chinese = "优化标题生成并保留完整需求".repeat(3)
+            val english = (List(29) { "compatibility" } + "HTTP/2").joinToString(" ")
+            for ((request, isZh) in listOf(chinese to true, "$english extra" to false)) {
+                val plan = File(root, "implementation_plan.md").apply { writeText("# $request") }
+                if (isZh) {
+                    val context = ConversationContextExtractor().extractConversationContext(null, null, null, null, "session", planFile = plan, isZh = true)
+                    assertTrue(context.contains(request), "用于理解需求的文档标题不应受输出字数限制：$context")
+                }
+                val titles = listOf(
+                    refiner.localSemanticRefine(request, null, "session", isZh = isZh),
+                    refiner.localSemanticRefine("", null, "session", planFile = plan, isZh = isZh),
+                    refiner.localSemanticRefine("", request, "session", isZh = isZh)
+                )
+                titles.forEach { title ->
+                    if (isZh) assertTrue(title.length <= 20, title) else assertEquals(english, title)
+                }
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun documentTitlesKeepTheirCompatibilityRequirement() {
+        val root = java.nio.file.Files.createTempDirectory("detailed-title-doc-").toFile()
+        try {
+            val title = "Refactor Session Title Prompts and Context Extraction Without Losing Key Constraints"
+            val plan = File(root, "implementation_plan.md").apply { writeText("# $title\n\nDetailed design") }
+            assertEquals(title, refiner.localSemanticRefine("", null, "session", planFile = plan, isZh = false))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun conciseDescriptionsPreserveTheirConcreteObjectsAndConstraints() {
+        val titles = listOf(
+            "优化账号池路由并修复403重试死循环",
+            "优化会话标题并保留业务约束",
+            "修复HTTP/2连接超时"
+        )
+        for (title in titles) {
+            assertEquals(title, refiner.localSemanticRefine(title, "旧标题", "session", isZh = true))
+        }
+        val english = "Refactor Session Title Prompts and Context Extraction Without Losing Key Constraints"
+        assertEquals(english, refiner.localSemanticRefine(english, null, "session", isZh = false))
+    }
+
+    @Test
+    fun relatedRequestLinesAreKeptTogetherInTheFallbackTitle() {
+        val context = "【用户诉求脉络】：\n优化会话标题\n保留业务约束并降低延迟"
+        val title = refiner.localSemanticRefine(context, null, "session", isZh = true)
+        assertTrue(title.contains("会话标题"), title)
+        assertTrue(title.contains("业务约束"), title)
+        assertTrue(title.contains("延迟"), title)
+    }
+
+    @Test
+    fun spokenMetricCorrectionKeepsTheRecentRequestMeaning() {
+        val title = refiner.distillVerbObject("这里的文案需要调整一下，不是总请求量，而是最近多少条请求 /hur", true, "CompactSessionCard.kt")
+        assertTrue(title != null && title.contains("最近请求数"), title)
+        assertTrue(title!!.contains("会话卡片"))
+    }
+
+    @Test
+    fun anAccurateTitleIsNotRewrittenJustToMakeItDifferent() {
+        assertEquals("代理连接池稳定性", refiner.localSemanticRefine("代理连接池稳定性", "代理连接池稳定性", "session", isZh = true))
+        assertEquals("Cache Snapshot", refiner.localSemanticRefine("Cache Snapshot", "Cache Snapshot", "session", isZh = false))
+    }
+
+    @Test
     fun refine_withExceptionContext_distillsTargetServiceAndAction() {
-        val exceptionContext = "java.lang.NullPointerException at com.yuzhiqiang.antigravity.SessionActionDialogsService.execute"
+        val exceptionContext = "java.lang.IOException at com.yuzhiqiang.antigravity.SessionActionDialogsService.execute"
         val zhTitle = refiner.localSemanticRefine(
             contextText = exceptionContext,
             currentTitle = null,
@@ -27,9 +101,9 @@ class LocalSemanticTitleRefinerTest {
         )
 
         assertTrue(zhTitle.contains("排查") || zhTitle.contains("分析"))
-        assertTrue(zhTitle.contains("NullPointerException") || zhTitle.contains("SessionActionDialogsService"))
+        assertTrue(zhTitle.contains("IOException") || zhTitle.contains("SessionActionDialogsService"))
         assertTrue(enTitle.contains("Troubleshoot") || enTitle.contains("analyze"))
-        assertTrue(enTitle.contains("NullPointerException") || enTitle.contains("SessionActionDialogsService"))
+        assertTrue(enTitle.contains("IOException") || enTitle.contains("SessionActionDialogsService"))
     }
 
     @Test

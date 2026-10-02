@@ -88,6 +88,14 @@ class ConversationContextExtractor(
         val touchedFiles = linkedSetOf<String>()
         var latestGitCommit: String? = null
 
+        fun addUserInput(content: String) {
+            val cleaned = SessionTitleRules.cleanPromptLines(content).joinToString("\n")
+            if (cleaned.length < 3 || SessionTitleRules.isTrivialPrompt(cleaned)) return
+            // 先过滤确认、提交等指令，避免它们挤掉有意义的需求。
+            if (userInputs.size >= 20) userInputs.removeAt(5)
+            userInputs.add(cleaned)
+        }
+
         // 0. 优先提取工程规划或成果总结文档中的核心标题
         val docTitle = MarkdownTitleReader.extract(planFile, isZh)
             ?: MarkdownTitleReader.extract(walkthroughFile, isZh)
@@ -105,13 +113,7 @@ class ConversationContextExtractor(
                             runCatching {
                                 val jsonElement = json.parseToJsonElement(cleaned).jsonObject
                                 val content = jsonElement["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                                val cleanedPrompt = SessionTitleRules.cleanRawPrompt(content)
-                                if (cleanedPrompt.isNotBlank() && !cleanedPrompt.startsWith("<")) {
-                                    if (userInputs.size >= 20) {
-                                        userInputs.removeAt(5)
-                                    }
-                                    userInputs.add(cleanedPrompt)
-                                }
+                                addUserInput(content)
                             }
                         } else if (cleaned.contains("\"PLANNER_RESPONSE\"") || cleaned.contains("\"MODEL\"")) {
                             runCatching {
@@ -202,14 +204,13 @@ class ConversationContextExtractor(
         if (userInputs.isEmpty() && dbFile != null && dbFile.exists()) {
             val stepContents = sessionDbStepReader.readStepContents(dbFile, 14)
             for (c in stepContents) {
-                val cleaned = SessionTitleRules.cleanRawPrompt(c)
-                if (cleaned.isNotBlank()) userInputs.add(cleaned)
+                addUserInput(c)
             }
         }
 
         // 3. 尝试从 task.md 提取
         if (userInputs.isEmpty() && taskFile != null && taskFile.exists()) {
-            MarkdownTitleReader.extract(taskFile, isZh)?.let { userInputs.add(it) }
+            MarkdownTitleReader.extract(taskFile, isZh)?.let(::addUserInput)
         }
 
         // 4. 尝试从 cli history 提取
@@ -220,11 +221,8 @@ class ConversationContextExtractor(
                         if (line.contains(sessionId)) {
                             val obj = json.parseToJsonElement(line.removePrefix("\uFEFF").trim()).jsonObject
                             val display = obj["display"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                            val cleaned = SessionTitleRules.cleanRawPrompt(display)
-                            if (cleaned.isNotBlank()) {
-                                userInputs.add(cleaned)
-                                break
-                            }
+                            addUserInput(display)
+                            if (userInputs.isNotEmpty()) break
                         }
                     }
                 }
@@ -233,52 +231,50 @@ class ConversationContextExtractor(
             }
         }
 
-        // 过滤掉纯闲聊或纯确认的无意义词
-        val meaningfulInputs = userInputs.filter { input ->
-            !SessionTitleRules.isTrivialPrompt(input) && input.length >= 3
-        }
-        val effectiveInputs = (if (meaningfulInputs.isNotEmpty()) meaningfulInputs else userInputs)
-            .map { input ->
-                val cleaned = input.replace(Regex("""(?:\s+/[a-zA-Z0-9_\-]+)+$"""), "").trim()
-                if (cleaned.length > 900) "${cleaned.take(600)} … ${cleaned.takeLast(300)}" else cleaned
-            }
-
         val resultBuilder = StringBuilder()
+        if (userInputs.isNotEmpty()) {
+            // 为每条诉求保留空间，不能只取首尾而丢掉中途的目标修正。
+            val separator = "\n---\n"
+            val perInputLimit = ((3000 - separator.length * (userInputs.size - 1)) / userInputs.size).coerceAtMost(900)
+            val requests = userInputs.map { input ->
+                if (input.length <= perInputLimit) input else {
+                    val headLength = perInputLimit * 2 / 3
+                    input.take(headLength) + " … " + input.takeLast(perInputLimit - headLength - 3)
+                }
+            }
+            resultBuilder.append(if (isZh) "【用户诉求脉络】：\n" else "[User Request Context]:\n")
+            resultBuilder.append(requests.joinToString(separator))
+        }
+
+        val references = StringBuilder()
 
         if (!workspaceName.isNullOrBlank()) {
-            resultBuilder.append(if (isZh) "【所属工程/模块】：$workspaceName\n\n" else "[Project/Module]: $workspaceName\n\n")
+            references.append(if (isZh) "【所属工程/模块】：$workspaceName\n\n" else "[Project/Module]: $workspaceName\n\n")
         }
 
         if (touchedFiles.isNotEmpty()) {
             val fileList = touchedFiles.take(5).joinToString(", ")
-            resultBuilder.append(if (isZh) "【涉及核心文件】：$fileList\n\n" else "[Key Files Involved]: $fileList\n\n")
+            references.append(if (isZh) "【涉及核心文件】：$fileList\n\n" else "[Key Files Involved]: $fileList\n\n")
         }
 
         if (!latestGitCommit.isNullOrBlank()) {
-            resultBuilder.append(if (isZh) "【核心代码提交】：$latestGitCommit\n\n" else "[Core Git Commit]: $latestGitCommit\n\n")
+            references.append(if (isZh) "【核心代码提交】：$latestGitCommit\n\n" else "[Core Git Commit]: $latestGitCommit\n\n")
         }
 
         if (!docTitle.isNullOrBlank()) {
-            resultBuilder.append(if (isZh) "【工程核心目标】：$docTitle\n\n" else "[Project Core Goal]: $docTitle\n\n")
+            references.append(if (isZh) "【相关文档标题】：$docTitle\n\n" else "[Related Document Title]: $docTitle\n\n")
         }
 
-        if (effectiveInputs.isNotEmpty()) {
-            if (effectiveInputs.size <= 4) {
-                resultBuilder.append(if (isZh) "【用户诉求脉络】：\n" else "[User Request Context]:\n")
-                resultBuilder.append(effectiveInputs.joinToString("\n---\n"))
-            } else {
-                resultBuilder.append(if (isZh) "【初始诉求】：\n" else "[Initial Request]:\n")
-                resultBuilder.append(effectiveInputs.take(2).joinToString("\n---\n"))
-                resultBuilder.append(if (isZh) "\n\n【最新推进指令】：\n" else "\n\n[Latest Instruction]:\n")
-                resultBuilder.append(effectiveInputs.takeLast(2).joinToString("\n---\n"))
-            }
+        if (references.isNotEmpty() || assistantSummaries.isNotEmpty()) {
+            resultBuilder.append(if (isZh) "\n\n【辅助参考】：\n" else "\n\n[Supporting Context]:\n")
+            resultBuilder.append(references.take(400))
         }
 
         if (assistantSummaries.isNotEmpty()) {
-            val summaryText = assistantSummaries.takeLast(3).joinToString("\n")
-            resultBuilder.append(if (isZh) "\n\n【关键解决成果】：\n$summaryText" else "\n\n[Key Outcome]:\n$summaryText")
+            val summaryText = assistantSummaries.takeLast(3).joinToString("\n") { it.take(150) }
+            resultBuilder.append(if (isZh) "\n\n【助手回复摘录】：\n$summaryText" else "\n\n[Assistant Excerpts]:\n$summaryText")
         }
 
-        return resultBuilder.toString().take(4000)
+        return resultBuilder.toString()
     }
 }

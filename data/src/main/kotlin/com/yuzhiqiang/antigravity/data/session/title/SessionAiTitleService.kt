@@ -7,12 +7,16 @@ import com.yuzhiqiang.antigravity.network.StudioHttpClientFactory
 import com.yuzhiqiang.antigravity.contracts.port.AccountTokenRefresher
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 /**
@@ -40,7 +44,9 @@ class SessionAiTitleService(
     )
 ) {
     private val inflightMutex = Mutex()
-    private val inflightRequests = mutableMapOf<String, Deferred<String>>()
+    private data class TitleRequestKey(val sessionId: String, val currentTitle: String?, val isZh: Boolean)
+    private class InflightRequest(val result: Deferred<String>, var waiters: Int = 0)
+    private val inflightRequests = mutableMapOf<TitleRequestKey, InflightRequest>()
 
     suspend fun suggestTitle(
         sessionId: String,
@@ -53,10 +59,12 @@ class SessionAiTitleService(
         walkthroughFile: File? = null,
         workspaceName: String? = null,
         isZh: Boolean = true
-    ): String = coroutineScope {
-        val deferred = inflightMutex.withLock {
-            inflightRequests[sessionId]?.takeIf { it.isActive } ?: async {
-                try {
+    ): String {
+        val key = TitleRequestKey(sessionId, currentTitle, isZh)
+        val request = inflightMutex.withLock {
+            inflightRequests.getOrPut(key) {
+                // 共享请求由所有等待者共同持有，单个调用者取消不会影响其他等待者。
+                val result = CoroutineScope(currentCoroutineContext().minusKey(Job)).async(start = CoroutineStart.LAZY) {
                     doSuggestTitle(
                         sessionId = sessionId,
                         currentTitle = currentTitle,
@@ -69,14 +77,23 @@ class SessionAiTitleService(
                         workspaceName = workspaceName,
                         isZh = isZh
                     )
-                } finally {
-                    inflightMutex.withLock {
-                        inflightRequests.remove(sessionId)
+                }
+                InflightRequest(result)
+            }.also { it.waiters++ }
+        }
+        try {
+            return request.result.await()
+        } finally {
+            withContext(NonCancellable) {
+                inflightMutex.withLock {
+                    request.waiters--
+                    if (request.waiters == 0) {
+                        inflightRequests.remove(key)
+                        request.result.cancel()
                     }
                 }
-            }.also { inflightRequests[sessionId] = it }
+            }
         }
-        deferred.await()
     }
 
     private suspend fun doSuggestTitle(
@@ -95,13 +112,12 @@ class SessionAiTitleService(
             transcriptFile, taskFile, dbFile, cliHistoryFile, sessionId,
             planFile, walkthroughFile, workspaceName, isZh
         )
-        val llmTitle = if (context.isNotBlank()) withTimeoutOrNull(15_000L) {
-            cloudClient.tryGenerateWithLlm(context, currentTitle, isZh)
-        } else null
+        val llmTitle = if (context.isNotBlank()) cloudClient.tryGenerateWithLlm(context, currentTitle, isZh) else null
 
-        if (!llmTitle.isNullOrBlank() && !llmTitle.equals(currentTitle?.trim(), ignoreCase = true)) {
+        if (!llmTitle.isNullOrBlank()) {
             llmTitle
         } else {
+            AppLog.d("SessionAiTitleService") { "云端未返回有效标题，使用本地诉求提取" }
             titleRefiner.localSemanticRefine(context, currentTitle, sessionId, planFile, walkthroughFile, taskFile, isZh)
         }
     } catch (ce: CancellationException) {

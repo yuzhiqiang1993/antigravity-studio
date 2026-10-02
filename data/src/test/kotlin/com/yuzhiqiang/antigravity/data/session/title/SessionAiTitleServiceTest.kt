@@ -13,6 +13,60 @@ class SessionAiTitleServiceTest {
     private val titleService = SessionAiTitleService()
 
     @Test
+    fun multilineUserRequestsKeepGoalsAndConstraintsFromEverySource() {
+        val root = java.nio.file.Files.createTempDirectory("title-multiline-context-").toFile()
+        try {
+            val request = """<metadata>隐藏的运行配置</metadata><USER_REQUEST>
+                /boost 优化会话标题生成
+                保留模块名称与主要问题
+                不能改变会话重命名的业务逻辑 /hur
+                </USER_REQUEST>""".trimIndent()
+            val transcript = java.io.File(root, "transcript.jsonl")
+            val db = java.io.File(root, "session.db").apply { createNewFile() }
+            val history = java.io.File(root, "history.jsonl")
+            val value = kotlinx.serialization.json.JsonPrimitive(request).toString()
+            transcript.writeText("""{"type":"USER_INPUT","content":$value}""")
+            history.writeText("""{"sessionId":"session","display":$value}""")
+            val service = SessionAiTitleService(sessionDbStepReader = SessionDbStepReader { _, _ -> listOf(request) })
+            val contexts = listOf(
+                service.extractConversationContext(transcript, null, null, null, "session"),
+                service.extractConversationContext(null, null, db, null, "session"),
+                service.extractConversationContext(null, null, null, history, "session")
+            )
+            for (context in contexts) {
+                assertTrue(context.contains("优化会话标题生成"), context)
+                assertTrue(context.contains("保留模块名称与主要问题"), context)
+                assertTrue(context.contains("不能改变会话重命名的业务逻辑"), context)
+                assertTrue(!context.contains("隐藏的运行配置") && !context.contains("/hur") && !context.contains("/boost"), context)
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun longContextRetainsInitialRequestsLatestInstructionsAndOutcomes() {
+        val root = java.nio.file.Files.createTempDirectory("title-context-budget-").toFile()
+        try {
+            val transcript = java.io.File(root, "transcript.jsonl")
+            val lines = (1..8).flatMap { index ->
+                listOf(
+                    """{"type":"USER_INPUT","content":"第${index}轮修复连接池${"网络超时".repeat(220)}"}""",
+                    """{"type":"PLANNER_RESPONSE","content":"第${index}轮验证成果${"已完成回归验证".repeat(60)}"}"""
+                )
+            }
+            transcript.writeText(lines.joinToString("\n"))
+            val context = titleService.extractConversationContext(transcript, null, null, null, "session", isZh = true)
+            assertTrue(context.length <= 4000)
+            assertTrue(context.contains("第1轮修复连接池"))
+            assertTrue(context.contains("第8轮修复连接池"))
+            assertTrue(context.contains("第8轮验证成果"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun parseLlmTitleResponse_inEnglishMode_parsesEnglishTitleSuccessfully() {
         val mockLlmResponse = """
             {
@@ -52,7 +106,7 @@ class SessionAiTitleServiceTest {
                         "text": "思考过程：用户正在重构认证流程..."
                       },
                       {
-                        "text": "建议标题：重构 Google OAuth 登录认证流程"
+                        "text": "建议标题：重构OAuth登录认证流程"
                       }
                     ]
                   }
@@ -63,7 +117,7 @@ class SessionAiTitleServiceTest {
 
         val parsed = titleService.parseLlmTitleResponse(mockLlmResponse, isZh = true)
         assertNotNull(parsed)
-        assertEquals("重构 Google OAuth 登录认证流程", parsed)
+        assertEquals("重构OAuth登录认证流程", parsed)
     }
 
     @Test
@@ -83,22 +137,22 @@ class SessionAiTitleServiceTest {
     fun parseLlmTitleResponse_cloudCodeEnvelope_ignoresThoughtAndOtherCandidates() {
         val stream = """
             data: {"response":{"candidates":[{"content":{"parts":[{"thought":true,"text":"分析认证模块"}]}},{"content":{"parts":[{"text":"错误候选标题"}]}}]}}
-            data: {"response":{"candidates":[{"content":{"parts":[{"text":"重构 Google OAuth 登录认证流程"}]}}]}}
+            data: {"response":{"candidates":[{"content":{"parts":[{"text":"重构OAuth登录认证流程"}]}}]}}
             data: [DONE]
         """.trimIndent()
 
-        assertEquals("重构 Google OAuth 登录认证流程", titleService.parseLlmTitleResponse(stream))
+        assertEquals("重构OAuth登录认证流程", titleService.parseLlmTitleResponse(stream))
         assertEquals(null, titleService.parseLlmTitleResponse("""{"response":{"candidates":[{"content":{"parts":[{"thought":true,"text":"分析认证模块"}]}}]}}"""))
     }
 
     @Test
     fun parseLlmTitleResponse_cumulativeStream_doesNotDuplicateText() {
         val stream = """
-            data: {"response":{"candidates":[{"content":{"parts":[{"text":"重构 Google OAuth "}]}}]}}
-            data: {"response":{"candidates":[{"content":{"parts":[{"text":"重构 Google OAuth 登录认证流程"}]}}]}}
+            data: {"response":{"candidates":[{"content":{"parts":[{"text":"重构OAuth"}]}}]}}
+            data: {"response":{"candidates":[{"content":{"parts":[{"text":"重构OAuth登录认证流程"}]}}]}}
         """.trimIndent()
 
-        assertEquals("重构 Google OAuth 登录认证流程", titleService.parseLlmTitleResponse(stream))
+        assertEquals("重构OAuth登录认证流程", titleService.parseLlmTitleResponse(stream))
     }
 
     @Test
@@ -110,7 +164,7 @@ class SessionAiTitleServiceTest {
 
     @Test
     fun localSemanticRefine_adaptsToCurrentLanguage() {
-        val exceptionContext = "java.lang.NullPointerException at com.yuzhiqiang.antigravity.SessionActionDialogsService.execute"
+        val exceptionContext = "java.lang.IOException at com.yuzhiqiang.antigravity.SessionActionDialogsService.execute"
         val zhTitle = titleService.localSemanticRefine(
             contextText = exceptionContext,
             currentTitle = null,
@@ -125,9 +179,9 @@ class SessionAiTitleServiceTest {
         )
 
         assertTrue(zhTitle.contains("排查") || zhTitle.contains("分析"))
-        assertTrue(zhTitle.contains("NullPointerException"))
+        assertTrue(zhTitle.contains("IOException"))
         assertTrue(enTitle.contains("Troubleshoot") || enTitle.contains("analyze"))
-        assertTrue(enTitle.contains("NullPointerException"))
+        assertTrue(enTitle.contains("IOException"))
 
         val taskZh = titleService.localSemanticRefine("", null, "abcdef123456", isZh = true)
         val taskEn = titleService.localSemanticRefine("", null, "abcdef123456", isZh = false)
@@ -165,7 +219,7 @@ class SessionAiTitleServiceTest {
         val tempDir = java.io.File(System.getProperty("java.io.tmpdir"), "doc_title_test_${System.currentTimeMillis()}").apply { mkdirs() }
         try {
             val planFile = java.io.File(tempDir, "implementation_plan.md")
-            planFile.writeText("# 纳管官方 IDE 插件（VS Code / JetBrains / Zed）实现方案\n\n详细背景与架构决策...")
+            planFile.writeText("# 设计官方IDE插件接入方案\n\n详细背景与架构决策...")
 
             val titleFromDoc = titleService.localSemanticRefine(
                 contextText = "【初始诉求】：\nhi\n\n【最终收尾指令】：\npush",
@@ -175,7 +229,7 @@ class SessionAiTitleServiceTest {
                 isZh = true
             )
 
-            assertEquals("纳管官方 IDE 插件（VS Code / JetBrains / Zed）实现方案", titleFromDoc)
+            assertEquals("设计官方IDE插件接入方案", titleFromDoc)
         } finally {
             tempDir.deleteRecursively()
         }

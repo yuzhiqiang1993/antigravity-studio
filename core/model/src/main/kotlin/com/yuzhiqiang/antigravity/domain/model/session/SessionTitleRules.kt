@@ -3,6 +3,30 @@ package com.yuzhiqiang.antigravity.domain.model.session
 /** Pure title rules shared by readers and presentation. */
 object SessionTitleRules {
 
+    const val MAX_AI_TITLE_LENGTH_ZH = 20
+    const val MAX_AI_TITLE_WORDS_EN = 30
+
+    private val TITLE_WORD_REGEX = Regex("""\S+""")
+
+    fun isWithinAiTitleLimit(text: String, isZh: Boolean): Boolean = if (isZh) {
+        text.length <= MAX_AI_TITLE_LENGTH_ZH
+    } else {
+        TITLE_WORD_REGEX.findAll(text).count() <= MAX_AI_TITLE_WORDS_EN
+    }
+
+    /** 本地兜底使用字符或单词边界收尾，英文不再按字符数截断。 */
+    fun formatAiTitle(text: String, isZh: Boolean): String {
+        val sentence = formatCleanTitle(text, Int.MAX_VALUE)
+        if (isWithinAiTitleLimit(sentence, isZh)) return sentence
+        if (!isZh) {
+            val lastWord = TITLE_WORD_REGEX.findAll(sentence).take(MAX_AI_TITLE_WORDS_EN).last()
+            return sentence.take(lastWord.range.last + 1)
+        }
+        val clauseEnd = sentence.take(MAX_AI_TITLE_LENGTH_ZH + 1).indexOfLast { it in "，,；;" }
+        val end = if (clauseEnd >= 8) clauseEnd else MAX_AI_TITLE_LENGTH_ZH
+        return sentence.take(end).trimEnd(' ', '，', ',', '；', ';', '：', ':')
+    }
+
     private val TRIVIAL_WORDS = setOf(
         "开始", "继续", "好的", "确认", "启动", "确定", "运行", "好的收到", "收到", "同意",
         "执行", "push", "commit", "提交", "开始吧", "可以", "行", "没问题",
@@ -11,6 +35,8 @@ object SessionTitleRules {
     )
 
     private val TRIVIAL_PATTERNS = listOf(
+        // 不携带业务对象的流程指令；“提交失败”“继续优化账号路由”等具体诉求仍保留。
+        Regex("""^(?:(?:很好|好的|功能没问题|没问题)[\s，,。]*)?(?:开始(?:实现|执行)?|继续|执行|提交(?:一版)?(?:代码)?|push|commit)(?:吧|一下)?[\s,，。!！?？~～]*$""", RegexOption.IGNORE_CASE),
         // 问候 + 询问模型/身份，例如 "hi, 你是什么模型", "你好，你是谁", "hello who are you"
         Regex("""^(?:hi|hello|hey|你好|您好|哈喽|在吗)[\s,，!！?？~～]*(?:你是谁|你是什么模型|你能做什么|你是哪个模型|你是gemini吗|你是gpt吗|介绍一下自己|who are you|what model are you)?[\s,，!！?？~～]*$""", RegexOption.IGNORE_CASE),
         // 纯询问身份/模型，例如 "你是什么模型", "你是谁", "who are you"
@@ -53,7 +79,9 @@ object SessionTitleRules {
         """<[a-zA-Z0-9_\-]+(?:\s+[^>]*)?>[\s\S]*?</[a-zA-Z0-9_\-]+>"""
     )
 
-    fun cleanRawPrompt(raw: String): String {
+    fun cleanRawPrompt(raw: String): String = cleanPromptLines(raw).firstOrNull().orEmpty()
+
+    fun cleanPromptLines(raw: String): Sequence<String> {
         // 1. 优先提取闭合的 <USER_REQUEST> 内文（不区分大小写）
         val userRequestMatch = USER_REQUEST_TAG_EXTRACT_REGEX.find(raw)
         var text = if (userRequestMatch != null && userRequestMatch.groupValues[1].isNotBlank()) {
@@ -76,15 +104,14 @@ object SessionTitleRules {
         text = text.replace(LEADING_TASK_PREFIX_REGEX, "")
         text = text.replace(BRACKETED_PREFIX_REGEX, "")
 
-        // 4. 提取首个有效行
-        for (line in text.lines()) {
-            var trimmed = line.trim().replace(BRACKETED_PREFIX_REGEX, "").trim()
-            trimmed = trimmed.replace(TRAILING_SLASH_COMMAND_REGEX, "")
-            if (trimmed.isNotBlank() && !trimmed.startsWith("<") && !trimmed.startsWith(">") && !trimmed.startsWith("#") && !trimmed.startsWith("---")) {
-                return trimmed
-            }
+        // 4. 保留有效内容行，调用者可按标题或上下文需要选择首行或多行。
+        return text.lineSequence().map { line ->
+            line.trim().replace(BRACKETED_PREFIX_REGEX, "").trim()
+                .replace(TRAILING_SLASH_COMMAND_REGEX, "")
+        }.filter { line ->
+            line.isNotBlank() && !line.startsWith("<") && !line.startsWith(">") &&
+                    !line.startsWith("#") && !line.startsWith("---")
         }
-        return ""
     }
 
     fun formatCleanTitle(text: String, maxLength: Int): String {
@@ -109,13 +136,17 @@ object SessionTitleRules {
         return formatCleanTitle(text, maxLength = if (isZh) 45 else 60)
     }
 
-    fun extractTitleFromMarkdown(lines: Sequence<String>, isZh: Boolean = true): String? {
+    fun extractTitleFromMarkdown(
+        lines: Sequence<String>,
+        isZh: Boolean = true,
+        maxLength: Int = if (isZh) 45 else 60
+    ): String? {
         for (line in lines) {
             val trimmed = line.removePrefix("\uFEFF").trim()
             if (trimmed.startsWith("#") && !trimmed.startsWith("##")) {
                 val title = trimmed.removePrefix("#").trim()
                 if (title.isNotBlank() && !isTrivialPrompt(title) && !title.startsWith("[")) {
-                    return formatCleanTitle(title, isZh)
+                    return formatCleanTitle(title, maxLength)
                 }
             }
         }
