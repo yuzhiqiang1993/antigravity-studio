@@ -102,6 +102,9 @@ internal fun AccountsTopBar(
     val tagCounts = remember(accountsList) {
         accountsList.flatMap { it.tags }.groupingBy { it }.eachCount()
     }
+    val validAccountCount = remember(accountsList) {
+        accountsList.count { it.tokens.refreshToken.isNotBlank() }
+    }
 
         StudioGlassSurface(
             modifier = modifier
@@ -470,9 +473,13 @@ internal fun AccountsTopBar(
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                                     )
 
-                                    // 复制账号数据
+                                    StudioMenuSectionHeader(text = s.accountsExportSectionHeader)
+
+                                    // 复制全部账号 (JSON)
                                     StudioDropdownMenuItem(
                                         text = s.accountsExportCopyToClipboard,
+                                        enabled = validAccountCount > 0,
+                                        trailingText = if (validAccountCount > 0) s.accountsExportCountBadge(validAccountCount) else null,
                                         leadingIcon = {
                                             Icon(
                                                 imageVector = Icons.Outlined.ContentCopy,
@@ -482,20 +489,24 @@ internal fun AccountsTopBar(
                                         },
                                         onClick = {
                                             showMoreMenu = false
-                                            val count = viewModel.accounts.value.count { it.tokens.refreshToken.isNotBlank() }
-                                            val exportedJson = viewModel.exportAccountsJson()
-                                            if (platform.copyToClipboard(exportedJson)) {
-                                                UiEventBus.showNotice(
-                                                    s.accountsExportCopiedNotice(count),
-                                                    NoticeKind.SUCCESS
-                                                )
+                                            scope.launch {
+                                                val exportedJson = withContext(Dispatchers.IO) {
+                                                    viewModel.exportAccountsJson()
+                                                }
+                                                if (platform.copyToClipboard(exportedJson)) {
+                                                    UiEventBus.showNotice(
+                                                        s.accountsExportCopiedNotice(validAccountCount),
+                                                        NoticeKind.SUCCESS
+                                                    )
+                                                }
                                             }
                                         }
                                     )
 
-                                    // 导出为 JSON 文件
+                                    // 导出账号为 JSON 文件...
                                     StudioDropdownMenuItem(
                                         text = s.accountsExportSaveJson,
+                                        enabled = validAccountCount > 0,
                                         leadingIcon = {
                                             Icon(
                                                 imageVector = Icons.Outlined.FolderOpen,

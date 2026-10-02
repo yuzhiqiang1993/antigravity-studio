@@ -455,3 +455,28 @@ fun StudioMenuDivider(modifier: Modifier = Modifier) {
         thickness = 0.5.dp
     )
 }
+
+/**
+ * 桌面端高质感弹出菜单分组小标题 (StudioMenuSectionHeader)：
+ * 用于对菜单项进行逻辑分类，提升信息扫描效率与层次感。
+ */
+@Composable
+fun StudioMenuSectionHeader(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.4.sp
+        ),
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        maxLines = 1
+    )
+}
+
