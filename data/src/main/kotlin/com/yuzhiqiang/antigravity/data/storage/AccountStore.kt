@@ -414,9 +414,8 @@ class AccountStore(
             current[index] = updated
 
             val updatedCustomTags = (_customTagsState.value + cleanedTags).distinct()
-            _customTagsState.value = updatedCustomTags
-
             saveAccountsInternal(current, _activeAccountState.value?.id, updatedCustomTags)
+            _customTagsState.value = updatedCustomTags
             _accountsState.value = current
             if (current[index].isActive) {
                 _activeAccountState.value = current[index]
@@ -434,8 +433,8 @@ class AccountStore(
             val current = _customTagsState.value
             if (!current.contains(trimmed)) {
                 val updated = current + trimmed
-                _customTagsState.value = updated
                 saveAccountsInternal(_accountsState.value, _activeAccountState.value?.id, updated)
+                _customTagsState.value = updated
             }
             Result.success(Unit)
         } catch (e: Exception) {
@@ -457,8 +456,8 @@ class AccountStore(
                 } else acc
             }
             val updatedTags = _customTagsState.value.map { if (it == trimmedOld) trimmedNew else it }.distinct()
-            _customTagsState.value = updatedTags
             saveAccountsInternal(updatedAccounts, _activeAccountState.value?.id, updatedTags)
+            _customTagsState.value = updatedTags
             _accountsState.value = updatedAccounts
             _activeAccountState.value = updatedAccounts.firstOrNull { it.isActive }
             Result.success(Unit)
@@ -476,8 +475,8 @@ class AccountStore(
                 } else acc
             }
             val updatedTags = _customTagsState.value.filterNot { it == trimmed }
-            _customTagsState.value = updatedTags
             saveAccountsInternal(updatedAccounts, _activeAccountState.value?.id, updatedTags)
+            _customTagsState.value = updatedTags
             _accountsState.value = updatedAccounts
             _activeAccountState.value = updatedAccounts.firstOrNull { it.isActive }
             Result.success(Unit)

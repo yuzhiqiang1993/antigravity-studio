@@ -75,6 +75,42 @@ class AccountRepositoryBoundaryTest {
     }
 
     @Test
+    fun failedTagWritesKeepAllPublishedStateAndCanBeRetried() {
+        val operations: List<suspend (AccountRepository) -> Result<Unit>> = listOf(
+            { it.createCustomTag("new") },
+            { it.updateAccountTags("test", listOf("new"), "new note") },
+            { it.renameCustomTag("original", "renamed") },
+            { it.deleteCustomTag("original") }
+        )
+        for (operation in operations) withStore { root, store, repo ->
+            store.upsertAccount(account()).getOrThrow()
+            repo.updateAccountTags("test", listOf("original"), "original note").getOrThrow()
+            val originalAccounts = repo.currentAccounts()
+            val originalActive = repo.activeAccountState.value
+            val originalTags = repo.currentCustomTags()
+            val target = File(root, "accounts.v1.json")
+            val originalContent = target.readText()
+            assertTrue(target.delete())
+            assertTrue(target.mkdir())
+            File(target, "occupied").writeText("test")
+
+            assertTrue(operation(repo).isFailure)
+            assertEquals(originalTags, repo.currentCustomTags())
+            assertEquals(originalAccounts, repo.currentAccounts())
+            assertEquals(originalActive, repo.activeAccountState.value)
+
+            assertTrue(target.deleteRecursively())
+            target.writeText(originalContent)
+            operation(repo).getOrThrow()
+            val reloaded = AccountStore(root)
+            assertEquals(repo.currentCustomTags(), reloaded.currentCustomTags())
+            assertEquals(repo.currentAccounts(), reloaded.currentAccounts())
+            assertEquals(repo.activeAccountState.value, reloaded.activeAccountState.value)
+            assertTrue(repo.currentCustomTags() != originalTags)
+        }
+    }
+
+    @Test
     fun updateAccountTierPreservesConcurrentTokensAndNotes() = withStore { root, store, repo ->
         store.upsertAccount(account()).getOrThrow()
         repo.updateAccountNote("test", "special-note").getOrThrow()
