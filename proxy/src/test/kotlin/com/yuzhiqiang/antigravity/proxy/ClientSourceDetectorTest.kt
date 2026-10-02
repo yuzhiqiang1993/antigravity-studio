@@ -1,9 +1,14 @@
 package com.yuzhiqiang.antigravity.proxy
 
 import com.yuzhiqiang.antigravity.proxy.activity.ClientSourceDetector
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertFalse
 
 class ClientSourceDetectorTest {
 
@@ -39,6 +44,58 @@ class ClientSourceDetectorTest {
         )
         for ((client, expected) in cases) {
             assertEquals(expected, ClientSourceDetector.detect(client, "antigravity/cli/1.0"), client)
+        }
+    }
+
+    @Test
+    fun refreshingExistingSessionAtCapacityPreservesOtherKnownSources() {
+        ClientSourceDetector.clearSessionCache()
+        try {
+            repeat(2048) { ClientSourceDetector.rememberSessionSource("session-$it", ClientSourceDetector.CLIENT_CLI) }
+            ClientSourceDetector.rememberSessionSource(" SESSION-0 ", ClientSourceDetector.CLIENT_VSCODE)
+            assertEquals(ClientSourceDetector.CLIENT_VSCODE, ClientSourceDetector.getSessionSource("session-0"))
+            for (index in 1 until 2048) {
+                assertEquals(ClientSourceDetector.CLIENT_CLI, ClientSourceDetector.getSessionSource("session-$index"))
+                assertFalse(ClientSourceDetector.needsAsyncPortResolution(null, ClientSourceDetector.CLIENT_APP, "session-$index"))
+            }
+        } finally {
+            ClientSourceDetector.clearSessionCache()
+        }
+    }
+
+    @Test
+    fun concurrentRefreshesAtCapacityKeepAllSessionsResolvable(): Unit = runBlocking {
+        ClientSourceDetector.clearSessionCache()
+        try {
+            repeat(2048) { ClientSourceDetector.rememberSessionSource("session-$it", ClientSourceDetector.CLIENT_CLI) }
+            (0 until 8).map { worker ->
+                async(Dispatchers.Default) {
+                    repeat(256) { index ->
+                        ClientSourceDetector.rememberSessionSource("session-${worker * 256 + index}", ClientSourceDetector.CLIENT_VSCODE)
+                    }
+                }
+            }.awaitAll()
+            repeat(2048) {
+                assertEquals(ClientSourceDetector.CLIENT_VSCODE, ClientSourceDetector.getSessionSource("session-$it"))
+            }
+        } finally {
+            ClientSourceDetector.clearSessionCache()
+        }
+    }
+
+    @Test
+    fun newSessionsAtCapacityStillEvictAndUnknownSourcesNeverReplaceKnownOnes() {
+        ClientSourceDetector.clearSessionCache()
+        try {
+            repeat(2048) { ClientSourceDetector.rememberSessionSource("session-$it", ClientSourceDetector.CLIENT_CLI) }
+            ClientSourceDetector.rememberSessionSource("new-session", ClientSourceDetector.CLIENT_VSCODE)
+            assertEquals(1792, (0 until 2048).count { ClientSourceDetector.getSessionSource("session-$it") != null })
+            ClientSourceDetector.rememberSessionSource("NEW-SESSION", ClientSourceDetector.CLIENT_UNKNOWN)
+            ClientSourceDetector.rememberSessionSource("new-session", "")
+            assertEquals(ClientSourceDetector.CLIENT_VSCODE, ClientSourceDetector.getSessionSource("new-session"))
+            assertNull(ClientSourceDetector.getSessionSource("missing-session"))
+        } finally {
+            ClientSourceDetector.clearSessionCache()
         }
     }
 

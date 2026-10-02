@@ -39,6 +39,8 @@ object ClientSourceDetector {
 
     fun rememberSessionSource(sessionId: String?, source: String) {
         if (!sessionId.isNullOrBlank() && source.isNotBlank() && source != CLIENT_UNKNOWN) {
+            val key = sessionId.trim().lowercase()
+            if (sessionSourceCache.replace(key, source) != null) return
             if (sessionSourceCache.size >= MAX_SESSION_SOURCE_CACHE_SIZE) {
                 val iterator = sessionSourceCache.keys.iterator()
                 var evicted = 0
@@ -48,7 +50,7 @@ object ClientSourceDetector {
                     evicted++
                 }
             }
-            sessionSourceCache[sessionId.trim().lowercase()] = source
+            sessionSourceCache[key] = source
         }
     }
 
