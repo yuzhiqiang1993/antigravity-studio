@@ -74,6 +74,12 @@ import com.yuzhiqiang.antigravity.ui.theme.StudioBadgeColors
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioGlassTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioThemeColors
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+private val ACCOUNT_CARD_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
+    .withZone(ZoneId.systemDefault())
 
 /**
  * Antigravity Studio 现代化账号卡片组件（1:1 对齐插件经典环形进度仪表盘）：
@@ -241,7 +247,7 @@ fun StudioAccountCard(
         animationSpec = androidx.compose.animation.core.tween(150)
     )
 
-    val hoverLift by androidx.compose.animation.core.animateDpAsState(
+    val hoverLift = androidx.compose.animation.core.animateDpAsState(
         targetValue = if (isCardHovered) (-2).dp else 0.dp,
         animationSpec = androidx.compose.animation.core.tween(150),
         label = "AccountCardHoverLift"
@@ -285,7 +291,7 @@ fun StudioAccountCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .offset { IntOffset(0, hoverLift.roundToPx()) }
+            .offset { IntOffset(0, hoverLift.value.roundToPx()) }
             .hoverable(cardInteractionSource),
         shape = cardShape,
         color = animatedCardBg,
@@ -538,7 +544,9 @@ fun StudioAccountCard(
             }
 
             // 2. 核心配额面板 (对齐插件官方经典：环形进度圈仪表盘，右侧绝对对齐)
-            val displayGroups = quotaSnapshot?.normalizedDisplayGroups().orEmpty()
+            val displayGroups = remember(quotaSnapshot) {
+                quotaSnapshot?.normalizedDisplayGroups().orEmpty()
+            }
             RingQuotaMatrixBlock(
                 groups = displayGroups,
                 isDark = isDark,
@@ -559,11 +567,16 @@ fun StudioAccountCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val lastUpdated = quotaSnapshot?.fetchedAt ?: account.lastRefreshedAt
-                val timeStr = if (lastUpdated > 0L) {
-                    val date = java.util.Date(lastUpdated)
-                    java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.getDefault()).format(date)
-                } else {
-                    "--"
+                val timeStr = remember(lastUpdated) {
+                    if (lastUpdated > 0L) {
+                        try {
+                            ACCOUNT_CARD_DATE_FORMATTER.format(Instant.ofEpochMilli(lastUpdated))
+                        } catch (_: Exception) {
+                            "--"
+                        }
+                    } else {
+                        "--"
+                    }
                 }
 
                 StudioTooltip(text = s.accountsLastSyncTime(timeStr)) {

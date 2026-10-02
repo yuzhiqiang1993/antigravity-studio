@@ -487,7 +487,11 @@ fun ProviderModelSelectionStep(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                items(filteredFetchedModels, key = { it.id }) { modelConfig ->
+                items(
+                    items = filteredFetchedModels,
+                    key = { it.id },
+                    contentType = { "catalog_model_row" }
+                ) { modelConfig ->
                     val isChecked = selectedModelIds.contains(modelConfig.id)
                     CatalogModelRowCard(
                         config = modelConfig,

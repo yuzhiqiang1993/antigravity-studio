@@ -501,11 +501,11 @@ fun AccountsScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     if (accounts.isEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "empty_accounts") {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "empty_accounts", contentType = "empty_accounts") {
                             EmptyAccountsCard(onAddClick = { showAddDialog = true })
                         }
                     } else if (displayAccounts.isEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "empty_search") {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "empty_search", contentType = "empty_search") {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()

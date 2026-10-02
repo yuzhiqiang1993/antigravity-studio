@@ -131,7 +131,11 @@ fun ProviderPresetStep(
            contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
            modifier = Modifier.fillMaxSize()
        ) {
-           gridItems(filteredPresets, key = { it.id }) { preset ->
+           gridItems(
+               items = filteredPresets,
+               key = { it.id },
+               contentType = { "preset_item" }
+           ) { preset ->
                val isSelected = selectedPresetId == preset.id
                val isCustom = preset.isCustomCard
                val shape = RoundedCornerShape(10.dp)

@@ -70,24 +70,33 @@ internal fun WorkspaceFilterDropdown(
 
     val cleanCurrentWs = currentWorkspace?.let { WorkspacePathUtils.sanitizeWorkspacePath(it) }
 
-    val sortedWorkspaces = remember(availableWorkspaces, workspaceSessionCounts) {
-        availableWorkspaces.sortedWith(
-            compareByDescending<String> { ws ->
-                workspaceSessionCounts[WorkspacePathUtils.sanitizeWorkspacePath(ws)] ?: 0
-            }.thenBy { ws ->
-                WorkspacePathUtils.fileName(WorkspacePathUtils.sanitizeWorkspacePath(ws)).lowercase()
-            }
+    val allWorkspaceItems = remember(availableWorkspaces, workspaceSessionCounts, platform.environment.userHome) {
+        val userHome = platform.environment.userHome
+        availableWorkspaces.map { ws ->
+            val clean = WorkspacePathUtils.sanitizeWorkspacePath(ws)
+            val count = workspaceSessionCounts[clean] ?: 0
+            val name = WorkspacePathUtils.fileName(clean).ifBlank { ws }
+            val displayPath = formatDisplayPath(ws, userHome)
+            WorkspaceItemUiModel(
+                rawPath = ws,
+                cleanPath = clean,
+                name = name,
+                displayPath = displayPath,
+                count = count,
+                sortKey = name.lowercase()
+            )
+        }.sortedWith(
+            compareByDescending<WorkspaceItemUiModel> { it.count }
+                .thenBy { it.sortKey }
         )
     }
 
-    val filteredWorkspaces = remember(sortedWorkspaces, debouncedQuery) {
+    val filteredWorkspaces = remember(allWorkspaceItems, debouncedQuery) {
         if (debouncedQuery.isBlank()) {
-            sortedWorkspaces
+            allWorkspaceItems
         } else {
-            sortedWorkspaces.filter { ws ->
-                val name = WorkspacePathUtils.fileName(WorkspacePathUtils.sanitizeWorkspacePath(ws)).lowercase()
-                val path = ws.lowercase()
-                name.contains(debouncedQuery) || path.contains(debouncedQuery)
+            allWorkspaceItems.filter { item ->
+                item.sortKey.contains(debouncedQuery) || item.rawPath.lowercase().contains(debouncedQuery)
             }
         }
     }
@@ -209,21 +218,17 @@ internal fun WorkspaceFilterDropdown(
                         )
                     }
                 } else {
-                    filteredWorkspaces.forEach { ws ->
-                        val cleanWs = WorkspacePathUtils.sanitizeWorkspacePath(ws)
-                        val wsName = WorkspacePathUtils.fileName(cleanWs).ifBlank { ws }
-                        val displayPath = formatDisplayPath(ws, platform.environment.userHome)
-                        val count = workspaceSessionCounts[cleanWs] ?: 0
-                        val isSelected = cleanCurrentWs == cleanWs
+                    filteredWorkspaces.forEach { item ->
+                        val isSelected = cleanCurrentWs == item.cleanPath
 
                         WorkspaceMenuItemRow(
-                            title = wsName,
-                            subtitle = displayPath,
-                            sessionCount = count,
+                            title = item.name,
+                            subtitle = item.displayPath,
+                            sessionCount = item.count,
                             isSelected = isSelected,
                             icon = Icons.Outlined.Folder,
                             onClick = {
-                                onSelectWorkspace(ws)
+                                onSelectWorkspace(item.rawPath)
                                 onDismissRequest()
                             }
                         )
@@ -335,3 +340,12 @@ private fun WorkspaceMenuItemRow(
         }
     }
 }
+
+private data class WorkspaceItemUiModel(
+    val rawPath: String,
+    val cleanPath: String,
+    val name: String,
+    val displayPath: String,
+    val count: Int,
+    val sortKey: String
+)

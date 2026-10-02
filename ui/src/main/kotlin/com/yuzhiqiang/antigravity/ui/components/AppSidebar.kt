@@ -355,13 +355,13 @@ private fun SidebarUnifiedEdgeHandle(
     val isHovered by interactionSource.collectIsHoveredAsState()
     val s = strings()
 
-    val handleOffsetX by animateDpAsState(
+    val handleOffsetX = animateDpAsState(
         targetValue = if (isCollapsed) 20.dp else 0.dp,
         animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
     )
     val handleOffsetY = 36.dp
 
-    val iconRotation by animateFloatAsState(
+    val iconRotation = animateFloatAsState(
         targetValue = if (isCollapsed) 180f else 0f,
         animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
     )
@@ -387,7 +387,7 @@ private fun SidebarUnifiedEdgeHandle(
 
     Surface(
         modifier = modifier
-            .offset { IntOffset(handleOffsetX.roundToPx(), handleOffsetY.roundToPx()) }
+            .offset { IntOffset(handleOffsetX.value.roundToPx(), handleOffsetY.roundToPx()) }
             .size(width = 22.dp, height = 28.dp)
             .clip(shape)
             .hoverable(interactionSource = interactionSource)
@@ -416,7 +416,7 @@ private fun SidebarUnifiedEdgeHandle(
                     tint = iconTint,
                     modifier = Modifier
                         .size(15.dp)
-                        .graphicsLayer { rotationZ = iconRotation }
+                        .graphicsLayer { rotationZ = iconRotation.value }
                 )
             }
         }

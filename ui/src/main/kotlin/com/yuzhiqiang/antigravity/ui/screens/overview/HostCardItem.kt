@@ -104,7 +104,7 @@ fun HostCardItem(
     val isHovered by interactionSource.collectIsHoveredAsState()
 
     // 1. 串行入场动效（由外部串行控制器统一调度 isVisible 时序，消除内部并发竞态）
-    val animAlpha by animateFloatAsState(
+    val animAlpha = animateFloatAsState(
         targetValue = if (isVisible) 1f else 0f,
         animationSpec = tween(
             durationMillis = 240,
@@ -113,7 +113,7 @@ fun HostCardItem(
         label = "HostCardAlpha"
     )
 
-    val animOffsetY by animateDpAsState(
+    val animOffsetY = animateDpAsState(
         targetValue = if (isVisible) 0.dp else 18.dp,
         animationSpec = tween(
             durationMillis = 240,
@@ -122,7 +122,7 @@ fun HostCardItem(
         label = "HostCardOffsetY"
     )
 
-    val animScale by animateFloatAsState(
+    val animScale = animateFloatAsState(
         targetValue = if (isVisible) 1f else 0.96f,
         animationSpec = tween(
             durationMillis = 240,
@@ -132,7 +132,7 @@ fun HostCardItem(
     )
 
     // 2. 悬浮物理升沉动效 (Hover Lift & Shadow)
-    val hoverLift by animateDpAsState(
+    val hoverLift = animateDpAsState(
         targetValue = if (isHovered) (-2).dp else 0.dp,
         animationSpec = tween(150),
         label = "HostCardHoverLift"
@@ -204,10 +204,10 @@ fun HostCardItem(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
-                alpha = animAlpha
-                translationY = (animOffsetY + hoverLift).toPx()
-                scaleX = animScale
-                scaleY = animScale
+                alpha = animAlpha.value
+                translationY = (animOffsetY.value + hoverLift.value).toPx()
+                scaleX = animScale.value
+                scaleY = animScale.value
             }
             .border(
                 width = StudioGlassTokens.borderWidth,

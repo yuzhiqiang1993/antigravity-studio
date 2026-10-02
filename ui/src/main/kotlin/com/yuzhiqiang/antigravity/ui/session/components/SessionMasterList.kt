@@ -450,7 +450,7 @@ fun SessionMasterList(
                     if (state.currentFilter.groupByPath) {
                         state.groups.forEach { group ->
                             @OptIn(ExperimentalFoundationApi::class)
-                            stickyHeader(key = "group_${group.groupKey}") {
+                            stickyHeader(key = "group_${group.groupKey}", contentType = "session_group_header") {
                                 val isAllGroupSelected = group.items.isNotEmpty() && group.items.all { it.id in state.selectedSessionIds }
 
                                 SessionGroupHeader(
@@ -463,7 +463,11 @@ fun SessionMasterList(
                             }
 
                             if (group.isExpanded) {
-                                items(group.items, key = { it.id }) { session ->
+                                items(
+                                    items = group.items,
+                                    key = { it.id },
+                                    contentType = { "compact_session_card" }
+                                ) { session ->
                                     // 现代化桌面级微缩进 (14dp)，层次分明，彻底告别生硬粗红电线，纯净清爽
                                     Box(
                                         modifier = Modifier
@@ -495,13 +499,17 @@ fun SessionMasterList(
                                     }
                                 }
 
-                                item(key = "group_spacer_${group.groupKey}") {
+                                item(key = "group_spacer_${group.groupKey}", contentType = "group_spacer") {
                                     Spacer(Modifier.animateItem().height(10.dp))
                                 }
                             }
                         }
                     } else {
-                        items(state.filteredSessions, key = { it.id }) { session ->
+                        items(
+                            items = state.filteredSessions,
+                            key = { it.id },
+                            contentType = { "compact_session_card" }
+                        ) { session ->
                             CompactSessionCard(
                                 session = session,
                                 isActive = session.id == state.activeSession?.id,

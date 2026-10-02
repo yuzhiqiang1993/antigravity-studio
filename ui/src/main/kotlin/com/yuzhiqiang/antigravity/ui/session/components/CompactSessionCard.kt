@@ -119,7 +119,7 @@ fun CompactSessionCard(
     }
     val animatedBgColor by animateColorAsState(targetBgColor, tween(150), label = "CardBg")
 
-    val hoverLift by animateDpAsState(
+    val hoverLift = animateDpAsState(
         targetValue = if (isHovered) (-2).dp else 0.dp,
         animationSpec = tween(150),
         label = "SessionCardHoverLift"
@@ -148,7 +148,7 @@ fun CompactSessionCard(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(0, hoverLift.roundToPx()) }
+                .offset { IntOffset(0, hoverLift.value.roundToPx()) }
                 .clip(RoundedCornerShape(10.dp))
                 .clickable(
                     interactionSource = interactionSource,

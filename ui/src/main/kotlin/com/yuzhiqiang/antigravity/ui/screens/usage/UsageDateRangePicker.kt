@@ -661,11 +661,14 @@ private fun buildMonthGridDays(yearMonth: YearMonth): List<LocalDate> {
     return days
 }
 
+private val DATE_SLASH_FORMATTER = DateTimeFormatter.ofPattern("yyyy/MM/dd")
+private val TIME_HOUR_MINUTE_FORMATTER = DateTimeFormatter.ofPattern("HH:mm")
+
 private fun formatDateWithSlash(date: LocalDate): String =
-    date.format(DateTimeFormatter.ofPattern("yyyy/MM/dd"))
+    date.format(DATE_SLASH_FORMATTER)
 
 private fun formatTime(time: LocalTime): String =
-    time.format(DateTimeFormatter.ofPattern("HH:mm"))
+    time.format(TIME_HOUR_MINUTE_FORMATTER)
 
 private fun parseDateOrFallback(dateStr: String?, fallback: LocalDate): LocalDate {
     if (dateStr.isNullOrBlank()) return fallback

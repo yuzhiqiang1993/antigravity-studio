@@ -135,9 +135,8 @@ internal fun ActivityLogRow(
         else -> BadgeTone.ERROR
     }
     val statusText = if (requestPending) s.activityPending else "${log.statusCode}"
-    val time = formatLogTime(log.timestamp)
 
-    val hoverLift by animateDpAsState(
+    val hoverLift = animateDpAsState(
         targetValue = if (isHovered) (-2).dp else 0.dp,
         animationSpec = tween(150),
         label = "LogRowHoverLift"
@@ -146,7 +145,7 @@ internal fun ActivityLogRow(
     OutlinedCard(
         modifier = Modifier
             .fillMaxWidth()
-            .offset { IntOffset(0, hoverLift.roundToPx()) }
+            .offset { IntOffset(0, hoverLift.value.roundToPx()) }
             .hoverable(interactionSource = interactionSource)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(
@@ -246,7 +245,8 @@ internal fun ActivityLogRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val (mainTime, millisPart) = remember(time) {
+                        val (mainTime, millisPart) = remember(log.timestamp) {
+                            val time = formatLogTime(log.timestamp)
                             val dotIndex = time.indexOf('.')
                             if (dotIndex != -1) {
                                 time.substring(0, dotIndex) to time.substring(dotIndex)

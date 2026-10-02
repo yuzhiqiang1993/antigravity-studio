@@ -48,6 +48,9 @@ fun ModelQuotaInfo.formattedCountdown(
     }
 }
 
+private val RESET_TIME_FORMATTER = DateTimeFormatter.ofPattern("MM/dd HH:mm")
+    .withZone(ZoneId.systemDefault())
+
 /** 配额行复用原有一行空间：满额有未来时间也显示，无有效时间才显示满额状态。 */
 internal fun ModelQuotaInfo.resetDisplayText(
     s: Strings,
@@ -59,7 +62,7 @@ internal fun ModelQuotaInfo.resetDisplayText(
         return (if (full) s.accountsQuotaFull else s.accountsQuotaResetSoon) to null
     }
     val date = try {
-        DateTimeFormatter.ofPattern("MM/dd HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochSecond(reset))
+        RESET_TIME_FORMATTER.format(Instant.ofEpochSecond(reset))
     } catch (_: DateTimeException) {
         // 外部异常时间按缺失处理，避免秒转毫秒溢出或打断整个卡片渲染。
         return (if (full) s.accountsQuotaFull else s.accountsQuotaResetSoon) to null

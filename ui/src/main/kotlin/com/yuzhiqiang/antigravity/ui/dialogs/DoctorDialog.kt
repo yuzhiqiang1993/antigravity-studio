@@ -154,12 +154,12 @@ fun DoctorDialog(
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
                             // 顶部状态总览横幅
-                            item(key = "doctor_banner") {
+                            item(key = "doctor_banner", contentType = "doctor_banner") {
                                 DoctorBanner(report = currentReport)
                             }
 
                             for ((cat, title, catItems) in groupedItems) {
-                                item(key = cat.name) {
+                                item(key = cat.name, contentType = "doctor_category_card") {
                                     DoctorCategoryCard(
                                         title = title,
                                         items = catItems,
