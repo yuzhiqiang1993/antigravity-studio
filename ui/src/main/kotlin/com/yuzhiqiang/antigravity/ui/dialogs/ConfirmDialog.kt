@@ -58,8 +58,7 @@ fun ConfirmDialog(
                     onConfirm()
                     onDismiss()
                 },
-                containerColor = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                contentColor = if (isDestructive) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
+                isDestructive = isDestructive
             )
         }
     ) {

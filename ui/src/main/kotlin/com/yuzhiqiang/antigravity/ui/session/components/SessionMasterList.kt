@@ -297,8 +297,7 @@ fun SessionMasterList(
                             icon = Icons.Outlined.Delete,
                             onClick = { onOpenDeleteConfirmDialog(state.selectedSessionIds.toList()) },
                             enabled = state.selectedSessionIds.isNotEmpty(),
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError,
+                            isDestructive = true,
                             height = 34.dp
                         )
                     }

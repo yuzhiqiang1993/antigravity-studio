@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
+import com.yuzhiqiang.antigravity.ui.theme.statusColors
 
 /**
  * 桌面端统一基础按钮容器 (StudioButtonBase)：
@@ -136,6 +137,7 @@ private fun StudioButtonBase(
  * - 鼠标悬停平滑变色与光标切换 Hand
  * - 保留原生 Material 涟漪反馈与焦点环
  * - 支持加载中旋转 Loading 指示器
+ * - 支持 isDestructive 破坏性暗色调规范 (沉稳深绯红底 + 纯白文字 + 精致微暗红发光边框)
  */
 @Composable
 fun StudioButton(
@@ -145,6 +147,7 @@ fun StudioButton(
     icon: ImageVector? = null,
     enabled: Boolean = true,
     isLoading: Boolean = false,
+    isDestructive: Boolean = false,
     height: Dp = 32.dp,
     shape: RoundedCornerShape = RoundedCornerShape(AppTokens.Radius.small),
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
@@ -155,14 +158,21 @@ fun StudioButton(
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isPressed by interactionSource.collectIsPressedAsState()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val status = MaterialTheme.statusColors
+
+    val targetBg = if (isDestructive) status.destructive else containerColor
+    val targetContent = if (isDestructive) status.onDestructive else contentColor
+    val targetBorder = if (isDestructive && enabled) {
+        if (isHovered) status.destructiveBorder.copy(alpha = 0.75f) else status.destructiveBorder
+    } else null
 
     val effectiveBg = when {
         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-        isPressed -> containerColor.copy(alpha = 0.85f)
-        isHovered -> if (isDark) containerColor.copy(alpha = 0.92f) else containerColor.copy(alpha = 0.90f)
-        else -> containerColor
+        isPressed -> targetBg.copy(alpha = if (isDestructive) 0.80f else 0.85f)
+        isHovered -> if (isDark) targetBg.copy(alpha = 0.92f) else targetBg.copy(alpha = 0.90f)
+        else -> targetBg
     }
-    val effectiveContentColor = if (enabled) contentColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    val effectiveContentColor = if (enabled) targetContent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
 
     StudioButtonBase(
         text = text,
@@ -175,6 +185,7 @@ fun StudioButton(
         shape = shape,
         contentPadding = contentPadding,
         backgroundColor = effectiveBg,
+        borderColor = targetBorder,
         contentColor = effectiveContentColor
     )
 }

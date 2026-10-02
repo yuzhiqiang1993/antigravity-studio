@@ -80,6 +80,10 @@ class ActivityDelegate(
         initialValue = emptyList()
     )
 
+    val activityCosts = combine(activityLogs, service.pricingRevisions, service.config, service.officialModels) { logs, _, _, _ ->
+        service.estimateCosts(logs)
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
     init {
         if (_pageSize.value > service.liveLogCapacity) {
             loadHistoricalLogs(1, _pageSize.value)

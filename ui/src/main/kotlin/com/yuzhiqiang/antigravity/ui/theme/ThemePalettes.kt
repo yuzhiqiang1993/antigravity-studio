@@ -85,8 +85,8 @@ object ThemePalettes {
     private val LightErrorContainer = Color(0xFFFEE2E2)
     private val LightOnErrorContainer = Color(0xFF7F1D1D)
 
-    private val DarkError = Color(0xFFEF4444)
-    private val DarkOnError = Color(0xFF450A0A)
+    private val DarkError = Color(0xFFF87171)
+    private val DarkOnError = Color(0xFFFFFFFF)
     private val DarkErrorContainer = Color(0xFF7F1D1D)
     private val DarkOnErrorContainer = Color(0xFFFECACA)
 

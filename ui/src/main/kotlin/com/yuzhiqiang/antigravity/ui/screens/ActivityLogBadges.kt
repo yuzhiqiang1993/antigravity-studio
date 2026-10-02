@@ -25,6 +25,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yuzhiqiang.antigravity.domain.model.ActivityCostEstimate
+import com.yuzhiqiang.antigravity.domain.model.displayTotalTokens
+import com.yuzhiqiang.antigravity.ui.utils.activityTokenDetails
+import com.yuzhiqiang.antigravity.ui.utils.formatActivityTokens
+import com.yuzhiqiang.antigravity.ui.utils.formatActivityCost
+import com.yuzhiqiang.antigravity.ui.utils.activityCostTooltip
+import com.yuzhiqiang.antigravity.ui.utils.formatDuration
+import com.yuzhiqiang.antigravity.ui.utils.getDurationLatencyTier
+import com.yuzhiqiang.antigravity.ui.utils.getFirstTokenLatencyTier
+import com.yuzhiqiang.antigravity.ui.utils.toColor
 import com.yuzhiqiang.antigravity.domain.model.ActivityLog
 import com.yuzhiqiang.antigravity.domain.model.AgentActionClassifier
 import com.yuzhiqiang.antigravity.domain.model.AgentActionType
@@ -36,10 +46,6 @@ import com.yuzhiqiang.antigravity.ui.components.StudioTooltip
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.theme.StudioDesignTokens
 import com.yuzhiqiang.antigravity.ui.theme.isDark
-import com.yuzhiqiang.antigravity.ui.utils.calculateCacheHitRate
-import com.yuzhiqiang.antigravity.ui.utils.formatHitRate
-import com.yuzhiqiang.antigravity.ui.utils.formatTokens
-import com.yuzhiqiang.antigravity.ui.utils.getCacheHitRateColor
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -540,87 +546,118 @@ internal fun ActivityEndpointBadge(
 internal fun ActivityTokenMetricsRow(
     log: ActivityLog,
     s: Strings,
+    modifier: Modifier = Modifier,
+    cost: ActivityCostEstimate? = null
+) {
+    val total = log.displayTotalTokens ?: return
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        StudioTooltip(activityTokenDetails(log, s)) {
+            Text(
+                text = formatActivityTokens(total),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (cost != null && (cost.costUsd ?: 0.0) > 0.0) {
+            StudioTooltip(activityCostTooltip(cost, s)) {
+                Text(
+                    text = formatActivityCost(cost, s),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 日志行右侧指标链条：首字耗时、总耗时、Token数、预估费用纯文字排布，以居中点 (·) 分割
+ */
+@Composable
+internal fun ActivityRowMetricsSummary(
+    log: ActivityLog,
+    s: Strings,
+    requestPending: Boolean,
+    cost: ActivityCostEstimate?,
     modifier: Modifier = Modifier
 ) {
-    val hasDetailedTokens = log.inputTokens != null || log.outputTokens != null ||
-            log.cacheReadTokens != null || log.cacheWriteTokens != null ||
-            log.reasoningTokens != null || log.unattributedTokens != null
-    val hasAnyTokens = log.totalTokens != null || hasDetailedTokens
-    if (!hasAnyTokens) return
+    val items = buildList<@Composable () -> Unit> {
+        val firstMs = log.firstTextMs ?: log.firstTokenMs
+        if (firstMs != null && firstMs >= 0L) {
+            add {
+                val text = "${s.activityFirstTokenLabel} ${formatDuration(firstMs)}"
+                val color = getFirstTokenLatencyTier(firstMs).toColor()
+                StudioTooltip(s.activityFirstTextExplanation) {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                        color = color
+                    )
+                }
+            }
+        }
+        if (!requestPending) {
+            add {
+                val text = "${s.activityDurationLabel} ${formatDuration(log.durationMs)}"
+                val color = getDurationLatencyTier(log.durationMs).toColor(defaultColor = MaterialTheme.colorScheme.primary)
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                    color = color
+                )
+            }
+        }
+        val total = log.displayTotalTokens
+        val hasCost = cost != null && (cost.costUsd ?: 0.0) > 0.0
+        if (total != null || hasCost) {
+            add {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (total != null) {
+                        StudioTooltip(activityTokenDetails(log, s)) {
+                            Text(
+                                text = formatActivityTokens(total),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (hasCost) {
+                        StudioTooltip(activityCostTooltip(cost, s)) {
+                            Text(
+                                text = formatActivityCost(cost, s),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 
-    val inputTokens = log.inputTokens
-    val reasoningTokens = log.reasoningTokens
-    val outputTokens = log.outputTokens
-    val cacheReadTokens = log.cacheReadTokens
-    val cacheWriteTokens = log.cacheWriteTokens
+    if (items.isEmpty()) return
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        modifier = modifier
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+        verticalArrangement = Arrangement.Center
     ) {
-        if (inputTokens != null && inputTokens > 0) {
-            Text(
-                text = "${s.activityTokenInput} ${formatTokens(inputTokens)}",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-            )
-            Text(
-                text = "·",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-            )
-        }
-        if (reasoningTokens != null && reasoningTokens > 0) {
-            Text(
-                text = "${s.activityTokenThinking} ${formatTokens(reasoningTokens)}",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-            )
-            Text(
-                text = "·",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-            )
-        }
-        if (outputTokens != null && outputTokens > 0) {
-            Text(
-                text = "${s.activityTokenOutput} ${formatTokens(outputTokens)}",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-            )
-            Text(
-                text = "·",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-            )
-        }
-        if (cacheReadTokens != null && cacheReadTokens >= 0L) {
-            val hitRate = calculateCacheHitRate(cacheReadTokens, inputTokens, cacheWriteTokens)
-            val hitRateText = if (hitRate != null) " (${formatHitRate(hitRate)})" else ""
-            Text(
-                text = "${s.activityTokenCache} ${formatTokens(cacheReadTokens)}$hitRateText",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = getCacheHitRateColor(hitRate, defaultColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.9f))
-            )
-            Text(
-                text = "·",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-            )
-        }
-        val total = log.totalTokens ?: listOfNotNull(
-            log.inputTokens, log.outputTokens, log.cacheReadTokens, log.cacheWriteTokens, log.reasoningTokens, log.unattributedTokens
-        ).sum().takeIf { it > 0L }
-        if (total != null && total > 0) {
-            Text(
-                text = "${s.activityTokenTotal} ${formatTokens(total)}",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = MaterialTheme.colorScheme.primary
-            )
+        items.forEachIndexed { index, item ->
+            if (index > 0) {
+                Text(
+                    text = "·",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f)
+                )
+            }
+            item()
         }
     }
 }

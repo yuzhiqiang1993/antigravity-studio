@@ -50,6 +50,14 @@ interface ActivityStrings {
     val activityModelLatencyMedian: String
     fun activityModelLatencyCallsCount(count: Int): String
     fun activityModelLatencyCompletedCalls(completed: Int, total: Int): String
+    val activityFirstTextLabel: String
+    val activityFirstTextExplanation: String
+    val activityCostLabel: String
+    val activityCostExplanation: String
+    val activityCostLowerBound: String
+    val activityCostUnpriced: String
+    val activityCostLowConfidence: String
+    val activityCacheWriteLabel: String
     val activityFirstTokenLabel: String
     val activityDurationLabel: String
     val activityTpsTooltip: String
@@ -214,22 +222,26 @@ object ActivityStringsZh : ActivityStrings {
     override val activityFailedTotal = "异常请求"
     override val activityFailedTotalTooltip = "调用失败或返回异常状态码的请求数，点击仅看失败"
     override val activityAvgTtft = "首字耗时"
-    override val activityAvgTtftTooltip = "从发出请求到收到首个 token 的平均等待耗时 (TTFT)，点击查看各模型测速"
+    override val activityAvgTtftTooltip =
+        "从请求开始到首批有效内容成功写出的平均耗时（含思考和工具内容），点击查看各模型测速"
     override val activityAvgTps = "输出速率"
     override val activityAvgTpsTooltip = "已完成流式请求的平均吐字速度 (TPS)，点击查看各模型测速"
-    override val activityAvgE2eTpsTooltip = "当前筛选没有可测 TPS，展示成功且已完成请求的 E2E TPS 算术均值（每次输出 Token ÷ 总耗时）。点击查看模型统计，其中 TPS 仍只统计可测生成速率。"
+    override val activityAvgE2eTpsTooltip =
+        "当前筛选没有可测 TPS，展示成功且已完成请求的 E2E TPS 算术均值（每次输出 Token ÷ 总耗时）。点击查看模型统计，其中 TPS 仍只统计可测生成速率。"
     override val activityE2eBadge = "E2E"
     override val activityTimingTitle = "耗时分布"
     override val activityTimingWait = "首批内容前"
     override val activityTimingDelivery = "内容交付"
     override val activityTimingFinish = "收尾"
-    override val activityTimingExplanation = "按代理实际交付时间划分，内容可能包含思考、正文和工具调用；目前无法单独区分排队、预填充与思考耗时。"
+    override val activityTimingExplanation =
+        "按代理实际交付时间划分，内容可能包含思考、正文和工具调用；目前无法单独区分排队、预填充与思考耗时。"
     override val activityAvgDuration = "会话耗时"
     override val activityAvgDurationTooltip = "从发出请求到全部内容接收完毕的平均耗时，点击查看各模型测速"
     override val activityCacheHitRate = "缓存命中率"
     override val activityCacheHitRateTooltip = "Prompt 输入中命中上下文缓存的 Token 占比"
     override val activityModelLatencyDialogTitle = "模型速度与耗时统计"
-    override val activityModelLatencyDialogSubtitle = "首字是从发起请求到收到首批内容的耗时（含排队与思考过程）；非流式请求不计入。"
+    override val activityModelLatencyDialogSubtitle =
+        "首字是从请求开始到首批有效内容成功写出的耗时（包含思考和工具内容）；非流式请求不计入。"
     override val activityModelLatencyActiveModels = "模型数量"
     override val activityModelLatencyOverallAvg = "首字均值"
     override val activityModelLatencyOverallAvgDuration = "总耗时均值"
@@ -242,13 +254,23 @@ object ActivityStringsZh : ActivityStrings {
     override val activityModelLatencyMedian = "中位数"
     override fun activityModelLatencyCallsCount(count: Int) = "$count 次调用"
     override fun activityModelLatencyCompletedCalls(completed: Int, total: Int) = "$completed / $total 次完成"
+    override val activityFirstTextLabel = "首字"
+    override val activityFirstTextExplanation =
+        "从请求开始到首个内容或文字成功写出的耗时 (TTFT)。"
+    override val activityCostLabel = "估算费用"
+    override val activityCostExplanation = "按当前本地价格目录估算，历史记录随目录重算，不代表实际账单。"
+    override val activityCostLowerBound = "用量或费率不完整，仅展示已知费用下限。"
+    override val activityCostUnpriced = "未定价"
+    override val activityCostLowConfidence = "定价可信度较低。"
+    override val activityCacheWriteLabel = "缓存写入"
     override val activityFirstTokenLabel = "首字"
     override val activityDurationLabel = "总耗时"
     override val activityTpsTooltip = "生成速率 (TPS)：模型纯吐字速度，已剔除首字与等待时间"
     override val activityPending = "请求中"
     override val activityProcessing = "处理中..."
     override val activityToolProgressTitle = "工具调用与执行"
-    override val activityToolProgressExplanation = "模型请求与宿主工具执行分别计时。已发送不代表已执行；宿主不可观测时显示状态未知。"
+    override val activityToolProgressExplanation =
+        "模型请求与宿主工具执行分别计时。已发送不代表已执行；宿主不可观测时显示状态未知。"
     override val activityToolDelivered = "调用已发送"
     override val activityToolNotDelivered = "调用未发送"
     override val activityToolDuration = "宿主执行耗时"
@@ -261,6 +283,7 @@ object ActivityStringsZh : ActivityStrings {
         ActivityRequestPhase.TOOL_DELIVERED -> "工具调用已发送"
         ActivityRequestPhase.RETRYING -> "等待重试"
     }
+
     override fun activityHostToolStatus(status: HostToolStatus): String = when (status) {
         HostToolStatus.QUEUED -> "宿主等待执行"
         HostToolStatus.RUNNING -> "宿主正在执行"
@@ -268,6 +291,7 @@ object ActivityStringsZh : ActivityStrings {
         HostToolStatus.FAILED -> "宿主执行失败或取消"
         HostToolStatus.UNKNOWN -> "宿主执行状态未知"
     }
+
     override val activityExecutionWorking = "会话执行中"
     override val activityTagFilterTitle = "日志筛选"
     override val activityFilterClients = "客户端"
@@ -376,6 +400,7 @@ object ActivityStringsZh : ActivityStrings {
         SpeedUnmeasurableReason.UNSUPPORTED_CONTENT -> "非文本内容"
         else -> reason
     }
+
     override val activityDetailTimestamp = "请求发起时间"
     override val activityDetailClientSource = "请求客户端"
     override val activityDetailRouteMode = "路由模式"
@@ -450,7 +475,8 @@ object ActivityStringsEn : ActivityStrings {
     override val activityTitle = "Activity Logs"
     override val activityClear = "Clear Logs"
     override val activityClearConfirmTitle = "Clear Activity Logs"
-    override val activityClearConfirmMessage = "Are you sure you want to clear all activity logs? This action cannot be undone."
+    override val activityClearConfirmMessage =
+        "Are you sure you want to clear all activity logs? This action cannot be undone."
     override val activityEmpty = "No activity recorded"
     override val activityEmptyDesc =
         "When Antigravity routes requests through the proxy, detailed logs will appear here in real-time"
@@ -464,16 +490,20 @@ object ActivityStringsEn : ActivityStrings {
     override val activityFailedTotal = "Failed requests"
     override val activityFailedTotalTooltip = "Requests that failed or returned error status; click to filter failed"
     override val activityAvgTtft = "TTFT"
-    override val activityAvgTtftTooltip = "Average time to first token (TTFT); click to view breakdown by model"
+    override val activityAvgTtftTooltip =
+        "Average time from request start to first content successfully written (including reasoning and tools); click for model details"
     override val activityAvgTps = "Output Speed"
-    override val activityAvgTpsTooltip = "Average generation speed (TPS) of completed streaming requests; click to view breakdown by model"
-    override val activityAvgE2eTpsTooltip = "No measurable TPS in this filter. Showing the arithmetic mean of E2E TPS for successful completed requests (output tokens / total duration per request). Model statistics retain generation TPS only."
+    override val activityAvgTpsTooltip =
+        "Average generation speed (TPS) of completed streaming requests; click to view breakdown by model"
+    override val activityAvgE2eTpsTooltip =
+        "No measurable TPS in this filter. Showing the arithmetic mean of E2E TPS for successful completed requests (output tokens / total duration per request). Model statistics retain generation TPS only."
     override val activityE2eBadge = "E2E"
     override val activityTimingTitle = "Latency breakdown"
     override val activityTimingWait = "Before first content"
     override val activityTimingDelivery = "Content delivery"
     override val activityTimingFinish = "Completion"
-    override val activityTimingExplanation = "Based on content delivery at the proxy, including reasoning, answers and tool calls. Queueing, prefill and reasoning times cannot currently be separated."
+    override val activityTimingExplanation =
+        "Based on content delivery at the proxy, including reasoning, answers and tool calls. Queueing, prefill and reasoning times cannot currently be separated."
     override val activityAvgDuration = "Duration"
     override val activityAvgDurationTooltip = "Average total response time; click to view breakdown by model"
     override val activityCacheHitRate = "Cache Hit Rate"
@@ -494,13 +524,24 @@ object ActivityStringsEn : ActivityStrings {
     override val activityModelLatencyMedian = "Median"
     override fun activityModelLatencyCallsCount(count: Int) = "$count calls"
     override fun activityModelLatencyCompletedCalls(completed: Int, total: Int) = "$completed / $total completed"
+    override val activityFirstTextLabel = "TTFT"
+    override val activityFirstTextExplanation =
+        "Elapsed time from request start to the first successfully written token or content (TTFT)."
+    override val activityCostLabel = "Estimated cost"
+    override val activityCostExplanation =
+        "Estimated using the current local price catalog, including historical requests. Not an actual bill."
+    override val activityCostLowerBound = "Usage or pricing is incomplete; only a known cost lower bound is shown."
+    override val activityCostUnpriced = "Unpriced"
+    override val activityCostLowConfidence = "Pricing confidence is low."
+    override val activityCacheWriteLabel = "Cache write"
     override val activityFirstTokenLabel = "TTFT"
     override val activityDurationLabel = "Total"
     override val activityTpsTooltip = "Generation Speed (TPS): Net token generation speed, excluding wait and TTFT"
     override val activityPending = "Processing"
     override val activityProcessing = "In progress..."
     override val activityToolProgressTitle = "Tool calls and execution"
-    override val activityToolProgressExplanation = "Model requests and host tool execution are timed separately. Delivery does not confirm execution; unavailable host evidence is shown as unknown."
+    override val activityToolProgressExplanation =
+        "Model requests and host tool execution are timed separately. Delivery does not confirm execution; unavailable host evidence is shown as unknown."
     override val activityToolDelivered = "Call delivered"
     override val activityToolNotDelivered = "Call not delivered"
     override val activityToolDuration = "Host execution time"
@@ -513,6 +554,7 @@ object ActivityStringsEn : ActivityStrings {
         ActivityRequestPhase.TOOL_DELIVERED -> "Tool call delivered"
         ActivityRequestPhase.RETRYING -> "Waiting to retry"
     }
+
     override fun activityHostToolStatus(status: HostToolStatus): String = when (status) {
         HostToolStatus.QUEUED -> "Queued on host"
         HostToolStatus.RUNNING -> "Running on host"
@@ -520,6 +562,7 @@ object ActivityStringsEn : ActivityStrings {
         HostToolStatus.FAILED -> "Failed or cancelled on host"
         HostToolStatus.UNKNOWN -> "Host execution unknown"
     }
+
     override val activityExecutionWorking = "Session working"
     override val activityTagFilterTitle = "Log Filter"
     override val activityFilterClients = "Clients"
@@ -628,6 +671,7 @@ object ActivityStringsEn : ActivityStrings {
         SpeedUnmeasurableReason.UNSUPPORTED_CONTENT -> "Unsupported Content"
         else -> reason
     }
+
     override val activityDetailTimestamp = "Request Start Time"
     override val activityDetailClientSource = "Client Source"
     override val activityDetailRouteMode = "Route Mode"

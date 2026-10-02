@@ -102,12 +102,30 @@ class ActivityPresentationContractTest {
         }
     }
 
+    @Test
+    fun costsRefreshWhenPricesChangeWithoutANewRequest() = runBlocking {
+        withPage { service, page ->
+            service.liveLogs.value = listOf(log(1))
+            val old = withTimeout(3000) { page.activityCosts.first { it["1"]?.costUsd == 1.0 } }
+            assertEquals(1.0, old["1"]?.costUsd)
+            service.pricingRevisions.value = 2L
+            val updated = withTimeout(3000) { page.activityCosts.first { it["1"]?.costUsd == 2.0 } }
+            assertEquals(2.0, updated["1"]?.costUsd)
+            service.liveLogs.value = emptyList()
+            withTimeout(3000) { page.activityCosts.first { it.isEmpty() } }
+        }
+    }
+
     private fun log(id: Int) = ActivityLog(
         id = id.toString(), timestamp = id.toLong(), method = "POST", path = "/test",
         statusCode = 200, durationMs = 1
     )
 
     private class FakeActivityService : ActivityService {
+        override val pricingRevisions = MutableStateFlow(1L)
+        override suspend fun estimateCosts(logs: List<ActivityLog>) = logs.associate {
+            it.id to com.yuzhiqiang.antigravity.domain.model.ActivityCostEstimate(pricingRevisions.value.toDouble())
+        }
         override val config = MutableStateFlow(AppConfig())
         override val officialModels = MutableStateFlow<List<OfficialCatalogModel>>(emptyList())
         override val liveLogCapacity = 2

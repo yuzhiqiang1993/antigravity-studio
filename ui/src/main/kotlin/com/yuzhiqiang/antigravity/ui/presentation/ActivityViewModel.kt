@@ -27,6 +27,7 @@ class ActivityViewModel(
     val pageSize get() = effectiveDelegate.pageSize
     val totalCount get() = effectiveDelegate.totalCount
     val activityLogs get() = effectiveDelegate.activityLogs
+    val activityCosts get() = effectiveDelegate.activityCosts
     val proxySummaryMetrics get() = effectiveDelegate.proxySummaryMetrics
     val isPrivacyMode get() = effectiveDelegate.isPrivacyMode
 

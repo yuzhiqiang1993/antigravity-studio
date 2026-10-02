@@ -44,6 +44,7 @@ fun ActivityScreen(
     val tourManager = LocalSpotlightTourManager.current
     val config by activityViewModel.config.collectAsState()
     val logs by activityViewModel.activityLogs.collectAsState()
+    val costs by activityViewModel.activityCosts.collectAsState()
     val executionStates by activityViewModel.executionStates.collectAsState()
     val officialModels by activityViewModel.officialModels.collectAsState()
     val isPrivacyMode by activityViewModel.isPrivacyMode.collectAsState()
@@ -305,6 +306,7 @@ fun ActivityScreen(
                                     ) { log ->
                                         ActivityLogRow(
                                             log = log,
+                                            cost = costs[log.id],
                                             execution = executionStates[log.id],
                                             s = s,
                                             searchQuery = searchQuery,
@@ -331,6 +333,7 @@ fun ActivityScreen(
                                     key(log.id) {
                                         com.yuzhiqiang.antigravity.ui.dialogs.ActivityDetailDialog(
                                             log = log,
+                                            cost = costs[log.id],
                                             onDismiss = { selectedLog = null },
                                             readToolExecutions = activityViewModel.activityService::readToolExecutions,
                                             onCopyNotice = { UiEventBus.showNotice(it) },
@@ -350,6 +353,7 @@ fun ActivityScreen(
                             key(log.id) {
                                 com.yuzhiqiang.antigravity.ui.dialogs.ActivityDetailDialog(
                                     log = log,
+                                    cost = costs[log.id],
                                     onDismiss = { selectedLog = null },
                                     readToolExecutions = activityViewModel.activityService::readToolExecutions,
                                     onCopyNotice = { UiEventBus.showNotice(it) },

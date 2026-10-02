@@ -126,7 +126,13 @@ object AppTokens {
         val error: Color,
         val onError: Color,
         val errorContainer: Color,
-        val onErrorContainer: Color
+        val onErrorContainer: Color,
+        // 全局统一破坏性/危险操作暗色调语义 (Destructive Action Semantic Tokens)
+        val destructive: Color,
+        val onDestructive: Color,
+        val destructiveBorder: Color,
+        val destructiveContainer: Color,
+        val onDestructiveContainer: Color
     )
 
     val lightStatusColors = StatusColors(
@@ -145,7 +151,12 @@ object AppTokens {
         error = Color(0xFFB91C1C),          // 沉稳深绯红
         onError = Color.White,
         errorContainer = Color(0xFFFEE2E2),
-        onErrorContainer = Color(0xFF7F1D1D)
+        onErrorContainer = Color(0xFF7F1D1D),
+        destructive = Color(0xFFB91C1C),
+        onDestructive = Color.White,
+        destructiveBorder = Color(0xFFB91C1C).copy(alpha = 0.40f),
+        destructiveContainer = Color(0xFFFEE2E2),
+        onDestructiveContainer = Color(0xFF7F1D1D)
     )
 
     val darkStatusColors = StatusColors(
@@ -161,10 +172,15 @@ object AppTokens {
         onInfo = Color(0xFF082F49),
         infoContainer = Color(0xFF0C4A6E),
         onInfoContainer = Color(0xFF7DD3FC), // Sky-300 (舒适清爽不刺眼)
-        error = Color(0xFFEF4444),          // 沉稳暗红宝石 (Red-500)
-        onError = Color(0xFF450A0A),
-        errorContainer = Color(0xFF7F1D1D),
-        onErrorContainer = Color(0xFFFCA5A5)  // Red-300 (温润暗绯红文本)
+        error = Color(0xFFF87171),          // 温润暗绯红文本/图标 (Red-400，消除刺眼荧光感)
+        onError = Color.White,              // 纯白高对比度文字 (彻底告别黑红字)
+        errorContainer = Color(0xFF7F1D1D), // 深沉暗红微底
+        onErrorContainer = Color(0xFFFCA5A5), // Red-300 (温润暗绯红容器文本)
+        destructive = Color(0xFF991B1B),    // 沉稳暗深绯红 (Red-800，暗色调实心底色，内敛高级不刺目)
+        onDestructive = Color.White,        // 纯白高对比度文字 (WCAG AAA 级 7.8:1)
+        destructiveBorder = Color(0xFFEF4444).copy(alpha = 0.35f), // 精致微光暗红轮廓边框
+        destructiveContainer = Color(0xFF450A0A).copy(alpha = 0.50f),
+        onDestructiveContainer = Color(0xFFFCA5A5)
     )
 
     // =========================================================================

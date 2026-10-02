@@ -2,9 +2,6 @@ package com.yuzhiqiang.antigravity.ui.screens
 
 import com.yuzhiqiang.antigravity.domain.model.AgentActionClassifier
 import com.yuzhiqiang.antigravity.domain.model.AgentActionType
-import com.yuzhiqiang.antigravity.domain.model.generationTokensPerSecond
-import com.yuzhiqiang.antigravity.domain.model.hasSubstantialGenerationStream
-import com.yuzhiqiang.antigravity.domain.model.isFirstTokenRedundant
 import com.yuzhiqiang.antigravity.domain.model.resolveEffectiveClientSource
 
 import androidx.compose.animation.animateColorAsState
@@ -18,6 +15,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import com.yuzhiqiang.antigravity.domain.model.ActivityCostEstimate
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,7 +54,6 @@ import androidx.compose.material.icons.outlined.Http
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.CardDefaults
@@ -99,12 +98,12 @@ import com.yuzhiqiang.antigravity.ui.utils.calculateCacheHitRate
 import com.yuzhiqiang.antigravity.ui.utils.formatDuration
 import com.yuzhiqiang.antigravity.ui.utils.formatHitRate
 import com.yuzhiqiang.antigravity.ui.utils.formatTokens
-import com.yuzhiqiang.antigravity.ui.utils.formatTps
 import com.yuzhiqiang.antigravity.ui.utils.getCacheHitRateColor
 import com.yuzhiqiang.antigravity.ui.utils.getDurationLatencyTier
 import com.yuzhiqiang.antigravity.ui.utils.getFirstTokenLatencyTier
 import com.yuzhiqiang.antigravity.ui.utils.toColor
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ActivityLogRow(
     log: ActivityLog,
@@ -115,7 +114,8 @@ internal fun ActivityLogRow(
     isPrivacyMode: Boolean = false,
     isSelected: Boolean = false,
     onCopyNotice: ((String) -> Unit)? = null,
-    execution: ActivityExecutionState? = null
+    execution: ActivityExecutionState? = null,
+    cost: ActivityCostEstimate? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
@@ -197,203 +197,156 @@ internal fun ActivityLogRow(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-                val modelLabel = log.modelIdentity?.detailedDisplayName ?: log.modelIdentity?.displayName ?: log.modelIdentity?.primaryModelId
-                val subtitleText = when {
-                    modelLabel != null && !log.isOfficialPassthrough ->
-                        "${log.providerName ?: s.activityUnknownProvider} / $modelLabel"
+            val modelLabel = log.modelIdentity?.detailedDisplayName ?: log.modelIdentity?.displayName
+            ?: log.modelIdentity?.primaryModelId
+            val subtitleText = when {
+                modelLabel != null && !log.isOfficialPassthrough ->
+                    "${log.providerName ?: s.activityUnknownProvider} / $modelLabel"
 
-                    modelLabel != null -> modelLabel
-                    log.isOfficialPassthrough -> s.activityPassthrough
-                    else -> log.providerName.orEmpty()
+                modelLabel != null -> modelLabel
+                log.isOfficialPassthrough -> s.activityPassthrough
+                else -> log.providerName.orEmpty()
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ActivityEndpointBadge(log, s)
+
+                    val shouldShowPath =
+                        isDebugMode || (searchQuery.isNotBlank() && log.path.contains(searchQuery, ignoreCase = true))
+                    if (shouldShowPath) {
+                        HighlightedText(
+                            text = log.path,
+                            query = searchQuery,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+
+                    if (subtitleText.isNotEmpty()) {
+                        HighlightedText(
+                            text = subtitleText,
+                            query = searchQuery,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
+                    }
                 }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ActivityEndpointBadge(log, s)
-
-                        val shouldShowPath = isDebugMode || (searchQuery.isNotBlank() && log.path.contains(searchQuery, ignoreCase = true))
-                        if (shouldShowPath) {
-                            HighlightedText(
-                                text = log.path,
-                                query = searchQuery,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 12.sp,
+                    val (mainTime, millisPart) = remember(log.timestamp) {
+                        val time = formatLogTime(log.timestamp)
+                        val dotIndex = time.indexOf('.')
+                        if (dotIndex != -1) {
+                            time.substring(0, dotIndex) to time.substring(dotIndex)
+                        } else {
+                            time to ""
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = mainTime,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                        )
+                        if (millisPart.isNotEmpty()) {
+                            Text(
+                                text = millisPart,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace
                                 ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                        }
-
-                        if (subtitleText.isNotEmpty()) {
-                            HighlightedText(
-                                text = subtitleText,
-                                query = searchQuery,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f)
                             )
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val (mainTime, millisPart) = remember(log.timestamp) {
-                            val time = formatLogTime(log.timestamp)
-                            val dotIndex = time.indexOf('.')
-                            if (dotIndex != -1) {
-                                time.substring(0, dotIndex) to time.substring(dotIndex)
-                            } else {
-                                time to ""
-                            }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = mainTime,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.5.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Medium
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
-                            )
-                            if (millisPart.isNotEmpty()) {
-                                Text(
-                                    text = millisPart,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        fontFamily = FontFamily.Monospace
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f)
-                                )
-                            }
-                        }
-
-                        val firstTokenMs = log.firstTokenMs
-                        if (requestPending) {
-                            if (log.toolCallName.isNullOrBlank() && firstTokenMs != null && firstTokenMs >= 0L) {
-                                val ttftTier = getFirstTokenLatencyTier(firstTokenMs)
-                                MetricPill(
-                                    icon = Icons.Outlined.Bolt,
-                                    text = "${s.activityFirstTokenLabel} ${formatDuration(firstTokenMs)}",
-                                    color = ttftTier.toColor()
-                                )
-                            }
-                            Text(
-                                text = s.activityProcessing,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 11.5.sp
-                                ),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        } else {
-                            if (!log.isFirstTokenRedundant && firstTokenMs != null && firstTokenMs >= 0L) {
-                                val ttftTier = getFirstTokenLatencyTier(firstTokenMs)
-                                MetricPill(
-                                    icon = Icons.Outlined.Bolt,
-                                    text = "${s.activityFirstTokenLabel} ${formatDuration(firstTokenMs)}",
-                                    color = ttftTier.toColor()
-                                )
-                            }
-                            val generationSpeed = log.generationTokensPerSecond
-                            if (log.hasSubstantialGenerationStream && generationSpeed != null) {
-                                MetricPill(
-                                    icon = Icons.Outlined.Speed,
-                                    text = "TPS ${formatTps(generationSpeed)}",
-                                    color = MaterialTheme.colorScheme.secondary,
-                                    tooltip = s.activityTpsTooltip
-                                )
-                            }
-                            val durationTier = getDurationLatencyTier(log.durationMs)
-                            MetricPill(
-                                icon = Icons.Outlined.Timer,
-                                text = "${s.activityDurationLabel} ${formatDuration(log.durationMs)}",
-                                color = durationTier.toColor(defaultColor = MaterialTheme.colorScheme.primary)
-                            )
-                        }
-                        StatusBadge(
-                            text = statusText,
-                            tone = statusTone,
-                            showDot = requestPending,
-                            pulse = requestPending
-                        )
-                        if (!requestPending && execution != null) {
-                            StatusBadge(
-                                text = if (execution.status == SessionTurnStatus.WORKING) s.activityExecutionWorking else s.accountsSessionStateUnknown,
-                                tone = if (execution.status == SessionTurnStatus.WORKING) BadgeTone.INFO else BadgeTone.NEUTRAL,
-                                showDot = execution.status == SessionTurnStatus.WORKING
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f, fill = false),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        val client = log.resolveEffectiveClientSource()
-                        if (client.isNotBlank()) {
-                            ClientSourceBadge(client)
-                        }
-                        val email = log.routedAccountEmail
-                        if (!email.isNullOrBlank()) {
-                            AccountBadge(
-                                email = email,
-                                hostEmail = log.hostAccountEmail ?: email,
-                                strategy = log.effectiveRoutingStrategy,
-                                isRelayed = log.isRelayed,
-                                isPrivacyMode = isPrivacyMode,
-                                s = s
-                            )
-                        }
-                        val sid = log.sessionId
-                        if (!sid.isNullOrBlank()) {
-                            SessionBadge(
-                                sessionId = sid,
-                                s = s,
-                                onCopyNotice = onCopyNotice
-                            )
-                        }
-                    }
-
-                    ActivityTokenMetricsRow(log, s)
-                }
-
-                val errorMessage = log.errorMessage
-                if (!errorMessage.isNullOrBlank()) {
-                    HighlightedText(
-                        text = errorMessage,
-                        query = searchQuery,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.5.sp
-                        ),
-                        color = MaterialTheme.colorScheme.error,
-                        maxLines = 3
+                    StatusBadge(
+                        text = statusText,
+                        tone = statusTone,
+                        showDot = requestPending,
+                        pulse = requestPending
                     )
+                    if (!requestPending && execution != null) {
+                        StatusBadge(
+                            text = if (execution.status == SessionTurnStatus.WORKING) s.activityExecutionWorking else s.accountsSessionStateUnknown,
+                            tone = if (execution.status == SessionTurnStatus.WORKING) BadgeTone.INFO else BadgeTone.NEUTRAL,
+                            showDot = execution.status == SessionTurnStatus.WORKING
+                        )
+                    }
                 }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val client = log.resolveEffectiveClientSource()
+                    if (client.isNotBlank()) ClientSourceBadge(client)
+                    val email = log.routedAccountEmail
+                    if (!email.isNullOrBlank()) {
+                        AccountBadge(
+                            email = email, hostEmail = log.hostAccountEmail ?: email,
+                            strategy = log.effectiveRoutingStrategy, isRelayed = log.isRelayed,
+                            isPrivacyMode = isPrivacyMode, s = s
+                        )
+                    }
+                    log.sessionId?.takeIf { it.isNotBlank() }?.let {
+                        SessionBadge(sessionId = it, s = s, onCopyNotice = onCopyNotice)
+                    }
+                }
+                ActivityRowMetricsSummary(
+                    log = log,
+                    s = s,
+                    requestPending = requestPending,
+                    cost = cost,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            val errorMessage = log.errorMessage
+            if (!errorMessage.isNullOrBlank()) {
+                HighlightedText(
+                    text = errorMessage,
+                    query = searchQuery,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.5.sp
+                    ),
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 3
+                )
             }
         }
     }
-
+}

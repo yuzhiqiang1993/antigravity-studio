@@ -42,6 +42,10 @@ import com.yuzhiqiang.antigravity.ui.dialogs.activity.*
 import com.yuzhiqiang.antigravity.ui.theme.AppTokens
 import com.yuzhiqiang.antigravity.ui.utils.CurlCommandGenerator
 
+import com.yuzhiqiang.antigravity.domain.model.ActivityCostEstimate
+import com.yuzhiqiang.antigravity.domain.model.displayTotalTokens
+import com.yuzhiqiang.antigravity.ui.utils.formatActivityCost
+import com.yuzhiqiang.antigravity.ui.utils.activityCostTooltip
 import com.yuzhiqiang.antigravity.ui.utils.calculateCacheHitRate
 import com.yuzhiqiang.antigravity.ui.utils.formatDuration
 import com.yuzhiqiang.antigravity.ui.utils.formatHitRate
@@ -61,7 +65,8 @@ fun ActivityDetailDialog(
     isDebugMode: Boolean = false,
     isPrivacyMode: Boolean = false,
     embedded: Boolean = false,
-    readToolExecutions: (suspend (ActivityLog) -> List<HostToolExecution>?)? = null
+    readToolExecutions: (suspend (ActivityLog) -> List<HostToolExecution>?)? = null,
+    cost: ActivityCostEstimate? = null
 ) {
     val platform = LocalDesktopPlatform.current
     val s = strings()
@@ -186,6 +191,13 @@ fun ActivityDetailDialog(
                             val ttftColor = getFirstTokenLatencyTier(ttft).toColor(MaterialTheme.colorScheme.secondary)
                             DetailItemRow(s.activityDetailFirstToken, ttftFormatted, highlightColor = ttftColor)
                         }
+                        log.firstTextMs?.let {
+                            DetailItemRow(s.activityFirstTextLabel, formatDuration(it))
+                        }
+                        Text(
+                            s.activityFirstTextExplanation, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         val generationSpeed = log.generationTokensPerSecond
                         val unmeasurableReason = log.speedUnmeasurableReason
                         val tpsText = when {
@@ -231,6 +243,7 @@ fun ActivityDetailDialog(
                                 if (log.checkpointIndex != null) "${s.activityContextCompressedDesc} [#${log.checkpointIndex}]"
                                 else s.activityContextCompressedDesc
                             }
+
                             ContextCompressionState.TITLE_GENERATION -> s.activityContextTitleGenDesc
                             ContextCompressionState.TERMINAL_CLASSIFIER -> s.activityContextTerminalClassifierDesc
                             ContextCompressionState.WEB_SEARCH -> s.activityContextWebSearchDesc
@@ -256,7 +269,11 @@ fun ActivityDetailDialog(
                                 AgentActionType.CUSTOM_TOOL -> s.activityEndpointCustomTool(toolName)
                                 AgentActionType.CHAT_RESPONSE -> s.activityEndpointChatResponse
                             }
-                            DetailItemRow(s.activityDetailToolCall, actionDesc, highlightColor = MaterialTheme.colorScheme.secondary)
+                            DetailItemRow(
+                                s.activityDetailToolCall,
+                                actionDesc,
+                                highlightColor = MaterialTheme.colorScheme.secondary
+                            )
                         }
                         if (log.retryCount > 0) {
                             DetailItemRow(
@@ -273,8 +290,10 @@ fun ActivityDetailDialog(
                         val isDifferentAccount = routedEmail != null && hostEmail != null && routedEmail != hostEmail
                         val effectiveStrategy = log.effectiveRoutingStrategy
 
-                        val host = if (isPrivacyMode) com.yuzhiqiang.antigravity.logging.AppLog.maskEmail(hostEmail) else hostEmail
-                        val routed = if (isPrivacyMode) com.yuzhiqiang.antigravity.logging.AppLog.maskEmail(routedEmail) else routedEmail
+                        val host =
+                            if (isPrivacyMode) com.yuzhiqiang.antigravity.logging.AppLog.maskEmail(hostEmail) else hostEmail
+                        val routed =
+                            if (isPrivacyMode) com.yuzhiqiang.antigravity.logging.AppLog.maskEmail(routedEmail) else routedEmail
 
                         if (effectiveStrategy != null) {
                             val strategyLabel = when (effectiveStrategy) {
@@ -293,10 +312,13 @@ fun ActivityDetailDialog(
                                     s.activityDetailStatusDirect to MaterialTheme.colorScheme.onSurfaceVariant
                                 }
                             }
+
                             com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.ROUND_ROBIN ->
                                 s.activityDetailStatusRoundRobin to MaterialTheme.colorScheme.primary
+
                             com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy.STICKY_SESSION ->
                                 s.activityDetailStatusSticky to MaterialTheme.colorScheme.secondary
+
                             else -> s.activityDetailStatusDirect to MaterialTheme.colorScheme.onSurfaceVariant
                         }
 
@@ -328,8 +350,8 @@ fun ActivityDetailDialog(
 
                     // 2. Token 消耗统计 (若存在)
                     val hasTokenInfo = log.totalTokens != null || log.inputTokens != null || log.outputTokens != null ||
-                            log.cacheReadTokens != null || log.cacheWriteTokens != null || log.reasoningTokens != null ||
-                            log.unattributedTokens != null
+                        log.cacheReadTokens != null || log.cacheWriteTokens != null || log.reasoningTokens != null ||
+                        log.unattributedTokens != null
                     if (hasTokenInfo) {
                         DetailSectionCard(title = s.activityDetailTokenSection) {
                             Row(
@@ -348,7 +370,7 @@ fun ActivityDetailDialog(
                                 )
                                 TokenMetricBadge(
                                     s.activityDetailTotalTokens,
-                                    log.totalTokens?.let(::formatTokens) ?: "—",
+                                    log.displayTotalTokens?.let(::formatTokens) ?: "—",
                                     Modifier.weight(1f),
                                     isTotal = true
                                 )
@@ -374,6 +396,13 @@ fun ActivityDetailDialog(
                                         Modifier.weight(1f)
                                     )
 
+                                    log.cacheWriteTokens?.takeIf { it > 0L }?.let {
+                                        TokenMetricBadge(
+                                            s.activityCacheWriteLabel,
+                                            formatTokens(it),
+                                            Modifier.weight(1f)
+                                        )
+                                    }
                                     log.unattributedTokens?.takeIf { it > 0L }?.let { unattributed ->
                                         TokenMetricBadge(
                                             s.activityDetailUnattributedTokens,
@@ -391,6 +420,16 @@ fun ActivityDetailDialog(
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    if (cost != null && (cost.costUsd ?: 0.0) > 0.0) {
+                        DetailSectionCard(title = s.activityCostLabel) {
+                            DetailItemRow(s.activityCostLabel, formatActivityCost(cost, s))
+                            Text(
+                                activityCostTooltip(cost, s), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
 
