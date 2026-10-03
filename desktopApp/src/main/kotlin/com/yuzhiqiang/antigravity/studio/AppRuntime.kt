@@ -136,6 +136,7 @@ class AppRuntime(
         com.yuzhiqiang.antigravity.services.routing.RouteTopologyCoordinator(
             activityRepository = activityRepository,
             hostService = hostService,
+            configRepository = configStore,
             externalScope = scope
         ).also { coordinator ->
             scope.launch {

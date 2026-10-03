@@ -55,7 +55,8 @@ data class HostCompactNodeState(
     val isProxyActive: Boolean,
     val isStreaming: Boolean = false,
     val isDelivered: Boolean = false,
-    val latencyMs: Long = 120L
+    val latencyMs: Long = 120L,
+    val phase: SessionFlowPhase? = null
 )
 
 /**
@@ -93,7 +94,11 @@ data class ActiveSessionNodeState(
     val exitAlpha: Float = 1.0f, // 退场过渡透明度
     val startedAtMs: Long = 0L,
     val completedAtMs: Long? = null,
-    val phase: SessionFlowPhase = if (isCompleted) SessionFlowPhase.COMPLETED else SessionFlowPhase.STREAMING_BACK
+    val phase: SessionFlowPhase = when {
+        isCompleted -> SessionFlowPhase.COMPLETED
+        isStreaming -> SessionFlowPhase.STREAMING_BACK
+        else -> SessionFlowPhase.THINKING
+    }
 )
 
 /**

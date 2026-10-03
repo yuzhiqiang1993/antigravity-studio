@@ -1,11 +1,13 @@
 package com.yuzhiqiang.antigravity.ui.screens.routing.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -16,11 +18,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
@@ -115,17 +119,27 @@ fun HostCompactColumn(
                 }
             }
         } else {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .wrapContentHeight(),
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                hosts.forEachIndexed { index, host ->
-                    HostCompactCard(
-                        state = host,
-                        isDark = isDark,
-                        onAnchorPositioned = { coords -> onAnchorPositioned(index, coords) }
-                    )
+                itemsIndexed(
+                    items = hosts,
+                    key = { _, host -> host.hostType.name },
+                    contentType = { _, _ -> "host_card" }
+                ) { index, host ->
+                    Box(
+                        modifier = animateTopologyCard(Modifier.fillMaxWidth())
+                    ) {
+                        HostCompactCard(
+                            state = host,
+                            isDark = isDark,
+                            onAnchorPositioned = { coords -> onAnchorPositioned(index, coords) }
+                        )
+                    }
                 }
             }
         }
@@ -139,25 +153,53 @@ private fun HostCompactCard(
     onAnchorPositioned: (LayoutCoordinates) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isServing = state.isStreaming || state.isDelivered
+    val isThinking = state.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING
+    val isStreaming = state.isStreaming || state.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK
+    val isCompleted = state.isDelivered || state.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED
+    val isDispatching = state.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING
+    val isWaitingModel = isThinking || isDispatching
+    val isReplyReceived = isStreaming || isCompleted
+    val hasActiveSession = isWaitingModel || isReplyReceived
+
+    // 活跃等待处理状态下的柔和呼吸动效（1800ms 平缓长波）
+    val infiniteTransition = rememberInfiniteTransition(label = "HostCardAnim")
+    val breathProgress by if (isThinking) {
+        infiniteTransition.animateFloat(
+            initialValue = 0.15f,
+            targetValue = 0.90f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "HostBreath"
+        )
+    } else {
+        remember { mutableStateOf(0f) }
+    }
+
+    val themePrimary = MaterialTheme.colorScheme.primary
 
     val borderColor by animateColorAsState(
         targetValue = when {
-            state.isDelivered -> if (isDark) Color(0xFF34D399).copy(alpha = 0.90f) else Color(0xFF059669).copy(alpha = 0.85f)
-            state.isStreaming -> if (isDark) Color(0xFF38BDF8).copy(alpha = 0.90f) else Color(0xFF0284C7).copy(alpha = 0.85f)
-            else -> if (isDark) Color(0xFF334155).copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            isReplyReceived -> if (isDark) Color(0xFF34D399).copy(alpha = 0.85f) else Color(0xFF059669).copy(alpha = 0.65f)
+            isWaitingModel -> themePrimary.copy(alpha = if (isDark) 0.45f + 0.45f * breathProgress else 0.35f + 0.35f * breathProgress)
+            else -> if (isDark) Color(0xFF334155).copy(alpha = 0.45f) else Color(0xFFE2E8F0)
         },
         animationSpec = tween(AppTokens.Motion.hover)
     )
 
     val cardBg = if (isDark) {
-        if (state.isStreaming) Color(0xFF0C1929).copy(alpha = 0.92f)
-        else if (state.isDelivered) Color(0xFF062319).copy(alpha = 0.90f)
-        else Color(0xFF0F172A).copy(alpha = 0.65f)
+        when {
+            isWaitingModel -> lerp(Color(0xFF0F172A), themePrimary.copy(alpha = 0.22f), breathProgress)
+            isReplyReceived -> Color(0xFF062319).copy(alpha = 0.88f)
+            else -> Color(0xFF0F172A).copy(alpha = 0.65f)
+        }
     } else {
-        if (state.isStreaming) Color(0xFFF0F9FF)
-        else if (state.isDelivered) Color(0xFFECFDF5)
-        else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f)
+        when {
+            isWaitingModel -> lerp(Color.White, themePrimary.copy(alpha = 0.12f), breathProgress)
+            isReplyReceived -> Color(0xFFECFDF5)
+            else -> Color.White
+        }
     }
 
     // 图标与底色（与下方卡片保持 100% 一致）
@@ -186,25 +228,26 @@ private fun HostCompactCard(
         }
     }
 
+
     val statusColor = when {
-        state.isDelivered -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
-        state.isStreaming -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+        isReplyReceived -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
+        isWaitingModel -> themePrimary
         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
     }
 
     val statusText = when {
-        state.isDelivered -> "已交付"
-        state.isStreaming -> "接收响应中..."
-        else -> "待命中 · ${state.latencyMs}ms"
+        isWaitingModel -> "等待模型处理"
+        isReplyReceived -> "收到回复"
+        else -> null // 静息态保持清爽无杂音
     }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp),
+            .height(52.dp),
         shape = RoundedCornerShape(12.dp),
         color = cardBg,
-        border = BorderStroke(if (isServing) 1.2.dp else 1.dp, borderColor)
+        border = BorderStroke(if (hasActiveSession) 1.2.dp else 1.dp, borderColor)
     ) {
         Row(
             modifier = Modifier
@@ -215,7 +258,7 @@ private fun HostCompactCard(
             // 1. 品牌矢量图标容器（圆角方形，与下方卡片 100% 对齐）
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(30.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(iconBg),
                 contentAlignment = Alignment.Center
@@ -224,13 +267,13 @@ private fun HostCompactCard(
                     painter = painterResource(drawableRes),
                     contentDescription = state.title,
                     tint = iconTint,
-                    modifier = Modifier.size(17.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
 
             Spacer(Modifier.width(9.dp))
 
-            // 2. 标题与状态（去除了端口号，字号增大清晰醒目）
+            // 2. 标题与状态（未活跃时单行纯净居中，活跃时展示极简状态）
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.Center
@@ -238,23 +281,25 @@ private fun HostCompactCard(
                 Text(
                     text = state.title,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 13.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(1.dp))
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.5.sp,
-                        fontWeight = if (isServing) FontWeight.Medium else FontWeight.Normal,
-                        color = if (isServing) statusColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f)
-                    ),
-                    maxLines = 1
-                )
+                if (statusText != null) {
+                    Spacer(Modifier.height(1.5.dp))
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = statusColor
+                        ),
+                        maxLines = 1
+                    )
+                }
             }
 
             Spacer(Modifier.width(6.dp))
@@ -275,7 +320,7 @@ private fun HostCompactCard(
                         .clip(CircleShape)
                         .border(
                             width = 1.3.dp,
-                            color = if (isServing) statusColor.copy(alpha = 0.90f) else Color(0xFF334155).copy(alpha = 0.65f),
+                            color = if (hasActiveSession) statusColor.copy(alpha = 0.90f) else Color(0xFF334155).copy(alpha = 0.65f),
                             shape = CircleShape
                         )
                 )
@@ -284,7 +329,7 @@ private fun HostCompactCard(
                     modifier = Modifier
                         .size(5.dp)
                         .clip(CircleShape)
-                        .background(if (isServing) statusColor else Color(0xFF475569).copy(alpha = 0.85f))
+                        .background(if (hasActiveSession) statusColor else Color(0xFF475569).copy(alpha = 0.85f))
                 )
             }
         }

@@ -108,6 +108,9 @@ fun StudioGatewayHub(
     val valueColor = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A)
     val accentBlue = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
     val accentGreen = if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
+    val strategyName = remember(state.routingStrategyName) {
+        formatStrategyName(state.routingStrategyName)
+    }
 
     Surface(
         modifier = modifier
@@ -223,7 +226,7 @@ fun StudioGatewayHub(
                     )
                     Text(
                         text = "Studio 调度中枢",
-                        fontSize = 13.sp,
+                        fontSize = 14.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = valueColor,
                         maxLines = 1
@@ -242,39 +245,40 @@ fun StudioGatewayHub(
                     )
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
-                            text = "GATEWAY",
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = accentBlue,
-                            letterSpacing = 0.5.sp,
-                            softWrap = false
-                        )
-                        Text(
                             text = "127.0.0.1:${state.gatewayPort}",
-                            fontSize = 8.5.sp,
+                            fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Medium,
                             color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155),
                             softWrap = false
                         )
+                        val isRelayActive = !strategyName.contains("未启用")
                         Box(
                             modifier = Modifier
                                 .background(
-                                    if (isDark) Color(0xFF0369A1).copy(alpha = 0.35f) else Color(0xFFE0F2FE),
+                                    if (isRelayActive) {
+                                        if (isDark) Color(0xFF0369A1).copy(alpha = 0.35f) else Color(0xFFE0F2FE)
+                                    } else {
+                                        if (isDark) Color(0xFF334155).copy(alpha = 0.40f) else Color(0xFFF1F5F9)
+                                    },
                                     RoundedCornerShape(3.dp)
                                 )
-                                .padding(horizontal = 3.dp, vertical = 1.dp)
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
                         ) {
                             Text(
-                                text = "智能",
-                                fontSize = 7.5.sp,
+                                text = if (isRelayActive) "智能" else "直连",
+                                fontSize = 9.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1),
+                                color = if (isRelayActive) {
+                                    if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1)
+                                } else {
+                                    if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+                                },
                                 softWrap = false
                             )
                         }
@@ -298,10 +302,10 @@ fun StudioGatewayHub(
                     )
             )
 
-            // 3. 底部：2x2 指标看板（活跃会话、账号池策略、最近调用、平均耗时）
+            // 3. 底部：2x2 指标看板（活跃会话、账号池策略、最近调用、平均耗时，全面放大一阶字号）
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // 第一行：活跃会话 & 账号池策略
                 Row(
@@ -309,40 +313,31 @@ fun StudioGatewayHub(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "活跃会话", fontSize = 9.sp, color = labelColor)
-                        Spacer(modifier = Modifier.height(1.dp))
+                        Text(text = "活跃会话", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = labelColor)
+                        Spacer(modifier = Modifier.height(2.dp))
                         Row(verticalAlignment = Alignment.Bottom) {
                             val activeCount = state.activeSessions.size
                             Text(
                                 text = "$activeCount",
-                                fontSize = 12.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (activeCount > 0) accentBlue else valueColor
                             )
                             Spacer(modifier = Modifier.width(2.dp))
                             Text(
                                 text = "个",
-                                fontSize = 9.sp,
+                                fontSize = 11.sp,
                                 color = labelColor
                             )
                         }
                     }
 
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "账号池策略", fontSize = 9.sp, color = labelColor)
-                        Spacer(modifier = Modifier.height(1.dp))
-                        val strategyName = remember(state.routingStrategyName) {
-                            val raw = state.routingStrategyName.uppercase()
-                            when {
-                                raw.contains("FAILOVER") || raw.contains("接力") || raw.contains("智能") -> "智能接力"
-                                raw.contains("STICKY") || raw.contains("隔离") || raw.contains("会话") -> "会话隔离"
-                                raw.contains("ROUND") || raw.contains("均衡") || raw.contains("轮询") || raw.contains("SWRR") -> "负载均衡"
-                                else -> state.routingStrategyName.ifBlank { "智能接力" }.take(4)
-                            }
-                        }
+                        Text(text = "账号池策略", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = labelColor)
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = strategyName,
-                            fontSize = 11.sp,
+                            fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = valueColor,
                             maxLines = 1,
@@ -357,26 +352,26 @@ fun StudioGatewayHub(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "最近调用", fontSize = 9.sp, color = labelColor)
-                        Spacer(modifier = Modifier.height(1.dp))
+                        Text(text = "最近调用", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = labelColor)
+                        Spacer(modifier = Modifier.height(2.dp))
                         Row(verticalAlignment = Alignment.Bottom) {
                             val formattedCount = remember(state.totalRequestsToday) {
                                 String.format(java.util.Locale.US, "%,d", state.totalRequestsToday)
                             }
                             Text(
                                 text = formattedCount,
-                                fontSize = 12.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = valueColor
                             )
                             Spacer(modifier = Modifier.width(2.dp))
-                            Text(text = "次", fontSize = 9.sp, color = labelColor)
+                            Text(text = "次", fontSize = 11.sp, color = labelColor)
                         }
                     }
 
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "平均耗时", fontSize = 9.sp, color = labelColor)
-                        Spacer(modifier = Modifier.height(1.dp))
+                        Text(text = "平均耗时", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = labelColor)
+                        Spacer(modifier = Modifier.height(2.dp))
                         Row(verticalAlignment = Alignment.Bottom) {
                             val rawLatency = state.avgLatencyText.trim()
                             val (latVal, latUnit) = remember(rawLatency) {
@@ -389,16 +384,27 @@ fun StudioGatewayHub(
                             }
                             Text(
                                 text = latVal,
-                                fontSize = 12.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = accentGreen
                             )
                             Spacer(modifier = Modifier.width(2.dp))
-                            Text(text = latUnit, fontSize = 9.sp, color = labelColor)
+                            Text(text = latUnit, fontSize = 11.sp, color = labelColor)
                         }
                     }
                 }
             }
         }
+    }
+}
+
+private fun formatStrategyName(rawName: String): String {
+    val raw = rawName.uppercase()
+    return when {
+        raw.contains("未启用") || raw.contains("DISABLED") || raw.contains("OFF") || raw.contains("关闭") -> "未启用"
+        raw.contains("FAILOVER") || raw.contains("接力") || raw.contains("智能") -> "智能接力"
+        raw.contains("STICKY") || raw.contains("隔离") || raw.contains("会话") -> "会话隔离"
+        raw.contains("ROUND") || raw.contains("均衡") || raw.contains("轮询") || raw.contains("SWRR") -> "负载均衡"
+        else -> rawName.ifBlank { "智能接力" }.take(4)
     }
 }

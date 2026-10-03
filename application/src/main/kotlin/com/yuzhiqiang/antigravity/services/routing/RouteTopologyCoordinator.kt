@@ -9,6 +9,11 @@ import com.yuzhiqiang.antigravity.domain.model.routing.DecisionTraceItem
 import com.yuzhiqiang.antigravity.domain.model.routing.HostCompactNodeState
 import com.yuzhiqiang.antigravity.domain.model.routing.RouteTopologyState
 import com.yuzhiqiang.antigravity.contracts.app.routing.RouteTopologyService
+import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
+import com.yuzhiqiang.antigravity.domain.model.AppConfig
+import com.yuzhiqiang.antigravity.domain.model.ModelIdentity
+import com.yuzhiqiang.antigravity.domain.model.ReasoningLevel
+import com.yuzhiqiang.antigravity.domain.model.account.AccountPoolRelayStrategy
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
@@ -22,6 +27,7 @@ import kotlinx.coroutines.flow.*
 class RouteTopologyCoordinator(
     private val activityRepository: ActivityRepository,
     private val hostService: HostService,
+    private val configRepository: ConfigRepository? = null,
     externalScope: CoroutineScope? = null
 ) : RouteTopologyService {
     private val coordinatorJob = SupervisorJob(externalScope?.coroutineContext?.job)
@@ -75,6 +81,18 @@ class RouteTopologyCoordinator(
                 }
             }
         }
+
+        // 3. 高精度时钟自驱动：即使网络请求挂起未产生新日志，也自动按时间推演 发射 -> 思考 -> 回传 生命周期
+        scope.launch {
+            while (isActive) {
+                delay(120L)
+                if (!_isDemoMode.value && _activeSessions.value.any { it.isStreaming }) {
+                    val logs = activityRepository.liveLogs.value
+                    val privacy = activityRepository.isPrivacyMode.value
+                    updateRealActiveSessions(logs, privacy)
+                }
+            }
+        }
     }
 
     /**
@@ -89,7 +107,8 @@ class RouteTopologyCoordinator(
         _isDemoMode,
         hostStreamingMap,
         hostDeliveredMap,
-        hostProxyActiveMap
+        hostProxyActiveMap,
+        configRepository?.configState ?: MutableStateFlow(AppConfig())
     ) { args: Array<Any?> ->
         val isRunning = args[0] as Boolean
         val port = args[1] as Int
@@ -104,6 +123,21 @@ class RouteTopologyCoordinator(
         val deliveredMap = args[7] as Map<HostType, Boolean>
         @Suppress("UNCHECKED_CAST")
         val proxyActiveMap = args[8] as Map<HostType, Boolean>
+        val appConfig = args[9] as? AppConfig
+
+        val relayConfig = appConfig?.accountPoolRelayConfig
+        val strategyName = if (relayConfig?.enabled == false) {
+            "未启用"
+        } else {
+            when (relayConfig?.strategy) {
+                AccountPoolRelayStrategy.STICKY_SESSION -> "会话隔离"
+                AccountPoolRelayStrategy.ROUND_ROBIN -> "负载均衡"
+                else -> "智能接力"
+            }
+        }
+
+        // 提取各宿主主导的会话阶段
+        val hostPhases = sessions.associate { it.sourceHost to it.phase }
 
         val allCandidateHosts = listOf(
             HostCompactNodeState(
@@ -111,36 +145,48 @@ class RouteTopologyCoordinator(
                 title = "Antigravity IDE",
                 portOrEndpoint = "端口: ${if (port > 0) port else 5173}",
                 isProxyActive = true,
-                isStreaming = streamingMap[HostType.IDE] ?: false,
+                isStreaming = hostPhases[HostType.IDE] == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING ||
+                        hostPhases[HostType.IDE] == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK ||
+                        streamingMap[HostType.IDE] == true,
                 isDelivered = deliveredMap[HostType.IDE] ?: false,
-                latencyMs = 120L
+                latencyMs = 120L,
+                phase = hostPhases[HostType.IDE]
             ),
             HostCompactNodeState(
                 hostType = HostType.APP,
                 title = "Antigravity 2.0",
                 portOrEndpoint = "端口: ${if (port > 0) port else 8080}",
                 isProxyActive = true,
-                isStreaming = streamingMap[HostType.APP] ?: false,
+                isStreaming = hostPhases[HostType.APP] == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING ||
+                        hostPhases[HostType.APP] == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK ||
+                        streamingMap[HostType.APP] == true,
                 isDelivered = deliveredMap[HostType.APP] ?: false,
-                latencyMs = 90L
+                latencyMs = 90L,
+                phase = hostPhases[HostType.APP]
             ),
             HostCompactNodeState(
                 hostType = HostType.CLI,
                 title = "Antigravity CLI",
                 portOrEndpoint = "UDS Socket",
                 isProxyActive = true,
-                isStreaming = streamingMap[HostType.CLI] ?: false,
+                isStreaming = hostPhases[HostType.CLI] == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING ||
+                        hostPhases[HostType.CLI] == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK ||
+                        streamingMap[HostType.CLI] == true,
                 isDelivered = deliveredMap[HostType.CLI] ?: false,
-                latencyMs = 240L
+                latencyMs = 240L,
+                phase = hostPhases[HostType.CLI]
             ),
             HostCompactNodeState(
                 hostType = HostType.EXTENSION,
                 title = "VS Code 插件",
                 portOrEndpoint = "端口: ${if (port > 0) port else 3000}",
                 isProxyActive = true,
-                isStreaming = streamingMap[HostType.EXTENSION] ?: false,
+                isStreaming = hostPhases[HostType.EXTENSION] == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING ||
+                        hostPhases[HostType.EXTENSION] == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK ||
+                        streamingMap[HostType.EXTENSION] == true,
                 isDelivered = deliveredMap[HostType.EXTENSION] ?: false,
-                latencyMs = 310L
+                latencyMs = 310L,
+                phase = hostPhases[HostType.EXTENSION]
             )
         )
 
@@ -165,7 +211,7 @@ class RouteTopologyCoordinator(
             totalRequestsToday = if (demo && metrics.totalRequests == 0) 1104L else metrics.totalRequests.toLong(),
             avgLatencyText = if (demo && metrics.totalRequests == 0) "142 ms" else metrics.avgLatencyText,
             activeChannelsCount = sessions.count { it.isStreaming },
-            routingStrategyName = "智能接力",
+            routingStrategyName = if (demo) "智能接力" else strategyName,
             activeSessions = sessions,
             isDemoModeActive = demo,
             isPrivacyMode = privacy
@@ -207,8 +253,8 @@ class RouteTopologyCoordinator(
                     isOfficial = true,
                     accountOrProvider = "demo044@lab.test",
                     quotaText = "94% 配额",
-                    model = "gemini-3.8-flash",
-                    tier = "Fast 推理",
+                    model = "Gemini 3.8 Flash (High)",
+                    tier = "High 推理",
                     durationMs = 2800L,
                     tokens = 842L
                 ),
@@ -217,8 +263,8 @@ class RouteTopologyCoordinator(
                     isOfficial = false,
                     accountOrProvider = "magpie 供应商",
                     quotaText = "BYOK",
-                    model = "gpt-6.1-sol",
-                    tier = "Fast 推理",
+                    model = "GPT-6.1 Sol",
+                    tier = "",
                     durationMs = 3600L,
                     tokens = 1120L
                 ),
@@ -227,8 +273,8 @@ class RouteTopologyCoordinator(
                     isOfficial = true,
                     accountOrProvider = "workspace-ai@google.com",
                     quotaText = "88% 配额",
-                    model = "gemini-4",
-                    tier = "Pro 推理",
+                    model = "Gemini 2.5 Pro (Medium)",
+                    tier = "Medium 推理",
                     durationMs = 3200L,
                     tokens = 690L
                 ),
@@ -237,8 +283,8 @@ class RouteTopologyCoordinator(
                     isOfficial = false,
                     accountOrProvider = "magpie 供应商",
                     quotaText = "BYOK",
-                    model = "grok-4.7",
-                    tier = "Fast 推理",
+                    model = "Grok 4.7",
+                    tier = "",
                     durationMs = 4200L,
                     tokens = 1450L
                 )
@@ -302,24 +348,26 @@ class RouteTopologyCoordinator(
         scenario: DemoScenario,
         displayAccount: String
     ) {
-        // 阶段 1：请求发射期（持续 400ms，天蓝光斑从宿主飞向模型）
-        delay(400L)
+        // 阶段 1：请求发射期（持续 500ms，天蓝单次脉冲从宿主飞向模型）
+        delay(500L)
 
-        // 阶段 2：模型思考与首字等待期（持续 800ms，宿主静默等待，管线微光呼吸）
+        // 阶段 2：模型思考与首字等待期（持续 1400ms，宿主静默等待，模型端闪烁呼吸）
         _activeSessions.update { list ->
             list.map { s ->
                 if (s.sessionId == sessionId) {
                     s.copy(
                         phase = com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING,
-                        elapsedSeconds = 0.6f
+                        elapsedSeconds = 0.8f
                     )
                 } else s
             }
         }
-        delay(800L)
+        // 宿主发流状态关闭，进入静默等待
+        hostStreamingMap.update { it + (scenario.host to false) }
+        delay(1400L)
 
         // 阶段 3：流式回传期（核心主阶段，极光绿粒子由模型源源不断飞回宿主）
-        val streamingDurationMs = (scenario.durationMs - 1200L).coerceAtLeast(800L)
+        val streamingDurationMs = (scenario.durationMs - 1900L).coerceAtLeast(1000L)
         val stepDelayMs = 250L
         val totalSteps = (streamingDurationMs / stepDelayMs).toInt().coerceAtLeast(1)
 
@@ -330,7 +378,7 @@ class RouteTopologyCoordinator(
                     if (s.sessionId == sessionId) {
                         s.copy(
                             phase = com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK,
-                            elapsedSeconds = 1.2f + (i * stepDelayMs / 1000f),
+                            elapsedSeconds = 1.9f + (i * stepDelayMs / 1000f),
                             tokenCount = (scenario.tokens * i / totalSteps)
                         )
                     } else s
@@ -367,7 +415,7 @@ class RouteTopologyCoordinator(
             modelName = scenario.model,
             inferenceTier = scenario.tier,
             statusCode = 200,
-            firstTokenMs = 1200L,
+            firstTokenMs = 1400L,
             durationMs = scenario.durationMs,
             isOfficial = scenario.isOfficial,
             isPending = false
@@ -425,8 +473,8 @@ class RouteTopologyCoordinator(
                 // 持续处理中：根据经过时长推断阶段
                 val elapsed = ((now - session.startedAtMs) / 1000f).coerceAtLeast(0.1f)
                 val currentPhase = when {
-                    elapsed < 0.4f -> com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING
-                    elapsed < 1.2f && (log.outputTokens == null || log.outputTokens == 0L) -> com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING
+                    elapsed < 0.5f -> com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING
+                    (log.outputTokens == null || log.outputTokens == 0L) || elapsed < 1.8f -> com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING
                     else -> com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK
                 }
                 currentList[i] = session.copy(
@@ -445,9 +493,8 @@ class RouteTopologyCoordinator(
                 val isOfficial = log.isOfficialPassthrough || log.providerName.isNullOrBlank()
                 val rawAccount = if (isOfficial) (log.routedAccountEmail ?: "google-account") else (log.providerName ?: "BYOK")
                 val displayAccount = if (isPrivacy && isOfficial) maskEmail(rawAccount) else rawAccount
-                val rawModel = log.modelIdentity?.displayName ?: log.modelIdentity?.primaryModelId ?: "gemini-3.8-flash"
-                val cleanModel = rawModel.replace(Regex("\\s*\\(.*?\\)"), "").trim()
-                val tier = log.modelIdentity?.reasoningProfile?.level?.label ?: "Fast"
+                val modelName = resolveLogModelDisplayName(log)
+                val inferenceTier = resolveLogInferenceTier(log)
 
                 val newSession = ActiveSessionNodeState(
                     sessionId = log.id,
@@ -455,8 +502,8 @@ class RouteTopologyCoordinator(
                     isOfficial = isOfficial,
                     accountEmailOrProvider = displayAccount,
                     quotaBadgeText = if (isOfficial) "官方池" else "BYOK",
-                    modelName = cleanModel,
-                    inferenceTier = "$tier 推理",
+                    modelName = modelName,
+                    inferenceTier = inferenceTier,
                     isStreaming = true,
                     isCompleted = false,
                     elapsedSeconds = 0.1f,
@@ -485,9 +532,8 @@ class RouteTopologyCoordinator(
                     val isOfficial = log.isOfficialPassthrough || log.providerName.isNullOrBlank()
                     val rawAccount = if (isOfficial) (log.routedAccountEmail ?: "google-account") else (log.providerName ?: "BYOK")
                     val displayAccount = if (isPrivacy && isOfficial) maskEmail(rawAccount) else rawAccount
-                    val rawModel = log.modelIdentity?.displayName ?: log.modelIdentity?.primaryModelId ?: "gemini-3.8-flash"
-                    val cleanModel = rawModel.replace(Regex("\\s*\\(.*?\\)"), "").trim()
-                    val tier = log.modelIdentity?.reasoningProfile?.level?.label ?: "Fast"
+                    val modelName = resolveLogModelDisplayName(log)
+                    val inferenceTier = resolveLogInferenceTier(log)
 
                     val completedSession = ActiveSessionNodeState(
                         sessionId = log.id,
@@ -495,8 +541,8 @@ class RouteTopologyCoordinator(
                         isOfficial = isOfficial,
                         accountEmailOrProvider = displayAccount,
                         quotaBadgeText = if (isOfficial) "官方池" else "BYOK",
-                        modelName = cleanModel,
-                        inferenceTier = "$tier 推理",
+                        modelName = modelName,
+                        inferenceTier = inferenceTier,
                         isStreaming = false,
                         isCompleted = true,
                         elapsedSeconds = (log.durationMs / 1000f).coerceAtLeast(0.5f),
@@ -550,8 +596,8 @@ class RouteTopologyCoordinator(
         val isOfficial = log.isOfficialPassthrough || log.providerName.isNullOrBlank()
         val rawAccount = if (isOfficial) (log.routedAccountEmail ?: "google-account") else (log.providerName ?: "BYOK")
         val displayAccount = if (isPrivacy && isOfficial) maskEmail(rawAccount) else rawAccount
-        val model = log.modelIdentity?.displayName ?: log.modelIdentity?.primaryModelId ?: "gemini-3.8-flash"
-        val tier = log.modelIdentity?.reasoningProfile?.level?.label ?: "Fast"
+        val model = resolveLogModelDisplayName(log)
+        val tier = resolveLogInferenceTier(log)
 
         return DecisionTraceItem(
             id = log.id,
@@ -560,13 +606,47 @@ class RouteTopologyCoordinator(
             strategy = log.routingStrategy?.name ?: "SWRR 轮询",
             accountOrProvider = displayAccount,
             modelName = model,
-            inferenceTier = "$tier 推理",
+            inferenceTier = tier,
             statusCode = log.statusCode,
             firstTokenMs = log.firstTokenMs,
             durationMs = log.durationMs,
             isOfficial = isOfficial,
             isPending = log.isPending
         )
+    }
+
+    /**
+     * 对齐日志模块（ActivityLogRow）：
+     * 优先采用 modelIdentity.detailedDisplayName（已自动适配 High / Medium / X-High 等推理档位后缀），
+     * 兜底采用 displayName 或 primaryModelId。
+     */
+    private fun resolveLogModelDisplayName(log: ActivityLog): String {
+        return log.modelIdentity?.detailedDisplayName
+            ?: log.modelIdentity?.displayName
+            ?: log.modelIdentity?.primaryModelId
+            ?: "gemini-3.8-flash"
+    }
+
+    /**
+     * 与 ActivityModelIdentity 对齐的推理等级解析，
+     * 绝不盲目兜底为不存在的 Fast，无档位则返回空。
+     */
+    private fun resolveLogInferenceTier(log: ActivityLog): String {
+        val identity = log.modelIdentity ?: return ""
+        val idToCheck = (identity.catalogModelId
+            ?: identity.variantId
+            ?: identity.requestedModelId
+            ?: identity.primaryModelId.orEmpty()).lowercase()
+        val level = identity.reasoningProfile?.level ?: ModelIdentity.REASONING_LEVEL_PRIORITY.firstOrNull { l ->
+            val suffixStandard = "-${l.name.lowercase().replace('_', '-')}"
+            val suffixAlt = "-${l.label.lowercase()}"
+            idToCheck.endsWith(suffixStandard) || idToCheck.endsWith(suffixAlt)
+        }
+        return if (level != null && level != ReasoningLevel.OFF) {
+            "${level.label} 推理"
+        } else {
+            ""
+        }
     }
 
     internal fun parseHostType(clientSource: String?): HostType {

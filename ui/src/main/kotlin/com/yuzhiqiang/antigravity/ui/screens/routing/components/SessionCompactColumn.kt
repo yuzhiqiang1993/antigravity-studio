@@ -1,11 +1,13 @@
 package com.yuzhiqiang.antigravity.ui.screens.routing.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -15,14 +17,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontFamily
@@ -54,7 +57,7 @@ fun SessionCompactColumn(
     val s = LocalStrings.current
 
     Box(
-        modifier = modifier.width(340.dp),
+        modifier = modifier,
         contentAlignment = Alignment.Center
     ) {
         if (cards.isEmpty()) {
@@ -101,31 +104,31 @@ fun SessionCompactColumn(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.HourglassEmpty,
                             contentDescription = "待命",
-                            tint = if (isDark) Color(0xFF38BDF8).copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                            modifier = Modifier.size(20.dp)
+                            tint = if (isDark) Color(0xFF38BDF8).copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            modifier = Modifier.size(24.dp)
                         )
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(6.dp))
                         Text(
                             text = s.routingIdleTitle,
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
                             )
                         )
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(3.dp))
                         Text(
                             text = s.routingIdleDesc,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                                 textAlign = TextAlign.Center
                             )
                         )
@@ -133,18 +136,28 @@ fun SessionCompactColumn(
                 }
             }
         } else {
-            // 目标账号模型卡片列表（自适应垂直居中）
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            // 目标账号模型卡片列表（自适应垂直居中 + 平滑换序位移动画）
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .wrapContentHeight(),
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                cards.forEach { card ->
-                    TargetCardItem(
-                        state = card,
-                        isDark = isDark,
-                        onAnchorPositioned = { coords -> onAnchorPositioned(card.key, coords) }
-                    )
+                items(
+                    items = cards,
+                    key = { it.key },
+                    contentType = { "target_card" }
+                ) { card ->
+                    Box(
+                        modifier = animateTopologyCard(Modifier.fillMaxWidth())
+                    ) {
+                        TargetCardItem(
+                            state = card,
+                            isDark = isDark,
+                            onAnchorPositioned = { coords -> onAnchorPositioned(card.key, coords) }
+                        )
+                    }
                 }
             }
         }
@@ -158,84 +171,147 @@ private fun TargetCardItem(
     onAnchorPositioned: (LayoutCoordinates) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val themePrimary = MaterialTheme.colorScheme.primary
+
     val borderColor by animateColorAsState(
         targetValue = when (state.phase) {
-            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> if (isDark) Color(0xFF34D399).copy(alpha = 0.90f) else Color(0xFF059669).copy(alpha = 0.85f)
-            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> if (isDark) Color(0xFF10B981).copy(alpha = 0.90f) else Color(0xFF047857).copy(alpha = 0.85f)
-            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> if (isDark) Color(0xFFFBBF24).copy(alpha = 0.85f) else Color(0xFFD97706).copy(alpha = 0.80f)
-            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> if (isDark) Color(0xFF38BDF8).copy(alpha = 0.90f) else Color(0xFF0284C7).copy(alpha = 0.85f)
+            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> if (isDark) Color(0xFF34D399).copy(alpha = 0.65f) else Color(0xFF059669).copy(alpha = 0.40f)
+            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> if (isDark) Color(0xFF10B981).copy(alpha = 0.65f) else Color(0xFF047857).copy(alpha = 0.45f)
+            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> themePrimary.copy(alpha = if (isDark) 0.50f else 0.35f)
+            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> if (isDark) Color(0xFF38BDF8).copy(alpha = 0.55f) else Color(0xFF0284C7).copy(alpha = 0.35f)
         },
         animationSpec = tween(AppTokens.Motion.hover)
     )
 
+    // 浅色模式统一使用清透科技白底，深色模式统一使用面板深灰底，彻底杜绝大面积黄色便利贴感
     val cardBg = if (isDark) {
-        when (state.phase) {
-            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> Color(0xFF072118).copy(alpha = 0.90f)
-            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> Color(0xFF09231A).copy(alpha = 0.92f)
-            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> Color(0xFF1C1917).copy(alpha = 0.90f)
-            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> Color(0xFF0C1929).copy(alpha = 0.92f)
-        }
+        Color(0xFF0F172A).copy(alpha = 0.90f)
     } else {
-        when (state.phase) {
-            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> Color(0xFFECFDF5)
-            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> Color(0xFFF0FDF4)
-            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> Color(0xFFFFFBEB)
-            com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> Color(0xFFF0F9FF)
-        }
+        Color.White
     }
 
     val statusColor = when (state.phase) {
         com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
         com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> if (isDark) Color(0xFF10B981) else Color(0xFF047857)
-        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> themePrimary
         com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
     }
 
-    val statusText = when (state.phase) {
-        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> "已完成"
-        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> "回传中"
-        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> "思考中"
-        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> "连接中"
-    }
 
-    // 提供商品牌色彩与标签
-    val providerBrandColor = remember(state.accountEmailOrProvider, isDark) {
-        val lower = state.accountEmailOrProvider.lowercase()
-        when {
-            lower.contains("openai") || lower.contains("codex") || lower.contains("gpt") -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
-            lower.contains("grok") || lower.contains("x") -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
-            lower.contains("google") || lower.contains("gemini") || lower.contains("@gmail") -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
-            else -> if (isDark) Color(0xFFA78BFA) else Color(0xFF7C3AED)
-        }
-    }
+    val isThinking = state.phase == com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING
 
-    // 推理级别色彩
-    val inferenceColor = remember(state.inferenceTier, isDark) {
-        val lower = state.inferenceTier.lowercase()
-        when {
-            lower.contains("fast") -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
-            lower.contains("xhigh") || lower.contains("ultra") -> if (isDark) Color(0xFFF97316) else Color(0xFFEA580C)
-            lower.contains("high") -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
-            else -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
-        }
+    val infiniteTransition = rememberInfiniteTransition(label = "ThinkingAnim")
+
+    // 顺时针跑马灯相位（周期舒缓放慢至 4500ms，优雅从容）
+    val beamPhase by if (isThinking) {
+        infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 4500, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "BorderBeamPhase"
+        )
+    } else {
+        remember { mutableStateOf(0f) }
     }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
-            .graphicsLayer { alpha = state.exitAlpha },
+            .defaultMinSize(minHeight = 68.dp)
+            .wrapContentHeight()
+            .graphicsLayer { alpha = state.exitAlpha }
+            .then(
+                if (isThinking) {
+                    Modifier.drawWithContent {
+                        drawContent()
+
+                        // 与账号卡片完全一致的顺时针巡航跑马灯流光算法
+                        val coreStrokeWidth = 2.0.dp.toPx()
+                        val glowStrokeWidth = 6.0.dp.toPx()
+                        val inset = coreStrokeWidth / 2f
+                        val cornerRadius = 12.dp.toPx()
+
+                        val path = Path().apply {
+                            addRoundRect(
+                                RoundRect(
+                                    left = inset,
+                                    top = inset,
+                                    right = size.width - inset,
+                                    bottom = size.height - inset,
+                                    cornerRadius = CornerRadius((cornerRadius - inset).coerceAtLeast(0f))
+                                )
+                            )
+                        }
+                        val measure = PathMeasure().apply { setPath(path, true) }
+                        val totalLength = measure.length
+                        if (totalLength > 0f) {
+                            val beamRatio = 0.28f
+                            val totalBeamLength = totalLength * beamRatio
+                            val sliceCount = 28
+                            val sliceLength = totalBeamLength / sliceCount
+
+                            val segment = Path()
+                            fun drawSubPath(startDist: Float, endDist: Float, strokeColor: Color, strokeWidth: Float) {
+                                if (startDist < endDist) {
+                                    segment.reset()
+                                    measure.getSegment(startDist, endDist, segment)
+                                    drawPath(segment, strokeColor, style = Stroke(strokeWidth, cap = StrokeCap.Round))
+                                } else {
+                                    segment.reset()
+                                    measure.getSegment(startDist, totalLength, segment)
+                                    drawPath(segment, strokeColor, style = Stroke(strokeWidth, cap = StrokeCap.Round))
+                                    segment.reset()
+                                    measure.getSegment(0f, endDist, segment)
+                                    drawPath(segment, strokeColor, style = Stroke(strokeWidth, cap = StrokeCap.Round))
+                                }
+                            }
+
+                            val head = (beamPhase * totalLength) % totalLength
+                            val primaryColor = themePrimary
+                            val accentColor = themePrimary.copy(alpha = 0.65f)
+
+                            // 顺时针巡航：从 tail 到 head 翻转坐标映射
+                            for (i in 0 until sliceCount) {
+                                val progress = (i + 1f) / sliceCount
+                                val intensity = progress * progress * progress
+                                val beamColor = lerp(accentColor, primaryColor, progress)
+
+                                val distFromHeadStart = (sliceCount - i) * sliceLength
+                                val distFromHeadEnd = (sliceCount - 1 - i) * sliceLength
+
+                                val origStart = ((head - distFromHeadStart) % totalLength + totalLength) % totalLength
+                                val origEnd = ((head - distFromHeadEnd) % totalLength + totalLength) % totalLength
+
+                                val startDist = ((totalLength - origEnd) % totalLength + totalLength) % totalLength
+                                val endDist = ((totalLength - origStart) % totalLength + totalLength) % totalLength
+
+                                // 1. 环境柔和光晕（浅色模式收敛透明度，保持素雅）
+                                drawSubPath(startDist, endDist, beamColor.copy(alpha = intensity * if (isDark) 0.40f else 0.18f), glowStrokeWidth)
+                                // 2. 核心流光轨
+                                drawSubPath(startDist, endDist, beamColor.copy(alpha = intensity * if (isDark) 0.95f else 0.85f), coreStrokeWidth)
+                                // 3. 彗核尖端高光
+                                if (i >= sliceCount - 2) {
+                                    drawSubPath(startDist, endDist, Color.White.copy(alpha = 0.95f), coreStrokeWidth)
+                                }
+                            }
+                        }
+                    }
+                } else Modifier
+            ),
         shape = RoundedCornerShape(12.dp),
         color = cardBg,
         border = BorderStroke(1.2.dp, borderColor)
     ) {
         Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 10.dp),
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 1. 左边缘科技感同心发光圆环锚点 ◎（精准接入端点）
+            // 1. 左边缘物理接入端点 ◎
             Box(
                 modifier = Modifier
                     .size(14.dp)
@@ -262,81 +338,38 @@ private fun TargetCardItem(
                 )
             }
 
-            Spacer(Modifier.width(9.dp))
+            Spacer(Modifier.width(10.dp))
 
-            // 2. 主体内容：两行高质感现代科技排版
+            // 2. 主体纯粹上下结构：上层聚焦账号/邮箱，下层聚焦模型名称（舒适间距 8dp）
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.Center
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // 第一行：账号图标 + 账号名/邮箱 + 配额胶囊 + (并发数标签) === 耗时 + 状态胶囊
+                // 【上层：账号 / 邮箱（核心主视觉 1，移除表情图标）】
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // 左半部分：图标 + 账号 + 配额标签 + 并发数
+                    // 左：账号/邮箱 + 并发徽标
                     Row(
                         modifier = Modifier.weight(1f, fill = false),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // 供应商小微标
-                        Box(
-                            modifier = Modifier
-                                .size(16.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(providerBrandColor.copy(alpha = if (isDark) 0.20f else 0.12f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AutoAwesome,
-                                contentDescription = null,
-                                tint = providerBrandColor,
-                                modifier = Modifier.size(11.dp)
-                            )
-                        }
-
-                        Spacer(Modifier.width(6.dp))
-
-                        // 账号/邮箱名称
+                        // 账号/邮箱名称：自适应展示，空间充足单行舒展，极小空间支持折行撑高
                         Text(
                             text = state.accountEmailOrProvider,
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 12.5.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
 
-                        // 配额或标签胶囊
-                        if (state.quotaBadgeText.isNotEmpty()) {
-                            Spacer(Modifier.width(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0))
-                                    .border(
-                                        0.6.dp,
-                                        if (isDark) Color(0xFF475569).copy(alpha = 0.6f) else Color(0xFFCBD5E1),
-                                        RoundedCornerShape(4.dp)
-                                    )
-                                    .padding(horizontal = 4.5.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = state.quotaBadgeText,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 9.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155)
-                                    ),
-                                    maxLines = 1
-                                )
-                            }
-                        }
-
-                        // 若存在多会话并发，展示并发会话计数胶囊（例如 [2 并发]）
+                        // 若存在多会话并发，展示简洁的并发微标
                         if (state.activeSessionCount > 1) {
                             Spacer(Modifier.width(6.dp))
                             Box(
@@ -353,7 +386,7 @@ private fun TargetCardItem(
                                 Text(
                                     text = "${state.activeSessionCount} 并发",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 9.5.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
                                     ),
@@ -362,144 +395,58 @@ private fun TargetCardItem(
                             }
                         }
                     }
-
-                    Spacer(Modifier.width(8.dp))
-
-                    // 右半部分：耗时 + 状态胶囊
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "${state.elapsedSeconds}s",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
-                            )
-                        )
-
-                        Spacer(Modifier.width(6.dp))
-
-                        // 状态胶囊（连接中 / 思考中 / 回传中 / 已完成）
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(
-                                    when (state.phase) {
-                                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> if (isDark) Color(0xFF064E3B).copy(alpha = 0.65f) else Color(0xFFD1FAE5)
-                                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> if (isDark) Color(0xFF065F46).copy(alpha = 0.70f) else Color(0xFFD1FAE5)
-                                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> if (isDark) Color(0xFF78350F).copy(alpha = 0.70f) else Color(0xFFFEF3C7)
-                                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> if (isDark) Color(0xFF0369A1).copy(alpha = 0.55f) else Color(0xFFBAE6FD)
-                                    }
-                                )
-                                .border(
-                                    0.8.dp,
-                                    statusColor.copy(alpha = 0.55f),
-                                    RoundedCornerShape(6.dp)
-                                )
-                                .padding(horizontal = 6.dp, vertical = 1.5.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (state.phase != com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(5.dp)
-                                            .clip(CircleShape)
-                                            .background(statusColor)
-                                    )
-                                    Spacer(Modifier.width(3.5.dp))
-                                }
-                                Text(
-                                    text = statusText,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = statusColor
-                                    )
-                                )
-                            }
-                        }
-                    }
                 }
 
-                Spacer(Modifier.height(3.dp))
-
-                // 第二行：模型名称芯片 + 推理等级胶囊 === Token 传输统计
+                // 【下层：模型名称（与日志一致） + 纯粹耗时】
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // 左侧：模型胶囊 + 推理等级
+                    val displayModelText = remember(state.modelName, state.inferenceTier) {
+                        val rawTier = state.inferenceTier.trim()
+                        val cleanTier = rawTier.replace("推理", "").trim()
+                        when {
+                            cleanTier.isBlank() ||
+                                    cleanTier.equals("OFF", ignoreCase = true) ||
+                                    cleanTier.equals("Fast", ignoreCase = true) ||
+                                    cleanTier.equals("标准", ignoreCase = true) -> state.modelName
+                            state.modelName.contains("($cleanTier)", ignoreCase = true) -> state.modelName
+                            else -> "${state.modelName} ($cleanTier)"
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.weight(1f, fill = false),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // 模型名称微芯片
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(if (isDark) Color(0xFF020617).copy(alpha = 0.75f) else Color(0xFFF1F5F9))
-                                .border(
-                                    0.8.dp,
-                                    if (isDark) Color(0xFF334155).copy(alpha = 0.6f) else Color(0xFFE2E8F0),
-                                    RoundedCornerShape(4.dp)
-                                )
-                                .padding(horizontal = 5.dp, vertical = 1.dp)
-                        ) {
-                            Text(
-                                text = state.modelName,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        // 推理级别微胶囊
-                        if (state.inferenceTier.isNotEmpty()) {
-                            Spacer(Modifier.width(5.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(inferenceColor.copy(alpha = if (isDark) 0.18f else 0.12f))
-                                    .border(
-                                        0.6.dp,
-                                        inferenceColor.copy(alpha = 0.40f),
-                                        RoundedCornerShape(4.dp)
-                                    )
-                                    .padding(horizontal = 4.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = state.inferenceTier,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 9.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = inferenceColor
-                                    ),
-                                    maxLines = 1
-                                )
-                            }
-                        }
+                        Text(
+                            text = displayModelText,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.95f else 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
                     Spacer(Modifier.width(8.dp))
 
-                    // 右侧：四阶段 Token / 状态描述
+                    // 右：耗时（精简纯粹，移除非必要的“等待返回...”杂音）
                     val tokens = state.tokenCount
-                    val tokenText = when (state.phase) {
-                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.COMPLETED -> if (tokens != null && tokens > 0) "$tokens tokens · 交付完成" else "交付完成"
-                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.STREAMING_BACK -> if (tokens != null && tokens > 0) "传输 $tokens tokens" else "实时流回传中"
-                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.THINKING -> "云端组织语言中..."
-                        com.yuzhiqiang.antigravity.domain.model.routing.SessionFlowPhase.DISPATCHING -> "请求路由中..."
+                    val subInfoText = if (tokens != null && tokens > 0) {
+                        "${state.elapsedSeconds}s · $tokens tokens"
+                    } else {
+                        "${state.elapsedSeconds}s"
                     }
 
                     Text(
-                        text = tokenText,
+                        text = subInfoText,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f)
                         ),
                         maxLines = 1

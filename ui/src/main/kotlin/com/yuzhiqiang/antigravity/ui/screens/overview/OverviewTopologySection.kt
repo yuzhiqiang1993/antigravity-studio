@@ -1,6 +1,10 @@
 package com.yuzhiqiang.antigravity.ui.screens.overview
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,6 +24,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuzhiqiang.antigravity.domain.model.routing.RouteTopologyState
+import com.yuzhiqiang.antigravity.domain.model.routing.TargetAccountModelNodeState
 import com.yuzhiqiang.antigravity.domain.model.routing.aggregateByAccountAndModel
 import com.yuzhiqiang.antigravity.ui.components.StudioButton
 import com.yuzhiqiang.antigravity.ui.components.StudioTonalButton
@@ -70,11 +75,6 @@ fun OverviewTopologySection(
     val targetCardAnchors = remember { mutableStateMapOf<String, Offset>() }
     var idleSessionAnchor by remember { mutableStateOf<Offset?>(null) }
 
-    // 右侧目标节点卡片聚合（同一个账号和模型只聚合展示一张卡片，无论并发多少个会话）
-    val targetCards = remember(state.activeSessions) {
-        state.activeSessions.aggregateByAccountAndModel()
-    }
-
     // 索引映射与定向链路计算（精确匹配宿主类型，严禁未匹配时 fallback 到 0 造成张冠李戴）
     val hostTypeToIndex = remember(state.hosts) {
         state.hosts.mapIndexed { index, host -> host.hostType to index }.toMap()
@@ -83,6 +83,62 @@ fun OverviewTopologySection(
         state.activeSessions.map { session ->
             hostTypeToIndex[session.sourceHost]
         }
+    }
+
+    // 稳定卡片槽位保持器：保证同一个客户端的卡片一旦展示，位置绝对稳定，绝不频繁乱跳
+    val stableCardKeys = remember { mutableListOf<String>() }
+
+    val targetCards = remember(state.activeSessions, hostTypeToIndex) {
+        val rawCards = state.activeSessions.aggregateByAccountAndModel()
+        if (rawCards.isEmpty()) {
+            stableCardKeys.clear()
+            return@remember emptyList()
+        }
+
+        val currentKeys = rawCards.map { it.key }.toSet()
+        // 1. 清理已完全退场消失的卡片 key
+        stableCardKeys.removeAll { it !in currentKeys }
+
+        // 2. 检查是否有新出现的卡片
+        val newCards = rawCards.filter { it.key !in stableCardKeys }
+        if (newCards.isNotEmpty()) {
+            if (stableCardKeys.isEmpty()) {
+                // 初次加载：按宿主在左侧的垂直顺序（从上到下）初始定序，彻底避免连线交叉
+                val sortedInitial = newCards.sortedWith(
+                    compareBy<TargetAccountModelNodeState> { card ->
+                        val matching = state.activeSessions.filter { "${it.accountEmailOrProvider}@@${it.modelName}" == card.key }
+                        matching.mapNotNull { hostTypeToIndex[it.sourceHost] }.minOrNull() ?: 999
+                    }.thenBy { it.key }
+                )
+                stableCardKeys.addAll(sortedInitial.map { it.key })
+            } else {
+                // 已有卡片正在稳定展示：根据新卡片关联宿主在左侧的高度，将其平稳插入到对应合理区间，已有卡片绝不随意互换乱跳
+                for (newCard in newCards) {
+                    val newHostIdx = state.activeSessions
+                        .filter { "${it.accountEmailOrProvider}@@${it.modelName}" == newCard.key }
+                        .mapNotNull { hostTypeToIndex[it.sourceHost] }
+                        .minOrNull() ?: 999
+
+                    var insertPos = stableCardKeys.size
+                    for (i in stableCardKeys.indices) {
+                        val existingKey = stableCardKeys[i]
+                        val existingHostIdx = state.activeSessions
+                            .filter { "${it.accountEmailOrProvider}@@${it.modelName}" == existingKey }
+                            .mapNotNull { hostTypeToIndex[it.sourceHost] }
+                            .minOrNull() ?: 999
+                        if (newHostIdx < existingHostIdx) {
+                            insertPos = i
+                            break
+                        }
+                    }
+                    stableCardKeys.add(insertPos, newCard.key)
+                }
+            }
+        }
+
+        // 3. 按照固定的 stableCardKeys 顺序输出，最新状态实时响应，但位置稳如泰山！
+        val rawCardMap = rawCards.associateBy { it.key }
+        stableCardKeys.mapNotNull { rawCardMap[it] }
     }
 
     // 计算每个会话专属的宿主引出端点（同宿主多并发会话垂直错开引出，绝不重合）
@@ -203,56 +259,25 @@ fun OverviewTopologySection(
         Pair(leftPins, sessionLeftPins)
     }
 
-    // 核心单调保序拓扑映射：中枢右侧引出通道点（数学级杜绝空中交叉缠绕与打结）
+    // 核心连贯直通拓扑映射：中枢右侧引出通道点与左侧入点 Y 坐标严格贯通对齐，彻底消除中断与错位
     val hubRightAnchors = remember(
         hubBounds,
         state.activeSessions,
-        sessionTargetAnchors
+        sessionHubLeftAnchors
     ) {
         val bounds = hubBounds ?: return@remember emptyList<Offset>()
-        val (hubCenter, hubW, hubH) = bounds
+        val (hubCenter, hubW, _) = bounds
         val rightX = hubCenter.x + hubW / 2f
-        val spanH = hubH * 0.44f
 
         val sessionCount = state.activeSessions.size
         if (sessionCount == 0) {
             listOf(Offset(rightX, hubCenter.y))
-        } else if (sessionCount == 1) {
-            listOf(Offset(rightX, hubCenter.y))
         } else {
-            // 1. 生成按 Y 升序排布（从上到下）的标准引出插孔集合
-            val orderedPins = if (sessionCount == 2) {
-                listOf(
-                    Offset(rightX, hubCenter.y - spanH * 0.35f),
-                    Offset(rightX, hubCenter.y + spanH * 0.35f)
-                )
-            } else if (sessionCount == 3) {
-                listOf(
-                    Offset(rightX, hubCenter.y - spanH * 0.45f),
-                    Offset(rightX, hubCenter.y),
-                    Offset(rightX, hubCenter.y + spanH * 0.45f)
-                )
-            } else {
-                val step = spanH / (sessionCount - 1).coerceAtLeast(1)
-                (0 until sessionCount).map { i ->
-                    Offset(rightX, (hubCenter.y - spanH / 2f) + i * step)
-                }
+            // 每个会话右侧引出点的 Y 坐标，严格与该会话在中枢左侧的接入点 Y 坐标水平贯通对齐
+            state.activeSessions.indices.map { sIdx ->
+                val leftInY = sessionHubLeftAnchors.getOrNull(sIdx)?.y ?: hubCenter.y
+                Offset(rightX, leftInY)
             }
-
-            // 2. 依据各会话右侧目标卡片的实际物理 Y 坐标升序排序
-            // 目标卡片越靠上，所获中枢引脚必定越靠上，空中交叉概率严格为 0
-            val sortedIndices = (0 until sessionCount).sortedWith(
-                compareBy(
-                    { sessionTargetAnchors.getOrNull(it)?.y ?: 0f },
-                    { it }
-                )
-            )
-
-            val result = MutableList(sessionCount) { Offset(rightX, hubCenter.y) }
-            sortedIndices.forEachIndexed { rank, sIdx ->
-                result[sIdx] = orderedPins[rank]
-            }
-            result
         }
     }
 
@@ -264,20 +289,42 @@ fun OverviewTopologySection(
         color = cardBg,
         border = BorderStroke(StudioGlassTokens.borderWidth, borderColor)
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .onGloballyPositioned { boxCoordinates = it },
             contentAlignment = Alignment.Center
         ) {
+            val totalWidth = maxWidth
+            // 视空间动态分配右侧卡片宽度：
+            // 基础预留：横向 padding (36dp) + 左列 (210dp) + 中列 (192dp) = 438dp
+            // 右列卡片在 340dp 到 480dp 之间自适应弹性拉长，大屏下充分舒展展开长邮箱，空间窄时自动收敛
+            val rightColumnWidth = remember(totalWidth) {
+                when {
+                    totalWidth >= 1180.dp -> 480.dp
+                    totalWidth >= 1020.dp -> 440.dp
+                    totalWidth >= 940.dp -> 400.dp
+                    totalWidth >= 850.dp -> 360.dp
+                    else -> 340.dp
+                }
+            }
+
             // 1. 底层全链路动效画布（端到端多会话独立物理管线 + 独立生命周期时钟）
+            // 当卡片因对齐排序产生换位动画时，连线端点严格绑定 sessionId，400ms 同频丝滑平滑过渡，杜绝突兀跳变与飘线
+            val animatedSessionAnchors = state.activeSessions.mapIndexed { sIdx, session ->
+                key(session.sessionId) {
+                    val rawOffset = sessionTargetAnchors.getOrElse(sIdx) { Offset.Zero }
+                    rememberAnimatedOffset(rawOffset)
+                }
+            }
+
             TopologyCanvas(
                 hostAnchors = (0 until state.hosts.size).map { hostAnchors[it] ?: Offset.Zero },
                 sessionHostAnchors = sessionHostAnchors,
                 hubLeftAnchors = hubLeftAnchors,
                 sessionHubLeftAnchors = sessionHubLeftAnchors,
                 hubRightAnchors = hubRightAnchors,
-                sessionAnchors = sessionTargetAnchors,
+                sessionAnchors = animatedSessionAnchors,
                 sessions = state.activeSessions,
                 idleSessionAnchor = idleSessionAnchor,
                 isDark = isDark,
@@ -327,7 +374,7 @@ fun OverviewTopologySection(
                     onCopyAddress = onCopyAddress
                 )
 
-                // 右列：目标账号与模型卡片（按账号模型聚合，拓宽至 340dp）
+                // 右列：目标账号与模型卡片（视空间自适应拉宽 340dp ~ 480dp）
                 SessionCompactColumn(
                     cards = targetCards,
                     isDark = isDark,
@@ -352,7 +399,7 @@ fun OverviewTopologySection(
                             }
                         }
                     },
-                    modifier = Modifier.width(340.dp)
+                    modifier = Modifier.width(rightColumnWidth)
                 )
             }
 
@@ -432,4 +479,32 @@ fun OverviewTopologySection(
             }
         }
     }
+}
+
+/**
+ * 物理端点平滑位移记忆器：
+ * 1. 首次测量获得有效物理坐标时瞬间 snapTo，避免从屏幕左上角 (0, 0) 产生飞线；
+ * 2. 目标卡片因对齐排序或列表换序发生位移时，端点坐标以 400ms FastOutSlowInEasing 平滑滑动，连线跟随卡片丝滑变形。
+ */
+@Composable
+private fun rememberAnimatedOffset(
+    target: Offset,
+    animationSpec: AnimationSpec<Offset> = tween(400, easing = FastOutSlowInEasing)
+): Offset {
+    if (target == Offset.Zero) return Offset.Zero
+
+    var previousTarget by remember { mutableStateOf<Offset?>(null) }
+    val animatable = remember { Animatable(target, Offset.VectorConverter) }
+
+    LaunchedEffect(target) {
+        val prev = previousTarget
+        previousTarget = target
+        if (prev != null && prev != Offset.Zero && prev != target) {
+            animatable.animateTo(target, animationSpec)
+        } else {
+            animatable.snapTo(target)
+        }
+    }
+
+    return if (previousTarget == null || previousTarget == Offset.Zero) target else animatable.value
 }
