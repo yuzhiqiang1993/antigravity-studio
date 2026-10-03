@@ -52,13 +52,24 @@ internal class OfficialPassthroughForwarder(
         modelId: String?,
         timing: RequestTiming
     ) {
+        val replayable = com.yuzhiqiang.antigravity.proxy.server.buffer.HeapReplayableRequestBody(rawBody)
+        forwardOfficial(call, path, replayable, modelId, timing)
+    }
+
+    suspend fun forwardOfficial(
+        call: ApplicationCall,
+        path: String,
+        rawBody: com.yuzhiqiang.antigravity.proxy.server.buffer.ReplayableRequestBody,
+        modelId: String?,
+        timing: RequestTiming
+    ) {
         val isDebug = configRepository.currentConfig.isDebugMode
         val requestHeaders = if (isDebug) extractRequestHeaders(call) else null
         val requestBody = OfficialPassthroughRequestSupport.debugBody(rawBody, isDebug)
         val resolvedModelId = modelId ?: extractPathModelId(path)
         val shouldRecord = isAiChatOrCompletion(path, resolvedModelId) || configRepository.currentConfig.collectNonChatLogs
-        val snippetLen = minOf(rawBody.size, MAX_SESSION_SNIPPET_CHARS)
-        val bodySnippet = if (snippetLen > 0) rawBody.decodeToString(0, snippetLen) else ""
+        val snippetLen = minOf(rawBody.size, MAX_SESSION_SNIPPET_CHARS.toLong()).toInt()
+        val bodySnippet = if (snippetLen > 0) rawBody.sniffPrefix(snippetLen).decodeToString() else ""
         val compressionDetection = ContextCompressionDetector.detect(bodySnippet, path)
         val sessionId = extractSessionId(call, bodySnippet) ?: compressionDetection.extractedSessionId
 
@@ -461,7 +472,8 @@ internal class OfficialPassthroughForwarder(
                         // 3. 首包前遭遇 400 INVALID_ARGUMENT（跨模型切换脏历史/未签名 tool call）：触发强制全量消毒自愈重试
                         if (lastStatus == 400 && !forceSanitized) {
                             forceSanitized = true
-                            currentRawBody = OfficialPassthroughRequestSupport.forceSanitizeOfficialRequestBody(currentRawBody)
+                            val sanitizedBytes = OfficialPassthroughRequestSupport.forceSanitizeOfficialRequestBody(currentRawBody.toByteArray())
+                            currentRawBody = com.yuzhiqiang.antigravity.proxy.server.buffer.HeapReplayableRequestBody(sanitizedBytes)
                             AppLog.i("Proxy/Forwarder") { "官方返回 400 INVALID_ARGUMENT，检测到跨模型上下文异常，触发强制深度消毒自愈重试..." }
                             return@execute OfficialResponseHandlingResult(
                                 status = 400,

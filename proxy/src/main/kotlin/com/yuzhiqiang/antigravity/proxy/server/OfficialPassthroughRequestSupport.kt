@@ -37,6 +37,17 @@ internal object OfficialPassthroughRequestSupport {
                 "\n\n... [Truncated: ${rawBody.length - MAX_DEBUG_BODY_CHARS} chars omitted for performance]"
     }
 
+    fun debugBody(body: com.yuzhiqiang.antigravity.proxy.server.buffer.ReplayableRequestBody, isDebug: Boolean): String? {
+        if (!isDebug || body.size == 0L) return null
+        val maxBytes = MAX_DEBUG_BODY_BYTES
+        return if (body.size <= maxBytes) {
+            body.sniffPrefix(body.size.toInt()).decodeToString()
+        } else {
+            val prefix = body.sniffPrefix(maxBytes).decodeToString()
+            "$prefix\n\n... [Truncated: ${body.size - maxBytes} bytes omitted for performance]"
+        }
+    }
+
     fun applyRequest(
         builder: HttpRequestBuilder,
         call: ApplicationCall,
@@ -44,24 +55,43 @@ internal object OfficialPassthroughRequestSupport {
         overrideAccessToken: String? = null,
         forceSanitize: Boolean = false
     ) {
+        val replayable = com.yuzhiqiang.antigravity.proxy.server.buffer.HeapReplayableRequestBody(rawBody)
+        applyRequest(builder, call, replayable, overrideAccessToken, forceSanitize)
+    }
+
+    fun applyRequest(
+        builder: HttpRequestBuilder,
+        call: ApplicationCall,
+        body: com.yuzhiqiang.antigravity.proxy.server.buffer.ReplayableRequestBody,
+        overrideAccessToken: String? = null,
+        forceSanitize: Boolean = false
+    ) {
         // 性能极致优化：首发请求对齐直连官方，跳过昂贵的全量 JSON AST 解析与序列化；
         // 仅在遭遇 400 触发自愈重试（forceSanitize = true）或包含 Studio 等待占位符时执行清洗。
-        val sanitizedBody = if (forceSanitize) {
-            sanitizeOfficialRequestBody(rawBody, forceSanitize = true)
-        } else if (containsAsciiBytes(rawBody, STUDIO_WAIT_BYTES)) {
-            sanitizeOfficialRequestBody(rawBody, forceSanitize = false)
-        } else {
-            rawBody
-        }
         builder.method = call.request.httpMethod
         builder.header(HttpHeaders.AcceptEncoding, "identity")
-        if (sanitizedBody.isNotEmpty() && builder.method != HttpMethod.Head) {
-            builder.contentType(
-                call.request.headers[HttpHeaders.ContentType]
-                    ?.let { runCatching { ContentType.parse(it) }.getOrNull() }
-                    ?: ContentType.Application.Json
-            )
-            builder.setBody(sanitizedBody)
+
+        val targetContentType = call.request.headers[HttpHeaders.ContentType]
+            ?.let { runCatching { ContentType.parse(it) }.getOrNull() }
+            ?: ContentType.Application.Json
+
+        if (body.size > 0L && builder.method != HttpMethod.Head) {
+            builder.contentType(targetContentType)
+
+            val needsSanitize = forceSanitize || (body.size <= 2 * 1024 * 1024L && containsAsciiBytes(body.sniffPrefix(minOf(body.size, 64 * 1024L).toInt()), STUDIO_WAIT_BYTES))
+            if (needsSanitize) {
+                val sanitizedBytes = sanitizeOfficialRequestBody(body.toByteArray(), forceSanitize = forceSanitize)
+                builder.setBody(sanitizedBytes)
+            } else if (body.storageType == com.yuzhiqiang.antigravity.proxy.server.buffer.BufferStorageType.HEAP) {
+                builder.setBody(body.toByteArray())
+            } else {
+                builder.header(HttpHeaders.ContentLength, body.size.toString())
+                builder.setBody(object : io.ktor.http.content.OutgoingContent.ReadChannelContent() {
+                    override val contentType: ContentType = targetContentType
+                    override val contentLength: Long = body.size
+                    override fun readFrom(): io.ktor.utils.io.ByteReadChannel = body.openChannel()
+                })
+            }
         } else if (builder.method == HttpMethod.Post ||
             builder.method == HttpMethod.Put ||
             builder.method == HttpMethod.Patch

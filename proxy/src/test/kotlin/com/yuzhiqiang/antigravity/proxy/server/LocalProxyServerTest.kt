@@ -586,17 +586,14 @@ class LocalProxyServerTest {
         )
         assertEquals(0, emptyRead.size)
 
-        // 4. 超过 32 MiB 立即抛出 PayloadTooLargeException
-        var tooLargeThrown = false
-        try {
-            ProxyRouteRegistry.readChannelToBytes(
-                io.ktor.utils.io.ByteReadChannel(ByteArray(0)),
-                LocalProxyServer.MAX_REQUEST_BODY_BYTES + 1L
-            )
-        } catch (_: PayloadTooLargeException) {
-            tooLargeThrown = true
-        }
-        assertTrue(tooLargeThrown)
+        // 4. 超过 32 MiB 自适应溢出至临时文件，不再抛出 PayloadTooLargeException，确保报文完整读取
+        val largePayload = ByteArray(33 * 1024 * 1024) { (it % 211).toByte() }
+        val largeRead = ProxyRouteRegistry.readChannelToBytes(
+            io.ktor.utils.io.ByteReadChannel(largePayload),
+            largePayload.size.toLong()
+        )
+        assertEquals(largePayload.size, largeRead.size)
+        assertTrue(largePayload.contentEquals(largeRead))
     }
 
     @Test

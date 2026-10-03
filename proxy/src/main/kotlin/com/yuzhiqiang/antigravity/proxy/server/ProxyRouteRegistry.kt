@@ -12,6 +12,9 @@ import com.yuzhiqiang.antigravity.proxy.parser.AntigravityRequestParser
 import com.yuzhiqiang.antigravity.proxy.pool.AccountPoolManager
 import com.yuzhiqiang.antigravity.proxy.routing.RouteResolutionException
 import com.yuzhiqiang.antigravity.proxy.routing.RouteResolver
+import com.yuzhiqiang.antigravity.proxy.server.buffer.AdaptiveBodySpooler
+import com.yuzhiqiang.antigravity.proxy.server.buffer.HeapReplayableRequestBody
+import com.yuzhiqiang.antigravity.proxy.server.buffer.ReplayableRequestBody
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.request.*
@@ -199,43 +202,44 @@ class ProxyRouteRegistry(
         val isDebug = config.isDebugMode
         val reqHeaders = if (isDebug) extractRequestHeaders(call) else null
 
-        val rawBytes = readRequestBodyBytes(call).getOrElse { error ->
-            val isPayloadTooLarge = error is PayloadTooLargeException || error.cause is PayloadTooLargeException
-            val status = if (isPayloadTooLarge) HttpStatusCode.PayloadTooLarge else HttpStatusCode.BadRequest
+        val requestBody = readReplayableRequestBody(call).getOrElse { error ->
             val message = error.message ?: "Failed to read request body"
             respondFailure(
                 call,
                 path = path,
                 modelId = null,
                 timing = timing,
-                status = status.value,
+                status = HttpStatusCode.BadRequest.value,
                 message = message,
                 requestHeaders = reqHeaders,
                 responseBody = if (isDebug) message else null
             )
             return
         }
-        val pathModelId = extractPathModelId(path)
-        val sniffedModelId = fastSniffModelId(rawBytes)
-        val initialModelId = sniffedModelId ?: pathModelId
 
-        // Fast-path 1: 双向快速嗅探命中官方模型，直接秒级透传，彻底跳过全量字符串解码与 JSON 解析
-        val canFastPathOfficial = !isOfficialCatalogFetchPath(path) &&
-            !initialModelId.isNullOrBlank() &&
-            (rawBytes.isEmpty() || sniffedModelId != null) &&
-            !RouteResolver.isPotentialCustomModelId(config, initialModelId)
-        if (canFastPathOfficial) {
-            officialForwarder.forwardOfficial(
-                call = call,
-                path = path,
-                rawBody = rawBytes,
-                modelId = initialModelId,
-                timing = timing
-            )
-            return
-        }
+        try {
+            val pathModelId = extractPathModelId(path)
+            val sniffedModelId = fastSniffModelId(requestBody.sniffPrefix())
+            val initialModelId = sniffedModelId ?: pathModelId
 
-        val rawBody = rawBytes.toString(Charsets.UTF_8)
+            // Fast-path 1: 双向快速嗅探命中官方模型，直接秒级透传，彻底跳过全量字符串解码与 JSON 解析
+            val canFastPathOfficial = !isOfficialCatalogFetchPath(path) &&
+                !initialModelId.isNullOrBlank() &&
+                (requestBody.size == 0L || sniffedModelId != null) &&
+                !RouteResolver.isPotentialCustomModelId(config, initialModelId)
+            if (canFastPathOfficial) {
+                officialForwarder.forwardOfficial(
+                    call = call,
+                    path = path,
+                    rawBody = requestBody,
+                    modelId = initialModelId,
+                    timing = timing
+                )
+                return
+            }
+
+            val rawBytes = requestBody.toByteArray()
+            val rawBody = rawBytes.toString(Charsets.UTF_8)
 
         if (isOfficialCatalogFetchPath(path)) {
             officialCatalogHandler.forwardOfficialCatalog(call, path, rawBody, timing)
@@ -329,10 +333,13 @@ class ProxyRouteRegistry(
         officialForwarder.forwardOfficial(
             call,
             path,
-            rawBytes,
+            requestBody,
             requestedModelId,
             timing
         )
+        } finally {
+            requestBody.close()
+        }
     }
 
     private suspend fun handlePassthroughRequest(
@@ -343,36 +350,49 @@ class ProxyRouteRegistry(
         val isDebug = configRepository.currentConfig.isDebugMode
         val reqHeaders = if (isDebug) extractRequestHeaders(call) else null
 
-        val rawBody = if (call.request.httpMethod == HttpMethod.Head) {
-            ByteArray(0)
-        } else {
-            val body = readRequestBodyBytes(call).getOrElse { error ->
-                val isPayloadTooLarge = error is PayloadTooLargeException || error.cause is PayloadTooLargeException
-                val status = if (isPayloadTooLarge) HttpStatusCode.PayloadTooLarge else HttpStatusCode.BadRequest
-                val message = error.message ?: "Failed to read request body"
-                respondFailure(
-                    call,
+        if (call.request.httpMethod == HttpMethod.Head) {
+            val empty = HeapReplayableRequestBody(ByteArray(0))
+            try {
+                officialForwarder.forwardOfficial(
+                    call = call,
                     path = path,
+                    rawBody = empty,
                     modelId = null,
-                    timing = timing,
-                    status = status.value,
-                    message = message,
-                    method = call.request.httpMethod.value,
-                    requestHeaders = reqHeaders,
-                    responseBody = if (isDebug) message else null
+                    timing = timing
                 )
-                return
+            } finally {
+                empty.close()
             }
-            body
+            return
         }
 
-        officialForwarder.forwardOfficial(
-            call = call,
-            path = path,
-            rawBody = rawBody,
-            modelId = null,
-            timing = timing
-        )
+        val requestBody = readReplayableRequestBody(call).getOrElse { error ->
+            val message = error.message ?: "Failed to read request body"
+            respondFailure(
+                call,
+                path = path,
+                modelId = null,
+                timing = timing,
+                status = HttpStatusCode.BadRequest.value,
+                message = message,
+                method = call.request.httpMethod.value,
+                requestHeaders = reqHeaders,
+                responseBody = if (isDebug) message else null
+            )
+            return
+        }
+
+        try {
+            officialForwarder.forwardOfficial(
+                call = call,
+                path = path,
+                rawBody = requestBody,
+                modelId = null,
+                timing = timing
+            )
+        } finally {
+            requestBody.close()
+        }
     }
 
     suspend fun respondMethodNotAllowed(call: ApplicationCall) {
@@ -472,14 +492,24 @@ class ProxyRouteRegistry(
         )
     }
 
-    private suspend fun readRequestBodyBytes(call: ApplicationCall): Result<ByteArray> {
+    private suspend fun readReplayableRequestBody(call: ApplicationCall): Result<ReplayableRequestBody> {
         return runCatchingCancellable {
             val contentLengthHeader = call.request.headers[HttpHeaders.ContentLength]
             val contentLength = if (contentLengthHeader != null) {
                 contentLengthHeader.trim().toLongOrNull()
                     ?: throw IllegalArgumentException("Invalid Content-Length header: $contentLengthHeader")
             } else null
-            readChannelToBytes(call.receiveChannel(), contentLength)
+            AdaptiveBodySpooler.spool(call.receiveChannel(), contentLength)
+        }
+    }
+
+    private suspend fun readRequestBodyBytes(call: ApplicationCall): Result<ByteArray> {
+        return readReplayableRequestBody(call).map { body ->
+            try {
+                body.toByteArray()
+            } finally {
+                body.close()
+            }
         }
     }
 
@@ -598,78 +628,12 @@ class ProxyRouteRegistry(
             channel: ByteReadChannel,
             contentLength: Long?
         ): ByteArray {
-            if (contentLength != null) {
-                if (contentLength < 0L) {
-                    throw IllegalArgumentException("Invalid negative Content-Length: $contentLength")
-                }
-                if (contentLength > MAX_REQUEST_BODY_BYTES) {
-                    throw PayloadTooLargeException("Request body exceeds 32 MiB limit (Content-Length: $contentLength)")
-                }
-                if (contentLength <= MAX_PREALLOCATE_BYTES) {
-                    val total = contentLength.toInt()
-                    if (total == 0) {
-                        return ByteArray(0)
-                    }
-                    val target = ByteArray(total)
-                    var offset = 0
-                    while (offset < total && !channel.isClosedForRead) {
-                        val read = channel.readAvailable(target, offset, total - offset)
-                        if (read <= 0) break
-                        offset += read
-                    }
-                    if (!channel.isClosedForRead) {
-                        val extraProbe = ByteArray(1)
-                        val extra = channel.readAvailable(extraProbe, 0, 1)
-                        if (extra > 0) {
-                            var totalBytes = offset.toLong() + extra
-                            if (totalBytes > MAX_REQUEST_BODY_BYTES) {
-                                throw PayloadTooLargeException("Request body exceeds 32 MiB limit")
-                            }
-                            val output = ByteArrayOutputStream(total + 8192)
-                            output.write(target, 0, offset)
-                            output.write(extraProbe, 0, extra)
-                            val buffer = ByteArray(65536)
-                            while (!channel.isClosedForRead) {
-                                val read = channel.readAvailable(buffer, 0, buffer.size)
-                                if (read <= 0) break
-                                totalBytes += read
-                                if (totalBytes > MAX_REQUEST_BODY_BYTES) {
-                                    throw PayloadTooLargeException("Request body exceeds 32 MiB limit")
-                                }
-                                output.write(buffer, 0, read)
-                            }
-                            return output.toByteArray()
-                        }
-                    }
-                    return if (offset == total) target else target.copyOf(offset)
-                }
+            val body = AdaptiveBodySpooler.spool(channel, contentLength)
+            return try {
+                body.toByteArray()
+            } finally {
+                body.close()
             }
-
-            val buffer = ByteArray(65536)
-            var firstChunk: ByteArray? = null
-            var firstChunkLen = 0
-            var output: ByteArrayOutputStream? = null
-            var totalBytes = 0L
-            while (!channel.isClosedForRead) {
-                val read = channel.readAvailable(buffer, 0, buffer.size)
-                if (read <= 0) break
-                totalBytes += read
-                if (totalBytes > MAX_REQUEST_BODY_BYTES) {
-                    throw PayloadTooLargeException("Request body exceeds 32 MiB limit")
-                }
-                if (output != null) {
-                    output.write(buffer, 0, read)
-                } else if (firstChunk == null) {
-                    firstChunk = buffer.copyOf(read)
-                    firstChunkLen = read
-                } else {
-                    val initialCap = maxOf(65536, (totalBytes * 2).toInt().coerceAtMost(MAX_REQUEST_BODY_BYTES.toInt()))
-                    output = ByteArrayOutputStream(initialCap)
-                    output.write(firstChunk, 0, firstChunkLen)
-                    output.write(buffer, 0, read)
-                }
-            }
-            return output?.toByteArray() ?: firstChunk ?: ByteArray(0)
         }
 
         fun fastSniffModelId(rawBytes: ByteArray): String? {
