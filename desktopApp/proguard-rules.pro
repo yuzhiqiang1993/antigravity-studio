@@ -6,26 +6,21 @@
 # 泛型、序列化/JNA 注解、内部类关系及可还原堆栈的行号。
 -keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod,SourceFile,LineNumberTable
 
-# Room JVM 默认 factory 通过数据库类名定位 *_Impl 并反射调用无参构造。
--keep class * extends androidx.room.RoomDatabase { <init>(); }
+# Room 数据库、DAO 及其生成类完整保留，防止内部 openDelegate、DAO 绑定和反射构造被重命名或裁减
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keepclassmembers class * extends androidx.room.RoomDatabase { *; }
+-keep class androidx.room.** { *; }
+-keep class androidx.sqlite.** { *; }
+-keep class com.yuzhiqiang.antigravity.data.activity.db.** { *; }
 
 # bundled SQLite 通过 JNI 按类名/方法名链接。
 -keepclasseswithmembernames,includedescriptorclasses class androidx.sqlite.driver.bundled.** {
     native <methods>;
 }
 
-# JDBC 服务发现与显式 Class.forName；原生层还会访问 DB 字段和 Java 回调。
--keep class org.sqlite.JDBC { public <init>(); }
--keep class org.sqlite.core.NativeDB { *; }
--keep class org.sqlite.core.DB { *; }
--keep class org.sqlite.core.DB$* { *; }
--keep class org.sqlite.Function { *; }
--keep class org.sqlite.Function$* { *; }
--keep class org.sqlite.Collation { *; }
--keep class org.sqlite.BusyHandler { *; }
--keep class org.sqlite.ProgressHandler { *; }
-# JDBC 元数据使用相对类路径读取 sqlite-jdbc.properties。
--keepnames class org.sqlite.jdbc3.JDBC3DatabaseMetaData
+# JDBC 服务发现与完整 SQLite 原生/反射驱动支持
+-keep class org.sqlite.** { *; }
+-dontwarn org.sqlite.**
 
 # JNA 自身通过 JNI 查找 Java 成员，不能仅保留 native 方法。
 # 不保留整个 jna-platform；平台接口和结构仅保留下方反射必需成员。
@@ -39,8 +34,12 @@
 -keepclassmembers class * extends com.sun.jna.IntegerType { public <init>(...); }
 -keepclassmembers class * extends com.sun.jna.PointerType { public <init>(...); }
 
-# Ktor 的 AtomicFU 字段及实际运行时 JAR 声明的服务提供者。
+# Ktor 的 AtomicFU 字段、CIO 服务端引擎及实际运行时 JAR 声明的服务提供者。
 -keepclassmembers class io.ktor.** { volatile <fields>; }
+-keep class io.ktor.server.cio.** { *; }
+-keep class io.ktor.server.engine.** { *; }
+-dontwarn io.ktor.server.cio.**
+-dontwarn io.ktor.server.engine.**
 -keep interface io.ktor.client.HttpClientEngineContainer { *; }
 -keep class * implements io.ktor.client.HttpClientEngineContainer { public <init>(); }
 -keep interface io.ktor.server.config.ConfigLoader { *; }
@@ -50,13 +49,35 @@
 -keep interface org.slf4j.spi.SLF4JServiceProvider { *; }
 -keep class * implements org.slf4j.spi.SLF4JServiceProvider { public <init>(); }
 
+# kotlinx.serialization 序列化器反射与生成类支持
+-keepclassmembers class * implements kotlinx.serialization.KSerializer {
+    public static *** INSTANCE;
+}
+-keepclassmembers class * {
+    @kotlinx.serialization.Serializable *;
+}
+-keepclassmembers class * implements kotlinx.serialization.internal.GeneratedSerializer {
+    *;
+}
+-keepclassmembers class * {
+    *** Companion;
+}
+-keepclasseswithmembers class * {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+# 领域模型与持久化配置完整保留，防止属性名混淆导致 JSON 反序列化找不到字段
+-keep class com.yuzhiqiang.antigravity.domain.model.** { *; }
+
+# 宿主发现、进程管理与系统交互组件保留
+-keep class com.yuzhiqiang.antigravity.host.** { *; }
+-keep class com.yuzhiqiang.antigravity.contracts.** { *; }
+-keep class com.yuzhiqiang.antigravity.core.platform.** { *; }
+
 # 流式诊断以 simpleName 作为事件计数键，只固定名称，不保留无用成员。
 -keepnames class com.yuzhiqiang.antigravity.proxy.model.NeutralStreamChunk$*
 
-# SQLite 原生库路径由加载器的 package 动态拼接，必须保持 org/sqlite/native。
--keepnames class org.sqlite.SQLiteJDBCLoader
-
-# OkHttp 的可选 Android/TLS provider 分支；桌面使用 JDK TLS，不引入这些实现。
+# OkHttp 的可选 Android/TLS provider 与 GraalVM native image 分支；桌面使用 JDK TLS，不引入这些实现。
 -dontwarn android.os.Build**
 -dontwarn android.security.NetworkSecurityPolicy
 -dontwarn android.net.ssl.SSLSockets
@@ -65,6 +86,8 @@
 -dontwarn org.bouncycastle.jsse.**
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
+-dontwarn org.graalvm.**
+-dontwarn com.oracle.svm.**
 
 # Ktor 3.1.0 经 AtomicFU 变换后的 enclosing-method 元数据仍引用变换前签名。
 # 仅忽略该协程类的元数据告警，不屏蔽 Ktor 其他缺失类/方法。

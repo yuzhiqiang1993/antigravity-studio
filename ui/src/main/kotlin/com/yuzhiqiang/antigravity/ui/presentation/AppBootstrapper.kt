@@ -6,6 +6,7 @@ import com.yuzhiqiang.antigravity.contracts.app.settings.ConfigRepository
 import com.yuzhiqiang.antigravity.i18n.AppLanguage
 import com.yuzhiqiang.antigravity.i18n.I18nManager
 import com.yuzhiqiang.antigravity.logging.AppLog
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 
 /** 所有宿主、网络和后台服务副作用由运行时提供，启动测试不接触真实宿主。 */
@@ -67,10 +68,12 @@ class AppBootstrapper(
     private suspend fun attempt(name: String, action: suspend () -> Unit) {
         currentCoroutineContext().ensureActive()
         try {
-            action()
+            withTimeout(5_000.milliseconds) {
+                action()
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
             AppLog.w("AppBootstrapper", error) { "$name 失败" }
         }
     }

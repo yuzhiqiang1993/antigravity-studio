@@ -116,7 +116,9 @@ object ActivityDatabaseManager {
         val completion = CompletableDeferred<Unit>()
         try {
             writeChannel.send(WriteCommand.Flush(completion))
-            completion.await()
+            withTimeout(3_000.milliseconds) {
+                completion.await()
+            }
         } catch (cancelled: CancellationException) {
             currentCoroutineContext().ensureActive()
             // 写入器失败关闭队列不是调用方取消，必须向设置页报告存储故障。
