@@ -25,15 +25,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.outlined.StopCircle
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -60,7 +60,6 @@ import com.yuzhiqiang.antigravity.ui.animation.rememberStudioShimmerBrush
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardSkeleton
 import com.yuzhiqiang.antigravity.ui.i18n.strings
 import com.yuzhiqiang.antigravity.ui.components.BadgeTone
-import com.yuzhiqiang.antigravity.ui.components.PageHeader
 import com.yuzhiqiang.antigravity.ui.components.tour.LocalSpotlightTourManager
 import com.yuzhiqiang.antigravity.ui.components.tour.TourStep
 import com.yuzhiqiang.antigravity.ui.components.tour.tourAnchor
@@ -69,7 +68,10 @@ import com.yuzhiqiang.antigravity.ui.presentation.UiEventBus
 import com.yuzhiqiang.antigravity.ui.dialogs.HostDiscoveryDialog
 import com.yuzhiqiang.antigravity.ui.dialogs.HostDiscoveryItemState
 import com.yuzhiqiang.antigravity.ui.screens.overview.AddHostDiscoveryCard
-import com.yuzhiqiang.antigravity.ui.screens.overview.HeroProxyServiceCard
+import com.yuzhiqiang.antigravity.ui.components.StudioButton
+import com.yuzhiqiang.antigravity.ui.components.StudioTonalButton
+import com.yuzhiqiang.antigravity.ui.presentation.RouteTopologyViewModel
+import com.yuzhiqiang.antigravity.ui.screens.overview.OverviewTopologySection
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardData
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostCardItem
 import com.yuzhiqiang.antigravity.ui.screens.overview.HostOnboardingPanel
@@ -81,6 +83,7 @@ import kotlin.time.Duration.Companion.milliseconds
 fun OverviewScreen(
     onOpenDiagnostics: () -> Unit = {},
     hostViewModel: HostViewModel = org.koin.compose.viewmodel.koinViewModel(),
+    routeTopologyViewModel: RouteTopologyViewModel = org.koin.compose.viewmodel.koinViewModel(),
     modifier: Modifier = Modifier
 ) {
     val platform = LocalDesktopPlatform.current
@@ -113,17 +116,20 @@ fun OverviewScreen(
     val address = "127.0.0.1:$actualPort"
     var showDiscoveryDialog by remember { mutableStateOf(false) }
 
-    val totalRequests = proxyMetrics.totalRequests
-    val successRateText = proxyMetrics.successRateText
-    val avgLatencyText = proxyMetrics.avgLatencyText
-    val upstreamSummary = remember(config, s) {
-        val providerCount = config.providers.size
-        val providerModelCount = config.providerModelBindings.size
-        if (providerCount > 0) {
-            s.overviewCustomUpstreamSummary(providerCount, providerModelCount)
-        } else {
-            s.overviewOfficialDirect
-        }
+    val isDark = MaterialTheme.isDark
+    val topologyState by routeTopologyViewModel.topologyState.collectAsState()
+    val isDemo by routeTopologyViewModel.isDemoMode.collectAsState()
+    val isPrivacy by routeTopologyViewModel.isPrivacyMode.collectAsState()
+
+    LaunchedEffect(isIdeActive, isAppActive, isCliActive, isExtensionActive) {
+        routeTopologyViewModel.updateHostProxyActiveStates(
+            mapOf(
+                com.yuzhiqiang.antigravity.domain.model.host.HostType.IDE to isIdeActive,
+                com.yuzhiqiang.antigravity.domain.model.host.HostType.APP to isAppActive,
+                com.yuzhiqiang.antigravity.domain.model.host.HostType.CLI to isCliActive,
+                com.yuzhiqiang.antigravity.domain.model.host.HostType.EXTENSION to isExtensionActive
+            )
+        )
     }
 
     Column(
@@ -132,36 +138,34 @@ fun OverviewScreen(
             .padding(horizontal = AppTokens.Spacing.pageHorizontal, vertical = AppTokens.Spacing.pageVertical),
         verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.pageSection)
     ) {
-        // 顶部紧凑单行 Header: 页面标题 (与其他模块保持一致，固定在顶部，不参与上下滚动)
-        PageHeader(title = s.navOverview)
-
-        // 主体内容滚动容器
+        // 主体内容滚动容器（置顶大盘，省去外部标题栏高度）
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .verticalScroll(scrollState)
-                .padding(top = 2.dp),
+                .verticalScroll(scrollState),
             verticalArrangement = Arrangement.spacedBy(AppTokens.Spacing.pageSection)
         ) {
-            // Hero Service Panel: 本地代理服务双层控制面板（网关状态 + 遥测监控指标 + 操作中枢）
-            HeroProxyServiceCard(
-            isRunning = isRunning,
-            address = address,
-            totalRequests = totalRequests,
-            successRateText = successRateText,
-            avgLatencyText = avgLatencyText,
-            upstreamSummary = upstreamSummary,
-            onStart = { hostViewModel.startProxy() },
-            onStop = { hostViewModel.stopProxy() },
-            onCopyAddress = {
-                if (platform.copyToClipboard("http://$address")) {
-                    UiEventBus.showNotice(s.overviewCopiedProxyAddress)
-                }
-            },
-            onDiagnostics = onOpenDiagnostics,
-            modifier = Modifier.tourAnchor(TourStep.OVERVIEW_PROXY, tourManager)
-        )
+            // 顶部核心调度拓扑驾驶舱大盘（内嵌右上角全局操作组，零外部高度消耗）
+            OverviewTopologySection(
+                state = topologyState,
+                isRunning = isRunning,
+                isDemo = isDemo,
+                isPrivacy = isPrivacy,
+                onToggleDemo = { routeTopologyViewModel.toggleDemoMode() },
+                onTogglePrivacy = { routeTopologyViewModel.togglePrivacyMode() },
+                onStartProxy = { hostViewModel.startProxy() },
+                onStopProxy = { hostViewModel.stopProxy() },
+                onDiagnostics = onOpenDiagnostics,
+                onCopyAddress = {
+                    if (platform.copyToClipboard("http://$address")) {
+                        UiEventBus.showNotice(s.overviewCopiedProxyAddress)
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tourAnchor(TourStep.OVERVIEW_PROXY, tourManager)
+            )
 
         // 宿主环境卡片（每个客户端独立局部 remember，单客户端刷新不再触发其余客户端重组）
         val appCardData = remember(

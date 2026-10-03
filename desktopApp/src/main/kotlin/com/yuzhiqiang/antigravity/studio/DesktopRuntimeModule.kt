@@ -115,4 +115,12 @@ val desktopRuntimeModule = module {
         val runtime: AppRuntime = get()
         ModelViewModel(providerModelDelegate = runtime.providerModelDelegate)
     }
+
+    viewModel {
+        val runtime: AppRuntime = get()
+        com.yuzhiqiang.antigravity.ui.presentation.RouteTopologyViewModel(
+            coordinator = runtime.routeTopologyCoordinator,
+            activityRepository = runtime.activityRepository
+        )
+    }
 }

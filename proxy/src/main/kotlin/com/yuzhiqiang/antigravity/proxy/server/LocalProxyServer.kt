@@ -58,7 +58,7 @@ class LocalProxyServer(
         {
             // EmbeddedServer swallows engine-stop exceptions; call CIO directly before disposing the application.
             // CIO silently returns on its own timeout; let our shorter cleanup deadline report failure.
-            it.engine.stopSuspend(0, 10_000)
+            it.engine.stopSuspend(0, 2_000)
             it.stopSuspend(0, 0)
         }
 
@@ -121,25 +121,25 @@ class LocalProxyServer(
                 gatewayPrewarm()
                 currentCoroutineContext().ensureActive()
             } catch (error: Exception) {
+                val isBindError = isBindConflictError(error)
                 if (server != null) {
                     try {
                         cleanupEngine(server, requests)
                     } catch (cleanupError: Exception) {
-                        // Keep an unconfirmed engine reachable for a later stop; never retry another bind over it.
-                        serverEngine = server
-                        requestLifecycle = requests
-                        if (cleanupError !== error) error.addSuppressed(cleanupError)
-                        if (error is CancellationException) throw error
-                        currentCoroutineContext().ensureActive()
-                        return Result.failure(error)
+                        if (!isBindError) {
+                            // Keep an unconfirmed engine reachable for a later stop; never retry another bind over it.
+                            serverEngine = server
+                            requestLifecycle = requests
+                            if (cleanupError !== error) error.addSuppressed(cleanupError)
+                            if (error is CancellationException) throw error
+                            currentCoroutineContext().ensureActive()
+                            return Result.failure(error)
+                        }
                     }
                 }
-                if (error is CancellationException) throw error
+                if (error is CancellationException && !isBindError) throw error
                 currentCoroutineContext().ensureActive()
                 lastError = error
-                val isBindError = error is BindException ||
-                    error.cause is BindException ||
-                    error.message?.contains("Address already in use", ignoreCase = true) == true
                 if (!isBindError) return Result.failure(error)
                 continue
             }
@@ -238,6 +238,23 @@ class LocalProxyServer(
             stopEngine(server)
             true
         } ?: throw IllegalStateException("代理停止超时，请稍后重试停止或重启")
+    }
+
+    private fun isBindConflictError(error: Throwable): Boolean {
+        var curr: Throwable? = error
+        while (curr != null) {
+            if (curr is java.net.BindException) return true
+            val msg = curr.message
+            if (msg != null && (
+                msg.contains("Address already in use", ignoreCase = true) ||
+                msg.contains("bind failed", ignoreCase = true) ||
+                msg.contains("already in use", ignoreCase = true)
+            )) {
+                return true
+            }
+            curr = curr.cause
+        }
+        return false
     }
 
     private fun invalidPort() = IllegalArgumentException("代理端口必须位于 1024 - 65535 之间")

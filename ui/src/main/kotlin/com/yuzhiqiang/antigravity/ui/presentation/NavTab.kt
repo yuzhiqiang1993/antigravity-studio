@@ -4,9 +4,9 @@ enum class NavTab {
     OVERVIEW,
     ACCOUNTS,
     MODELS,
+    SESSIONS,
     USAGE,
     ACTIVITY,
-    SESSIONS,
     SETTINGS
 }
 

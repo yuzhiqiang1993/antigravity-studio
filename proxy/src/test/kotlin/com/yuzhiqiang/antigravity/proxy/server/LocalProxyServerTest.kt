@@ -58,6 +58,8 @@ class LocalProxyServerTest {
             gatewayPrewarm = {}
         )
 
+
+
     private fun fakeServer(store: ConfigRepository = FakeConfigRepository(AppConfig(proxyPort = 9000))) =
         localServer(store).also {
             it.startEngine = {}
@@ -79,6 +81,24 @@ class LocalProxyServerTest {
         assertSame(requests, server.requestLifecycle)
         assertEquals(2, starts)
         assertEquals(1, stops)
+        server.stop()
+    }
+
+    @Test
+    fun bindFallbackHandlesCancellationWrappedBindException() = runTest {
+        val store = FakeConfigRepository(AppConfig(proxyPort = 9000))
+        val server = fakeServer(store)
+        var starts = 0
+        server.startEngine = {
+            if (++starts == 1) {
+                val bindEx = BindException("Address already in use")
+                val innerCancel = kotlinx.coroutines.CancellationException("CIO child failed", bindEx)
+                throw kotlinx.coroutines.CancellationException("CIO engine is cancelling", innerCancel)
+            }
+        }
+        assertEquals(9001, server.start(9000).getOrThrow())
+        assertEquals(9001, store.currentConfig.proxyPort)
+        assertTrue(server.isRunning.value)
         server.stop()
     }
 

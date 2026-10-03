@@ -8,11 +8,21 @@ interface CoreStrings {
     val navOverview: String
     val navAccounts: String
     val navModels: String
+    val navRouting: String
     val navActivity: String
     val navSessions: String
     val navSettings: String
     val sidebarCollapse: String
     val sidebarExpand: String
+
+    val routingTitle: String
+    val routingSubtitle: String
+    val routingDemoMode: String
+    val routingDemoModeDesc: String
+    val routingTraceTitle: String
+    val routingTraceEmpty: String
+    val routingIdleTitle: String
+    val routingIdleDesc: String
 
     val accountsStorageWarning: String
     val accountsSubtitle: String
